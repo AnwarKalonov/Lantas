@@ -1,0 +1,28 @@
+{
+  "videos": [
+    {
+      "id": "brag-16x9",
+      "title": "Launch film — landscape",
+      "note": "LinkedIn, X, the site",
+      "aspect": "16:9",
+      "file": "videos/brag-16x9.mp4",
+      "poster": "videos/brag-16x9.jpg",
+      "width": 1920,
+      "height": 1080,
+      "duration": 20,
+      "addedAt": "2026-11-28"
+    },
+    {
+      "id": "brag-9x16",
+      "title": "Launch film — vertical",
+      "note": "Instagram Reels, TikTok",
+      "aspect": "9:16",
+      "file": "videos/brag-9x16.mp4",
+      "poster": "videos/brag-9x16.jpg",
+      "width": 1080,
+      "height": 1920,
+      "duration": 20,
+      "addedAt": "2026-11-28"
+    }
+  ]
+}

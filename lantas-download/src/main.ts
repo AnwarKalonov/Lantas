@@ -534,8 +534,10 @@ function versionsPane(): Pane {
   const deleted = state.deletedBuilds.length;
   const today = new Date().toISOString().slice(0, 10);
 
+  // "newest" marks the build build.json points at, not the top of the list: an
+  // experiment built later but reverted is still the newest date here.
   const rows = list.length
-    ? `<ol class="builds">${list.map((build, index) => buildRow(build, index === 0)).join("")}</ol>`
+    ? `<ol class="builds">${list.map((build) => buildRow(build, buildKey(build) === state.liveKey)).join("")}</ol>`
     : `<p class="empty">Every version is deleted on this browser. Restore them below.</p>`;
 
   return {

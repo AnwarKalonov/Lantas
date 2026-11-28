@@ -1,6 +1,70 @@
 {
   "builds": [
     {
+      "version": "2.0.0",
+      "label": "Lantas 2.0.0 experimental build",
+      "dev": true,
+      "builtAt": "2026-11-27T15:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-2.0.0-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Status",
+          "items": [
+            "An experiment that never replaced the 1.8 shell. Kept here for the record so the build archive is complete."
+          ]
+        },
+        {
+          "title": "Engine",
+          "items": [
+            "Workspace threads start OpenCode's own server for the project folder and use its sessions, tools, edits and commands, with its event stream mapped onto the Lantas transcript.",
+            "Ordinary Chat and Browser keep the local loop they always had."
+          ]
+        },
+        {
+          "title": "Safety",
+          "items": [
+            "Permissions still pass through the Lantas approval sheet, even when OpenCode is the one running the step."
+          ]
+        },
+        {
+          "title": "Build",
+          "items": [
+            "The OpenCode binary is copied into the Tauri sidecar at build time, and its server binds to authenticated loopback only."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.9.0",
+      "label": "Lantas 1.9.0 experimental build",
+      "dev": true,
+      "builtAt": "2026-11-27T12:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.9.0-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Status",
+          "items": [
+            "A rebuild of the app around OpenWork-style workspaces, reverted in the next build. Kept here for the record."
+          ]
+        },
+        {
+          "title": "Workspaces",
+          "items": [
+            "Chat and Workspace become two homes: ordinary chats stay unattached, while a workspace is a project folder with its own chats, tabs and coding context."
+          ]
+        },
+        {
+          "title": "Shell",
+          "items": [
+            "A flat left rail, open-chat tabs, a single rounded composer, a project overview and a quiet status bar.",
+            "New installs open in the warm light theme."
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.8.0",
       "label": "Lantas 1.8.0 development build",
       "dev": true,
@@ -9,11 +73,830 @@
       "size": 10407631,
       "sha256": "7a5b2a56839ac0b5da3117b764e431675700cc70acf1f783dab9c64ccf64c14d",
       "arch": "arm64",
-      "changes": [
-        "Screen: the computer-use card now floats above every app and every full-screen Space, top-centre, so it no longer disappears when you go full screen in Safari or an editor.",
-        "Screen: the live preview is gone. You see only the card, its steps and the blue pointer; the agent sees a private, much denser labelled grid of the front window with every control boxed and numbered, and can zoom into a region when something is too small.",
-        "Screen: clicks and typing go through Accessibility first, so they land on the actual control, and the agent can target a named cell, a fraction of the window or an exact point. Models without vision skip the picture entirely.",
-        "Screen: captures the target window alone, without its shadow, so the grid, the boxes and the pointer line up with the window you are looking at."
+      "sections": [
+        {
+          "title": "Screen card",
+          "items": [
+            "The computer-use card now floats above every app and every full-screen Space, top-centre, so it no longer disappears when you go full screen in Safari or an editor.",
+            "The live preview is gone. You see only the card, its steps and the blue pointer, while the agent gets a private, much denser labelled grid of the front window with every control boxed and numbered."
+          ]
+        },
+        {
+          "title": "Input and targeting",
+          "items": [
+            "Clicks and typing go through Accessibility first, so they land on the actual control, and the agent can target a named cell, a fraction of the window or an exact point.",
+            "Models without vision skip the picture entirely, and the agent can zoom into a region when something is too small."
+          ]
+        },
+        {
+          "title": "Capture",
+          "items": [
+            "Captures the target window alone, without its shadow, so the grid, the boxes and the pointer line up with the window you are looking at."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.7.1",
+      "label": "Lantas 1.7.1 development build",
+      "dev": true,
+      "builtAt": "2026-11-26T18:30:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.7.1-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Screen",
+          "items": [
+            "The card and its pointer are separate windows in the same process, so skipping the whole process also skipped Lantas Browser. Now only those two helper windows are skipped.",
+            "The main window stays readable and controllable, and the prompt tells the model to click a field before typing so the keys go to that app."
+          ]
+        },
+        {
+          "title": "Release",
+          "items": [
+            "A corrected DMG for the fix, published as a development build."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.7.0",
+      "label": "Lantas 1.7.0 development build",
+      "dev": true,
+      "builtAt": "2026-11-26T17:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.7.0-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Screen",
+          "items": [
+            "The screen card reads the front window as an accessibility tree, so a text-only model can work with the screen.",
+            "The real pointer, keyboard, scroll, drag and window focus are driven through Core Graphics, with a blue cursor drawn over the display."
+          ]
+        },
+        {
+          "title": "Questions",
+          "items": [
+            "Structured ask_user cards render one titled box per field and clickable choices for multiple-choice questions."
+          ]
+        },
+        {
+          "title": "Browser",
+          "items": [
+            "The takeover watcher ignores the agent's own synthetic events, a Take over button pauses the run, and \"paused\" replaces the red interrupted label."
+          ]
+        },
+        {
+          "title": "Chat",
+          "items": [
+            "The assistant reopens from the browser footer, the IDE header and status bar, or Cmd+J."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.6.0",
+      "label": "Lantas 1.6.0 development build",
+      "dev": true,
+      "builtAt": "2026-11-26T15:30:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.6.0-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Approvals",
+          "items": [
+            "Read-only browser and connected-app calls no longer wait on an approval.",
+            "An Always allow on a browser action covers that action class, and Chat turns can act when Computer control is on."
+          ]
+        },
+        {
+          "title": "Screen",
+          "items": [
+            "The screen assistant is now its own always-on-top window."
+          ]
+        },
+        {
+          "title": "Browser",
+          "items": [
+            "The rail turns its suggestions into an answer form when the model asks something, and suggestions are generated for the page.",
+            "Text-only models read the DOM instead of being sent screenshots."
+          ]
+        },
+        {
+          "title": "Connected apps",
+          "items": [
+            "Gmail connections are found regardless of the profile user id and run through their own account."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.5.1",
+      "label": "Lantas 1.5.1 development build",
+      "dev": true,
+      "builtAt": "2026-11-26T14:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.5.1-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Approvals",
+          "items": [
+            "The approval sheet shows the action, its fields and three clear choices.",
+            "Always allow saves a literal rule that can be removed later in Settings → Permissions."
+          ]
+        },
+        {
+          "title": "Fixed",
+          "items": [
+            "The browser mirror keeps a trimmed recent copy instead of rewriting the whole state, so the storage-full warning stops.",
+            "Removing an always-allowed action takes effect at once."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.5.0",
+      "label": "Lantas 1.5.0 development build",
+      "dev": true,
+      "builtAt": "2026-11-26T12:30:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.5.0-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Screen",
+          "items": [
+            "The screen card now asks macOS for screen access, so Lantas appears in the Screen Recording switch list; it opens the right pane and re-checks."
+          ]
+        },
+        {
+          "title": "Chat",
+          "items": [
+            "Questions from any surface open one credential popup above the composer.",
+            "Thinking is grouped with the steps it explains, so a long turn stays a single quiet line."
+          ]
+        },
+        {
+          "title": "Surfaces",
+          "items": [
+            "Any surface can ask the user for a detail, not just the main composer."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.4.0",
+      "label": "Lantas 1.4.0 development build",
+      "dev": true,
+      "builtAt": "2026-11-26T11:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.4.0-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Screen",
+          "items": [
+            "Screen sharing is a card that asks about the live screen and can point: a click-through overlay draws a temporary ring above other apps."
+          ]
+        },
+        {
+          "title": "Browser",
+          "items": [
+            "While the agent drives the native browser, a real click or key from you stops the turn so it can read the page before continuing.",
+            "A pending login detail replaces the page suggestions with a form.",
+            "The chat mini browser zooms the page to fit instead of reflowing it."
+          ]
+        },
+        {
+          "title": "Code",
+          "items": [
+            "The IDE action row wraps instead of running past its card."
+          ]
+        },
+        {
+          "title": "Fixed",
+          "items": [
+            "Browser storage no longer fails when sessions carry screenshots: the local mirror drops image bodies and falls back to a slim snapshot."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.3.0",
+      "label": "Lantas 1.3.0",
+      "dev": false,
+      "builtAt": "2026-11-26T09:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.3.0/Lantas-1.3.0-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Shell",
+          "items": [
+            "One quiet surface treatment across the sidebar, title bar, composer, transcript, approval card, question card and permissions sheet.",
+            "Provider and workspace status live in the footer, thread rows show the title first, and the IDE assistant is narrower so the editor stays the main surface."
+          ]
+        },
+        {
+          "title": "Chat",
+          "items": [
+            "Reasoning stays out of the reply, a long run collapses into one line that opens on demand.",
+            "Assistant edits appear as a single review card with Keep and Discard instead of scattering diffs through the transcript."
+          ]
+        },
+        {
+          "title": "Home",
+          "items": [
+            "The original cloud-and-wordmark lockup sits above the greeting, with one sentence, the composer and three example actions."
+          ]
+        },
+        {
+          "title": "Code",
+          "items": [
+            "GitHub lives in the workspace: connect a personal access token, pick or create a repository, set the origin, then stage, commit, pull and push.",
+            "The IDE follows the folder: external edits are read back, new files appear without reopening, and a file or folder deleted outside Lantas disappears from the tree and any pending review."
+          ]
+        },
+        {
+          "title": "Screen",
+          "items": [
+            "Screen control is part of the assistant: read the front window through Accessibility, press or type the control it names, and draw the pointer where it acts."
+          ]
+        },
+        {
+          "title": "Browser",
+          "items": [
+            "Native and Chrome tabs share one tab strip, and every agent action returns a fresh page read."
+          ]
+        },
+        {
+          "title": "Design",
+          "items": [
+            "Light theme is finished: the same neutral palette in both themes, one primary action colour, green reserved for live status.",
+            "Every click has a little weight: press in quickly, release on a spring, menus grow from their anchor — all of it respecting Reduce motion."
+          ]
+        },
+        {
+          "title": "Fixed",
+          "items": [
+            "Version metadata agrees across the app, the CLI, the Tauri bundle and the website.",
+            "The send button no longer turns green in light mode."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.0",
+      "label": "Lantas 1.2.0",
+      "dev": false,
+      "builtAt": "2026-11-25T21:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.2.0/Lantas-1.2.0-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Chat",
+          "items": [
+            "Compare opens a two-column view: the same question, both models streaming, each with its own picker, time and token count, and a quiet \"Faster\" mark.",
+            "Both answers use the thread history and the open workspace, so the comparison is about your files."
+          ]
+        },
+        {
+          "title": "Terminal",
+          "items": [
+            "The terminal button opens Terminal.app already running lantas --here in the open folder.",
+            "The terminal panel gains CLI in Terminal, next to the in-app CLI tab and Install lantas."
+          ]
+        },
+        {
+          "title": "CLI",
+          "items": [
+            "lantas compare asks two models and prints both answers with time and token count.",
+            "/compare and /compare-model do it inside a session, and /web reads a page as text with scripts and styles stripped."
+          ]
+        },
+        {
+          "title": "Chrome extension",
+          "items": [
+            "Every tab the agent opens collects in a blue agents tab group, so its navigation never buries your reading.",
+            "The bridge page draws the same blue pointer as the native browser, and each click or type returns a fresh page read.",
+            "The side panel opens on \"Hi Maya\", the live page title, Try Asking prompts and a rounded composer."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.3",
+      "label": "Lantas 1.1.3",
+      "dev": false,
+      "builtAt": "2026-11-25T19:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.1.3/Lantas-1.1.3-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Terminal",
+          "items": [
+            "The banner is drawn from the real lockup: each cell is scored from its brightest tenth as well as its mean, at 82 columns, so the dashed cloud enclosure and the hatched letterforms survive."
+          ]
+        },
+        {
+          "title": "Fixed",
+          "items": [
+            "The prompt box's input row lost the two columns that pushed its right border past the corners, so it no longer wraps on a narrow terminal."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.2",
+      "label": "Lantas 1.1.2",
+      "dev": false,
+      "builtAt": "2026-11-25T17:30:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.1.2/Lantas-1.1.2-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Browser",
+          "items": [
+            "A batch written on one line runs: every browser call in the text is found, back to back, with either spelling."
+          ]
+        },
+        {
+          "title": "Chat",
+          "items": [
+            "Tool JSON never shows up in the reply again: a call written without tags is held back until its JSON closes and then dropped, while the prose around it still streams."
+          ]
+        },
+        {
+          "title": "CLI",
+          "items": [
+            "Boxed input with the LANTAS mark above it, Build · provider model and tab agents ctrl+p commands under it.",
+            "History with ↑/↓, Tab to switch Plan/Build, Ctrl+P for the command list, Ctrl+C to stop a turn, and questions in the same box."
+          ]
+        },
+        {
+          "title": "Fixed",
+          "items": [
+            "The spinner stops on failure, a provider that never answers gives up after 45 seconds with a message, and leaving is immediate."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.1",
+      "label": "Lantas 1.1.1",
+      "dev": false,
+      "builtAt": "2026-11-25T16:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.1.1/Lantas-1.1.1-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Terminal",
+          "items": [
+            "The pty is opened by the app itself, so typing works, sudo and REPLs get a real tty, and the Terminal and CLI tabs run on the same pty.",
+            "The terminal needs no key: it is your own zsh in your folder, with no model, account or provider."
+          ]
+        },
+        {
+          "title": "CLI",
+          "items": [
+            "Install lantas writes a launcher to ~/.local/bin and adds it to your PATH once.",
+            "lantas opens a Terminal window in the folder you are in; lantas --here stays in the current shell.",
+            "A first run asks which provider and reads the key hidden, instead of printing \"run lantas setup\" and exiting."
+          ]
+        },
+        {
+          "title": "Browser",
+          "items": [
+            "Compound call names like browsertypesteps are matched now, steps wins when it appears, and the call is stripped from the reply."
+          ]
+        },
+        {
+          "title": "Pointer",
+          "items": [
+            "The pointer eases along a shallow arc, firing mousemove on the way so hover menus open, then the click ripple lands on arrival."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.0",
+      "label": "Lantas 1.1.0",
+      "dev": false,
+      "builtAt": "2026-11-25T15:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.1.0/Lantas-1.1.0-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Browser",
+          "items": [
+            "The browser never acts on its own: the local command layer that guessed addresses and ran \"open …\" itself is gone, and every sentence goes to the model.",
+            "A search-results address is refused unless you actually asked to search.",
+            "Element refs now come from the element's own identity, so a stale ref fails instead of clicking whatever moved into that slot.",
+            "Batched steps run up to twelve actions in one call and return one fresh snapshot."
+          ]
+        },
+        {
+          "title": "Code",
+          "items": [
+            "The Code assistant runs as Build and writes files, instead of pasting a whole file into the reply.",
+            "Code blocks longer than sixteen lines collapse with a line count."
+          ]
+        },
+        {
+          "title": "Sidebar",
+          "items": [
+            "Threads are searchable with ⌘F, pinned threads sit in their own section, and project groups show counts and collapse.",
+            "Rename on double-click, a row menu with pin, copy ID and delete, and a footer that shows the folder, provider and model."
+          ]
+        },
+        {
+          "title": "Settings",
+          "items": [
+            "Settings by asking: \"change to light mode\", \"turn off notifications\" and \"open appearance\" apply immediately."
+          ]
+        },
+        {
+          "title": "Terminal",
+          "items": [
+            "Echo and ZLE are off before zsh draws anything, so its setup line and each command are no longer printed back, and prompt lines and the stray % are filtered.",
+            "On the CLI tab the input stays live after the CLI exits, and Stop only affects the tab you are on."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.0.9",
+      "label": "Lantas 1.0.9",
+      "dev": false,
+      "builtAt": "2026-11-25T13:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.0.9/Lantas-1.0.9-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Design",
+          "items": [
+            "Light mode is light again: it gets its own background, surface, text and line ramp instead of the dark neutral ramp winning at the same specificity."
+          ]
+        },
+        {
+          "title": "Browser",
+          "items": [
+            "Named destinations cover far more apps (Desmos, Wolfram, Excalidraw, Linear, Vercel, Outlook, Jira, Supabase and more).",
+            "Typing into MathQuill, CodeMirror and Monaco goes in the way a keyboard does it and is read back to confirm it landed.",
+            "The pointer stays for the whole task instead of fading after three seconds.",
+            "Browser tabs survive a return to Code or a relaunch."
+          ]
+        },
+        {
+          "title": "Code",
+          "items": [
+            "Opening a folder with no files offers New file and New folder instead of a dead end."
+          ]
+        },
+        {
+          "title": "Terminal",
+          "items": [
+            "The in-app shell runs in a real pty, so prompts, line editing and tty-checking tools behave normally, and a dead shell restarts once.",
+            "The agent's own commands no longer print into your session, and Open in Terminal opens the folder in Terminal.app."
+          ]
+        },
+        {
+          "title": "Chat",
+          "items": [
+            "A turn's steps collapse into one line that opens while it works and can be reopened, with the answer first.",
+            "Cited links collect into a Sources strip, and only real files become file chips."
+          ]
+        },
+        {
+          "title": "Integrations",
+          "items": [
+            "search_email turns a name into a quoted from:/to: query, reads 100 by default, and widens before claiming the mailbox is empty."
+          ]
+        },
+        {
+          "title": "Providers",
+          "items": [
+            "OpenCode Zen is a provider, OpenRouter's :free models are listed, and the model picker reads a connected provider's live /models list."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.0.8",
+      "label": "Lantas 1.0.8",
+      "dev": false,
+      "builtAt": "2026-11-25T11:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.0.8/Lantas-1.0.8-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Browser",
+          "items": [
+            "\"Open X\" resolves through an explicit site table — GitHub, YouTube, Gmail, Drive, Notion, Reddit, Figma, ChatGPT, Claude, Spotify, Stack Overflow and the rest — with the command word stripped.",
+            "An unknown destination comes back as a question for the model, never as a Google query.",
+            "A blue pointer is drawn inside the page for every click, field and scroll, with a ripple on a click."
+          ]
+        },
+        {
+          "title": "Chat",
+          "items": [
+            "Provider markers such as MiniMax's <]minimax[> and chat-template tokens are filtered from the visible stream, even when split across deltas.",
+            "A word is not a file: clicking a path checks that it exists before the editor opens."
+          ]
+        },
+        {
+          "title": "Composer",
+          "items": [
+            "A new button puts macOS into window-selection mode, so any window on the Mac can be attached as a snapshot."
+          ]
+        },
+        {
+          "title": "Speed",
+          "items": [
+            "On Anthropic the system prompt is marked as an ephemeral cache prefix, so later steps in a turn no longer reprocess it."
+          ]
+        },
+        {
+          "title": "Design",
+          "items": [
+            "One warm graphite ramp, hairline separators and a single blue accent used for the probe, the focus ring and the active tab.",
+            "Uppercase tracked labels are gone, and the mode switch, sidebar rows, suggestions and composer share one spacing scale."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.0.7",
+      "label": "Lantas 1.0.7",
+      "dev": false,
+      "builtAt": "2026-11-25T09:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.0.7/Lantas-1.0.7-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Permissions",
+          "items": [
+            "A consent sheet on first launch lists files, commands, screen and computer control, each a separate grant.",
+            "Every tool checks the grant before it runs, so a denied capability cannot reach the disk, a shell or the pointer.",
+            "Settings → Permissions reopens the sheet, and macOS keeps its own switches for Screen Recording and Accessibility with a button to the right pane."
+          ]
+        },
+        {
+          "title": "Screen",
+          "items": [
+            "Screen capture works in the desktop app through screencapture, with a one-frame test that reports what macOS actually allowed."
+          ]
+        },
+        {
+          "title": "Connected apps",
+          "items": [
+            "The desktop HTTP scope only allowed model providers, so Composio was refused; it now includes Composio, GitHub, Gmail and the Google accounts hosts."
+          ]
+        },
+        {
+          "title": "Chat",
+          "items": [
+            "Chat, browser and code keep separate threads, and switching surfaces reopens the last thread you used there."
+          ]
+        },
+        {
+          "title": "Browser",
+          "items": [
+            "An \"open X\" request means X's real home page, and a bare domain such as github.com is a valid address."
+          ]
+        },
+        {
+          "title": "Fixed",
+          "items": [
+            "The bookmark star confirms a save instead of changing an invisible flag.",
+            "Release links in the app and site follow the newest release, and the download page names the current build."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.0.6",
+      "label": "Lantas 1.0.6",
+      "dev": false,
+      "builtAt": "2026-11-24T12:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.0.6/Lantas-1.0.6-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Browser",
+          "items": [
+            "One browser tool with explicit actions: open a page, read its controls, click, type, fill, select, check, hover, wait, scroll, go back and forward.",
+            "The page is read again after each action, so a second step starts from the controls that are actually on screen.",
+            "Broken calls are recovered instead of shown as JSON, and the guide says one action per turn."
+          ]
+        },
+        {
+          "title": "Tabs",
+          "items": [
+            "tabs, switch_tab, new_tab and close_tab act on the same tab strip the user sees; the last tab is never closed by the agent."
+          ]
+        },
+        {
+          "title": "Chat",
+          "items": [
+            "A browser chat is its own conversation with its own history and a browser-only tool list, so small local models stop reaching for file or terminal tools."
+          ]
+        },
+        {
+          "title": "Design",
+          "items": [
+            "The Code surface takes the app's background, surfaces, text colours and neutral accent instead of a separate workbench palette.",
+            "The original cloud-and-wordmark lockup returns to Home."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.0.5",
+      "label": "Lantas 1.0.5",
+      "dev": false,
+      "builtAt": "2026-11-23T19:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.0.5/Lantas-1.0.5-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Agent",
+          "items": [
+            "The simulated no-provider runtime is gone, so Lantas never pretends to run tools."
+          ]
+        },
+        {
+          "title": "Browser",
+          "items": [
+            "An ambiguous target is resolved against the request and the current page, so \"calculator\" opens Desmos.",
+            "Hostless URLs are rejected instead of being guessed at."
+          ]
+        },
+        {
+          "title": "Code",
+          "items": [
+            "The Code tab uses the app's own title bar, palette and status bar instead of a second VS Code shell.",
+            "Durable sessions, diff review, semantic search, browser verification and terminal output land together."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.0.4",
+      "label": "Lantas 1.0.4",
+      "dev": false,
+      "builtAt": "2026-11-23T17:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.0.4/Lantas-1.0.4-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Browser",
+          "items": [
+            "Navigation and Desmos graphing are made reliable through a playbook, native fallbacks and real Chrome input."
+          ]
+        },
+        {
+          "title": "Providers",
+          "items": [
+            "NVIDIA NIM joins the provider list."
+          ]
+        },
+        {
+          "title": "Chrome",
+          "items": [
+            "The side panel and the Code tab palette are cleaned up."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.0.3",
+      "label": "Lantas 1.0.3",
+      "dev": false,
+      "builtAt": "2026-11-23T15:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.0.3/Lantas-1.0.3-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Design",
+          "items": [
+            "The last of the mountain branding is gone; the workbench fits its window and opens in VS Code."
+          ]
+        },
+        {
+          "title": "Terminal",
+          "items": [
+            "A persistent shell, plus an agent terminal tool."
+          ]
+        },
+        {
+          "title": "Browser",
+          "items": [
+            "Native browser actions are verified end to end."
+          ]
+        },
+        {
+          "title": "Release",
+          "items": [
+            "A tagged release refuses to publish unless notarization is configured, so a download never ships with the Gatekeeper warning."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.0.2",
+      "label": "Lantas 1.0.2",
+      "dev": false,
+      "builtAt": "2026-11-23T13:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.0.2/Lantas-1.0.2-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Code",
+          "items": [
+            "The Code tab keeps the Lantas title bar above a real workbench: file and folder operations, search, quick open, Monaco themes, git and GitHub push, a bottom terminal and a bundled CLI."
+          ]
+        },
+        {
+          "title": "Chat",
+          "items": [
+            "The main chat, the IDE assistant and the browser assistant share one markdown transcript with clickable file paths, @-file context and review diffs."
+          ]
+        },
+        {
+          "title": "Installer",
+          "items": [
+            "The DMG Finder layout survives the updater overlay, and CI verifies the finished DMG.",
+            "Intel links are gone: this workflow only builds Apple silicon."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.0.1",
+      "label": "Lantas 1.0.1",
+      "dev": false,
+      "builtAt": "2026-11-23T11:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.0.1/Lantas-1.0.1-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Browser",
+          "items": [
+            "A structured browser loop: the agent reads the page, acts, then reads it again.",
+            "Chrome handoff, so a page can be driven in the user's own browser."
+          ]
+        },
+        {
+          "title": "Code",
+          "items": [
+            "Staged IDE review: an assistant edit waits as a diff until you keep it.",
+            "A git panel and VS Code settings import."
+          ]
+        },
+        {
+          "title": "Terminal",
+          "items": [
+            "The lantas CLI ships with the app."
+          ]
+        },
+        {
+          "title": "Installer",
+          "items": [
+            "A new DMG window with drag-to-Applications."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.0.0",
+      "label": "Lantas 1.0.0",
+      "dev": false,
+      "builtAt": "2026-11-23T09:00:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/v1.0.0/Lantas-1.0.0-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "App",
+          "items": [
+            "The first public build: the Lantas desktop app for macOS on Apple silicon, installable from a DMG."
+          ]
+        },
+        {
+          "title": "Chat",
+          "items": [
+            "Chat, Code and Browser in one window, with the app's own mark, tabs and file access."
+          ]
+        },
+        {
+          "title": "Tools",
+          "items": [
+            "The assistant reads, writes, edits and searches files and runs commands, with edits shown as a diff before they land."
+          ]
+        },
+        {
+          "title": "Integrations",
+          "items": [
+            "GitHub and Gmail connect from inside the app, skills import as ZIP folders, and the app can be driven in plain language."
+          ]
+        }
       ]
     }
   ]

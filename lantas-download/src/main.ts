@@ -14,6 +14,13 @@ import "./style.css";
  * brings it back, and the JSON files stay the durable list.
  */
 
+interface ChangeSection {
+  /** A short heading: the surface or the part of the app that changed. */
+  title: string;
+  /** Short, human lines under that heading. */
+  items: string[];
+}
+
 interface BuildInfo {
   version: string;
   label?: string;
@@ -23,7 +30,9 @@ interface BuildInfo {
   size?: number;
   sha256?: string;
   arch?: string;
-  /** Short, human lines: what changed in this build. */
+  /** Grouped changes: one heading per part of the app, with its own lines. */
+  sections?: ChangeSection[];
+  /** Plain list, for a build that has no grouping. */
   changes?: string[];
 }
 
@@ -112,6 +121,8 @@ const state = {
   failure: "",
   status: "",
   loaded: false,
+  /** The build build.json points at, so the first pane is never a guess. */
+  liveKey: null as string | null,
 };
 
 const escape = (value: string) =>
@@ -151,6 +162,35 @@ const formatDuration = (seconds?: number) =>
 
 /** A build is identified by version and build time, not by its download URL. */
 const buildKey = (build: BuildInfo) => `${build.version}|${build.builtAt}`;
+
+/**
+ * The change list as headings with lines under them. A build written as one
+ * flat list still reads as a single group, so both shapes render the same way.
+ */
+function changeGroups(build: BuildInfo): ChangeSection[] {
+  const grouped = (build.sections ?? [])
+    .map((section) => ({
+      title: (section?.title ?? "").trim(),
+      items: (section?.items ?? []).map((line) => line.trim()).filter(Boolean),
+    }))
+    .filter((section) => section.items.length > 0);
+
+  if (grouped.length) return grouped;
+
+  const flat = (build.changes ?? []).map((line) => line.trim()).filter(Boolean);
+  return flat.length ? [{ title: "What changed", items: flat }] : [];
+}
+
+function changeMarkup(groups: ChangeSection[]) {
+  return groups
+    .map(
+      (group) => `<div class="group">
+        <p class="group-title">${escape(group.title)}</p>
+        <ul class="changes">${group.items.map((line) => `<li>${escape(line)}</li>`).join("")}</ul>
+      </div>`,
+    )
+    .join("");
+}
 
 /** Only a web address may become a link. */
 const safeHttps = (url: string) => (/^https:\/\//i.test(url) ? url : "");
@@ -267,6 +307,7 @@ async function loadData() {
   }
 
   state.builds = mergeBuilds([live ? [live] : [], archive, state.localBuilds]);
+  state.liveKey = live ? buildKey({ ...live, version: versionOf(live) }) : null;
   state.failure = problems.join(" · ");
 
   // Whatever the archive does not list is kept locally, so a build.json that
@@ -345,7 +386,7 @@ function buildPane(latest?: BuildInfo, reason = ""): Pane {
   }
 
   const url = safeHttps(latest.url);
-  const changes = (latest.changes ?? []).filter((line) => line.trim());
+  const groups = changeGroups(latest);
   const meta = [formatDate(latest.builtAt), formatSize(latest.size), latest.arch]
     .filter(Boolean)
     .join(" · ");
@@ -366,7 +407,7 @@ function buildPane(latest?: BuildInfo, reason = ""): Pane {
             : `<p class="error">No valid https download URL.</p>`
         }
       </div>
-      ${changes.length ? `<p class="label">What changed</p><ul class="changes">${changes.map((line) => `<li>${escape(line)}</li>`).join("")}</ul>` : ""}
+      ${groups.length ? `<p class="label">What changed</p>${changeMarkup(groups)}` : ""}
       ${latest.sha256 ? `<p class="sha">SHA-256 <code>${escape(latest.sha256)}</code></p>` : ""}
       <p class="hint">Ad-hoc signed — approve it once in System Settings → Privacy &amp; Security. Every build keeps its own link under <a href="#versions">Versions</a>.</p>
     </article>`,
@@ -461,7 +502,7 @@ function videosPane(): Pane {
 
 function buildRow(build: BuildInfo, newest: boolean) {
   const url = safeHttps(build.url);
-  const changes = (build.changes ?? []).filter((line) => line.trim());
+  const groups = changeGroups(build);
   const meta = [formatDate(build.builtAt), formatSize(build.size), build.arch]
     .filter(Boolean)
     .join(" · ");
@@ -480,8 +521,8 @@ function buildRow(build: BuildInfo, newest: boolean) {
       <button class="link-btn" type="button" data-act="build-delete" data-key="${escape(buildKey(build))}" data-version="${escape(build.version)}">Delete</button>
     </div>
     ${
-      changes.length
-        ? `<details><summary>What changed</summary><ul class="changes">${changes.map((line) => `<li>${escape(line)}</li>`).join("")}</ul></details>`
+      groups.length
+        ? `<details><summary>What changed${groups.length > 1 ? ` · ${groups.length} sections` : ""}</summary>${changeMarkup(groups)}</details>`
         : ""
     }
     ${build.sha256 ? `<p class="sha">SHA-256 <code>${escape(build.sha256)}</code></p>` : ""}
@@ -525,7 +566,11 @@ function renderApp() {
   if (!state.loaded) return;
 
   const view = currentView();
-  const latest = visibleBuilds()[0];
+  const visible = visibleBuilds();
+  // Newest build is whatever build.json names — an experiment that was built
+  // later but reverted must not take the first pane.
+  const latest =
+    visible.find((build) => buildKey(build) === state.liveKey) ?? visible[0];
   const pane =
     view === "videos"
       ? videosPane()

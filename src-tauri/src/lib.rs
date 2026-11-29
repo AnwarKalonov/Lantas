@@ -7,7 +7,12 @@ mod vscode;
 mod workspace;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+
+/// Bumped by every pointer-through request so an older timer cannot switch
+/// mouse events back on in the middle of a newer action.
+static POINTER_THROUGH: AtomicU64 = AtomicU64::new(0);
 
 use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl};
 
@@ -111,6 +116,137 @@ fn reveal_app() -> Result<(), String> {
     #[cfg(not(target_os = "macos"))]
     {
         Err("Finder is macOS-only.".to_string())
+    }
+}
+
+/// Finds an installed app by a loose name.
+///
+/// `open -a "logi options"` fails when the bundle is “Logi Options+”, and the
+/// user should not have to spell the bundle name. Compare alphanumeric-only
+/// names and keep the shortest bundle that contains the request.
+#[cfg(target_os = "macos")]
+fn normalize_app_name(value: &str) -> String {
+    value
+        .trim_end_matches(".app")
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .flat_map(|character| character.to_lowercase())
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn scan_apps(
+    dir: &std::path::Path,
+    needle: &str,
+    best: &mut Option<(usize, std::path::PathBuf)>,
+    depth: usize,
+) {
+    if depth > 2 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|value| value.to_str()) == Some("app") {
+            let name = path
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .unwrap_or("");
+            let normalized = normalize_app_name(name);
+            if !normalized.is_empty() && normalized.contains(needle) {
+                let score = normalized.len();
+                if best.as_ref().map(|(size, _)| score < *size).unwrap_or(true) {
+                    *best = Some((score, path));
+                }
+            }
+        } else if path.is_dir() {
+            scan_apps(&path, needle, best, depth + 1);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn resolve_app(name: &str) -> Option<std::path::PathBuf> {
+    let needle = normalize_app_name(name);
+    if needle.is_empty() {
+        return None;
+    }
+    let mut best: Option<(usize, std::path::PathBuf)> = None;
+    for root in [
+        "/Applications",
+        "/Applications/Utilities",
+        "/System/Applications",
+        "/System/Applications/Utilities",
+    ] {
+        scan_apps(std::path::Path::new(root), &needle, &mut best, 0);
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        scan_apps(
+            &std::path::PathBuf::from(home).join("Applications"),
+            &needle,
+            &mut best,
+            0,
+        );
+    }
+    best.map(|(_, path)| path)
+}
+
+/// Opens a file, folder, URL or app with macOS's own opener.
+///
+/// This runs `/usr/bin/open` directly. Screen actions used to go through the
+/// terminal with a working directory of `"~"`, which the OS takes literally,
+/// so the command never started and opening a Desktop folder failed. No shell,
+/// no working directory, and `open` resolves folders, documents and URLs.
+#[tauri::command]
+fn open_target(path: String, reveal: Option<bool>, app: Option<String>) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let target = path.trim().to_string();
+        let wanted = app
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let mut command = std::process::Command::new("/usr/bin/open");
+        let mut label = target.clone();
+        if let Some(name) = wanted {
+            match resolve_app(&name) {
+                Some(bundle) => {
+                    label = bundle.display().to_string();
+                    command.arg("-a").arg(&bundle);
+                }
+                None => {
+                    label = name.clone();
+                    command.arg("-a").arg(&name);
+                }
+            }
+        }
+        if reveal.unwrap_or(false) {
+            command.arg("-R");
+        }
+        if !target.is_empty() {
+            command.arg(&target);
+        }
+        let output = command
+            .output()
+            .map_err(|error| format!("Could not start open: {error}"))?;
+        if output.status.success() {
+            return Ok(label);
+        }
+        let reason = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if reason.is_empty() {
+            "macOS refused to open it.".to_string()
+        } else {
+            reason
+        });
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (path, reveal, app);
+        Err("Opening files and apps is macOS-only.".to_string())
     }
 }
 
@@ -315,10 +451,13 @@ fn float_above_everything(window: &tauri::WebviewWindow) {
             send(object, selector(name), if value { 1 } else { 0 });
         }
 
-        // NSStatusWindowLevel: above normal windows, the Dock and the main menu.
-        send_level(object, "setLevel:", 25);
-        // CanJoinAllSpaces | Stationary | IgnoresCycle | FullScreenAuxiliary.
-        send_level(object, "setCollectionBehavior:", 1 | 16 | 64 | 256);
+        // Screen-saver level is the one macOS does not lower when another app
+        // owns a full-screen Space. At the status level (25) the card still
+        // slipped behind apps that were in full screen, which is exactly the
+        // case this window exists for.
+        send_level(object, "setLevel:", 1000);
+        // CanJoinAllSpaces | FullScreenAuxiliary | IgnoresCycle.
+        send_level(object, "setCollectionBehavior:", 1 | 64 | 256);
         send_flag(object, "setHidesOnDeactivate:", false);
         send_void(object, "orderFrontRegardless");
     });
@@ -405,8 +544,14 @@ fn screen_assistant_show(app: tauri::AppHandle) -> Result<(), String> {
         window.show().map_err(|error| error.to_string())?;
         let _ = window.set_always_on_top(true);
         #[cfg(target_os = "macos")]
-        float_above_everything(&window);
-        let _ = window.set_focus();
+        {
+            let _ = window.set_visible_on_all_workspaces(true);
+            float_above_everything(&window);
+        }
+        // Deliberately not focused: the card floats over the app the user is
+        // working in, and taking key focus would send the agent's own
+        // keystrokes into the card's composer instead of that app. A click on
+        // the card still focuses it for typing.
         return Ok(());
     }
 
@@ -420,7 +565,7 @@ fn screen_assistant_show(app: tauri::AppHandle) -> Result<(), String> {
     // Top centre, the way a heads-up assistant sits: out of the way of the
     // window controls, and visible the moment the user looks up.
     let width = 392.0_f64.min(size.width - 32.0);
-    let height = 520.0_f64.min(size.height - 104.0);
+    let height = 620.0_f64.min(size.height - 104.0);
     let x = position.x + (size.width - width) / 2.0;
     let y = position.y + 46.0;
 
@@ -437,22 +582,68 @@ fn screen_assistant_show(app: tauri::AppHandle) -> Result<(), String> {
     .always_on_top(true)
     .skip_taskbar(true)
     .resizable(true)
-    .focused(true)
+    .focused(false)
     .visible(false)
     .inner_size(width, height)
     .position(x, y)
     .build()
     .map_err(|error| format!("screen assistant: {error}"))?;
 
-    // Follow the user across Spaces and over full-screen apps as far as macOS
-    // allows a normal floating window to do so.
+    window.show().map_err(|error| error.to_string())?;
+    // Apply the level after `show`: the ordering windows get on display can
+    // reset it, and a card that opens behind a full-screen app is useless.
     #[cfg(target_os = "macos")]
     {
         let _ = window.set_visible_on_all_workspaces(true);
         float_above_everything(&window);
     }
-    window.show().map_err(|error| error.to_string())?;
-    let _ = window.set_focus();
+    Ok(())
+}
+
+/// Lets synthetic clicks pass through the floating card for a moment.
+///
+/// The card sits over the middle of the front window. A click at a global
+/// point under it lands on the card, not on the app the agent is working in,
+/// so a step can silently do nothing. While this is active the card ignores
+/// the pointer, so its window cannot intercept the click; it turns back on by
+/// itself shortly afterwards.
+#[tauri::command]
+fn screen_assistant_pointer_through(app: tauri::AppHandle) -> Result<(), String> {
+    let Some(window) = app.get_webview_window("screen-assistant") else {
+        return Ok(());
+    };
+    window
+        .set_ignore_cursor_events(true)
+        .map_err(|error| error.to_string())?;
+    let token = POINTER_THROUGH.fetch_add(1, Ordering::SeqCst) + 1;
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(3_000));
+        if POINTER_THROUGH.load(Ordering::SeqCst) == token {
+            if let Some(window) = handle.get_webview_window("screen-assistant") {
+                let _ = window.set_ignore_cursor_events(false);
+            }
+        }
+    });
+    Ok(())
+}
+
+/// Re-asserts the screen card's place above every Space.
+///
+/// macOS resets a window's level and collection behaviour when it moves
+/// between Spaces, so a card that starts above a full-screen app can drop
+/// behind it after one switch. The card calls this while it is open instead of
+/// trusting a setting applied once at creation.
+#[tauri::command]
+fn screen_assistant_top(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("screen-assistant") {
+        let _ = window.set_always_on_top(true);
+        #[cfg(target_os = "macos")]
+        {
+            let _ = window.set_visible_on_all_workspaces(true);
+            float_above_everything(&window);
+        }
+    }
     Ok(())
 }
 
@@ -1067,11 +1258,15 @@ pub fn run() {
             control::screen_key,
             control::screen_drag,
             control::screen_snapshot,
+            control::screen_desktop,
             control::screen_press,
             control::screen_focus_element,
             control::screen_set_text,
             screen_assistant_show,
+            screen_assistant_top,
+            screen_assistant_pointer_through,
             screen_assistant_hide,
+            open_target,
             git::git_status,
             git::git_diff,
             git::git_stage,

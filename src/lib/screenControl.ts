@@ -191,6 +191,21 @@ export async function openScreenTarget(
   });
 }
 
+/**
+ * Lets real clicks reach the app under the floating card for a few seconds.
+ *
+ * The card is above the front window, so a synthetic click at a point it
+ * covers would land on the card itself. The native side switches mouse events
+ * off for the card and turns them back on shortly after.
+ */
+export async function passPointerThrough(): Promise<void> {
+  try {
+    await invoke("screen_assistant_pointer_through");
+  } catch {
+    /* no card open, or an older build */
+  }
+}
+
 /** Re-applies the floating card's place above the current Space. */
 export async function raiseScreenAssistant(): Promise<void> {
   try {
@@ -999,6 +1014,14 @@ export async function runScreenAction(
         "The Control switch in the screen card is off. You can still read the screen with snapshot; ask the user to turn Control on before clicking, typing, scrolling or switching windows.",
       resource,
     };
+  }
+
+  // Anything that posts an event at a point on the display has to get past the
+  // card first. Without this, a click on the middle of a page hit the card and
+  // the step looked like it did nothing.
+  if (["click", "double_click", "right_click", "drag", "scroll", "move"].includes(action)) {
+    await passPointerThrough();
+    await new Promise((resolve) => setTimeout(resolve, 80));
   }
 
   try {

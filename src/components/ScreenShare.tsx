@@ -17,6 +17,7 @@ import { runToolLoop } from "../lib/agentRuntime";
 import {
   clickScreen,
   hideScreenCursor,
+  passPointerThrough,
   pressScreenKey,
   raiseScreenAssistant,
   requestScreenControl,
@@ -328,7 +329,9 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
     if (!live || !native || !control || !node) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      void scrollScreen(0, event.deltaY > 0 ? 4 : -4);
+      void passPointerThrough().then(() =>
+        scrollScreen(0, event.deltaY > 0 ? 4 : -4),
+      );
     };
     node.addEventListener("wheel", onWheel, { passive: false });
     return () => node.removeEventListener("wheel", onWheel);
@@ -344,6 +347,9 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
     const x = info.x + ((event.clientX - rect.left) / Math.max(1, rect.width)) * info.width;
     const y = info.y + ((event.clientY - rect.top) / Math.max(1, rect.height)) * info.height;
     await showScreenCursor({ x, y });
+    // The point is under the card by definition; let the click through.
+    await passPointerThrough();
+    await new Promise((resolve) => setTimeout(resolve, 80));
     await clickScreen(x, y, event.button === 2 ? "right" : "left", event.detail >= 2 ? 2 : 1);
   };
 

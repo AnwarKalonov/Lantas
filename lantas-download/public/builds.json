@@ -1,6 +1,46 @@
 {
   "builds": [
     {
+      "version": "1.11.0",
+      "label": "Lantas 1.11.0 development build",
+      "dev": true,
+      "builtAt": "2026-11-29T07:10:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.11.0-arm64.dmg",
+      "size": 10475591,
+      "sha256": "9b52d0f360e0b1515cd51c736d5a2743bda523aa7c0bd3721868bbf8fa6ac066",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Files and apps",
+          "items": [
+            "Native list, find, open, create, rename, copy, move, duplicate and mkdir, with no shell or Finder window involved.",
+            "A bounded folder walk finds a bare name when Spotlight is off or has not indexed it, and a refusal names Full Disk Access.",
+            "File work no longer needs Computer control, so it stays available while the pointer is read-only."
+          ]
+        },
+        {
+          "title": "Above every window",
+          "items": [
+            "A native watcher holds the card at screen-saver level on every Space, including another app's full-screen Space, ordering it front while it is visible.",
+            "The card no longer hides when Lantas steps back, which is what let full-screen apps cover it."
+          ]
+        },
+        {
+          "title": "Faster steps",
+          "items": [
+            "Actions return controls and text only; pictures are attached on the first look and on snapshot, not after every click.",
+            "The tree walk, window list and captures start in parallel, and the per-step window list is shorter."
+          ]
+        },
+        {
+          "title": "Live view copy",
+          "items": [
+            "The live view now says what clicking, scrolling and the text box do."
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.10.0",
       "label": "Lantas 1.10.0 development build",
       "dev": true,

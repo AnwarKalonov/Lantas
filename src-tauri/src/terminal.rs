@@ -29,14 +29,34 @@ fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+/// Resolves a working directory for a command.
+///
+/// `Command::current_dir` does not expand `~`; a literal `"~"` is a directory
+/// called `~` in the current folder, which does not exist, so the process never
+/// starts. Screen actions passed `"~"` for every file operation, which is why
+/// opening a Desktop folder failed instead of opening Finder. Expand it here,
+/// and fall back to the home folder rather than refusing to run.
 fn resolve_dir(cwd: &str) -> Result<PathBuf, String> {
-    if cwd.trim().is_empty() {
-        std::env::var_os("HOME")
-            .map(PathBuf::from)
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let trimmed = cwd.trim();
+    let fallback = || {
+        home.clone()
             .or_else(|| std::env::current_dir().ok())
             .ok_or("Could not find a folder to run in.".to_string())
+    };
+    if trimmed.is_empty() || trimmed == "~" {
+        return fallback();
+    }
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        if let Some(root) = home.clone() {
+            return Ok(root.join(rest));
+        }
+    }
+    let path = PathBuf::from(trimmed);
+    if path.is_dir() {
+        Ok(path)
     } else {
-        Ok(PathBuf::from(cwd))
+        fallback()
     }
 }
 

@@ -81,6 +81,12 @@ pub fn screen_windows() -> Result<String, String> {
     imp::windows()
 }
 
+/// Every normal on-screen window across all apps, front to back.
+#[tauri::command]
+pub fn screen_desktop() -> Result<String, String> {
+    imp::desktop()
+}
+
 #[tauri::command]
 pub fn screen_focus(app: String, window: Option<String>) -> Result<String, String> {
     imp::focus(&app, window.as_deref())
@@ -178,6 +184,9 @@ mod imp {
         Err(ONLY_MAC.to_string())
     }
     pub fn windows() -> Result<String, String> {
+        Err(ONLY_MAC.to_string())
+    }
+    pub fn desktop() -> Result<String, String> {
         Err(ONLY_MAC.to_string())
     }
     pub fn focus(_app: &str, _window: Option<&str>) -> Result<String, String> {
@@ -493,6 +502,30 @@ mod imp {
         !title.is_empty() || !value.is_empty()
     }
 
+    /// Roles whose enabled state can change. Reading AXEnabled for a container
+    /// is a synchronous round trip to another process for a value nobody uses;
+    /// on a busy window that was hundreds of wasted calls per snapshot.
+    fn stateful(role: &str) -> bool {
+        matches!(
+            role,
+            "AXButton"
+                | "AXCheckBox"
+                | "AXRadioButton"
+                | "AXTextField"
+                | "AXTextArea"
+                | "AXComboBox"
+                | "AXPopUpButton"
+                | "AXMenuItem"
+                | "AXMenuButton"
+                | "AXLink"
+                | "AXTab"
+                | "AXSlider"
+                | "AXSwitch"
+                | "AXToolbarButton"
+                | "AXSegmentedControl"
+        )
+    }
+
     struct Walker {
         nodes: Vec<Value>,
         count: usize,
@@ -501,6 +534,11 @@ mod imp {
         /// screen card keeps this so a later action can press the element
         /// itself instead of guessing at a pixel.
         path: Vec<usize>,
+        /// Readable text in tree order. A text-only model gets this instead of
+        /// a picture, and it is what lets "what's on my screen?" be answered
+        /// from one snapshot instead of a dozen clicks.
+        texts: Vec<String>,
+        text_chars: usize,
     }
 
     impl Walker {
@@ -510,14 +548,30 @@ mod imp {
                 return;
             }
             let role = attr_string(element, "AXRole").unwrap_or_default();
-            let subrole = attr_string(element, "AXSubrole").unwrap_or_default();
-            let title = attr_string(element, "AXTitle")
-                .or_else(|| attr_string(element, "AXDescription"))
-                .unwrap_or_default();
-            let value = attr_string(element, "AXValue")
-                .or_else(|| attr_string(element, "AXPlaceholderValue"))
-                .unwrap_or_default();
-            let help = attr_string(element, "AXHelp").unwrap_or_default();
+            let subrole = if role == "AXStaticText" {
+                String::new()
+            } else {
+                attr_string(element, "AXSubrole").unwrap_or_default()
+            };
+            // Only fall back while the value is still empty: most elements in
+            // a browser need one call, not four.
+            let title = attr_string(element, "AXTitle").unwrap_or_default();
+            let title = if title.is_empty() {
+                attr_string(element, "AXDescription").unwrap_or_default()
+            } else {
+                title
+            };
+            let value = attr_string(element, "AXValue").unwrap_or_default();
+            let value = if value.is_empty() {
+                attr_string(element, "AXPlaceholderValue").unwrap_or_default()
+            } else {
+                value
+            };
+            let help = if title.is_empty() {
+                attr_string(element, "AXHelp").unwrap_or_default()
+            } else {
+                String::new()
+            };
             let label = if !title.is_empty() {
                 title
             } else if !help.is_empty() {
@@ -526,11 +580,32 @@ mod imp {
                 attr_string(element, "AXRoleDescription").unwrap_or_default()
             };
 
+            if role == "AXStaticText" || role == "AXHeading" {
+                let text = if value.trim().is_empty() {
+                    label.trim()
+                } else {
+                    value.trim()
+                };
+                let fresh = self
+                    .texts
+                    .last()
+                    .map(|last| last.as_str() != text)
+                    .unwrap_or(true);
+                if text.len() > 1 && fresh && self.text_chars < 6_000 {
+                    self.text_chars += text.len() + 1;
+                    self.texts.push(shorten(text, 300));
+                }
+            }
+
             if interesting(&role, &label, &value) && !role.is_empty() {
                 self.count += 1;
                 let point = point_attr(element, "AXPosition").unwrap_or_default();
                 let size = size_attr(element, "AXSize").unwrap_or_default();
-                let enabled = attr_bool(element, "AXEnabled").unwrap_or(true);
+                let enabled = if stateful(&role) {
+                    attr_bool(element, "AXEnabled").unwrap_or(true)
+                } else {
+                    true
+                };
                 let focused = attr_bool(element, "AXFocused").unwrap_or(false);
                 self.nodes.push(json!({
                     "ref": format!("s{}", self.count),
@@ -845,8 +920,11 @@ mod imp {
                 count: 0,
                 stopped: false,
                 path: Vec::new(),
+                texts: Vec::new(),
+                text_chars: 0,
             };
             walker.walk(root, 0);
+            let visible_text = walker.texts.join("\n");
             let point = point_attr(root, "AXPosition").unwrap_or_default();
             let size = size_attr(root, "AXSize").unwrap_or_default();
             if root != app {
@@ -863,6 +941,7 @@ mod imp {
                     "height": size.height,
                 },
                 "elements": walker.nodes,
+                "text": visible_text,
                 "truncated": walker.stopped,
             })
             .to_string())
@@ -911,6 +990,88 @@ mod imp {
             }
             CFRelease(app as CFRef);
             Ok(json!({ "app": name, "windows": list }).to_string())
+        }
+    }
+
+    /// Every normal, on-screen window across all apps, front to back.
+    ///
+    /// The AX tree describes one window. Looking at the whole desk is what lets
+    /// the assistant answer "what's on my screen" without guessing which app
+    /// the user means, and it includes windows that are partly or fully behind
+    /// another one.
+    pub fn desktop() -> Result<String, String> {
+        unsafe {
+            let display = CGDisplayBounds(CGMainDisplayID());
+            let list = CGWindowListCopyWindowInfo(1 | 16, 0);
+            let mut windows: Vec<Value> = Vec::new();
+            if !list.is_null() {
+                if CFGetTypeID(list) == CFArrayGetTypeID() {
+                    for index in 0..CFArrayGetCount(list).min(200) {
+                        if windows.len() >= 40 {
+                            break;
+                        }
+                        let info = CFArrayGetValueAtIndex(list, index) as CFRef;
+                        if info.is_null() {
+                            continue;
+                        }
+                        let layer = dict_value(info, "kCGWindowLayer")
+                            .and_then(|value| number_of(value))
+                            .unwrap_or(-1.0);
+                        if layer != 0.0 {
+                            continue;
+                        }
+                        let pid = dict_value(info, "kCGWindowOwnerPID")
+                            .and_then(|value| number_of(value))
+                            .unwrap_or(0.0) as i32;
+                        if pid <= 0 {
+                            continue;
+                        }
+                        let app = dict_value(info, "kCGWindowOwnerName")
+                            .and_then(|value| string_of(value))
+                            .unwrap_or_default();
+                        if app.is_empty() || app == "Window Server" || app == "Dock" {
+                            continue;
+                        }
+                        let title = dict_value(info, "kCGWindowName")
+                            .and_then(|value| string_of(value))
+                            .unwrap_or_default();
+                        if pid == std::process::id() as i32 && auxiliary_window(&title) {
+                            continue;
+                        }
+                        let mut bounds = CGRect::default();
+                        let has_bounds = dict_value(info, "kCGWindowBounds")
+                            .map(|value| {
+                                CGRectMakeWithDictionaryRepresentation(value, &mut bounds) != 0
+                            })
+                            .unwrap_or(false);
+                        if !has_bounds || bounds.size.width < 40.0 || bounds.size.height < 40.0 {
+                            continue;
+                        }
+                        let front = windows.is_empty();
+                        windows.push(json!({
+                            "app": app,
+                            "title": shorten(&title, 120),
+                            "pid": pid,
+                            "x": bounds.origin.x.round(),
+                            "y": bounds.origin.y.round(),
+                            "w": bounds.size.width.round(),
+                            "h": bounds.size.height.round(),
+                            "front": front,
+                        }));
+                    }
+                }
+                CFRelease(list);
+            }
+            Ok(json!({
+                "display": {
+                    "x": display.origin.x,
+                    "y": display.origin.y,
+                    "width": display.size.width,
+                    "height": display.size.height,
+                },
+                "windows": windows,
+            })
+            .to_string())
         }
     }
 

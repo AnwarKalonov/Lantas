@@ -37,29 +37,43 @@
     },
     {
       "version": "1.9.0",
-      "label": "Lantas 1.9.0 experimental build",
+      "label": "Lantas 1.9.0 development build",
       "dev": true,
-      "builtAt": "2026-11-27T12:00:00Z",
+      "builtAt": "2026-11-29T03:17:00Z",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.9.0-arm64.dmg",
+      "size": 10452911,
+      "sha256": "4a119771ffae4a2721bc8b73d97814671291d50dd4db3e10fb641cbaaabf665c",
       "arch": "arm64",
       "sections": [
         {
           "title": "Status",
           "items": [
-            "A rebuild of the app around OpenWork-style workspaces, reverted in the next build. Kept here for the record."
+            "This replaces the earlier 1.9.0 experiment. That build used the same filename, so it is no longer downloadable; the notes below describe what this download actually contains."
           ]
         },
         {
-          "title": "Workspaces",
+          "title": "Files the assistant can make",
           "items": [
-            "Chat and Workspace become two homes: ordinary chats stay unattached, while a workspace is a project folder with its own chats, tabs and coding context."
+            "Word documents, Excel workbooks and PowerPoint decks are built as real Office files, not renamed text, alongside PNG and JPEG images rendered from SVG.",
+            "Any other extension keeps its name and is delivered as written, so .gcode, .stl, .scad, .tex, .ics, .srt and similar files come out as the type you asked for.",
+            "The generated Word, Excel and PowerPoint files open in python-docx, openpyxl and python-pptx with the expected paragraphs, styles, numbers and slide titles."
           ]
         },
         {
-          "title": "Shell",
+          "title": "Your Mac, properly usable",
           "items": [
-            "A flat left rail, open-chat tabs, a single rounded composer, a project overview and a quiet status bar.",
-            "New installs open in the warm light theme."
+            "The agent can open a file, folder, app or URL, reveal something in Finder, copy, duplicate and move files, and create folders.",
+            "Names no longer have to be exact: a bare filename is resolved with Spotlight and a folder word like Desktop or Downloads means the real folder.",
+            "Scrolling now moves the pointer to the front window before it scrolls; previously the wheel event landed wherever the mouse happened to be, so a scroll could quietly do nothing.",
+            "Screen info reports whether Screen Recording and Accessibility are granted, so the assistant can name the switch that is off instead of failing vaguely."
+          ]
+        },
+        {
+          "title": "Whole pages and other apps",
+          "items": [
+            "A new read_all browser action walks a page so lazy content loads, collects the entire text with its links and restores the scroll position, so a site can be understood without scrolling it by hand.",
+            "CLI-Anything is built in: search, install and run agent-native CLIs for LibreOffice, Blender, GIMP, Inkscape and the rest of the hub, installed into a private environment rather than your global Python.",
+            "A source action clones a repository with the GitHub CLI when it is installed, or with git when it is not, so the assistant can read an app's code before working with it."
           ]
         }
       ]

@@ -60,8 +60,9 @@ interface ScreenPoint {
 
 const PHRASES = [
   "What's on my screen?",
+  "Open my Downloads folder",
+  "Create a note on my Desktop",
   "Where is the search field?",
-  "What should I click next?",
   "Open Safari and search for the weather",
 ];
 
@@ -148,7 +149,9 @@ function systemPrompt(vision: boolean, control: boolean): string {
       : "Control is off. Read the screen and answer, but do not click, type, scroll, drag or switch windows.",
     "Every result carries a new snapshot, so you are always looking at the screen as it is now. Never describe an earlier frame as the current screen.",
     "The first turn already contains a snapshot, the visible text and every open window. Answer a question about the screen from that; do not click around the Mac to find out what is on it. If it already answers the question, reply with no tool call at all.",
-    "You can also find the user's files by name with files, and point at something on the display with highlight. Showing a control is often a better answer than describing where it is.",
+    "You have the user's whole Mac, not only the window: find a file by name, list a folder, open any file, folder or app, create a text file, rename, copy, move and duplicate. These file actions need no screen reading and no Finder window, so when the request is about a file or an app, do it directly instead of clicking around.",
+    "Point at something on the display with highlight. Showing a control is often a better answer than describing where it is.",
+    "The result of an action is the fresh controls and the visible text, which is what keeps a task quick; a picture comes with the first look and with snapshot. Ask for snapshot only when you need pixels; never repeat one just to check.",
     "",
     "The target is the frontmost normal window behind this card; the card and its blue pointer are skipped, and Lantas Browser is a normal target too. The picture is captured from that window alone, so the card is never in it. The desktop list names every other window; to work in one, focus its app first.",
     "",
@@ -176,7 +179,13 @@ function systemPrompt(vision: boolean, control: boolean): string {
     "  scroll {\"dy\":4} — positive scrolls down, negative scrolls up; {\"to\":\"bottom\"} or {\"to\":\"top\"} jumps the whole page once instead of crawling",
     "  drag {\"fromRef\":\"s2\",\"toRef\":\"s6\"} or cells — drag one control onto another",
     "  wait {\"ms\":800} — let the app settle",
-    "  files {\"query\":\"resume\",\"limit\":8} — find files by name with Spotlight; give the paths and ask before opening or moving one",
+    "  files {\"query\":\"resume\",\"limit\":8} — find files by name, Spotlight first and a folder walk if it is off; give the paths and ask before opening or moving one",
+    "  list {\"path\":\"~/Desktop\"} — the immediate contents of a folder, folders first, so you can see what is there without Finder",
+    "  open {\"path\":\"~/Desktop/report.pdf\"} or {\"app\":\"logi options\"} — open a file, folder or URL, or launch an app; app names do not have to be exact and this works even when Control is off",
+    "  create {\"path\":\"~/Desktop/notes.md\",\"text\":\"…\"} — make a text file anywhere, creating its folders; append true adds to the end",
+    "  rename {\"from\":\"~/Desktop/a.txt\",\"to\":\"b.txt\"} — rename in place; a path as the new name moves it there",
+    "  reveal {\"path\":\"~/Desktop\"} — show it selected in Finder",
+    "  copy / move / duplicate {\"from\":\"~/Desktop/a.pdf\",\"to\":\"~/Documents\"}, mkdir {\"path\":\"~/Desktop/Invoices\"} — real file work without a Finder window",
     "  highlight {\"ref\":\"s4\",\"label\":\"The export button\"} — draw the blue pointer on something so the user can see what you mean, without clicking it",
     "",
     "Coordinates:",
@@ -188,7 +197,7 @@ function systemPrompt(vision: boolean, control: boolean): string {
     "",
     "When a step needs a detail only the user has, call ask_user instead of guessing. One detail: {\"question\":\"Which email?\",\"kind\":\"email\"}. Several: {\"question\":\"Fill the applicant details\",\"fields\":[{\"label\":\"Full name\",\"type\":\"text\"},{\"label\":\"Age\",\"type\":\"number\"}]}. Known choices: {\"question\":\"Which plan?\",\"options\":[\"Basic\",\"Pro\"]}. The card renders titled boxes and clickable choices.",
     "",
-    "After every action the result already contains a fresh snapshot and picture. Do not assume a click worked; read the result. Prefer one careful step over a burst of guesses. If a permission or password is needed, stop and explain what is blocked.",
+    "After every action the result contains fresh controls and visible text. Do not assume a click worked; read the result. Prefer one careful step over a burst of guesses. If a permission or password is needed, stop and explain what is blocked.",
     "Finish the task. If the user asks you to fill a form, fill every field you can from their message or the screen, then call ask_user only for a value you genuinely cannot know. Do not stop with “You didn't fill out the form” or a raw JSON form; take the next screen action instead.",
     "Answer in one to three short sentences. Never mention the tool protocol, the grid, refs or raw JSON.",
   ].join("\n");
@@ -710,7 +719,11 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
             </div>
           )}
           <div className="ss-live-bar">
-            <span>{control ? "Click the view, or type below" : "Read only"}</span>
+            <span>
+              {control
+                ? "Click the picture to press there · scroll it to scroll the Mac"
+                : "Read-only view of your Mac"}
+            </span>
             <form
               onSubmit={(event) => {
                 event.preventDefault();

@@ -300,6 +300,45 @@ export async function searchScreenFiles(
   return Array.isArray(parsed) ? parsed : [];
 }
 
+export interface FolderEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
+}
+
+/** Creates or replaces a text file anywhere on the Mac, folders included. */
+export async function writeScreenFile(
+  path: string,
+  text: string,
+  append = false,
+): Promise<string> {
+  return await invoke<string>("file_write", { path, text, append });
+}
+
+/** Renames one item; a folder destination keeps the item's name. */
+export async function renameScreenTarget(from: string, to: string): Promise<string> {
+  return await invoke<string>("file_rename", { from, to });
+}
+
+/** The immediate contents of a folder, folders first. */
+export async function listScreenFolder(
+  path: string,
+  limit = 60,
+): Promise<{ path: string; entries: FolderEntry[] }> {
+  const raw = await invoke<string>("file_list", { path, limit });
+  return JSON.parse(raw) as { path: string; entries: FolderEntry[] };
+}
+
+/** Whether macOS is letting Lantas read Desktop, Documents and Downloads. */
+export async function fileAccess(): Promise<string> {
+  try {
+    return await invoke<string>("file_access");
+  } catch {
+    return "";
+  }
+}
+
 export async function dragScreen(
   fromX: number,
   fromY: number,
@@ -644,6 +683,7 @@ function describeTree(
   note?: string,
   vision = true,
   desktop?: DesktopInfo | null,
+  brief = false,
 ): string {
   const head = tree
     ? `App: ${tree.app || "unknown"}${tree.window ? ` — window: ${tree.window}` : ""}`
@@ -691,7 +731,7 @@ function describeTree(
       .filter(Boolean)
       .join("\n");
   }
-  const lines = tree.elements.slice(0, 120).map((element) => {
+  const lines = tree.elements.slice(0, brief ? 70 : 120).map((element) => {
     const name = elementName(element);
     const value =
       element.value && element.value !== name
@@ -712,7 +752,7 @@ function describeTree(
     geometry,
     desk,
     grid,
-    text ? `Visible text:\n${text.slice(0, 3_200)}` : "",
+    text ? `Visible text:\n${text.slice(0, brief ? 1_200 : 3_200)}` : "",
     `${tree.elements.length} controls${tree.truncated ? " (truncated)" : ""}:`,
     ...lines,
   ]
@@ -744,33 +784,42 @@ async function desktopImage(): Promise<ChatImage | null> {
 }
 
 async function observe(vision: boolean, note?: string, full = false): Promise<ScreenSight> {
-  let tree: ScreenTree | null = null;
-  let treeProblem = "";
-  try {
-    tree = await readScreenTree();
-  } catch (error) {
-    treeProblem = error instanceof Error ? error.message : String(error);
-  }
-  // A text-only model never needs a picture, so no screenshot is taken at all.
-  const shot = vision ? await captureShot() : latestShot;
-  const image = vision && shot ? await annotate(shot, tree) : undefined;
-  const desktop = await readDesktop().catch(() => null);
+  // The tree walk is the slow part, so it starts alongside the window list
+  // instead of waiting for a screenshot first.
+  const [read, desktop] = await Promise.all([
+    readScreenTree()
+      .then((tree) => ({ tree, problem: "" }))
+      .catch((error: unknown) => ({
+        tree: null as ScreenTree | null,
+        problem: error instanceof Error ? error.message : String(error),
+      })),
+    readDesktop().catch(() => null),
+  ]);
+  const tree = read.tree;
+  let shot = latestShot;
   const images: ChatImage[] = [];
-  if (image) images.push(image);
-  // The whole display is a second capture, so it is attached on a full look
-  // (the first turn and an explicit snapshot) rather than after every click.
+  // A picture costs a capture and a canvas draw, and the browser's speed comes
+  // from returning text after an action. Only a full look — the first turn or
+  // an explicit snapshot — pays for pixels; every other step returns the
+  // controls and the visible text.
   if (vision && full) {
-    const whole = await desktopImage();
+    shot = (await captureShot()) ?? latestShot;
+    const [image, whole] = await Promise.all([
+      shot ? annotate(shot, tree) : Promise.resolve(undefined),
+      desktopImage(),
+    ]);
+    if (image) images.push(image);
     if (whole) images.push(whole);
   }
   const content = describeTree(
     tree,
     shot,
-    [note, treeProblem ? `Could not read the accessibility tree: ${treeProblem}` : ""]
+    [note, read.problem ? `Could not read the accessibility tree: ${read.problem}` : ""]
       .filter(Boolean)
       .join("\n\n") || undefined,
     vision,
     desktop,
+    !full,
   );
   return { tree, shot, content, ...(images.length ? { images } : {}) };
 }
@@ -808,8 +857,10 @@ async function resolvePoint(args: Record<string, unknown>): Promise<{
   label?: string;
   element?: ScreenElement;
 }> {
-  const shot = latestShot ?? (await captureShot());
-  const info = shot ? null : await screenInfo().catch(() => null);
+  // A capture is only needed when neither the tree nor an earlier look gave a
+  // frame; taking one here would put a screenshot in front of every click.
+  const shot = latestShot;
+  const info = shot || latestFrame ? null : await screenInfo().catch(() => null);
   const frame = latestFrame ?? frameFor(shot, info);
   const label = typeof args.label === "string" ? args.label : undefined;
 
@@ -998,6 +1049,19 @@ export async function runScreenAction(
     "open_file",
     "open_path",
     "reveal",
+    // File work is not screen driving either: creating, renaming, listing,
+    // copying and moving files must not require the pointer switch.
+    "create",
+    "new_file",
+    "write_file",
+    "rename",
+    "list",
+    "ls",
+    "copy",
+    "move",
+    "duplicate",
+    "mkdir",
+    "folder",
   ].includes(action);
   // With Screen access off, the chat can still open apps and files: that is
   // not reading the screen, and a request like “open Logi Options” should not
@@ -1015,6 +1079,12 @@ export async function runScreenAction(
     "duplicate",
     "mkdir",
     "folder",
+    "create",
+    "new_file",
+    "write_file",
+    "rename",
+    "list",
+    "ls",
   ];
   if (options.mode === "files" && !fileActions.includes(action)) {
     return {
@@ -1045,10 +1115,11 @@ export async function runScreenAction(
 
   try {
     if (action === "info") {
-      const [info, capture, control] = await Promise.all([
+      const [info, capture, control, files] = await Promise.all([
         screenInfo(),
         screenPermission().catch(() => null),
         screenControlAllowed(),
+        fileAccess().catch(() => ""),
       ]);
       const recording =
         capture === null
@@ -1066,6 +1137,7 @@ export async function runScreenAction(
           `Main display: ${info.width}×${info.height} points at ${info.x},${info.y}. The agent works on the front window; take a snapshot to see its frame.`,
           recording,
           accessibility,
+          files,
           capture === false || !control
             ? "Tell the user exactly which switch is off; nothing on this Mac can be seen or clicked until both are on."
             : "Both permissions are on, so a snapshot can read the front window and Control can act on it.",
@@ -1124,6 +1196,78 @@ export async function runScreenAction(
           revealed
             ? "The file is selected in its folder now; a snapshot reads that Finder window."
             : "A snapshot now shows whatever came to the front, so continue with click and type.",
+        ].join("\n"),
+        resource,
+      };
+    }
+
+    if (action === "create" || action === "new_file" || action === "write_file") {
+      const target = String(args.path ?? args.file ?? args.name ?? "").trim();
+      if (!target) {
+        throw new Error(
+          'Give the path to create, e.g. {"action":"create","path":"~/Desktop/notes.txt","text":"…"}.',
+        );
+      }
+      const resolved = target.startsWith("/") ? target : await naturalPath(target);
+      if (!resolved.startsWith("/")) {
+        throw new Error(
+          `Give a full path or a folder word, so “${target}” lands somewhere known: "~/Desktop/${target}" or "Desktop/${target}".`,
+        );
+      }
+      const text = String(args.text ?? args.content ?? "");
+      const made = await writeScreenFile(resolved, text, Boolean(args.append));
+      return {
+        ok: true,
+        summary: `Created ${resolved.split("/").pop()}`,
+        content: `${made}.${text ? "" : " The file is empty; call create again with text to fill it."}`,
+        resource,
+      };
+    }
+
+    if (action === "rename") {
+      const from = await naturalPath(String(args.from ?? args.path ?? args.source ?? ""));
+      const to = String(args.to ?? args.name ?? args.newName ?? "").trim();
+      if (!from || !to) {
+        throw new Error(
+          'Give both the item and the new name, e.g. {"action":"rename","from":"~/Desktop/a.txt","to":"b.txt"}.',
+        );
+      }
+      // A bare new name stays in the item's own folder; a path goes where it
+      // says. Resolving it as a search would just find the old file again.
+      const slash = from.lastIndexOf("/");
+      const dest = to.includes("/")
+        ? await naturalPath(to)
+        : `${slash > 0 ? from.slice(0, slash) : ""}/${to}`;
+      const made = await renameScreenTarget(from, dest);
+      return {
+        ok: true,
+        summary: `Renamed to ${made.split("/").pop()}`,
+        content: `Renamed ${from} to ${made}.`,
+        resource,
+      };
+    }
+
+    if (action === "list" || action === "ls") {
+      const target = String(args.path ?? args.folder ?? args.dir ?? "~").trim() || "~";
+      const folder = await naturalPath(target);
+      const listing = await listScreenFolder(
+        folder.startsWith("/") ? folder : target,
+        Math.min(200, Math.max(1, num(args.limit) ?? 60)),
+      );
+      const entries = listing.entries ?? [];
+      const label = listing.path.split("/").filter(Boolean).pop() || listing.path;
+      return {
+        ok: true,
+        summary: `${entries.length} item${entries.length === 1 ? "" : "s"} in ${label}`,
+        content: [
+          `${listing.path} — ${entries.length} item${entries.length === 1 ? "" : "s"}`,
+          ...entries.map(
+            (entry) =>
+              `${entry.isDir ? "folder" : "file"} ${entry.name}${
+                entry.isDir ? "" : ` (${Math.max(1, Math.round(entry.size / 1024))} KB)`
+              }`,
+          ),
+          "Open one with open {\"path\":…}; create, rename, copy, move or duplicate with the matching action.",
         ].join("\n"),
         resource,
       };

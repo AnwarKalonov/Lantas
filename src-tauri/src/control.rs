@@ -7,6 +7,200 @@
 //! action reports a clear error until the Accessibility switch is on.
 
 use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+/// Turns `~/Desktop/a.txt` into a real path, so file commands do not depend on
+/// a shell expanding the tilde.
+fn expand_home(raw: &str) -> PathBuf {
+    let value = raw.trim();
+    if value == "~" {
+        return home_dir().unwrap_or_else(|| PathBuf::from("/"));
+    }
+    if let Some(rest) = value.strip_prefix("~/") {
+        if let Some(home) = home_dir() {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(value)
+}
+
+/// A readable reason, with the one switch that actually fixes a refusal.
+fn file_problem(error: std::io::Error, path: &Path) -> String {
+    if error.kind() == std::io::ErrorKind::PermissionDenied {
+        format!(
+            "macOS blocked access to {}. Grant Lantas Full Disk Access in System Settings › Privacy & Security › Full Disk Access, then try again.",
+            path.display()
+        )
+    } else {
+        format!("{}: {error}", path.display())
+    }
+}
+
+/// Creates or replaces a text file anywhere the user allows, making the folders
+/// on the way. Native, so there is no shell quoting or working directory to
+/// get wrong.
+#[tauri::command]
+pub fn file_write(path: String, text: String, append: Option<bool>) -> Result<String, String> {
+    let target = expand_home(&path);
+    if target.as_os_str().is_empty() {
+        return Err("A path is required.".into());
+    }
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| file_problem(error, parent))?;
+    }
+    if append.unwrap_or(false) {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&target)
+            .map_err(|error| file_problem(error, &target))?;
+        file.write_all(text.as_bytes())
+            .map_err(|error| file_problem(error, &target))?;
+    } else {
+        std::fs::write(&target, text.as_bytes()).map_err(|error| file_problem(error, &target))?;
+    }
+    Ok(format!("{} ({} bytes)", target.display(), text.len()))
+}
+
+/// Renames or moves one item. A folder as the destination keeps the old name.
+#[tauri::command]
+pub fn file_rename(from: String, to: String) -> Result<String, String> {
+    let source = expand_home(&from);
+    let mut target = expand_home(&to);
+    if source.as_os_str().is_empty() || target.as_os_str().is_empty() {
+        return Err("Give both the item and the new name.".into());
+    }
+    if !source.exists() {
+        return Err(format!("There is nothing at {} on this Mac.", source.display()));
+    }
+    if target.is_dir() {
+        let name = source
+            .file_name()
+            .ok_or_else(|| "That path has no file name.".to_string())?;
+        target = target.join(name);
+    }
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| file_problem(error, parent))?;
+    }
+    std::fs::rename(&source, &target).map_err(|error| file_problem(error, &source))?;
+    Ok(target.display().to_string())
+}
+
+/// The immediate contents of a folder, folders first. This is the fast way to
+/// answer "what is on my Desktop?" without Spotlight or a Finder window.
+#[tauri::command]
+pub fn file_list(path: Option<String>, limit: Option<u32>) -> Result<String, String> {
+    let target = expand_home(path.as_deref().unwrap_or("~"));
+    let limit = limit.unwrap_or(60).clamp(1, 400) as usize;
+    let reading = std::fs::read_dir(&target).map_err(|error| file_problem(error, &target))?;
+    let mut folders: Vec<Value> = Vec::new();
+    let mut files: Vec<Value> = Vec::new();
+    for entry in reading.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let entry_path = entry.path();
+        let meta = entry.metadata().ok();
+        let is_dir = meta.as_ref().map(|value| value.is_dir()).unwrap_or(false);
+        let item = serde_json::json!({
+            "name": name,
+            "path": entry_path.display().to_string(),
+            "isDir": is_dir,
+            "size": meta.as_ref().map(|value| value.len()).unwrap_or(0),
+        });
+        if is_dir {
+            folders.push(item);
+        } else {
+            files.push(item);
+        }
+    }
+    folders.sort_by_key(|value| value["name"].as_str().unwrap_or("").to_lowercase());
+    files.sort_by_key(|value| value["name"].as_str().unwrap_or("").to_lowercase());
+    folders.extend(files);
+    folders.truncate(limit);
+    Ok(serde_json::json!({
+        "path": target.display().to_string(),
+        "entries": folders
+    })
+    .to_string())
+}
+
+/// Whether macOS is letting Lantas read the user's folders at all.
+#[tauri::command]
+pub fn file_access() -> String {
+    let Some(home) = home_dir() else {
+        return "Files: no home folder was found.".into();
+    };
+    let mut blocked: Vec<&str> = Vec::new();
+    for name in ["Desktop", "Documents", "Downloads"] {
+        let dir = home.join(name);
+        if dir.exists() && std::fs::read_dir(&dir).is_err() {
+            blocked.push(name);
+        }
+    }
+    if blocked.is_empty() {
+        "Files: your home folders are readable, so files can be found, opened, created, renamed, moved and duplicated.".into()
+    } else {
+        format!(
+            "Files: macOS is blocking {}. Grant Lantas Full Disk Access in System Settings › Privacy & Security › Full Disk Access to reach every file.",
+            blocked.join(", ")
+        )
+    }
+}
+
+/// A bounded name walk for when Spotlight is off or has not indexed a folder.
+fn walk_for_names(
+    dir: &Path,
+    needle: &str,
+    depth: u32,
+    budget: &mut usize,
+    deadline: Instant,
+    out: &mut Vec<Value>,
+) {
+    if *budget == 0 || Instant::now() > deadline || out.len() >= 50 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if *budget == 0 || Instant::now() > deadline || out.len() >= 50 {
+            return;
+        }
+        *budget -= 1;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if name.to_lowercase().contains(needle) {
+            let parent = path
+                .parent()
+                .map(|value| value.display().to_string())
+                .unwrap_or_default();
+            out.push(serde_json::json!({
+                "name": name,
+                "path": path.display().to_string(),
+                "dir": parent,
+            }));
+        }
+        let is_dir = entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
+        let skip = matches!(
+            name.as_str(),
+            "Library" | "node_modules" | "Applications" | "System" | "Pictures"
+        );
+        if is_dir && depth > 0 && !skip {
+            walk_for_names(&path, needle, depth - 1, budget, deadline, out);
+        }
+    }
+}
 
 /// Find files by name with Spotlight. The screen assistant can answer "find
 /// my resume" without walking the home folder or knowing where it lives.
@@ -20,8 +214,9 @@ pub fn file_search(query: String, root: Option<String>, limit: Option<u32>) -> R
         }
         let limit = limit.unwrap_or(12).clamp(1, 50) as usize;
         let mut command = std::process::Command::new("mdfind");
-        if let Some(root) = root.filter(|value| !value.trim().is_empty()) {
-            command.arg("-onlyin").arg(root);
+        // Borrowed, so the same root is still available for the fallback walk.
+        if let Some(value) = root.as_deref().filter(|value| !value.trim().is_empty()) {
+            command.arg("-onlyin").arg(value);
         }
         let escaped = query.replace('\\', "\\\\").replace('"', "\\\"");
         command.arg(format!("kMDItemFSName == \"*{}*\"c", escaped));
@@ -46,6 +241,45 @@ pub fn file_search(query: String, root: Option<String>, limit: Option<u32>) -> R
                 .map(|part| part.to_string_lossy().to_string())
                 .unwrap_or_default();
             files.push(serde_json::json!({ "name": name, "path": path, "dir": dir }));
+        }
+        // Spotlight can be switched off, or a folder may not be indexed yet.
+        // Walk the places people keep work in for a moment instead of saying
+        // the file does not exist.
+        if files.is_empty() {
+            let needle = query.to_lowercase();
+            let mut budget = 24_000_usize;
+            let deadline = Instant::now() + std::time::Duration::from_millis(700);
+            if let Some(root) = root.filter(|value| !value.trim().is_empty()) {
+                walk_for_names(
+                    &expand_home(&root),
+                    &needle,
+                    6,
+                    &mut budget,
+                    deadline,
+                    &mut files,
+                );
+            } else if let Some(home) = home_dir() {
+                for name in [
+                    "Desktop",
+                    "Documents",
+                    "Downloads",
+                    "Movies",
+                    "Music",
+                ] {
+                    walk_for_names(
+                        &home.join(name),
+                        &needle,
+                        4,
+                        &mut budget,
+                        deadline,
+                        &mut files,
+                    );
+                    if files.len() >= limit {
+                        break;
+                    }
+                }
+            }
+            files.truncate(limit);
         }
         Ok(Value::Array(files).to_string())
     }

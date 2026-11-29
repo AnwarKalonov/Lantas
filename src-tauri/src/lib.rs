@@ -7,7 +7,7 @@ mod vscode;
 mod workspace;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// Bumped by every pointer-through request so an older timer cannot switch
@@ -516,7 +516,43 @@ fn float_above_everything(window: &tauri::WebviewWindow) {
         // CanJoinAllSpaces | FullScreenAuxiliary | IgnoresCycle.
         send_level(object, "setCollectionBehavior:", 1 | 64 | 256);
         send_flag(object, "setHidesOnDeactivate:", false);
+        // A card that macOS is allowed to hide when the app steps back is a
+        // card that disappears the moment another app takes the screen.
+        send_flag(object, "setCanHide:", false);
+        send_flag(object, "setMovableByWindowBackground:", true);
         send_void(object, "orderFrontRegardless");
+    });
+}
+
+/// True while the floating card is being kept on top by the native watcher.
+static CARD_TOP_WATCH: AtomicBool = AtomicBool::new(false);
+
+/// Keeps the card in front from the native side, not from JavaScript.
+///
+/// The webview's timers are throttled once its window is behind another app or
+/// in a different Space, so a React interval can be minutes late exactly when
+/// the card has to re-assert. This runs on its own thread while the card is
+/// visible and stops when it is hidden.
+fn watch_card_top(app: tauri::AppHandle) {
+    if CARD_TOP_WATCH.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(1_400));
+        let Some(window) = app.get_webview_window("screen-assistant") else {
+            CARD_TOP_WATCH.store(false, Ordering::SeqCst);
+            return;
+        };
+        if !window.is_visible().unwrap_or(false) {
+            CARD_TOP_WATCH.store(false, Ordering::SeqCst);
+            return;
+        }
+        let _ = window.set_always_on_top(true);
+        #[cfg(target_os = "macos")]
+        {
+            let _ = window.set_visible_on_all_workspaces(true);
+            float_above_everything(&window);
+        }
     });
 }
 
@@ -605,6 +641,7 @@ fn screen_assistant_show(app: tauri::AppHandle) -> Result<(), String> {
             let _ = window.set_visible_on_all_workspaces(true);
             float_above_everything(&window);
         }
+        watch_card_top(app.clone());
         // Deliberately not focused: the card floats over the app the user is
         // working in, and taking key focus would send the agent's own
         // keystrokes into the card's composer instead of that app. A click on
@@ -654,6 +691,7 @@ fn screen_assistant_show(app: tauri::AppHandle) -> Result<(), String> {
         let _ = window.set_visible_on_all_workspaces(true);
         float_above_everything(&window);
     }
+    watch_card_top(app.clone());
     Ok(())
 }
 
@@ -700,12 +738,14 @@ fn screen_assistant_top(app: tauri::AppHandle) -> Result<(), String> {
             let _ = window.set_visible_on_all_workspaces(true);
             float_above_everything(&window);
         }
+        watch_card_top(app.clone());
     }
     Ok(())
 }
 
 #[tauri::command]
 fn screen_assistant_hide(app: tauri::AppHandle) -> Result<(), String> {
+    CARD_TOP_WATCH.store(false, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window("screen-assistant") {
         window.hide().map_err(|error| error.to_string())?;
     }
@@ -1302,6 +1342,10 @@ pub fn run() {
             overlay_show,
             overlay_hide,
             control::file_search,
+            control::file_write,
+            control::file_rename,
+            control::file_list,
+            control::file_access,
             control::screen_info,
             control::screen_control_permission,
             control::screen_control_request,

@@ -1,6 +1,48 @@
 {
   "builds": [
     {
+      "version": "1.10.0",
+      "label": "Lantas 1.10.0 development build",
+      "dev": true,
+      "builtAt": "2026-11-29T04:20:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.10.0-arm64.dmg",
+      "size": 10464164,
+      "sha256": "0844d5966ebc5c1128ef9ba4440736f34ba7d1201532067fd4628c3713950d7e",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Sight",
+          "items": [
+            "Snapshots include the whole display, the front window's controls, its readable text and every window on the Mac, including ones that are partly covered.",
+            "Text-only models read the visible text, so a question about the screen is answered from one snapshot instead of a hunt for the right control.",
+            "Lantas' own windows are skipped when choosing the target, so the card no longer reads the chat it was opened from."
+          ]
+        },
+        {
+          "title": "The floating card",
+          "items": [
+            "Screen-saver window level, re-applied while the card is open, so it stays above full-screen apps and re-asserts itself after a Space switch.",
+            "It opens without taking focus, and pointer steps temporarily let clicks pass through it, so the agent's own input reaches the app underneath.",
+            "A live view of the Mac with click, scroll and type, inside the card."
+          ]
+        },
+        {
+          "title": "Files and apps",
+          "items": [
+            "Open, reveal, copy, move, duplicate and mkdir use a native open call and the real home folder instead of a literal “~”, which is why opening a Desktop folder used to fail.",
+            "Bare names are found in the usual folders without Spotlight, and loose app names resolve to the installed app (“logi options” → Logi Options+)."
+          ]
+        },
+        {
+          "title": "Speed",
+          "items": [
+            "Browser scroll jumps to a named control or to the bottom in one call.",
+            "Only the newest screenshot stays in context, and the accessibility scan makes fewer round trips per control."
+          ]
+        }
+      ]
+    },
+    {
       "version": "2.0.0",
       "label": "Lantas 2.0.0 experimental build",
       "dev": true,

@@ -23,6 +23,7 @@ import {
   agentPress,
   agentReload,
   agentScroll,
+  agentScrollTo,
   agentSelect,
   agentSnapshot,
   agentTypeResult,
@@ -108,7 +109,7 @@ export interface ToolContext {
    * keyboard; `read` only reads the accessibility tree. Undefined means the
    * screen tool is unavailable on this surface.
    */
-  screen?: "control" | "read";
+  screen?: "control" | "read" | "files";
   /**
    * Pauses the browser turn for a detail only the user knows, such as a login
    * email or a one-time code. Resolves with the answer, or throws AbortError.
@@ -2134,13 +2135,39 @@ async function runBrowserTool(
     }
 
     case "scroll": {
-      const dy = Number(args.dy ?? 700);
+      // A named control is the precise form: the page already told us where it
+      // is, so jump to it once instead of estimating wheel steps.
+      const ref = String(args.ref ?? "").trim();
+      if (ref) {
+        const jumped = await agentScrollTo(ref);
+        return jumped
+          ? {
+              ok: true,
+              summary: `Jumped to ${ref}`,
+              content: await afterAction(`Scrolled ${ref} into view.`),
+              resource,
+            }
+          : fail(`Could not find ${ref} to scroll to. Take a fresh snapshot.`);
+      }
+      const where = String(args.to ?? "").trim().toLowerCase();
+      const dy =
+        where === "bottom" || where === "end"
+          ? 100000
+          : where === "top" || where === "start"
+            ? -100000
+            : where === "page"
+              ? 900
+              : Number(args.dy ?? 700);
       const ok = await agentScroll(dy);
       return ok
         ? {
             ok: true,
             summary: dy >= 0 ? "Scrolled down" : "Scrolled up",
-            content: await afterAction(`Scrolled ${Math.abs(dy)}px.`),
+            content: await afterAction(
+              where === "bottom" || where === "top"
+                ? `Jumped to the ${where}.`
+                : `Scrolled ${Math.abs(dy)}px.`,
+            ),
             resource,
           }
         : fail("Could not scroll the page.");
@@ -2674,12 +2701,12 @@ export const TOOL_MANUAL = [
   '- terminal {"command","timeoutMs?"} — run a command in the open workspace and return its real stdout and stderr. Use this for tests, builds and shell commands. Never claim a command ran without a terminal result.',
   '- git {"action","message?","path?","branch?","remote?","staged?"} — real git in the open repository. status, diff, log, show, add, commit {"message"}, pull (fast-forward only), push, checkout {"name"}. Every call returns git output. Commit, pull and push change the repository, so they ask first unless the user is on Auto. Never force push, never reset, and never claim a push landed without a successful result.',
   '- preview {"action":"start|open","command?","url?","port?"} — run the project (default `npm run dev`), wait for the port, and open it in Lantas\' own browser panel so the user sees the app inside the app. Use this after building a web app: start it, then check the page with the browser tool at the same URL.',
-  '- browser {"action",...} — actions: snapshot, extract/text, read_all (the ENTIRE page as text: it walks the page so lazy content loads, collects everything, then puts the scroll position back — use it instead of scrolling and screenshotting section by section), screenshot {"grid?"}, find {"query"}, wait {"text","timeoutMs?","gone?"}, click {"target"|"ref"}, click_at {"x","y"}, type_at {"cell"|"x","y","text","submit?"}, hover {"target"}, type/fill {"text","selector?","submit?"}, select {"target","value"}, check {"target","checked?"}, execute {"code","timeoutMs?","screenshot?"}, evaluate {"code"}, press {"key"}, scroll {"dy"}, steps {"steps":[...]}, tabs, switch_tab {"id"|"index"}, new_tab {"url"}, close_tab {"id"|"index"}, navigate {"url"}, task {"task","maxSteps?"}, open_in_chrome {"url"}, back, forward, reload.',
+  '- browser {"action",...} — actions: snapshot, extract/text, read_all (the ENTIRE page as text: it walks the page so lazy content loads, collects everything, then puts the scroll position back — use it instead of scrolling and screenshotting section by section), screenshot {"grid?"}, find {"query"}, wait {"text","timeoutMs?","gone?"}, click {"target"|"ref"}, click_at {"x","y"}, type_at {"cell"|"x","y","text","submit?"}, hover {"target"}, type/fill {"text","selector?","submit?"}, select {"target","value"}, check {"target","checked?"}, execute {"code","timeoutMs?","screenshot?"}, evaluate {"code"}, press {"key"}, scroll {"dy","to?"|"ref?"} ("to":"bottom"/"top" jumps once; "ref" jumps straight to that control), steps {"steps":[...]}, tabs, switch_tab {"id"|"index"}, new_tab {"url"}, close_tab {"id"|"index"}, navigate {"url"}, task {"task","maxSteps?"}, open_in_chrome {"url"}, back, forward, reload.',
   "- browser execute is the unbounded browser step: write async JavaScript for the live page (`await`, loops, `fetch`, `return` a compact value) and get the value plus console logs back. The page session stays alive, so a later execute sees the same tab, cookies and DOM. Use it instead of many single actions when the work is mechanical, and add \"screenshot\":true when you also need to see the result.",
   "- browser screenshot returns the page as an image you can see. Take one for layout, canvas or overlay questions, or when the DOM says something happened but the page looks wrong. Add {\"grid\":true} for a labelled 16×10 grid when a control has no usable ref (canvas, shadow DOM, an image map): read the cell, then use click_at or type_at with that cell. Never invent coordinates without a fresh grid picture.",
   '- browser steps batches up to 12 actions into one call and returns one fresh snapshot at the end: {"action":"steps","steps":[{"action":"click","ref":12},{"action":"type","text":"2x + 4"},{"action":"press","key":"Enter"}]}. Use it when you already know the sequence, so a task does not lose the thread between round trips. Element refs come from a fresh snapshot and stay tied to their element; a ref that is gone fails instead of clicking whatever took its place.',
   "- browser task hands the whole job to the local browser-use engine in its own Chromium (trusted input, real downloads, saved logins). Prefer it for \"open X and do Y\" requests that span pages; use the single actions when you need to stay in the embedded tab. If it reports that no engine is running, tell the user to run bash engine/run.sh once and keep going with single actions.",
-  '- screen {"action",...} — the user\'s actual desktop, when Screen access is on. snapshot/zoom/windows/focus read it; click/type/fill/key/scroll/drag act when Computer control is on; files {"query","root?"} finds a file by name with Spotlight; open {"path"} opens a file, folder or URL with its default handler, open {"app":"Safari"} launches an installed app (optionally with a path), and reveal {"path"} shows it in Finder (these work even when Control is off); copy/duplicate/move {"from","to"} and mkdir {"path"} handle real files, so a request to copy, tidy or rename things on disk does not need Finder at all; highlight {"ref"|"cell"|"x","y","label?"} points at something on the display so the user can see it. Call snapshot first, do one step at a time, and read the fresh snapshot in each result. Never guess a coordinate or an element ref. When the user says “open X for me”, search with files and pass the real path to open instead of clicking through Finder by hand.',
+  '- screen {"action",...} — the user\'s actual Mac, when Screen access is on. snapshot/desktop/windows/focus read it: snapshot includes the whole display, the front window\'s controls, its visible text and every open window, and desktop {"action":"desktop"} lists everything on screen; click/type/fill/key/scroll/drag act when Computer control is on; files {"query","root?"} finds a file by name with Spotlight; open {"path"} opens a file, folder or URL with its default handler, open {"app":"Safari"} launches an installed app (optionally with a path), and reveal {"path"} shows it in Finder (these work even when Control is off); copy/duplicate/move {"from","to"} and mkdir {"path"} handle real files, so a request to copy, tidy or rename things on disk does not need Finder at all; highlight {"ref"|"cell"|"x","y","label?"} points at something on the display so the user can see it. Call snapshot first, do one step at a time, and read the fresh snapshot in each result. Never guess a coordinate or an element ref. When the user says “open X for me”, search with files and pass the real path to open instead of clicking through Finder by hand.',
   '- cli {"action","name?","query?","args?"} — CLI-Anything gives the assistant real command-line control of installed applications through agent-native CLIs: LibreOffice (documents to PDF/DOCX/XLSX/PPTX), Blender, GIMP, Inkscape, Krita, Audacity, OBS, Godot, FreeCAD, QGIS, laser cutters, subtitle and video pipelines, and hundreds more in the CLI-Hub registry. Actions: status, list, search {"query"}, info {"name"}, install {"name"}, run {"name","args":["--json", …]}, source {"repo":"owner/name"} (clones a repository with gh when it is installed, otherwise git, into ~/Library/Application Support/Lantas/tools/src so its code can be read). The first install creates a private Python environment with CLI-Hub under ~/Library/Application Support/Lantas/tools, so nothing is installed globally. Use it when the task means driving a real application, converting between office formats, rendering 3D or vector work, or automating a desktop tool; read the run output before saying the job is done. Install only what the task needs.',
   "- CLI-Anything harnesses print JSON when given --json: prefer that over scraping their human tables, and check the exit status before reporting success.",
   "",

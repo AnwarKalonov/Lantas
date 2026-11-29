@@ -47,6 +47,8 @@ export interface ScreenTree {
   window: string;
   frame?: ScreenRect;
   elements: ScreenElement[];
+  /** Readable text of the window, in tree order. */
+  text?: string;
   truncated?: boolean;
   error?: string;
 }
@@ -148,6 +150,87 @@ export async function readScreenWindows(): Promise<{
 }> {
   const raw = await invoke<string>("screen_windows");
   return JSON.parse(raw) as { app: string; windows: ScreenWindowInfo[] };
+}
+
+export interface DesktopWindow {
+  app: string;
+  title: string;
+  pid: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  front?: boolean;
+}
+
+export interface DesktopInfo {
+  display: ScreenInfo;
+  windows: DesktopWindow[];
+}
+
+/** Every on-screen window on the Mac, not just the one in front. */
+export async function readDesktop(): Promise<DesktopInfo> {
+  const raw = await invoke<string>("screen_desktop");
+  return JSON.parse(raw) as DesktopInfo;
+}
+
+/**
+ * Opens a file, folder, URL or app with macOS's own opener.
+ *
+ * This is a native call, so it does not depend on a shell starting in a
+ * working directory that may not exist.
+ */
+export async function openScreenTarget(
+  path: string,
+  options: { reveal?: boolean; app?: string } = {},
+): Promise<string> {
+  return await invoke<string>("open_target", {
+    path,
+    reveal: Boolean(options.reveal),
+    app: options.app ?? null,
+  });
+}
+
+/** Re-applies the floating card's place above the current Space. */
+export async function raiseScreenAssistant(): Promise<void> {
+  try {
+    await invoke("screen_assistant_top");
+  } catch {
+    /* older build without the command */
+  }
+}
+
+/**
+ * Turns a name the user would actually say into a real path.
+ *
+ * “Desktop/my invoices” means the Desktop folder, “resume.pdf” is looked up
+ * with Spotlight, and `~` is the home folder. No absolute path required.
+ */
+export async function naturalPath(raw: string): Promise<string> {
+  const value = raw.trim();
+  if (!value) return "";
+  const { homeDir } = await import("@tauri-apps/api/path");
+  const home = (await homeDir()).replace(/\/$/, "");
+  const folders: Record<string, string> = {
+    desktop: `${home}/Desktop`,
+    downloads: `${home}/Downloads`,
+    documents: `${home}/Documents`,
+    pictures: `${home}/Pictures`,
+    music: `${home}/Music`,
+    movies: `${home}/Movies`,
+    applications: "/Applications",
+    apps: "/Applications",
+    home,
+    trash: `${home}/.Trash`,
+  };
+  const [head, ...rest] = value.split("/");
+  const key = head.toLowerCase().replace(/[^a-z]/g, "");
+  if (folders[key]) return rest.length ? `${folders[key]}/${rest.join("/")}` : folders[key];
+  if (value === "~") return home;
+  if (value.startsWith("~/")) return `${home}${value.slice(1)}`;
+  if (value.startsWith("/")) return value;
+  const found = await searchScreenFiles(value, undefined, 5).catch(() => [] as FoundFile[]);
+  return found.length ? found[0].path : value;
 }
 
 export async function focusScreenApp(app: string, window?: string): Promise<string> {
@@ -543,6 +626,7 @@ function describeTree(
   shot: ScreenShot | null,
   note?: string,
   vision = true,
+  desktop?: DesktopInfo | null,
 ): string {
   const head = tree
     ? `App: ${tree.app || "unknown"}${tree.window ? ` — window: ${tree.window}` : ""}`
@@ -552,10 +636,32 @@ function describeTree(
     ? `Window: ${Math.round(frame.width)}×${Math.round(frame.height)} points at ${Math.round(frame.x)},${Math.round(frame.y)}.`
     : "";
   const grid = vision
-    ? "Grid: 16 columns A–P × 10 rows. A private copy of this window with the grid and every control boxed is attached to this result; the user never sees it. Click an element by ref (Lantas presses the control itself), a cell like \"G4\", or x/y as fractions of this window (0–1). screenX/screenY are absolute screen points."
-    : "Click an element by ref (Lantas presses the control itself) or click a fraction of this window with x/y (0–1); screenX/screenY are absolute screen points. This model cannot see the picture, so use the exact rectangles below.";
+    ? "Pictures attached: this window, with the grid and every control boxed; and, on a snapshot, the whole display as the user sees it. Click an element by ref (Lantas presses the control itself), a cell like \"G4\", or x/y as fractions of this window (0–1). screenX/screenY are absolute screen points."
+    : "Click an element by ref (Lantas presses the control itself) or click a fraction of this window with x/y (0–1); screenX/screenY are absolute screen points. This model cannot see a picture, so the exact rectangles below and the visible text are the ground truth.";
+  const desk = desktop?.windows?.length
+    ? [
+        `Desktop: ${desktop.windows.length} visible window${
+          desktop.windows.length === 1 ? "" : "s"
+        } on ${Math.round(desktop.display.width)}×${Math.round(desktop.display.height)}:`,
+        ...desktop.windows.slice(0, 14).map(
+          (entry) =>
+            `${entry.front ? "• " : "  "}${entry.app}${
+              entry.title ? ` — “${entry.title}”` : ""
+            } ${Math.round(entry.w)}×${Math.round(entry.h)} at ${Math.round(entry.x)},${Math.round(
+              entry.y,
+            )}`,
+        ),
+        desktop.windows.length > 14
+          ? `  …and ${desktop.windows.length - 14} more window${
+              desktop.windows.length - 14 === 1 ? "" : "s"
+            }.`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : "";
   if (!tree) {
-    return [note, head, geometry, grid].filter(Boolean).join("\n");
+    return [note, head, geometry, desk, grid].filter(Boolean).join("\n");
   }
   if (!tree.elements?.length) {
     return [
@@ -579,11 +685,17 @@ function describeTree(
       element.x + element.w / 2,
     )},${round(element.y + element.h / 2)} (${round(element.w)}×${round(element.h)})`;
   });
+  // The readable text of the window, in tree order. It is the fastest way to
+  // answer "what's on my screen?" without a click, and the whole answer for a
+  // model that cannot see images.
+  const text = (tree.text ?? "").trim();
   return [
     note,
     head,
     geometry,
+    desk,
     grid,
+    text ? `Visible text:\n${text.slice(0, 3_200)}` : "",
     `${tree.elements.length} controls${tree.truncated ? " (truncated)" : ""}:`,
     ...lines,
   ]
@@ -591,7 +703,30 @@ function describeTree(
     .join("\n");
 }
 
-async function observe(vision: boolean, note?: string): Promise<ScreenSight> {
+/** One frame of the whole display, scaled down to keep the request small. */
+async function desktopImage(): Promise<ChatImage | null> {
+  try {
+    const { captureNativeScreen } = await import("./screen");
+    const url = await captureNativeScreen();
+    if (!url) return null;
+    const image = await loadImage(url);
+    const scale = Math.min(1, 1_280 / Math.max(1, image.naturalWidth));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(image.naturalWidth * scale);
+    canvas.height = Math.round(image.naturalHeight * scale);
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return {
+      mime: "image/jpeg",
+      data: canvas.toDataURL("image/jpeg", 0.72).split(",")[1] ?? "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function observe(vision: boolean, note?: string, full = false): Promise<ScreenSight> {
   let tree: ScreenTree | null = null;
   let treeProblem = "";
   try {
@@ -602,6 +737,15 @@ async function observe(vision: boolean, note?: string): Promise<ScreenSight> {
   // A text-only model never needs a picture, so no screenshot is taken at all.
   const shot = vision ? await captureShot() : latestShot;
   const image = vision && shot ? await annotate(shot, tree) : undefined;
+  const desktop = await readDesktop().catch(() => null);
+  const images: ChatImage[] = [];
+  if (image) images.push(image);
+  // The whole display is a second capture, so it is attached on a full look
+  // (the first turn and an explicit snapshot) rather than after every click.
+  if (vision && full) {
+    const whole = await desktopImage();
+    if (whole) images.push(whole);
+  }
   const content = describeTree(
     tree,
     shot,
@@ -609,13 +753,14 @@ async function observe(vision: boolean, note?: string): Promise<ScreenSight> {
       .filter(Boolean)
       .join("\n\n") || undefined,
     vision,
+    desktop,
   );
-  return { tree, shot, content, ...(image ? { images: [image] } : {}) };
+  return { tree, shot, content, ...(images.length ? { images } : {}) };
 }
 
 /** One observation for the first turn of a screen conversation. */
 export async function screenSight(vision = true): Promise<ScreenSight> {
-  return await observe(vision);
+  return await observe(vision, undefined, true);
 }
 
 /* ── coordinates ──────────────────────────────────────────────────────── */
@@ -794,7 +939,7 @@ async function focusElement(element: ScreenElement | undefined): Promise<boolean
  */
 export async function runScreenAction(
   args: Record<string, unknown>,
-  options: { vision: boolean; mode: "control" | "read"; task?: string },
+  options: { vision: boolean; mode: "control" | "read" | "files"; task?: string },
 ): Promise<ScreenResult> {
   const action = String(args.action ?? "snapshot").trim().toLowerCase();
   const resource = `screen ${action}`;
@@ -804,6 +949,9 @@ export async function runScreenAction(
     "wait",
     "info",
     "zoom",
+    "desktop",
+    "screens",
+    "all_windows",
     "files",
     "find_files",
     "search_files",
@@ -817,6 +965,32 @@ export async function runScreenAction(
     "open_path",
     "reveal",
   ].includes(action);
+  // With Screen access off, the chat can still open apps and files: that is
+  // not reading the screen, and a request like “open Logi Options” should not
+  // need the card at all. Everything that looks at the display stays gated.
+  const fileActions = [
+    "open",
+    "open_file",
+    "open_path",
+    "reveal",
+    "files",
+    "find_files",
+    "search_files",
+    "copy",
+    "move",
+    "duplicate",
+    "mkdir",
+    "folder",
+  ];
+  if (options.mode === "files" && !fileActions.includes(action)) {
+    return {
+      ok: false,
+      summary: "Screen access is off",
+      content:
+        "Screen access is off, so the screen cannot be read or controlled. Opening, revealing and managing files still works. Ask the user to turn on Screen access for anything that needs to look at the display.",
+      resource,
+    };
+  }
   if (options.mode === "read" && !readOnly) {
     return {
       ok: false,
@@ -871,48 +1045,76 @@ export async function runScreenAction(
           'Give the path to open, e.g. {"action":"open","path":"/Users/me/Desktop/report.pdf"}, or an app name with {"action":"open","app":"Safari"}. After a files search, pass the path it returned.',
         );
       }
-      // A bare file name (“resume.pdf”, “my invoice”) is looked up with
-      // Spotlight, so opening a document does not require its full path.
-      let resolvedPath = target;
-      if (!app && target && !/^(\/|~)/.test(target) && !target.includes("://")) {
-        const found = await searchScreenFiles(target, undefined, 5).catch(() => [] as FoundFile[]);
-        if (found.length) resolvedPath = found[0].path;
-      }
+      // A bare name is looked up with Spotlight and a folder word is the real
+      // folder, so “open the invoices folder on my Desktop” needs no path.
+      const resolvedPath = target ? await naturalPath(target) : "";
       const revealed = action === "reveal";
-      const { runTerminalCommand } = await import("./terminal");
-      const quoted = `'${(resolvedPath || ".").replace(/'/g, "'\\''")}'`;
-      const command = app
-        ? `/usr/bin/open -a '${app.replace(/'/g, "'\\''")}'${target ? ` ${quoted}` : ""}`
-        : `/usr/bin/open ${revealed ? "-R " : ""}${quoted}`;
-      const targetLabel = resolvedPath;
-      const result = await runTerminalCommand("~", command, 45_000);
-      const output = result.output
-        .join("\n")
-        .replace(/^\[stderr\] /gm, "")
-        .trim();
-      const ok = result.code === 0 && !result.timedOut;
-      const name = app || targetLabel.split("/").filter(Boolean).pop() || targetLabel;
+      let openedAs = resolvedPath || app;
+      try {
+        openedAs = await openScreenTarget(resolvedPath, {
+          reveal: revealed,
+          app: app || undefined,
+        });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        return {
+          ok: false,
+          summary: `Could not open ${app || resolvedPath || "it"}`,
+          content: [
+            `macOS refused to open “${resolvedPath || app}”: ${reason}`,
+            app
+              ? `Check that “${app}” is installed. The name does not have to be exact.`
+              : `If that was an app rather than a file, call open with app: {"action":"open","app":"${resolvedPath}"}.`,
+          ].join("\n"),
+          resource,
+        };
+      }
+      const name = app || openedAs.split("/").filter(Boolean).pop() || openedAs;
       return {
-        ok,
-        summary: ok
-          ? `${revealed ? "Revealed" : "Opened"} ${name}`
-          : `Could not open ${name}`,
-        content: ok
-          ? [
-              revealed
-                ? `Shown in Finder: ${targetLabel}`
-                : app
-                  ? `Opened the app ${app}${target ? ` with ${targetLabel}` : ""}.`
-                  : `Opened with its default app: ${targetLabel}`,
-              output,
-              revealed
-                ? "The file is selected in its folder now; a snapshot reads that Finder window."
-                : "Take a snapshot to read whatever came to the front, then continue with click and type.",
-            ]
-              .filter(Boolean)
-              .join("\n")
-          : `The Mac refused to open “${targetLabel}”. Check that the path exists and that an app is installed for this kind of file. If that was an app name, pass it as app: {"action":"open","app":"${targetLabel}"}.\n${output || `open exited ${result.code}.`}`,
+        ok: true,
+        summary: `${revealed ? "Revealed" : "Opened"} ${name}`,
+        content: [
+          revealed
+            ? `Shown in Finder: ${resolvedPath}`
+            : app
+              ? `Opened ${app}${resolvedPath ? ` with ${resolvedPath}` : ""}.`
+              : `Opened ${resolvedPath} with its default app.`,
+          revealed
+            ? "The file is selected in its folder now; a snapshot reads that Finder window."
+            : "A snapshot now shows whatever came to the front, so continue with click and type.",
+        ].join("\n"),
         resource,
+      };
+    }
+
+    if (action === "desktop" || action === "screens" || action === "all_windows") {
+      const desktop = await readDesktop();
+      const image = options.vision ? await desktopImage() : null;
+      const lines = desktop.windows.length
+        ? desktop.windows.map(
+            (window) =>
+              `${window.front ? "• " : "  "}${window.app}${
+                window.title ? ` — “${window.title}”` : ""
+              } — ${Math.round(window.w)}×${Math.round(window.h)} at ${Math.round(
+                window.x,
+              )},${Math.round(window.y)}`,
+          )
+        : ["No normal windows are on screen."];
+      return {
+        ok: true,
+        summary: `${desktop.windows.length} windows on screen`,
+        content: [
+          `The whole display is ${Math.round(desktop.display.width)}×${Math.round(
+            desktop.display.height,
+          )} points at ${Math.round(desktop.display.x)},${Math.round(desktop.display.y)}.`,
+          `Windows, front to back (${desktop.windows.length}):`,
+          ...lines,
+          image
+            ? "A picture of the whole display is attached."
+            : "This model cannot see images, so the list above is the whole picture.",
+        ].join("\n"),
+        resource,
+        ...(image ? { images: [image] } : {}),
       };
     }
 
@@ -936,7 +1138,16 @@ export async function runScreenAction(
       const app = String(args.app ?? args.application ?? "").trim();
       if (!app) throw new Error("An app name is required.");
       const window = args.window ? String(args.window) : undefined;
-      await focusScreenApp(app, window);
+      // `open -a` accepts a loose name and launches the app when it is not
+      // running. Fall back to the AX focus path only when that fails.
+      let opened = false;
+      try {
+        await openScreenTarget("", { app });
+        opened = true;
+      } catch {
+        opened = false;
+      }
+      if (!opened || window) await focusScreenApp(app, window);
       await new Promise((resolve) => setTimeout(resolve, 320));
       const seen = await observe(options.vision, `Focused ${app}${window ? ` — ${window}` : ""}.`);
       return {
@@ -962,7 +1173,9 @@ export async function runScreenAction(
     }
 
     if (action === "snapshot" || action === "read" || action === "see") {
-      const seen = await observe(options.vision);
+      // A snapshot is the moment a model asks to see the whole desk, so it
+      // carries the full-display picture as well as the front window.
+      const seen = await observe(options.vision, undefined, true);
       return {
         ok: true,
         summary: seen.tree
@@ -1033,24 +1246,22 @@ export async function runScreenAction(
       };
     }
 
+    // `move` is also the pointer action. It means files only when the call
+    // names a source; otherwise it is the pointer move below. Before this,
+    // "move the pointer to the Save button" silently did nothing.
     if (
-      action === "copy" ||
-      action === "move" ||
-      action === "duplicate" ||
-      action === "mkdir" ||
-      action === "folder"
+      (action === "copy" ||
+        action === "move" ||
+        action === "duplicate" ||
+        action === "mkdir" ||
+        action === "folder") &&
+      (action !== "move" || Boolean(args.from ?? args.path ?? args.source))
     ) {
       const [{ homeDir }, { runTerminalCommand }] = await Promise.all([
         import("@tauri-apps/api/path"),
         import("./terminal"),
       ]);
       const home = (await homeDir()).replace(/\/$/, "");
-      const expand = (value: unknown) => {
-        const raw = String(value ?? "").trim();
-        if (!raw) return "";
-        if (raw === "~") return home;
-        return raw.startsWith("~/") ? `${home}${raw.slice(1)}` : raw;
-      };
       const quote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
       const clip = (lines: string[]) =>
         lines
@@ -1058,31 +1269,8 @@ export async function runScreenAction(
           .replace(/^\[stderr\] /gm, "")
           .trim()
           .slice(-1_500);
-      const FOLDER_WORDS: Record<string, string> = {
-        desktop: `${home}/Desktop`,
-        downloads: `${home}/Downloads`,
-        documents: `${home}/Documents`,
-        pictures: `${home}/Pictures`,
-        music: `${home}/Music`,
-        movies: `${home}/Movies`,
-        applications: "/Applications",
-        apps: "/Applications",
-        home,
-      };
-      // The user should be able to say “copy my resume to Desktop”. A bare
-      // name is looked up with Spotlight, and a folder word means the real
-      // folder — no absolute paths required.
-      const resolveNatural = async (value: unknown): Promise<string> => {
-        const raw = String(value ?? "").trim();
-        if (!raw) return "";
-        const word = FOLDER_WORDS[raw.toLowerCase().replace(/[^a-z]/g, "")];
-        if (word) return word;
-        if (raw.startsWith("~") || raw.startsWith("/")) return expand(raw);
-        const found = await searchScreenFiles(raw, undefined, 5).catch(() => [] as FoundFile[]);
-        return found.length ? found[0].path : expand(raw);
-      };
-      const from = await resolveNatural(args.from ?? args.path ?? args.source);
-      const to = await resolveNatural(args.to ?? args.destination ?? args.target);
+      const from = await naturalPath(String(args.from ?? args.path ?? args.source ?? ""));
+      const to = await naturalPath(String(args.to ?? args.destination ?? args.target ?? ""));
 
       if (action === "mkdir" || action === "folder") {
         if (!from) {
@@ -1090,7 +1278,7 @@ export async function runScreenAction(
             'Give the folder path to create, e.g. {"path":"~/Desktop/Invoices"}.',
           );
         }
-        const result = await runTerminalCommand("~", `mkdir -p ${quote(from)}`, 30_000);
+        const result = await runTerminalCommand(home, `mkdir -p ${quote(from)}`, 30_000);
         const ok = result.code === 0 && !result.timedOut;
         return {
           ok,
@@ -1108,7 +1296,7 @@ export async function runScreenAction(
         );
       }
       const probe = await runTerminalCommand(
-        "~",
+        home,
         `test -e ${quote(from)} && echo yes || echo no`,
         20_000,
       );
@@ -1119,7 +1307,7 @@ export async function runScreenAction(
       if (action === "copy" || action === "move") {
         if (!to) throw new Error("Give the destination with to.");
         const result = await runTerminalCommand(
-          "~",
+          home,
           `${action === "copy" ? "cp -R" : "mv"} ${quote(from)} ${quote(to)}`,
           120_000,
         );
@@ -1146,7 +1334,7 @@ export async function runScreenAction(
           : 'n=1; while :; do suffix=" copy"; [ "$n" -gt 1 ] && suffix=" copy $n"; dest="$dir/$stem$suffix$ext"; [ ! -e "$dest" ] && break; n=$((n+1)); done; cp -R "$src" "$dest"',
         'printf "%s" "$dest"',
       ].join("; ");
-      const result = await runTerminalCommand("~", script, 120_000);
+      const result = await runTerminalCommand(home, script, 120_000);
       const ok = result.code === 0 && !result.timedOut;
       const made =
         result.output
@@ -1329,8 +1517,20 @@ export async function runScreenAction(
     }
 
     if (action === "scroll") {
-      const dx = num(args.dx ?? args.x) ?? 0;
-      const dy = num(args.dy ?? args.y) ?? 3;
+      const dx = num(args.dx) ?? 0;
+      const to = String(args.to ?? args.where ?? "").trim().toLowerCase();
+      // “to: bottom” is one page-sized jump instead of a fistful of tiny
+      // scrolls. The model knows the page already; it should not crawl it.
+      const dy =
+        to === "bottom" || to === "end"
+          ? 160
+          : to === "top" || to === "home"
+            ? -160
+            : to === "page"
+              ? 12
+              : to === "half"
+                ? 6
+                : num(args.dy ?? args.amount ?? args.y) ?? 3;
       // A wheel event lands wherever the pointer already is, not where the
       // model means. Without moving it first, a scroll on a fresh turn can go
       // to another app — or to nothing at all. Aim for the requested target,

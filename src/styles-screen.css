@@ -440,6 +440,72 @@
   text-align: center;
 }
 
+/* ── live view of the Mac ─────────────────────────────────────────────── */
+
+.ss-live {
+  flex: 0 0 auto;
+  padding: 0 12px 6px;
+}
+
+.ss-live img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: #05070b;
+  cursor: crosshair;
+  user-select: none;
+}
+
+.ss-live-empty {
+  display: grid;
+  place-items: center;
+  height: 132px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 9px;
+  color: var(--text-4);
+  font-size: 11px;
+}
+
+.ss-live-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+.ss-live-bar > span {
+  flex: 0 0 auto;
+  color: var(--text-4);
+  font-size: 9.5px;
+}
+
+.ss-live-bar form {
+  flex: 1;
+  min-width: 0;
+}
+
+.ss-live-bar input {
+  width: 100%;
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 10.5px;
+}
+
+.ss-live-bar input:disabled {
+  opacity: 0.5;
+}
+
+.ss-icon.is-on {
+  background: var(--sel);
+  color: var(--accent, #4c8cff);
+}
+
 /* ── pointing layer ───────────────────────────────────────────────────── */
 
 html.is-overlay,

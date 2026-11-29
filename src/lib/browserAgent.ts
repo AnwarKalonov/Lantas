@@ -19,6 +19,7 @@ import {
   pointAtScript,
   pointerScript,
   pressScript,
+  scrollRefScript,
   scrollScript,
   selectScript,
   snapshotScript,
@@ -407,6 +408,38 @@ export async function agentPress(key: string): Promise<boolean> {
     drawPointer(result.x, result.y, "click");
   }
   await sleep(200);
+  return true;
+}
+
+/**
+ * Jumps straight to a control the snapshot already found. One call, one jump:
+ * the page is known, so there is no reason to scroll towards it in guesses.
+ */
+export async function agentScrollTo(ref: string): Promise<boolean> {
+  if (activeEngine() === "chrome") {
+    try {
+      await chromeCommand("act", { action: "scroll_to", ref });
+      return true;
+    } catch {
+      // Older extension versions do not know scroll_to; a page-tall wheel
+      // event still lands at the end in one step.
+      try {
+        const goingDown = !/^-(up|top)/i.test(ref);
+        await chromeCommand("act", { action: "scroll", dy: goingDown ? 100000 : -100000 });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+  const result = await runInPage<{ ok: boolean; x?: number; y?: number }>(
+    scrollRefScript(ref),
+  );
+  if (!result?.ok) return false;
+  if (typeof result.x === "number" && typeof result.y === "number") {
+    drawPointer(result.x, result.y, "scroll");
+  }
+  await sleep(160);
   return true;
 }
 

@@ -749,17 +749,20 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         ...results,
         "Continue the task. If it is finished, answer the user directly with no tool call.",
       ].join("\n\n"),
-      ...(images.length ? { images: images.slice(-2) } : {}),
+      ...(images.length ? { images: images.slice(-1) } : {}),
     });
 
-    // Screenshots are the most expensive part of the context. Keep the two the
-    // model just received and drop older frames, exactly like chat history does.
+    // Screenshots are the most expensive part of the context. Keep only the
+    // frame the model just received: a screen task re-attaches a fresh picture
+    // after every step, and sending the previous ones back made each request
+    // grow with the task instead of staying constant. That is what made a
+    // simple "what's on my screen?" feel slow.
     if (images.length) {
       let kept = 0;
       for (let index = turns.length - 1; index >= 0; index -= 1) {
         if (!turns[index].images?.length) continue;
         kept += 1;
-        if (kept > 2) delete turns[index].images;
+        if (kept > 1) delete turns[index].images;
       }
     }
 

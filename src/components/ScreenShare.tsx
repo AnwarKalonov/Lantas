@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { useStore } from "../lib/store";
 import {
   hideScreenAssistant,
@@ -10,14 +11,21 @@ import {
   revealApp,
   screenPermission,
 } from "../lib/native";
-import { captureFrame, currentScreen } from "../lib/screen";
+import { captureFrame, captureNativeScreen, currentScreen } from "../lib/screen";
 import { canSeeImages, isConfigured, type ChatTurn } from "../lib/providers";
 import { runToolLoop } from "../lib/agentRuntime";
 import {
+  clickScreen,
   hideScreenCursor,
+  pressScreenKey,
+  raiseScreenAssistant,
   requestScreenControl,
   screenControlAllowed,
+  screenInfo,
   screenSight,
+  scrollScreen,
+  showScreenCursor,
+  typeScreenText,
 } from "../lib/screenControl";
 import type { ToolCall, ToolContext } from "../lib/tools";
 import type { ProviderId } from "../lib/types";
@@ -132,15 +140,16 @@ function systemPrompt(vision: boolean, control: boolean): string {
   return [
     "You are Lantas Screen, working on the user's Mac. Your card floats above every app, including full-screen apps.",
     vision
-      ? "You get two views of the front window: an accessibility tree of its controls, and a private picture with a labelled grid and every control boxed with its ref. That picture is for you only; the user never sees it."
-      : "You cannot see images. You read the screen as an accessibility tree: every control has a ref, a role, a label, a rectangle and a centre point.",
+      ? "You get the whole display as the user sees it, the front window with a labelled grid and every control boxed with its ref, and a list of every window on the Mac. A picture is attached to a snapshot; it is yours, not a preview shown to the user."
+      : "You cannot see images. You read the screen as an accessibility tree: every control has a ref, a role, a label, a rectangle and a centre point, plus the visible text of the window and a list of every window on the Mac.",
     control
       ? "You may control the real pointer and keyboard. Use one screen tool call per step, then read the fresh snapshot the result contains before the next step."
       : "Control is off. Read the screen and answer, but do not click, type, scroll, drag or switch windows.",
     "Every result carries a new snapshot, so you are always looking at the screen as it is now. Never describe an earlier frame as the current screen.",
+    "The first turn already contains a snapshot, the visible text and every open window. Answer a question about the screen from that; do not click around the Mac to find out what is on it. If it already answers the question, reply with no tool call at all.",
     "You can also find the user's files by name with files, and point at something on the display with highlight. Showing a control is often a better answer than describing where it is.",
     "",
-    "The target is the frontmost normal window behind this card; the card and its blue pointer are skipped, and Lantas Browser is a normal target too. The picture is captured from that window alone, so the card is never in it. To work in another app, focus it first.",
+    "The target is the frontmost normal window behind this card; the card and its blue pointer are skipped, and Lantas Browser is a normal target too. The picture is captured from that window alone, so the card is never in it. The desktop list names every other window; to work in one, focus its app first.",
     "",
     "The screen tool:",
     '<tool_call>{"name":"screen","arguments":{"action":"snapshot"}}</tool_call>',
@@ -153,16 +162,17 @@ function systemPrompt(vision: boolean, control: boolean): string {
     '<tool_call>{"name":"screen","arguments":{"action":"zoom","ref":"s4"}}</tool_call>',
     "",
     "Actions:",
-    "  snapshot {} — read the front window and get the private grid picture",
+    "  snapshot {} — the whole display, the front window and every open window in one look",
+    "  desktop {} — every window on the Mac, front to back, with its app, title and frame",
     "  zoom {\"ref\":\"s4\"} or {\"cell\":\"G4\"} — a closer 8×6 grid on one region, for small text",
     "  windows {} — list the front app's windows",
-    "  focus {\"app\":\"Safari\",\"window\":\"GitHub\"} — bring an app or window to the front",
+    "  focus {\"app\":\"Safari\",\"window\":\"GitHub\"} — bring an app or window to the front; app names do not have to be exact, so “logi options” finds Logi Options+",
     "  click {\"ref\":\"s4\"}, {\"cell\":\"G4\"} or {\"x\":0.5,\"y\":0.4} — Lantas presses an element itself when it can, otherwise clicks; button right/middle and count 2 also work",
     "  move {\"ref\":\"s4\"} — move the pointer without clicking",
     "  type {\"text\":\"...\",\"submit\":true} — type into the focused field; add ref to focus that field first",
     "  fill {\"ref\":\"s7\",\"text\":\"...\"} — set a field's value in one step, falling back to typing",
     "  key {\"key\":\"Tab\",\"modifiers\":[\"cmd\"]} — press a key; modifiers are cmd, shift, alt, ctrl",
-    "  scroll {\"dy\":4} — positive scrolls down, negative scrolls up",
+    "  scroll {\"dy\":4} — positive scrolls down, negative scrolls up; {\"to\":\"bottom\"} or {\"to\":\"top\"} jumps the whole page once instead of crawling",
     "  drag {\"fromRef\":\"s2\",\"toRef\":\"s6\"} or cells — drag one control onto another",
     "  wait {\"ms\":800} — let the app settle",
     "  files {\"query\":\"resume\",\"limit\":8} — find files by name with Spotlight; give the paths and ask before opening or moving one",
@@ -191,6 +201,10 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState("");
   const [steps, setSteps] = useState<string[]>([]);
+  const [live, setLive] = useState(false);
+  const [liveFrame, setLiveFrame] = useState<string | null>(null);
+  const [liveText, setLiveText] = useState("");
+  const liveRef = useRef<HTMLImageElement | null>(null);
   // One switch for the whole app: the browser's drive permission and the
   // floating card's pointer/keyboard permission cannot disagree.
   const [control, setControl] = useState(() => state.settings.computerControl);
@@ -275,6 +289,72 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
       window.clearInterval(timer);
     };
   }, [native, open]);
+
+  // The card must not be a one-time visitor to the front. macOS resets a
+  // window's level when the user switches Space or another app goes full
+  // screen, which is how a card that starts on top ends up behind a full-screen
+  // window. Re-assert it while the card is open.
+  useEffect(() => {
+    if (!native || !open) return;
+    void raiseScreenAssistant();
+    const timer = window.setInterval(() => void raiseScreenAssistant(), 2_000);
+    return () => window.clearInterval(timer);
+  }, [native, open]);
+
+  // A real, refreshed view of the Mac inside the card: what the agent sees and
+  // a place the user can click, scroll and type on their own Mac.
+  useEffect(() => {
+    if (!native || !open || !live) return;
+    let alive = true;
+    let timer: number | undefined;
+    const tick = async () => {
+      try {
+        const frame = await captureNativeScreen();
+        if (alive) setLiveFrame(frame);
+      } catch {
+        if (alive) setLiveFrame(null);
+      }
+      if (alive) timer = window.setTimeout(() => void tick(), 1_500);
+    };
+    void tick();
+    return () => {
+      alive = false;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [native, open, live]);
+
+  useEffect(() => {
+    const node = liveRef.current;
+    if (!live || !native || !control || !node) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      void scrollScreen(0, event.deltaY > 0 ? 4 : -4);
+    };
+    node.addEventListener("wheel", onWheel, { passive: false });
+    return () => node.removeEventListener("wheel", onWheel);
+  }, [live, native, control]);
+
+  /** A click on the live picture is a click at the same point on the display. */
+  const livePress = async (event: ReactMouseEvent<HTMLImageElement>) => {
+    if (!native || !control) return;
+    event.preventDefault();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const info = await screenInfo().catch(() => null);
+    if (!info) return;
+    const x = info.x + ((event.clientX - rect.left) / Math.max(1, rect.width)) * info.width;
+    const y = info.y + ((event.clientY - rect.top) / Math.max(1, rect.height)) * info.height;
+    await showScreenCursor({ x, y });
+    await clickScreen(x, y, event.button === 2 ? "right" : "left", event.detail >= 2 ? 2 : 1);
+  };
+
+  const liveSendText = async () => {
+    const text = liveText.trim();
+    if (!native || !control || !text) return;
+    await typeScreenText(text);
+    await pressScreenKey("Return");
+    setLiveText("");
+    setSteps((current) => [...current.slice(-5), `Typed “${text.slice(0, 22)}”`]);
+  };
 
   /** A point the model asked to mark, drawn by the click-through layer. */
   const draw = useCallback(
@@ -515,6 +595,16 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
         )}
         <button
           type="button"
+          className={cx("ss-icon", live && "is-on")}
+          onClick={() => setLive((current) => !current)}
+          title={live ? "Hide the live view" : "Show a live view of the Mac"}
+          aria-label="Live view"
+          aria-pressed={live}
+        >
+          <Icon name="eye" size={12} />
+        </button>
+        <button
+          type="button"
           className="ss-icon"
           onClick={() => {
             setAnswer("");
@@ -544,7 +634,7 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
         </span>
         <span className={cx("ss-chip", visionModel ? "is-on" : "is-quiet")}>
           <Icon name={visionModel ? "eye" : "frame"} size={11} />
-          {visionModel ? "Private grid" : "Element map"}
+          {visionModel ? "Whole screen" : "Window + text"}
         </span>
         <span className="ss-model">
           <ModelPicker
@@ -597,13 +687,50 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
         </div>
       )}
 
+      {live && (
+        <div className="ss-live">
+          {liveFrame ? (
+            <img
+              ref={liveRef}
+              src={liveFrame}
+              alt="Live view of the Mac screen"
+              draggable={false}
+              onClick={(event) => void livePress(event)}
+              onContextMenu={(event) => void livePress(event)}
+            />
+          ) : (
+            <div className="ss-live-empty">
+              {native ? "Taking the first frame…" : "The live view needs the desktop app."}
+            </div>
+          )}
+          <div className="ss-live-bar">
+            <span>{control ? "Click the view, or type below" : "Read only"}</span>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void liveSendText();
+              }}
+            >
+              <input
+                value={liveText}
+                onChange={(event) => setLiveText(event.target.value)}
+                placeholder="Type to the Mac…"
+                disabled={!control}
+                aria-label="Type to the Mac"
+              />
+            </form>
+          </div>
+        </div>
+      )}
+
       <div className="ss-log">
         {!answer && !busy && (
           <div className="ss-empty">
             <p className="ss-greeting">Point me at the screen.</p>
             <p className="ss-lead">
-              I sit above your apps, even full screen. I read the front window as controls and
-              a private grid; you only see the blue pointer. Nothing is recorded or uploaded.
+              I sit above your apps, even full screen, and I see the whole screen, every open
+              window and the text in them. Turn on the live view to watch and click on your own
+              Mac. Nothing is recorded or uploaded.
             </p>
             <div className="ss-chips">
               {PHRASES.map((phrase) => (
@@ -705,7 +832,7 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
       </form>
       <div className="ss-foot">
         {control
-          ? "Lantas sees a private map, never a preview. Only the blue pointer is drawn on your screen."
+          ? "Lantas sees the whole screen and every window on it. Only the blue pointer is drawn on top."
           : "Control is off. Lantas reads the screen but does not act."}
       </div>
     </aside>

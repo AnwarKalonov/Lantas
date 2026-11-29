@@ -356,6 +356,35 @@ export function pointAtRefScript(index: number | string): string {
   `;
 }
 
+/**
+ * Scroll a tagged element to the middle of the viewport, without clicking it.
+ *
+ * The snapshot already knows where every control is, so reaching one should be
+ * one jump, not a series of blind wheel steps.
+ */
+export function scrollRefScript(index: number | string): string {
+  const ref = quote(String(index ?? "").trim().replace(/^e/i, ""));
+  return `${HELPERS}
+    const el = deepFind('[data-lantas-ref="' + ${ref} + '"]');
+    if (!el) {
+      return { ok: false, error: "Ref " + ${ref} + " is gone from the page." };
+    }
+    const before = window.scrollY;
+    el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    if (typeof el.focus === "function") {
+      try { el.focus({ preventScroll: true }); } catch (_) {}
+    }
+    const point = midpoint(el);
+    return {
+      ok: true,
+      x: Math.round(point.x),
+      y: Math.round(point.y),
+      moved: Math.round(window.scrollY - before),
+      detail: labelOf(el),
+    };
+  `;
+}
+
 /** Same, for an element named by label or selector. */
 export function pointAtScript(target: string): string {
   return `${HELPERS}

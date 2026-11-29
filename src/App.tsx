@@ -1420,12 +1420,15 @@ export function App() {
             // The screen card is not the only place with eyes: with Screen
             // access on, a Chat turn can look at the live desktop and, when
             // Computer control is on, act on it through the same screen tool.
-            screen:
-              inTauri() && state.settings.screenAccess
+            // With Screen access off, file and app actions still work, so
+            // “open Logi Options” does not need the card first.
+            screen: inTauri()
+              ? state.settings.screenAccess
                 ? state.settings.computerControl
                   ? "control"
                   : "read"
-                : undefined,
+                : "files"
+              : undefined,
             // Outside the browser panel there is no Act switch to read, so the
             // app-wide Computer control grant is what lets a Chat turn act.
             drive: browserMode ? undefined : state.settings.computerControl,

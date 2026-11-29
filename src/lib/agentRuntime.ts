@@ -778,7 +778,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
 /** Tools that change something, as opposed to reading it. */
 function isActionCall(call: ToolCall): boolean {
   if (
-    ["write", "edit", "terminal", "git", "preview", "deliver", "screen", "todo"].includes(
+    ["write", "edit", "terminal", "cli", "git", "preview", "deliver", "screen", "todo"].includes(
       call.name,
     )
   ) {

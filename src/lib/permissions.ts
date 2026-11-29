@@ -106,6 +106,12 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     // Opening a preview is local and reversible; starting one runs a command,
     // so that falls through to the approval mode below.
     { tool: "preview", pattern: "open*", effect: "allow" },
+    // Browsing the CLI-Anything registry reads a catalogue; installing a
+    // harness and running one change the machine, so those follow the mode.
+    { tool: "cli", pattern: "status*", effect: "allow" },
+    { tool: "cli", pattern: "list*", effect: "allow" },
+    { tool: "cli", pattern: "search*", effect: "allow" },
+    { tool: "cli", pattern: "info*", effect: "allow" },
   ];
 
   if (!buildAgent) {
@@ -114,6 +120,7 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
       { tool: "write", pattern: "*", effect: "deny" },
       { tool: "edit", pattern: "*", effect: "deny" },
       { tool: "terminal", pattern: "*", effect: "deny" },
+      { tool: "cli", pattern: "*", effect: "deny" },
       { tool: "git", pattern: "*", effect: "deny" },
       { tool: "preview", pattern: "start*", effect: "deny" },
       { tool: "browser", pattern: "click*", effect: "deny" },

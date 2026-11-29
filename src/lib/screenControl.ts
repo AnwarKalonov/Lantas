@@ -17,6 +17,7 @@
  */
 
 import type { ChatImage } from "./providers";
+import { screenPermission } from "./native";
 
 export interface ScreenRect {
   x: number;
@@ -809,6 +810,12 @@ export async function runScreenAction(
     "highlight",
     "show",
     "point",
+    // Opening a document or an app is not driving the window that is already
+    // in front, so it stays available when Control is off.
+    "open",
+    "open_file",
+    "open_path",
+    "reveal",
   ].includes(action);
   if (options.mode === "read" && !readOnly) {
     return {
@@ -822,11 +829,89 @@ export async function runScreenAction(
 
   try {
     if (action === "info") {
-      const info = await screenInfo();
+      const [info, capture, control] = await Promise.all([
+        screenInfo(),
+        screenPermission().catch(() => null),
+        screenControlAllowed(),
+      ]);
+      const recording =
+        capture === null
+          ? "Screen Recording: unknown (not the desktop app)"
+          : capture
+            ? "Screen Recording: granted"
+            : "Screen Recording: missing — System Settings › Privacy & Security › Screen Recording";
+      const accessibility = control
+        ? "Accessibility: granted"
+        : "Accessibility: missing — System Settings › Privacy & Security › Accessibility";
       return {
         ok: true,
         summary: "Read the display",
-        content: `Main display: ${info.width}×${info.height} points at ${info.x},${info.y}. The agent works on the front window; take a snapshot to see its frame.`,
+        content: [
+          `Main display: ${info.width}×${info.height} points at ${info.x},${info.y}. The agent works on the front window; take a snapshot to see its frame.`,
+          recording,
+          accessibility,
+          capture === false || !control
+            ? "Tell the user exactly which switch is off; nothing on this Mac can be seen or clicked until both are on."
+            : "Both permissions are on, so a snapshot can read the front window and Control can act on it.",
+        ].join("\n"),
+        resource,
+      };
+    }
+
+    if (
+      action === "open" ||
+      action === "open_file" ||
+      action === "open_path" ||
+      action === "reveal"
+    ) {
+      const target = String(args.path ?? args.file ?? args.url ?? args.target ?? "").trim();
+      const app = String(args.app ?? args.application ?? "").trim();
+      if (!target && !app) {
+        throw new Error(
+          'Give the path to open, e.g. {"action":"open","path":"/Users/me/Desktop/report.pdf"}, or an app name with {"action":"open","app":"Safari"}. After a files search, pass the path it returned.',
+        );
+      }
+      // A bare file name (“resume.pdf”, “my invoice”) is looked up with
+      // Spotlight, so opening a document does not require its full path.
+      let resolvedPath = target;
+      if (!app && target && !/^(\/|~)/.test(target) && !target.includes("://")) {
+        const found = await searchScreenFiles(target, undefined, 5).catch(() => [] as FoundFile[]);
+        if (found.length) resolvedPath = found[0].path;
+      }
+      const revealed = action === "reveal";
+      const { runTerminalCommand } = await import("./terminal");
+      const quoted = `'${(resolvedPath || ".").replace(/'/g, "'\\''")}'`;
+      const command = app
+        ? `/usr/bin/open -a '${app.replace(/'/g, "'\\''")}'${target ? ` ${quoted}` : ""}`
+        : `/usr/bin/open ${revealed ? "-R " : ""}${quoted}`;
+      const targetLabel = resolvedPath;
+      const result = await runTerminalCommand("~", command, 45_000);
+      const output = result.output
+        .join("\n")
+        .replace(/^\[stderr\] /gm, "")
+        .trim();
+      const ok = result.code === 0 && !result.timedOut;
+      const name = app || targetLabel.split("/").filter(Boolean).pop() || targetLabel;
+      return {
+        ok,
+        summary: ok
+          ? `${revealed ? "Revealed" : "Opened"} ${name}`
+          : `Could not open ${name}`,
+        content: ok
+          ? [
+              revealed
+                ? `Shown in Finder: ${targetLabel}`
+                : app
+                  ? `Opened the app ${app}${target ? ` with ${targetLabel}` : ""}.`
+                  : `Opened with its default app: ${targetLabel}`,
+              output,
+              revealed
+                ? "The file is selected in its folder now; a snapshot reads that Finder window."
+                : "Take a snapshot to read whatever came to the front, then continue with click and type.",
+            ]
+              .filter(Boolean)
+              .join("\n")
+          : `The Mac refused to open “${targetLabel}”. Check that the path exists and that an app is installed for this kind of file. If that was an app name, pass it as app: {"action":"open","app":"${targetLabel}"}.\n${output || `open exited ${result.code}.`}`,
         resource,
       };
     }
@@ -945,6 +1030,138 @@ export async function runScreenAction(
         ].join("\n"),
         resource,
         ...(image ? { images: [image] } : {}),
+      };
+    }
+
+    if (
+      action === "copy" ||
+      action === "move" ||
+      action === "duplicate" ||
+      action === "mkdir" ||
+      action === "folder"
+    ) {
+      const [{ homeDir }, { runTerminalCommand }] = await Promise.all([
+        import("@tauri-apps/api/path"),
+        import("./terminal"),
+      ]);
+      const home = (await homeDir()).replace(/\/$/, "");
+      const expand = (value: unknown) => {
+        const raw = String(value ?? "").trim();
+        if (!raw) return "";
+        if (raw === "~") return home;
+        return raw.startsWith("~/") ? `${home}${raw.slice(1)}` : raw;
+      };
+      const quote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
+      const clip = (lines: string[]) =>
+        lines
+          .join("\n")
+          .replace(/^\[stderr\] /gm, "")
+          .trim()
+          .slice(-1_500);
+      const FOLDER_WORDS: Record<string, string> = {
+        desktop: `${home}/Desktop`,
+        downloads: `${home}/Downloads`,
+        documents: `${home}/Documents`,
+        pictures: `${home}/Pictures`,
+        music: `${home}/Music`,
+        movies: `${home}/Movies`,
+        applications: "/Applications",
+        apps: "/Applications",
+        home,
+      };
+      // The user should be able to say “copy my resume to Desktop”. A bare
+      // name is looked up with Spotlight, and a folder word means the real
+      // folder — no absolute paths required.
+      const resolveNatural = async (value: unknown): Promise<string> => {
+        const raw = String(value ?? "").trim();
+        if (!raw) return "";
+        const word = FOLDER_WORDS[raw.toLowerCase().replace(/[^a-z]/g, "")];
+        if (word) return word;
+        if (raw.startsWith("~") || raw.startsWith("/")) return expand(raw);
+        const found = await searchScreenFiles(raw, undefined, 5).catch(() => [] as FoundFile[]);
+        return found.length ? found[0].path : expand(raw);
+      };
+      const from = await resolveNatural(args.from ?? args.path ?? args.source);
+      const to = await resolveNatural(args.to ?? args.destination ?? args.target);
+
+      if (action === "mkdir" || action === "folder") {
+        if (!from) {
+          throw new Error(
+            'Give the folder path to create, e.g. {"path":"~/Desktop/Invoices"}.',
+          );
+        }
+        const result = await runTerminalCommand("~", `mkdir -p ${quote(from)}`, 30_000);
+        const ok = result.code === 0 && !result.timedOut;
+        return {
+          ok,
+          summary: ok ? `Created ${from}` : "Could not create the folder",
+          content: ok
+            ? `Created the folder ${from}.`
+            : `Could not create ${from}.\n${clip(result.output) || `mkdir exited ${result.code}.`}`,
+          resource,
+        };
+      }
+
+      if (!from) {
+        throw new Error(
+          'Give the file or folder with from (or path), e.g. {"action":"copy","from":"~/Desktop/a.pdf","to":"~/Documents"}.',
+        );
+      }
+      const probe = await runTerminalCommand(
+        "~",
+        `test -e ${quote(from)} && echo yes || echo no`,
+        20_000,
+      );
+      if (!probe.output.join("").includes("yes")) {
+        throw new Error(`There is nothing at ${from} on this Mac. Use files to find the real path first.`);
+      }
+
+      if (action === "copy" || action === "move") {
+        if (!to) throw new Error("Give the destination with to.");
+        const result = await runTerminalCommand(
+          "~",
+          `${action === "copy" ? "cp -R" : "mv"} ${quote(from)} ${quote(to)}`,
+          120_000,
+        );
+        const ok = result.code === 0 && !result.timedOut;
+        const verb = action === "copy" ? "Copied" : "Moved";
+        return {
+          ok,
+          summary: ok
+            ? `${verb} ${from.split("/").pop()} to ${to}`
+            : `Could not ${action} it`,
+          content: ok
+            ? `${verb} ${from} to ${to}.`
+            : `Could not ${action} ${from} to ${to}.\n${clip(result.output) || `the command exited ${result.code}.`}`,
+          resource,
+        };
+      }
+
+      const script = [
+        `src=${quote(from)}`,
+        'ext=""; base=$(basename "$src"); dir=$(dirname "$src")',
+        'case "$base" in *.*) ext=".${base##*.}"; stem="${base%.*}" ;; *) stem="$base" ;; esac',
+        to
+          ? `dest=${quote(to)}; cp -R "$src" "$dest"`
+          : 'n=1; while :; do suffix=" copy"; [ "$n" -gt 1 ] && suffix=" copy $n"; dest="$dir/$stem$suffix$ext"; [ ! -e "$dest" ] && break; n=$((n+1)); done; cp -R "$src" "$dest"',
+        'printf "%s" "$dest"',
+      ].join("; ");
+      const result = await runTerminalCommand("~", script, 120_000);
+      const ok = result.code === 0 && !result.timedOut;
+      const made =
+        result.output
+          .map((line) => line.replace(/^\[stderr\] /, "").trim())
+          .filter(Boolean)
+          .pop() ?? to;
+      return {
+        ok,
+        summary: ok
+          ? `Duplicated as ${made.split("/").pop()}`
+          : "Could not duplicate it",
+        content: ok
+          ? `Made a copy at ${made}.`
+          : `Could not duplicate ${from}.\n${clip(result.output) || `the command exited ${result.code}.`}`,
+        resource,
       };
     }
 
@@ -1114,12 +1331,31 @@ export async function runScreenAction(
     if (action === "scroll") {
       const dx = num(args.dx ?? args.x) ?? 0;
       const dy = num(args.dy ?? args.y) ?? 3;
-      if (latestPoint) {
-        await showScreenCursor(latestPoint, {
-          label: dy < 0 ? "Scroll up" : "Scroll down",
-          key: "↕",
-        });
+      // A wheel event lands wherever the pointer already is, not where the
+      // model means. Without moving it first, a scroll on a fresh turn can go
+      // to another app — or to nothing at all. Aim for the requested target,
+      // else the middle of the front window, and move the real pointer there.
+      let at: { x: number; y: number } | null = null;
+      if (
+        args.ref ||
+        args.cell ||
+        args.screenX !== undefined ||
+        (args.target !== undefined && args.x !== undefined)
+      ) {
+        const point = await resolvePoint(args).catch(() => null);
+        if (point) at = { x: point.x, y: point.y };
       }
+      if (!at) {
+        const shot = latestShot ?? (await captureShot());
+        const info = shot ? null : await screenInfo().catch(() => null);
+        const frame = frameFor(shot, info);
+        at = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+      }
+      await moveScreenPointer(at.x, at.y);
+      await showScreenCursor(at, {
+        label: dy < 0 ? "Scroll up" : "Scroll down",
+        key: "↕",
+      });
       await scrollScreen(dx, dy);
       await new Promise((resolve) => setTimeout(resolve, 280));
       const seen = await observe(options.vision, `Scrolled ${dy < 0 ? "up" : "down"} ${Math.abs(dy)}.`);

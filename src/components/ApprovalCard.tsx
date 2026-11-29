@@ -23,6 +23,7 @@ interface Approval {
 const TOOL_NAMES: Record<string, string> = {
   integrations: "Connected app",
   terminal: "Terminal",
+  cli: "CLI-Anything",
   git: "Git",
   preview: "Preview",
   browser: "Browser",
@@ -35,6 +36,7 @@ const TOOL_NAMES: Record<string, string> = {
 const TOOL_ICONS: Record<string, IconName> = {
   integrations: "plug",
   terminal: "terminal",
+  cli: "terminal",
   git: "branch",
   preview: "compass",
   browser: "compass",

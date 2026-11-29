@@ -168,6 +168,7 @@ export const TOOL_NAMES = [
   "ask_user",
   "integrations",
   "deliver",
+  "cli",
   "screen",
 ] as const;
 
@@ -190,6 +191,7 @@ export const TOOL_LABELS: Record<string, string> = {
   ask_user: "Ask you",
   integrations: "Connected apps",
   deliver: "Deliver file",
+  cli: "CLI-Anything",
   screen: "Screen",
 };
 
@@ -560,7 +562,7 @@ export async function runTool(
         "The user has not allowed file access, so this file was not read. Ask them to allow it in Settings → Permissions, or to open a folder first. Do not try another way to reach the files.",
       );
     }
-    if (call.name === "terminal" && !grants.terminal) {
+    if ((call.name === "terminal" || call.name === "cli") && !grants.terminal) {
       return denied(
         "Running commands is off",
         "The user has not allowed commands to run. Ask them to allow Run commands in Settings → Permissions, then continue. Do not retry the same command.",
@@ -586,7 +588,7 @@ export async function runTool(
               .filter((file) => file && typeof file.name === "string")
               .map((file) => ({ name: String(file.name), content: String(file.content ?? "") }))
           : undefined;
-        const built = buildArtifact({
+        const built = await buildArtifact({
           name: typeof call.args.name === "string" ? call.args.name : "",
           format: typeof call.args.format === "string" ? call.args.format : undefined,
           content: typeof call.args.content === "string" ? call.args.content : undefined,
@@ -1002,6 +1004,9 @@ export async function runTool(
 
       case "terminal":
         return await runTerminalTool(call.args, context);
+
+      case "cli":
+        return await runCliAnything(call.args, context);
 
       case "git":
         if (grants && !grants.terminal) {
@@ -1590,9 +1595,18 @@ async function runBrowserTool(
     resource,
   });
 
-  const readOnly = ["snapshot", "extract", "text", "find", "screenshot", "wait", "tabs"].includes(
-    action,
-  );
+  const readOnly = [
+    "snapshot",
+    "extract",
+    "text",
+    "read_all",
+    "full_text",
+    "entire_page",
+    "find",
+    "screenshot",
+    "wait",
+    "tabs",
+  ].includes(action);
   if (!readOnly && !(drive ?? aiDriving())) {
     return fail(
       "The user has control of the browser. Ask them to switch to Act mode before changing the page.",
@@ -1951,6 +1965,74 @@ async function runBrowserTool(
           `Clicked at ${Math.round(x)}, ${Math.round(y)} and typed into the field${
             typed.value ? ` (now reads: ${typed.value})` : ""
           }.`,
+        ),
+        resource,
+      };
+    }
+
+    case "read_all":
+    case "full_text":
+    case "entire_page": {
+      // Lazy content only exists after it has been near the viewport, so the
+      // page is walked to the bottom first and then put back where it started.
+      const script = `(async () => {
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const start = window.scrollY;
+        const step = Math.max(400, Math.floor(window.innerHeight * 0.85));
+        let height = document.documentElement.scrollHeight;
+        for (let index = 0; index < 80 && index * step <= height + step; index += 1) {
+          window.scrollTo(0, index * step);
+          await wait(120);
+          height = Math.max(height, document.documentElement.scrollHeight);
+        }
+        // Put the page back exactly where it was. Smooth scrolling and scroll
+        // anchoring can move it again, so re-assert once after a beat.
+        window.scrollTo({ top: start, left: 0, behavior: "instant" });
+        await wait(150);
+        if (Math.abs(window.scrollY - start) > 2) {
+          window.scrollTo({ top: start, left: 0, behavior: "instant" });
+          await wait(120);
+        }
+        const main = document.querySelector("main, article, [role=main]") || document.body;
+        const text = (main.innerText || "").trim();
+        const links = Array.from(document.querySelectorAll("a[href]"))
+          .slice(0, 300)
+          .map((anchor) => (anchor.textContent || "").trim().slice(0, 80) + " -> " + anchor.href)
+          .filter((line) => line.length > 4);
+        return {
+          url: location.href,
+          title: document.title,
+          height: height,
+          links: links.length,
+          text: text.slice(0, 24000),
+          truncated: text.length > 24000,
+        };
+      })()`;
+      const result = await agentExecute(script, 60_000);
+      if (!result.ok) {
+        return fail(`Could not read the whole page: ${result.error ?? "unknown error"}`);
+      }
+      const value = result.value as
+        | { url?: string; title?: string; height?: number; links?: number; text?: string; truncated?: boolean }
+        | undefined;
+      if (!value || typeof value.text !== "string") {
+        return fail("The page did not return its text.");
+      }
+      return {
+        ok: true,
+        summary: `Read the whole page (${value.text.length.toLocaleString()} characters)`,
+        content: truncate(
+          [
+            `URL: ${value.url}`,
+            `Title: ${value.title}`,
+            `Page height: ${value.height} px · links: ${value.links}`,
+            value.truncated
+              ? "This is the first 24,000 characters; ask for a specific section if you need the rest."
+              : "The whole page is below; nothing was left out.",
+            "",
+            value.text,
+          ].join("\n"),
+          26_000,
         ),
         resource,
       };
@@ -2398,6 +2480,180 @@ async function runIntegrationTool(args: Record<string, unknown>): Promise<ToolOu
   }
 }
 
+/* ---------------------------------------------------------- CLI-Anything -- */
+
+/**
+ * CLI-Anything turns installed applications into agent-native CLIs. The app
+ * owns a private environment for it so nothing lands in the user's global
+ * Python, and the model reaches every harness through `cli-hub` by name.
+ */
+const HUB_HOME = '"$HOME/Library/Application Support/Lantas/tools/cli-anything"';
+const HUB_BIN = `${HUB_HOME}/bin/cli-hub`;
+/** Where `cli source` puts repositories it clones for the agent to read. */
+const SRC_HOME = '"$HOME/Library/Application Support/Lantas/tools/src"';
+
+function shellArg(value: string): string {
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+function clipOutput(text: string, limit = 6000): string {
+  const trimmed = text.trim();
+  return trimmed.length > limit ? `…${trimmed.slice(-limit)}` : trimmed;
+}
+
+async function runCliAnything(
+  args: Record<string, unknown>,
+  context: ToolContext,
+): Promise<ToolOutcome> {
+  const action = String(args.action ?? "status").toLowerCase();
+  const name = String(args.name ?? "").trim();
+  const query = String(args.query ?? args.q ?? "").trim();
+  const extra = (Array.isArray(args.args) ? args.args : []).map((value) => String(value));
+  const cwd = context.root || "~";
+  const resource = name ? `cli-anything:${name}` : "cli-anything";
+
+  const fail = (summary: string, content: string): ToolOutcome => ({
+    ok: false,
+    summary,
+    content,
+    resource,
+  });
+
+  if (name && !/^[a-z0-9][a-z0-9._-]*$/i.test(name)) {
+    return fail(
+      "That CLI name is not valid",
+      "A CLI-Anything name is a short identifier such as libreoffice, blender, gimp or inkscape — search for it first.",
+    );
+  }
+
+  // Where is the hub? The user's PATH first, then the environment Lantas owns.
+  const probe = await runTerminalCommand(
+    cwd,
+    `command -v cli-hub 2>/dev/null || true; if [ -x ${HUB_BIN} ]; then echo LANTAS_HUB; fi`,
+    20_000,
+  );
+  const probeLines = probe.output
+    .map((line) => line.replace(/^\[stderr\] /, "").trim())
+    .filter(Boolean);
+  const onPath = probeLines.find((line) => line !== "LANTAS_HUB" && line.endsWith("cli-hub"));
+  const hub = probeLines.includes("LANTAS_HUB") ? HUB_BIN : (onPath ?? "");
+
+  if (action === "status") {
+    const python = await runTerminalCommand(
+      cwd,
+      "python3 --version 2>&1 || echo missing; command -v gh >/dev/null 2>&1 && echo 'gh: on PATH' || echo 'gh: not installed (git is used instead)'",
+      20_000,
+    );
+    const version = python.output
+      .map((line) => line.replace(/^\[stderr\] /, "").trim())
+      .find((line) => line) ?? "not installed";
+    const ready = hub ? `CLI-Hub: ${hub.replace(HUB_HOME, "~/Library/Application Support/Lantas/tools/cli-anything")}` : "CLI-Hub: not set up yet — install a CLI and Lantas will create a private environment for it.";
+    return {
+      ok: true,
+      summary: hub ? "CLI-Anything is ready" : "CLI-Anything needs its first install",
+      content: [
+        `Python: ${version}`,
+        ready,
+        hub
+          ? "Browse with {\"action\":\"list\"} or search for a capability, then run a harness by name."
+          : "Ask for an install (for example libreoffice) and the private environment plus CLI-Hub are created under ~/Library/Application Support/Lantas/tools.",
+        "Harnesses drive the real application, so the application itself must be installed on this Mac (LibreOffice, Blender, GIMP …).",
+      ].join("\n"),
+      resource,
+    };
+  }
+
+  let command = "";
+  let missing = "";
+  if (action === "list") {
+    if (!hub) missing = "CLI-Hub is not installed yet.";
+    command = `${hub} list`;
+  } else if (action === "search") {
+    if (!query) return fail("A search needs a query", "Pass query, e.g. {\"action\":\"search\",\"query\":\"video editing\"}.");
+    if (!hub) missing = "CLI-Hub is not installed yet.";
+    command = `${hub} search ${shellArg(query)}`;
+  } else if (action === "info") {
+    if (!name) return fail("An info lookup needs a name", "Pass name, e.g. {\"action\":\"info\",\"name\":\"libreoffice\"}.");
+    if (!hub) missing = "CLI-Hub is not installed yet.";
+    command = `${hub} info ${shellArg(name)}`;
+  } else if (action === "install") {
+    if (!name) return fail("An install needs a name", "Pass name, e.g. {\"action\":\"install\",\"name\":\"libreoffice\"}.");
+    const setup = hub
+      ? ""
+      : `/usr/bin/env python3 -m venv ${HUB_HOME} && ${HUB_HOME}/bin/pip install --quiet --upgrade pip cli-anything-hub`;
+    command = setup
+      ? `${setup} && ${HUB_BIN} install ${shellArg(name)}`
+      : `${hub} install ${shellArg(name)}`;
+  } else if (action === "source") {
+    const repo = String(args.repo ?? args.url ?? args.name ?? "").trim();
+    if (!repo) {
+      return fail(
+        "A source clone needs a repo",
+        'Pass a repository, e.g. {"action":"source","repo":"HKUDS/CLI-Anything"} or a full https URL.',
+      );
+    }
+    const folder =
+      repo.replace(/^https?:\/\/[^/]+\//, "").replace(/\.git$/, "").split("/").filter(Boolean).pop() ??
+      "app";
+    const url = repo.includes("://") ? repo : `https://github.com/${repo}.git`;
+    command = `mkdir -p ${SRC_HOME} && cd ${SRC_HOME} && (command -v gh >/dev/null 2>&1 && gh repo clone ${shellArg(repo)} ${shellArg(folder)} || git clone --depth 1 ${shellArg(url)} ${shellArg(folder)})`;
+  } else if (action === "run") {
+    if (!name) return fail("Running a CLI needs a name", "Pass name and, when it has subcommands, args: {\"action\":\"run\",\"name\":\"libreoffice\",\"args\":[\"--help\"]}.");
+    if (!hub) {
+      return fail(
+        "CLI-Hub is not installed yet",
+        `Install ${name} first with {\"action\":\"install\",\"name\":\"${name}\"}.`,
+      );
+    }
+    // `--` keeps the harness's own flags (--json, --project) out of cli-hub's
+    // Click parser, which would otherwise claim them for `launch` itself.
+    command = `${hub} launch ${shellArg(name)}${extra.length ? ` -- ${extra.map(shellArg).join(" ")}` : ""}`;
+  } else {
+    return fail(
+      `Unknown cli action: ${action}`,
+      "Available actions are status, list, search, info, install and run.",
+    );
+  }
+
+  if (missing) {
+    return fail("CLI-Hub is not installed yet", `${missing} Run {\"action\":\"install\",\"name\":\"<cli>\"} and Lantas sets it up privately.`);
+  }
+
+  const started = Date.now();
+  const result = await runTerminalCommand(
+    cwd,
+    command,
+    action === "install" || action === "run" || action === "source" ? 300_000 : 60_000,
+  );
+  const output = clipOutput(result.output.join("\n"));
+  const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
+  const ok = result.code === 0 && !result.timedOut;
+  const header = result.timedOut
+    ? `cli-hub ${action} timed out after ${seconds}s.`
+    : `cli-hub ${action} exited ${result.code}.`;
+
+  return {
+    ok,
+    summary: `${
+      action === "run"
+        ? "Ran"
+        : action === "install"
+          ? "Installed"
+          : action === "source"
+            ? "Cloned"
+            : "CLI-Hub"
+    } ${name || action}`,
+    content: [
+      header,
+      output || "(no output)",
+      ok
+        ? "Continue only from what this output shows. Harnesses print JSON when given --json; read the result before claiming the work is done."
+        : "Read the error: a missing application, a bad argument or a missing Python toolchain are the usual causes. Fix it rather than repeating the same call.",
+    ].join("\n\n"),
+    resource,
+  };
+}
+
 /** The part of the tool contract the model reads, before any call. */
 export const TOOL_MANUAL = [
   "You have tools. Use them instead of guessing about files, the browser or connected apps.",
@@ -2418,18 +2674,20 @@ export const TOOL_MANUAL = [
   '- terminal {"command","timeoutMs?"} — run a command in the open workspace and return its real stdout and stderr. Use this for tests, builds and shell commands. Never claim a command ran without a terminal result.',
   '- git {"action","message?","path?","branch?","remote?","staged?"} — real git in the open repository. status, diff, log, show, add, commit {"message"}, pull (fast-forward only), push, checkout {"name"}. Every call returns git output. Commit, pull and push change the repository, so they ask first unless the user is on Auto. Never force push, never reset, and never claim a push landed without a successful result.',
   '- preview {"action":"start|open","command?","url?","port?"} — run the project (default `npm run dev`), wait for the port, and open it in Lantas\' own browser panel so the user sees the app inside the app. Use this after building a web app: start it, then check the page with the browser tool at the same URL.',
-  '- browser {"action",...} — actions: snapshot, extract/text, screenshot {"grid?"}, find {"query"}, wait {"text","timeoutMs?","gone?"}, click {"target"|"ref"}, click_at {"x","y"}, type_at {"cell"|"x","y","text","submit?"}, hover {"target"}, type/fill {"text","selector?","submit?"}, select {"target","value"}, check {"target","checked?"}, execute {"code","timeoutMs?","screenshot?"}, evaluate {"code"}, press {"key"}, scroll {"dy"}, steps {"steps":[...]}, tabs, switch_tab {"id"|"index"}, new_tab {"url"}, close_tab {"id"|"index"}, navigate {"url"}, task {"task","maxSteps?"}, open_in_chrome {"url"}, back, forward, reload.',
+  '- browser {"action",...} — actions: snapshot, extract/text, read_all (the ENTIRE page as text: it walks the page so lazy content loads, collects everything, then puts the scroll position back — use it instead of scrolling and screenshotting section by section), screenshot {"grid?"}, find {"query"}, wait {"text","timeoutMs?","gone?"}, click {"target"|"ref"}, click_at {"x","y"}, type_at {"cell"|"x","y","text","submit?"}, hover {"target"}, type/fill {"text","selector?","submit?"}, select {"target","value"}, check {"target","checked?"}, execute {"code","timeoutMs?","screenshot?"}, evaluate {"code"}, press {"key"}, scroll {"dy"}, steps {"steps":[...]}, tabs, switch_tab {"id"|"index"}, new_tab {"url"}, close_tab {"id"|"index"}, navigate {"url"}, task {"task","maxSteps?"}, open_in_chrome {"url"}, back, forward, reload.',
   "- browser execute is the unbounded browser step: write async JavaScript for the live page (`await`, loops, `fetch`, `return` a compact value) and get the value plus console logs back. The page session stays alive, so a later execute sees the same tab, cookies and DOM. Use it instead of many single actions when the work is mechanical, and add \"screenshot\":true when you also need to see the result.",
   "- browser screenshot returns the page as an image you can see. Take one for layout, canvas or overlay questions, or when the DOM says something happened but the page looks wrong. Add {\"grid\":true} for a labelled 16×10 grid when a control has no usable ref (canvas, shadow DOM, an image map): read the cell, then use click_at or type_at with that cell. Never invent coordinates without a fresh grid picture.",
   '- browser steps batches up to 12 actions into one call and returns one fresh snapshot at the end: {"action":"steps","steps":[{"action":"click","ref":12},{"action":"type","text":"2x + 4"},{"action":"press","key":"Enter"}]}. Use it when you already know the sequence, so a task does not lose the thread between round trips. Element refs come from a fresh snapshot and stay tied to their element; a ref that is gone fails instead of clicking whatever took its place.',
   "- browser task hands the whole job to the local browser-use engine in its own Chromium (trusted input, real downloads, saved logins). Prefer it for \"open X and do Y\" requests that span pages; use the single actions when you need to stay in the embedded tab. If it reports that no engine is running, tell the user to run bash engine/run.sh once and keep going with single actions.",
-  '- screen {"action",...} — the user\'s actual desktop, when Screen access is on. snapshot/zoom/windows/focus read it; click/type/fill/key/scroll/drag act when Computer control is on; files {"query","root?"} finds a file by name with Spotlight; highlight {"ref"|"cell"|"x","y","label?"} points at something on the display so the user can see it. Call snapshot first, do one step at a time, and read the fresh snapshot in each result. Never guess a coordinate or an element ref.',
+  '- screen {"action",...} — the user\'s actual desktop, when Screen access is on. snapshot/zoom/windows/focus read it; click/type/fill/key/scroll/drag act when Computer control is on; files {"query","root?"} finds a file by name with Spotlight; open {"path"} opens a file, folder or URL with its default handler, open {"app":"Safari"} launches an installed app (optionally with a path), and reveal {"path"} shows it in Finder (these work even when Control is off); copy/duplicate/move {"from","to"} and mkdir {"path"} handle real files, so a request to copy, tidy or rename things on disk does not need Finder at all; highlight {"ref"|"cell"|"x","y","label?"} points at something on the display so the user can see it. Call snapshot first, do one step at a time, and read the fresh snapshot in each result. Never guess a coordinate or an element ref. When the user says “open X for me”, search with files and pass the real path to open instead of clicking through Finder by hand.',
+  '- cli {"action","name?","query?","args?"} — CLI-Anything gives the assistant real command-line control of installed applications through agent-native CLIs: LibreOffice (documents to PDF/DOCX/XLSX/PPTX), Blender, GIMP, Inkscape, Krita, Audacity, OBS, Godot, FreeCAD, QGIS, laser cutters, subtitle and video pipelines, and hundreds more in the CLI-Hub registry. Actions: status, list, search {"query"}, info {"name"}, install {"name"}, run {"name","args":["--json", …]}, source {"repo":"owner/name"} (clones a repository with gh when it is installed, otherwise git, into ~/Library/Application Support/Lantas/tools/src so its code can be read). The first install creates a private Python environment with CLI-Hub under ~/Library/Application Support/Lantas/tools, so nothing is installed globally. Use it when the task means driving a real application, converting between office formats, rendering 3D or vector work, or automating a desktop tool; read the run output before saying the job is done. Install only what the task needs.',
+  "- CLI-Anything harnesses print JSON when given --json: prefer that over scraping their human tables, and check the exit status before reporting success.",
   "",
   BROWSER_GUIDE,
   '- integrations {"action",...} — apps, tools {"toolkit"}, inbox {"limit","query"}, search_email {"query","limit"}, run {"slug","arguments"}.',
   "- inbox reads up to 300 messages by paging Composio's cursor, and search_email the same. When the user asks what is in their mail, ask for enough: limit 50 to 100 covers a normal day, 200 when they say everything or a whole week. Never summarize from a single page of 10 if the question is about what needs attention; read broadly, then group the results.",
   '- Finding mail from one person: call search_email with just their name or address, limit 100. The app builds from:/to: itself. If that returns nothing, call inbox with {"query":"in:anywhere <their name>","limit":200} before saying there is no mail; search only the inbox and you will miss archived threads, which is the most common false negative.',
-  '- deliver {"name","format?","content?","files?"} — build a file the user can download: txt, md, csv, json, html, svg, pdf, or zip (pass files: [{"name","content"}] for a zip). The format is inferred from the name when omitted. Use it for any "make me a …", "export", "write a report" or "bundle these files" request instead of pasting the whole thing into chat.',
+  '- deliver {"name","format?","content?","files?"} — build a file the user can download. Built-in formats: txt, md, csv, json, html, svg, pdf, zip (pass files: [{"name","content"}] for a zip), docx, xlsx, pptx, png, jpeg. Any other extension (.gcode, .stl, .obj, .scad, .tex, .py, .ics, .srt …) is kept exactly as written and delivered as UTF-8 text. The format is inferred from the name when omitted. docx takes Markdown (a leading # is the title, ## and ### are headings, - is a bullet). xlsx takes CSV, one row per line. pptx takes slides separated by a line of ---, each starting with # Title and following lines as bullets. png and jpeg take SVG markup as content and are rasterised at the SVG\'s own size. Use it for any "make me a …", "export", "write a report" or "bundle these files" request instead of pasting the whole thing into chat.',
   "",
   "Rules:",
   "- Paths are relative to the workspace root. An absolute path reads or creates a file anywhere else on the machine, which the user has allowed; writes still require approval unless auto mode is on.",
@@ -2438,7 +2696,7 @@ export const TOOL_MANUAL = [
   "- Keep edits minimal and in the project's existing style.",
   "- When you change a web app, start its preview and check the page it opens before saying it works. The preview stays in front of the user.",
   "- When the user asks about their mail, use integrations; ask for a search query rather than assuming the mailbox is only six messages.",
-  "- You can create files: when the user asks for a document, spreadsheet, export or bundle, call deliver. Never reply that you cannot make files or downloads.",
+  "- You can create files: when the user asks for a document, spreadsheet, slide deck, image, printable model, export or bundle, call deliver. Never reply that you cannot make files or downloads.",
   "- Never paste a page's whole contents into the chat as a code block. Code the user asked for belongs on disk: call write to create it, then edit to change it, and tell them which file you wrote. A wall of code in the reply is not a saved change.",
   "- If there is no workspace folder open, you can still read or create an absolute path the user names. Otherwise say in one line that a folder is needed; do not dump a file into the chat as a substitute.",
   "- Finish with a short answer that states what you changed and what you verified. If you could not verify something, say so.",

@@ -18,6 +18,7 @@ const TOOL_ICONS: Record<string, IconName> = {
   plan: "compass",
   web: "compass",
   deliver: "download",
+  cli: "terminal",
   git: "branch",
   preview: "compass",
 };
@@ -36,6 +37,7 @@ const STEP_VERBS: Record<string, string> = {
   Browser: "Browsed",
   "Connected apps": "Used",
   "Deliver file": "Created",
+  "CLI-Anything": "Drove",
   "Load skill": "Used skill",
   Screen: "Looked at",
   "Ask you": "Asked you",
@@ -63,6 +65,7 @@ const STEP_NAMES: Record<string, string> = {
   plan: "plan",
   skill: "skill",
   deliver: "file",
+  cli: "cli",
   artifact: "file",
   edit_file: "edit",
   read_file: "read",

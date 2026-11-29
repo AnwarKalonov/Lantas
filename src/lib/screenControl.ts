@@ -250,6 +250,34 @@ export async function naturalPath(raw: string): Promise<string> {
   return found.length ? found[0].path : value;
 }
 
+/**
+ * Expands `~` and the folder words without searching for anything.
+ *
+ * A path that is about to be created must never resolve to an existing file:
+ * `naturalPath` searches by name, and its first hit would be overwritten.
+ */
+export async function newPath(raw: string): Promise<string> {
+  const value = raw.trim();
+  if (!value) return "";
+  const { homeDir } = await import("@tauri-apps/api/path");
+  const home = (await homeDir()).replace(/\/$/, "");
+  if (value === "~") return home;
+  if (value.startsWith("~/")) return `${home}${value.slice(1)}`;
+  const [head, ...rest] = value.split("/");
+  const key = head.toLowerCase().replace(/[^a-z]/g, "");
+  const folders: Record<string, string> = {
+    desktop: `${home}/Desktop`,
+    downloads: `${home}/Downloads`,
+    documents: `${home}/Documents`,
+    pictures: `${home}/Pictures`,
+    music: `${home}/Music`,
+    movies: `${home}/Movies`,
+    home,
+  };
+  if (folders[key]) return rest.length ? `${folders[key]}/${rest.join("/")}` : folders[key];
+  return value;
+}
+
 export async function focusScreenApp(app: string, window?: string): Promise<string> {
   return await invoke<string>("screen_focus", { app, window });
 }
@@ -1208,7 +1236,9 @@ export async function runScreenAction(
           'Give the path to create, e.g. {"action":"create","path":"~/Desktop/notes.txt","text":"…"}.',
         );
       }
-      const resolved = target.startsWith("/") ? target : await naturalPath(target);
+      // No name search here: a search could land on an existing file and this
+      // call would replace it. Only folder words and `~` are expanded.
+      const resolved = await newPath(target);
       if (!resolved.startsWith("/")) {
         throw new Error(
           `Give a full path or a folder word, so “${target}” lands somewhere known: "~/Desktop/${target}" or "Desktop/${target}".`,
@@ -1236,7 +1266,7 @@ export async function runScreenAction(
       // says. Resolving it as a search would just find the old file again.
       const slash = from.lastIndexOf("/");
       const dest = to.includes("/")
-        ? await naturalPath(to)
+        ? await newPath(to)
         : `${slash > 0 ? from.slice(0, slash) : ""}/${to}`;
       const made = await renameScreenTarget(from, dest);
       return {
@@ -1249,9 +1279,14 @@ export async function runScreenAction(
 
     if (action === "list" || action === "ls") {
       const target = String(args.path ?? args.folder ?? args.dir ?? "~").trim() || "~";
-      const folder = await naturalPath(target);
+      const folder = await newPath(target);
+      if (!folder.startsWith("/")) {
+        throw new Error(
+          `“${target}” is not a folder path. Use a folder word like Downloads, or a path like ~/Projects.`,
+        );
+      }
       const listing = await listScreenFolder(
-        folder.startsWith("/") ? folder : target,
+        folder,
         Math.min(200, Math.max(1, num(args.limit) ?? 60)),
       );
       const entries = listing.entries ?? [];

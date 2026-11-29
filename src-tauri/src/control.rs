@@ -776,7 +776,12 @@ mod imp {
                 let title = dict_value(info, "kCGWindowName")
                     .and_then(|value| string_of(value))
                     .unwrap_or_default();
-                if pid == std::process::id() as i32 && auxiliary_window(&title) {
+                // Lantas' own windows are the assistant, never the thing the
+                // user means by "my screen". Skipping only the floating card
+                // left the main window as the target whenever the card was
+                // opened from it, so the agent read its own chat instead of
+                // the app behind it.
+                if pid == std::process::id() as i32 {
                     continue;
                 }
                 found = Some((pid, owner, title));
@@ -1035,7 +1040,7 @@ mod imp {
                         let title = dict_value(info, "kCGWindowName")
                             .and_then(|value| string_of(value))
                             .unwrap_or_default();
-                        if pid == std::process::id() as i32 && auxiliary_window(&title) {
+                        if pid == std::process::id() as i32 {
                             continue;
                         }
                         let mut bounds = CGRect::default();

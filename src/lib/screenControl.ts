@@ -99,6 +99,7 @@ const COLS = COLUMNS.length;
 const ROWS = 10;
 
 let latestElements: ScreenElement[] = [];
+let latestApp = "";
 let latestFrame: ScreenRect | null = null;
 let latestPoint: { x: number; y: number } | null = null;
 let latestShot: ScreenShot | null = null;
@@ -136,6 +137,7 @@ export async function requestScreenControl(): Promise<boolean> {
 export async function readScreenTree(): Promise<ScreenTree> {
   const raw = await invoke<string>("screen_ax_tree");
   const parsed = JSON.parse(raw) as ScreenTree;
+  latestApp = parsed.app || latestApp;
   latestElements = Array.isArray(parsed.elements) ? parsed.elements : [];
   latestFrame =
     parsed.frame && parsed.frame.width > 1 && parsed.frame.height > 1
@@ -937,6 +939,23 @@ async function pressElement(element: ScreenElement | undefined): Promise<boolean
   }
 }
 
+/**
+ * Brings the window's app to the front before a keystroke.
+ *
+ * Synthesised keys go to whatever is key. If the user opened the card from
+ * Lantas, that can be Lantas itself, and the text would land in the chat
+ * instead of the app being worked on. A click normally does this, but typing
+ * without a target does not.
+ */
+async function activateTargetApp(): Promise<void> {
+  if (!latestApp) return;
+  try {
+    await focusScreenApp(latestApp);
+  } catch {
+    /* the keys still go to the current app */
+  }
+}
+
 async function focusElement(element: ScreenElement | undefined): Promise<boolean> {
   if (!element?.path) return false;
   try {
@@ -1467,6 +1486,7 @@ export async function runScreenAction(
       const element = ref
         ? latestElements.find((item) => item.ref === ref || item.ref === `s${ref}`)
         : undefined;
+      if (!element) await activateTargetApp();
       if (element) await showScreenCursor(
         { x: element.x + element.w / 2, y: element.y + element.h / 2 },
         { label: elementName(element).slice(0, 50), key: "⌨" },
@@ -1518,6 +1538,9 @@ export async function runScreenAction(
       const modifiers = Array.isArray(args.modifiers)
         ? (args.modifiers as unknown[]).map((item) => String(item))
         : [];
+      // A shortcut (Cmd+S, Cmd+Tab) has to go to the app being worked on, not
+      // to the card. Plain arrows usually follow a click, which already did.
+      if (modifiers.length) await activateTargetApp();
       if (latestPoint) {
         await showScreenCursor(latestPoint, {
           label: `${modifiers.length ? `${modifiers.join("+")}+` : ""}${key}`,

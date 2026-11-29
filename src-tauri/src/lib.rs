@@ -193,6 +193,34 @@ fn resolve_app(name: &str) -> Option<std::path::PathBuf> {
     best.map(|(_, path)| path)
 }
 
+/// Finds a name inside one folder, ignoring case, with a prefix/substring
+/// fallback. Used to open “Projects” from the Desktop even when Spotlight has
+/// not indexed it (or is turned off).
+#[cfg(target_os = "macos")]
+fn find_entry(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+    let wanted = name.trim().to_lowercase();
+    if wanted.is_empty() {
+        return None;
+    }
+    let entries = std::fs::read_dir(dir).ok()?;
+    let mut partial: Option<std::path::PathBuf> = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let label = path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if label == wanted {
+            return Some(path);
+        }
+        if partial.is_none() && !label.is_empty() && label.contains(&wanted) {
+            partial = Some(path);
+        }
+    }
+    partial
+}
+
 /// Opens a file, folder, URL or app with macOS's own opener.
 ///
 /// This runs `/usr/bin/open` directly. Screen actions used to go through the
@@ -204,6 +232,35 @@ fn open_target(path: String, reveal: Option<bool>, app: Option<String>) -> Resul
     #[cfg(target_os = "macos")]
     {
         let target = path.trim().to_string();
+        // A bare name is looked for in the places a person actually keeps
+        // things, so “open Projects” works without a path and without relying
+        // on Spotlight being on.
+        let target = if !target.is_empty()
+            && !target.starts_with('/')
+            && !target.starts_with('~')
+            && !target.contains("://")
+        {
+            let mut resolved = target.clone();
+            if let Some(home) = std::env::var_os("HOME") {
+                let home = std::path::PathBuf::from(home);
+                for folder in [
+                    "Desktop",
+                    "Documents",
+                    "Downloads",
+                    "Pictures",
+                    "Movies",
+                    "Music",
+                ] {
+                    if let Some(found) = find_entry(&home.join(folder), &target) {
+                        resolved = found.display().to_string();
+                        break;
+                    }
+                }
+            }
+            resolved
+        } else {
+            target
+        };
         let wanted = app
             .as_deref()
             .map(str::trim)

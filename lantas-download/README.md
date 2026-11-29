@@ -1,7 +1,7 @@
 # lantas-download
 
-The developer site for Lantas. Plain Vite + TypeScript, no framework, no server:
-one page behind a developer key with three sections.
+The developer site for Lantas. Plain Vite + TypeScript, no framework, no server,
+no key: one open page with three sections.
 
 - **Newest build** — the current development build, read from `public/build.json`.
 - **Videos** — every film made for the app, from `public/videos.json`. Sortable,
@@ -18,19 +18,8 @@ npm install
 npm run dev
 ```
 
-Open the address Vite prints and enter the developer key. The key is checked
-against a SHA-256 hash, so it never appears in the source or the bundle. The
-default key was given to you in chat; to change it:
-
-```bash
-printf '%s' 'your new key' | shasum -a 256
-```
-
-Copy `.env.example` to `.env`, paste the hash into `VITE_DEV_KEY_HASH`, and
-rebuild. Without a `.env` the built-in default is used.
-
-`?key=<the key>` also unlocks the page, then the key is removed from the
-address bar and remembered for that browser. **Lock** forgets it.
+Open the address Vite prints. There is no key to enter: the page is open and
+loads straight into the newest build, the films and the version archive.
 
 ## Publishing a new build
 
@@ -113,12 +102,12 @@ from `builds.json`, `videos.json` or `public/videos/`.
 To delete for everyone, remove the entry from the JSON file (and the file from
 `public/videos/` for a video) and redeploy.
 
-## What the key does and does not do
+## Access
 
-This is a static page. The key hides the page from anyone who does not have it,
-and `noindex` keeps search engines away, but a static host cannot stop someone
-who already has the file's URL from fetching it. If the download or a video must
-be private, put the file behind something that checks the visitor:
+The page is public, and everything it names is public too: the version links
+point at GitHub release assets, which are public downloads anyway. If access
+ever needs limiting again, do it at the host rather than in this code — a static
+page cannot enforce access to a file it links to:
 
 - host-level access control (Vercel deployment protection, or a Freebuff Sites
   page with Sign in with Freebuff), or

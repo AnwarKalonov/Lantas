@@ -632,47 +632,15 @@ summary:focus-visible {
   white-space: nowrap;
 }
 
-/* ------------------------------------------------------------------ gate -- */
+/* ------------------------------------------------------------------ boot -- */
 
-.gate-page {
+/* Shown for the moment the manifests take to arrive. */
+.boot {
   display: grid;
   place-items: start center;
   min-height: 100vh;
   padding: 16vh 20px 40px;
   background: var(--panel);
-}
-
-.gate {
-  width: min(360px, 100%);
-  padding: 24px 22px 18px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--bg);
-}
-
-.gate .brand {
-  padding: 0 0 18px;
-}
-
-.gate h1 {
-  margin-bottom: 4px;
-  font-size: 17px;
-  letter-spacing: -0.01em;
-}
-
-.gate form {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.gate input {
-  flex: 1;
-}
-
-.gate .error {
-  min-height: 1.4em;
-  margin-top: 10px;
 }
 
 /* ---------------------------------------------------------------- narrow -- */

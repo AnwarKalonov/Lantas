@@ -60,21 +60,6 @@ const VIEW_TITLES: Record<View, string> = {
   versions: "Versions",
 };
 
-/**
- * Only a hash of the developer key is shipped. It cannot be turned back into
- * the key, and it keeps the phrase out of the bundle.
- *
- * This gates the page, not the artifact: a static page cannot enforce access
- * to a file it links to. If the download itself must be private, the host or
- * the storage behind it has to check the visitor (see README.md).
- */
-const DEFAULT_KEY_HASH =
-  "c9a9f7a6301b62173ab2d473a79c1e960d3632b5766fe0295f82da8d7fc8169f";
-const KEY_HASH = (
-  (import.meta.env.VITE_DEV_KEY_HASH as string | undefined) || DEFAULT_KEY_HASH
-).toLowerCase();
-const UNLOCK_KEY = "lantas.download.unlocked";
-
 const STORE = {
   localBuilds: "lantas.dev.builds",
   deletedBuilds: "lantas.dev.deletedBuilds",
@@ -135,16 +120,6 @@ const escape = (value: string) =>
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
-async function sha256(text: string): Promise<string> {
-  if (!globalThis.crypto?.subtle) {
-    throw new Error("This browser cannot check the key over an insecure connection.");
-  }
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest))
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
-
 function formatDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -204,57 +179,10 @@ const versionOf = (build: BuildInfo) => {
 const isPortrait = (video: VideoInfo) =>
   Number(video.height ?? 0) > Number(video.width ?? 0);
 
-const isUnlocked = () => localStorage.getItem(UNLOCK_KEY) === KEY_HASH;
-
 const currentView = (): View => {
   const hash = location.hash.replace("#", "");
   return (VIEWS as readonly string[]).includes(hash) ? (hash as View) : "build";
 };
-
-/* ------------------------------------------------------------------ gate -- */
-
-function renderGate(message = "") {
-  app.innerHTML = `<main class="gate-page">
-    <div class="gate">
-      <p class="brand"><span class="mark" aria-hidden="true"></span><span class="brand-name">Lantas</span><span class="brand-tag">developer</span></p>
-      <h1>Sign in</h1>
-      <p class="sub">Enter the developer key to open this site.</p>
-      <form id="gate" autocomplete="off">
-        <input id="key" type="password" placeholder="Developer key" aria-label="Developer key" autofocus required />
-        <button class="btn" type="submit">Open</button>
-      </form>
-      <p class="error" id="gate-error">${escape(message)}</p>
-    </div>
-  </main>`;
-
-  const form = app.querySelector<HTMLFormElement>("#gate");
-  const input = app.querySelector<HTMLInputElement>("#key");
-  const error = app.querySelector<HTMLParagraphElement>("#gate-error");
-  form?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (!input || !error) return;
-    const value = input.value.trim();
-    if (!value) return;
-    try {
-      if ((await sha256(value)) === KEY_HASH) {
-        localStorage.setItem(UNLOCK_KEY, KEY_HASH);
-        void boot();
-        return;
-      }
-    } catch (failure) {
-      error.textContent = messageOf(failure);
-      return;
-    }
-    error.textContent = "That key is not correct.";
-    input.select();
-  });
-}
-
-function lock() {
-  localStorage.removeItem(UNLOCK_KEY);
-  state.loaded = false;
-  renderGate();
-}
 
 /* ------------------------------------------------------------------ data -- */
 
@@ -361,7 +289,6 @@ function rail(view: View, latest?: BuildInfo) {
     </nav>
     <div class="rail-foot">
       <span class="stamp">${latest ? escape(latest.version) : "no build"}</span>
-      <button class="btn-quiet" type="button" data-act="lock">Lock</button>
     </div>
   </aside>`;
 }
@@ -603,18 +530,13 @@ function renderApp() {
 /* ------------------------------------------------------------------ acts -- */
 
 window.addEventListener("hashchange", () => {
-  if (isUnlocked() && state.loaded) renderApp();
+  if (state.loaded) renderApp();
 });
 
 app.addEventListener("click", (event) => {
   const node = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-act]");
   if (!node) return;
   const act = node.dataset.act;
-
-  if (act === "lock") {
-    lock();
-    return;
-  }
 
   if (act === "video-delete") {
     const id = node.dataset.id;
@@ -709,34 +631,9 @@ app.addEventListener("submit", (event) => {
 /* ------------------------------------------------------------------ boot -- */
 
 async function boot() {
-  app.innerHTML = `<main class="gate-page"><p class="sub">Loading builds…</p></main>`;
+  app.innerHTML = `<main class="boot"><p class="sub">Loading builds…</p></main>`;
   await loadData();
   renderApp();
 }
 
-async function start() {
-  const fromUrl = new URL(location.href).searchParams.get("key");
-  if (fromUrl) {
-    try {
-      if ((await sha256(fromUrl.trim())) === KEY_HASH) {
-        localStorage.setItem(UNLOCK_KEY, KEY_HASH);
-        // Keep the key out of the address bar once it has been used.
-        const clean = new URL(location.href);
-        clean.searchParams.delete("key");
-        history.replaceState(null, "", clean.pathname + clean.search);
-        void boot();
-        return;
-      }
-    } catch {
-      // Fall through to the key form, which explains the real problem.
-    }
-  }
-
-  if (isUnlocked()) {
-    void boot();
-    return;
-  }
-  renderGate(fromUrl ? "That key is not correct." : "");
-}
-
-void start();
+void boot();

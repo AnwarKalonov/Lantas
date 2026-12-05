@@ -5,7 +5,10 @@ import { AGENTS } from "../lib/data";
 import { prettyModel } from "../lib/providers";
 import { Composer } from "./Composer";
 import { Icon } from "./Icons";
+import { Mascot } from "./Mascot";
 import { Transcript } from "./Transcript";
+import { liveMood, settledMood, type MascotExpression } from "../lib/mascot";
+import { cx } from "../lib/util";
 
 interface SessionViewProps {
   session: Session;
@@ -51,9 +54,16 @@ export function SessionView({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(session.title);
   const [busyPath, setBusyPath] = useState<string | null>(null);
+  const [typing, setTyping] = useState(false);
+  const [reaction, setReaction] = useState<{ expression: MascotExpression; label: string } | null>(
+    null,
+  );
   const agentName = AGENTS.find((item) => item.id === session.agent)?.name ?? "Agent";
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const latestMessages = useRef(session.messages);
+  latestMessages.current = session.messages;
+  const wasStreaming = useRef(false);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -75,6 +85,28 @@ export function SessionView({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [streaming, onStop]);
+
+  // The mascot celebrates, frowns or pauses for a moment when a turn stops,
+  // then goes back to idling beside the thread.
+  useEffect(() => {
+    if (wasStreaming.current && !streaming) {
+      const mood = settledMood(latestMessages.current.at(-1));
+      setReaction(mood);
+      wasStreaming.current = streaming;
+      const timer = window.setTimeout(() => setReaction(null), 2800);
+      return () => window.clearTimeout(timer);
+    }
+    wasStreaming.current = streaming;
+  }, [streaming]);
+
+  const live = liveMood(session.messages.at(-1));
+  const mascotExpression: MascotExpression = streaming
+    ? live.expression
+    : reaction?.expression ?? (typing ? "input" : "idle");
+  const mascotLabel = streaming
+    ? live.label
+    : reaction?.label ?? (typing ? "Listening" : "Lantas");
+  const mascotBusy = streaming || Boolean(reaction) || typing;
 
   const commitRename = () => {
     if (draft.trim()) renameSession(session.id, draft);
@@ -223,6 +255,15 @@ export function SessionView({
         )}
 
       <div className="composer-dock">
+        <div className={cx("chat-status", mascotBusy && "is-live")} role="status" aria-live="polite">
+          <Mascot
+            expression={mascotExpression}
+            size={22}
+            follow={false}
+            label={`Lantas — ${mascotLabel}`}
+          />
+          <span className="chat-status-label">{mascotLabel}</span>
+        </div>
         <Composer
           variant="session"
           agent={session.agent}
@@ -237,6 +278,7 @@ export function SessionView({
           onModelChange={onModelChange}
           onOpenProviders={onOpenProviders}
           onScreenToggle={onScreenToggle}
+          onTyping={setTyping}
         />
       </div>
     </section>

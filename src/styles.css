@@ -42,6 +42,10 @@
   --logo-shadow: #3b3a34;
   --logo-line: #8f8d84;
 
+  --mascot-body: #e9e9e5;
+  --mascot-ink: #666666;
+  --mascot-shadow: #5c5c58;
+
   --shadow-float: 0 24px 60px rgba(0, 0, 0, 0.6);
 
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter,
@@ -89,6 +93,10 @@
   --logo-ink: #1c1b17;
   --logo-shadow: #cfccc1;
   --logo-line: #8b887e;
+
+  --mascot-body: #23221e;
+  --mascot-ink: #e9e9e5;
+  --mascot-shadow: #cfccc1;
 
   --shadow-float: 0 20px 48px rgba(30, 29, 25, 0.16);
 

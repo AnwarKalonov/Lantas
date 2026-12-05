@@ -15,6 +15,7 @@ export type ProviderId =
 
 export type AgentId = "build" | "plan" | "chat";
 export type ThemeMode = "dark" | "light" | "system";
+export type AvatarId = "cloud" | "face";
 export type ViewId = "chats" | "skills" | "integrations";
 export type Mode = "chat" | "code" | "browser";
 
@@ -289,6 +290,8 @@ export interface Project {
 
 export interface Settings {
   theme: ThemeMode;
+  /** The mascot's silhouette: the cloud, or the stepped face. */
+  avatar: AvatarId;
   sendOnEnter: boolean;
   reduceMotion: boolean;
   defaultAgent: AgentId;

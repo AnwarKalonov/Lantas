@@ -8,6 +8,7 @@ import { formatBytes, saveArtifact } from "../lib/artifacts";
 import { DiffViewer } from "./DiffViewer";
 import { Icon, type IconName } from "./Icons";
 import { BrandMark } from "./BrandMark";
+import { Mascot } from "./Mascot";
 import { brandFromText, type BrandId } from "../lib/brands";
 
 const TOOL_ICONS: Record<string, IconName> = {
@@ -187,7 +188,16 @@ function ThinkingRow({ part }: { part: Extract<Part, { kind: "reasoning" }> }) {
         title={open ? "Hide the thought" : "Show the thought"}
       >
         <span className="step-icon is-thinking">
-          <Icon name="sparkle" size={13} />
+          <span className="step-mascot">
+            <Mascot
+              expression="think"
+              size={16}
+              follow={false}
+              interactive={false}
+              ambient={false}
+              label="Thinking"
+            />
+          </span>
         </span>
         <span className="step-text">
           <span className="step-action">{running ? "Thinking" : "Thought"}</span>

@@ -1,0 +1,199 @@
+/* ==========================================================================
+   Lantas mascot
+   The two silhouettes are theme-aware: cream on dark, ink on light, so the
+   pixel body reads on either surface without changing its shape.
+   ========================================================================== */
+
+.mascot {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  line-height: 0;
+  vertical-align: middle;
+}
+
+.mascot-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  shape-rendering: crispEdges;
+  user-select: none;
+}
+
+.mascot-body {
+  fill: var(--mascot-body);
+}
+
+.mascot-ink {
+  fill: var(--mascot-ink);
+}
+
+.mascot-shadow {
+  fill: var(--mascot-shadow);
+}
+
+/* ------------------------------------------------------------------- home */
+
+.home-mascot {
+  margin: 0 0 18px -6px;
+  filter: drop-shadow(0 10px 26px rgba(0, 0, 0, 0.14));
+}
+
+/* ---------------------------------------------------------- chat composer */
+
+.chat-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 6px 5px;
+  color: var(--text-4);
+}
+
+.chat-status-label {
+  font-size: 11px;
+  letter-spacing: 0.01em;
+  color: var(--text-4);
+  transition: color 0.15s ease;
+}
+
+.chat-status.is-live .chat-status-label {
+  color: var(--text-2);
+}
+
+/* ---------------------------------------------------------- title bar */
+
+.titlebar-mascot {
+  flex: 0 0 20px;
+  margin-right: 2px;
+  opacity: 0.9;
+}
+
+.titlebar.is-code .titlebar-mascot {
+  opacity: 1;
+}
+
+/* ------------------------------------------------------------ transcript */
+
+.step-mascot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+}
+
+/* --------------------------------------------------------- screen panel */
+
+.ss-head-mascot {
+  flex: 0 0 auto;
+  margin-right: 1px;
+}
+
+.ss-empty-mascot {
+  margin-bottom: 2px;
+}
+
+/* ------------------------------------------------------------- settings */
+
+.mascot-picker {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.mascot-preview {
+  display: grid;
+  place-items: center;
+  width: 108px;
+  min-height: 108px;
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised);
+}
+
+.mascot-choices {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mascot-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.mascot-choice:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.mascot-choice.is-active {
+  border-color: var(--line-strong);
+  background: var(--sel);
+  color: var(--text);
+}
+
+.mascot-choice-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mascot-choice-text strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.mascot-choice-text span {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-4);
+}
+
+.mascot-choice > svg {
+  flex: 0 0 auto;
+  color: var(--text-3);
+}
+
+.about-mascot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 640px) {
+  .mascot-picker {
+    flex-direction: column;
+  }
+
+  .mascot-preview {
+    width: 100%;
+    min-height: 96px;
+  }
+}
+
+html.reduce-motion .mascot-svg {
+  /* The rig freezes its own poses; stop any hover lift around it. */
+  transition: none;
+}

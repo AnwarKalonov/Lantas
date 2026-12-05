@@ -197,6 +197,7 @@ function defaultProviders(): Record<ProviderId, ProviderConfig> {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "dark",
+  avatar: "cloud",
   sendOnEnter: true,
   reduceMotion: false,
   defaultAgent: "build",

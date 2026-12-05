@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lantas · animated avatar</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <section class="stage">
+        <div class="stage__glow" aria-hidden="true"></div>
+        <div class="stage__face">
+          <svg id="mascot" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+        <div class="stage__caption">
+          <p class="stage__name" id="exprName">Idle</p>
+          <p class="stage__blurb" id="exprBlurb">Breathes, blinks, watches your cursor</p>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <header class="panel__head">
+          <div class="panel__title">
+            <h1>Lantas</h1>
+            <div class="tabs" id="avatarTabs" role="tablist" aria-label="Avatar">
+              <button type="button" data-avatar="cloud" aria-pressed="true">Cloud</button>
+              <button type="button" data-avatar="face" aria-pressed="false">Face</button>
+            </div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="follow" checked />
+            <span>Track cursor</span>
+          </label>
+        </header>
+
+        <p class="panel__sub">
+          33 expressions · 2 reactions · poke it 4× and it snaps, rub it and it melts
+        </p>
+
+        <div class="panel__groups" id="groups"></div>
+
+        <footer class="panel__foot">
+          <span>Poke ×4 → angry · rub → happy</span>
+          <span><kbd>R</kbd> random · <kbd>A</kbd> avatar · <kbd>esc</kbd> idle</span>
+        </footer>
+      </aside>
+    </main>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

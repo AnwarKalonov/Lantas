@@ -20,6 +20,7 @@ import "./styles-screen.css";
 import "./styles-clean.css";
 import "./styles-surface.css";
 import "./styles-compare.css";
+import "./styles-mascot.css";
 
 // The transparent pointing layer is its own window; it renders nothing but a
 // canvas and never mounts the app, so it cannot capture or send anything.

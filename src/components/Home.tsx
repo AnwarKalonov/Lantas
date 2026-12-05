@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { useStore } from "../lib/store";
 import type { Attachment } from "../lib/types";
 import { SUGGESTIONS } from "../lib/data";
 import { isConfigured, prettyModel } from "../lib/providers";
 import { Composer } from "./Composer";
-import { Lockup } from "./Brand";
+import { Mascot } from "./Mascot";
 import { Icon, type IconName } from "./Icons";
 
 const SUGGESTION_ICONS: Record<string, IconName> = {
@@ -20,6 +21,7 @@ interface HomeProps {
 
 export function Home({ onSend, onOpenSettings, onScreenToggle }: HomeProps) {
   const { state, setSettings } = useStore();
+  const [typing, setTyping] = useState(false);
   const configured = isConfigured(
     state.settings.defaultProvider,
     state.settings.providers[state.settings.defaultProvider],
@@ -29,7 +31,12 @@ export function Home({ onSend, onOpenSettings, onScreenToggle }: HomeProps) {
     <div className="home">
       <div className="home-inner">
         <div className="home-head">
-          <Lockup className="home-lockup" />
+          <Mascot
+            expression={typing ? "input" : "idle"}
+            size={132}
+            className="home-mascot"
+            label="Lantas"
+          />
           <h1 className="home-title">Ask, build or browse</h1>
           <p className="home-line">
             One thread for the folder, the screen and the page in front of you.
@@ -48,6 +55,7 @@ export function Home({ onSend, onOpenSettings, onScreenToggle }: HomeProps) {
           onOpenProviders={onOpenSettings}
           onSend={onSend}
           onScreenToggle={onScreenToggle}
+          onTyping={setTyping}
         />
 
         <div className="suggestions">

@@ -26,6 +26,8 @@ interface ComposerProps {
   onModelChange: (provider: ProviderId, model: string) => void;
   onOpenProviders: () => void;
   onScreenToggle?: () => void;
+  /** Fired when the draft becomes empty or non-empty, so the mascot can listen. */
+  onTyping?: (typing: boolean) => void;
 }
 
 export function Composer({
@@ -42,6 +44,7 @@ export function Composer({
   onModelChange,
   onOpenProviders,
   onScreenToggle,
+  onTyping,
 }: ComposerProps) {
   const { state, setSettings, notify } = useStore();
   const [text, setText] = useState("");
@@ -184,6 +187,7 @@ export function Composer({
     if ((!value && attachments.length === 0) || streaming) return;
     onSend(value, attachments);
     setText("");
+    onTyping?.(false);
     setAttachments([]);
     setMenu(null);
     requestAnimationFrame(() => {
@@ -193,11 +197,13 @@ export function Composer({
 
   const applyCommand = (command: string) => {
     setText(`${command} `);
+    onTyping?.(true);
     textareaRef.current?.focus();
   };
 
   const applyMention = (path: string) => {
     setText((current) => current.replace(/@([\w./-]*)$/, `@${path} `));
+    onTyping?.(true);
     textareaRef.current?.focus();
   };
 
@@ -238,7 +244,10 @@ export function Composer({
           aria-label="Message Lantas"
           placeholder={variant === "home" ? "Ask anything, or describe a task" : "Follow up…"}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value);
+            onTyping?.(Boolean(event.target.value.trim()));
+          }}
           onPaste={(event) => {
             const files = event.clipboardData?.files;
             if (files?.length) {

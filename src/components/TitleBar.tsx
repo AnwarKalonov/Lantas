@@ -3,7 +3,8 @@ import { useStore } from "../lib/store";
 import type { Mode } from "../lib/types";
 import { cx } from "../lib/util";
 import { Icon } from "./Icons";
-import { MarkGlyph } from "./Brand";
+import { Mascot } from "./Mascot";
+import { liveMood } from "../lib/mascot";
 import { UpdatePill } from "./UpdatePill";
 
 interface TitleBarProps {
@@ -25,11 +26,20 @@ export function TitleBar({
 }: TitleBarProps) {
   const { state, toggleSidebar, togglePanel, setSettings } = useStore();
   const nextTheme = state.settings.theme === "light" ? "dark" : "light";
+  const last = state.sessions.find((session) => session.id === state.activeId)?.messages.at(-1);
+  const mood = last?.streaming ? liveMood(last) : null;
 
   return (
     <header className={cx("titlebar", mode === "code" && "is-code")} data-tauri-drag-region>
       <div className="titlebar-left" data-tauri-drag-region>
-        <MarkGlyph size={14} className="titlebar-mark" />
+        <Mascot
+          expression={mood?.expression ?? "idle"}
+          size={20}
+          interactive={false}
+          ambient={!mood}
+          className="titlebar-mascot"
+          label={`Lantas — ${mood?.label ?? "Idle"}`}
+        />
         <span className="crumb-current">{title}</span>
         <UpdatePill />
       </div>

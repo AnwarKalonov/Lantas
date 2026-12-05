@@ -26,6 +26,7 @@ import {
 } from "../lib/userAsk";
 import { AgentQuestion } from "./AgentQuestion";
 import { ModelPicker } from "./ModelPicker";
+import { Mascot } from "./Mascot";
 import { Icon } from "./Icons";
 import { cx } from "../lib/util";
 import { playChime } from "../lib/chime";
@@ -575,6 +576,20 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
   if (!open) return null;
 
   const empty = thread.length === 0 && !live;
+  // The mascot is the panel's status light: inspecting while it looks, working
+  // while a tool runs, speaking while the answer streams, listening while you
+  // type, and wary when a permission got in the way.
+  const mascotExpression = busy
+    ? live?.text
+      ? "speaking"
+      : live?.steps.length
+        ? "waiting-spin"
+        : "observe"
+    : notice
+      ? "wary"
+      : draft.trim()
+        ? "input"
+        : "idle";
 
   return (
     <aside
@@ -582,6 +597,12 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
       aria-label="Screen assistant"
     >
       <header className="ss-head" data-tauri-drag-region>
+        <Mascot
+          expression={mascotExpression}
+          size={26}
+          className="ss-head-mascot"
+          label="Screen assistant"
+        />
         <span className="ss-title">Screen</span>
         <span className="ss-model">
           <ModelPicker
@@ -634,7 +655,7 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
       <div className="ss-thread" ref={threadRef}>
         {empty && (
           <div className="ss-empty">
-            <Icon name="sparkle" size={18} />
+            <Mascot expression="idle" size={76} className="ss-empty-mascot" label="Lantas" />
             <p>Ask about anything on your Mac.</p>
             <div className="ss-phrases">
               {PHRASES.map((phrase) => (

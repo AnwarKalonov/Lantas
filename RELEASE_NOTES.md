@@ -1,3 +1,12 @@
+Lantas 1.14.0
+
+- **The mascot is the app's face now.** The cloud and the stepped face from `avatar/` are drawn in the real app, from the same pixel masks: the home screen, the title bar, the chat composer, the reasoning row, the screen panel and About.
+- **It follows the turn.** While the model thinks the mascot thinks, a running tool sends it into the waiting spin, streamed text makes it talk, a finished turn earns the grin and a failed one the frown, and stopping makes it wary. Typing in the composer turns its eyes into text cursors.
+- **It reacts to you.** Eyes and body follow your pointer; four quick pokes make it angry; rubbing it back and forth makes it melt; left alone, it drifts from bored to asleep and wakes when you come back. **Reduce motion** freezes the rig.
+- **Switch the avatar.** Settings → Appearance shows both mascots live and switches every instance between Cloud and Face.
+
+This build is ad-hoc signed and not notarized. macOS may ask you to approve Lantas once: open **System Settings → Privacy & Security**, click **Open Anyway**, and authenticate. After an update, macOS may ask for Accessibility again because the signature changed.
+
 Lantas 1.13.0
 
 - **The screen panel is a chat, not a screen mirror.** There is no live view, no preview and no capture while it sits open. One screenshot is taken when you send a message, the model reads it, answers, and points. Nothing records your Mac in the background.

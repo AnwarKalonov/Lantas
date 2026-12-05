@@ -15,6 +15,7 @@ import { clearAuditLog, getAuditLog, subscribeAudit } from "../lib/audit";
 import { CHIME_PRESETS, playChime } from "../lib/chime";
 import type {
   AgentId,
+  AvatarId,
   ChimeKind,
   ChimePreset,
   ProviderId,
@@ -22,8 +23,8 @@ import type {
   ThemeMode,
 } from "../lib/types";
 import { cx, uid } from "../lib/util";
-import { MarkGlyph } from "./Brand";
 import { Icon, type IconName } from "./Icons";
+import { Mascot } from "./Mascot";
 import { McpManager } from "./McpManager";
 
 export type SettingsTab =
@@ -1074,6 +1075,52 @@ export function SettingsModal({
               </p>
 
               <div className="settings-field">
+                <span className="field-label">Mascot</span>
+                <p className="settings-lede compact">
+                  It thinks while the model thinks, talks while the answer streams and reacts
+                  when poked. Four pokes in a row and it snaps; rub it and it melts.
+                </p>
+                <div className="mascot-picker">
+                  <div className="mascot-preview">
+                    <Mascot avatar={settings.avatar} size={76} label="Selected mascot" />
+                  </div>
+                  <div className="mascot-choices">
+                    {(
+                      [
+                        { id: "cloud", name: "Cloud", blurb: "The stepped cumulus" },
+                        { id: "face", name: "Face", blurb: "The dome with a face" },
+                      ] as Array<{ id: AvatarId; name: string; blurb: string }>
+                    ).map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        className={cx(
+                          "mascot-choice",
+                          settings.avatar === option.id && "is-active",
+                        )}
+                        onClick={() => setSettings({ avatar: option.id })}
+                        aria-pressed={settings.avatar === option.id}
+                      >
+                        <Mascot
+                          avatar={option.id}
+                          size={30}
+                          follow={false}
+                          interactive={false}
+                          ambient={false}
+                          label={`${option.name} avatar`}
+                        />
+                        <span className="mascot-choice-text">
+                          <strong>{option.name}</strong>
+                          <span>{option.blurb}</span>
+                        </span>
+                        {settings.avatar === option.id && <Icon name="check" size={14} />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="settings-field">
                 <span className="field-label">Theme</span>
                 <div className="theme-options">
                   {(
@@ -1212,7 +1259,7 @@ export function SettingsModal({
           {tab === "about" && (
             <section className="settings-section about">
               <div className="about-mark">
-                <MarkGlyph size={48} />
+                <Mascot size={54} label="Lantas" />
               </div>
               <h2>Lantas</h2>
               <p className="settings-lede">

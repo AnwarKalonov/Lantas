@@ -1,6 +1,42 @@
 {
   "builds": [
     {
+      "version": "1.12.0",
+      "label": "Lantas 1.12.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-05T17:46:18Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.12.0-arm64.dmg",
+      "size": 10536891,
+      "sha256": "ec029176f01a063688e19facd0dc9b4c1ec4f95763e7d762925ddb3e837a88e9",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Your own OpenCode models",
+          "items": [
+            "A new provider runs on the OpenCode install you already have. It reads `opencode models`, starts OpenCode's own local server and reuses the sign-ins from `opencode auth login`, so the models you use in OpenCode appear here without a key or a second copy.",
+            "Settings → Providers → OpenCode on this Mac has one Connect button: it finds the CLI, lists your models, and shows the exact reason if the install or server cannot be reached.",
+            "The OpenCode Zen catalog now asks the real models endpoint and keeps the free models it used to hide. Its test sends one tiny turn, so a key that lists models but cannot chat is reported as such."
+          ]
+        },
+        {
+          "title": "Computer control points at the Mac",
+          "items": [
+            "The card opens with the live Mac already on, and shows Screen, Controls and Files as three honest pills. A Test button moves the real pointer once, so you can see control work before you ask for anything.",
+            "A failed capture now says what to allow and offers the button. The footer says what the picture does: click to press there, scroll to scroll the Mac, type below to type.",
+            "The empty state says what to try: open an app and write in it, browse or change files, read a page, or run a command."
+          ]
+        },
+        {
+          "title": "Files and apps, not shell guesses",
+          "items": [
+            "Copy, move, duplicate, create, read, Trash, clipboard and shell are native commands now. They return real output, never depend on shell quoting, and do not open a Finder window.",
+            "Delete always moves to the Trash after a native confirmation; it never removes a file outright. Creating a file still cannot overwrite an existing one by accident.",
+            "Notepad-style names resolve to the Mac app that does the job: Notepad and WordPad open TextEdit, Explorer opens Finder, cmd opens Terminal."
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.11.1",
       "label": "Lantas 1.11.1 development build",
       "dev": true,

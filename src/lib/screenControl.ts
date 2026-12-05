@@ -92,6 +92,8 @@ export interface ScreenSight {
   shot: ScreenShot | null;
   content: string;
   images?: ChatImage[];
+  /** A fresh screenshot was requested but macOS would not provide one. */
+  captureFailed?: boolean;
 }
 
 const COLUMNS = "ABCDEFGHIJKLMNOP";
@@ -457,17 +459,54 @@ export async function showScreenCursor(
     const { overlayShow } = await import("./native");
     await overlayShow();
     const { emitTo } = await import("@tauri-apps/api/event");
-    await emitTo("screen-overlay", "lantas:screen-cursor", {
+    const payload = {
       x: (point.x - info.x) / info.width,
       y: (point.y - info.y) / info.height,
       label: options.label,
       down: Boolean(options.down),
       key: options.key,
       at: Date.now(),
-    });
+    };
+    await emitTo("screen-overlay", "lantas:screen-cursor", payload);
+    // The overlay window may have just been created; its canvas listener is
+    // not mounted yet and would drop the first event. Send it again while the
+    // bundle loads, so the very first point is visible too.
+    for (const delay of [350, 800, 1_400, 2_100]) {
+      window.setTimeout(() => {
+        void emitTo("screen-overlay", "lantas:screen-cursor", payload).catch(() => {});
+      }, delay);
+    }
   } catch {
     /* the card still works; the pointer is a visual aid */
   }
+}
+
+/**
+ * Points at a fraction of the front window.
+ *
+ * A reply can name what it means with `<point x="0.4" y="0.2"/>` while the
+ * model is looking at a picture of that window. The picture's fractions are
+ * not the display's fractions, so the window's real frame does the conversion.
+ */
+export async function pointOnScreen(
+  x: number,
+  y: number,
+  label?: string,
+): Promise<boolean> {
+  const info = await screenInfo().catch(() => null);
+  if (!info || !info.width || !info.height) return false;
+  const frame = latestFrame ?? (latestShot ? bounds(latestShot) : info);
+  const clamp = (value: number) => {
+    const fraction = value > 1 ? value / 100 : value;
+    return Math.min(1, Math.max(0, fraction));
+  };
+  const point = {
+    x: frame.x + clamp(x) * frame.width,
+    y: frame.y + clamp(y) * frame.height,
+  };
+  await showScreenCursor(point, { label });
+  window.setTimeout(() => void hideScreenCursor(), 4_600);
+  return true;
 }
 
 export async function hideScreenCursor(): Promise<void> {
@@ -893,19 +932,22 @@ async function observe(vision: boolean, note?: string, full = false): Promise<Sc
   ]);
   const tree = read.tree;
   let shot = latestShot;
+  let captureFailed = false;
   const images: ChatImage[] = [];
   // A picture costs a capture and a canvas draw, and the browser's speed comes
   // from returning text after an action. Only a full look — the first turn or
   // an explicit snapshot — pays for pixels; every other step returns the
   // controls and the visible text.
   if (vision && full) {
-    shot = (await captureShot()) ?? latestShot;
-    const [image, whole] = await Promise.all([
-      shot ? annotate(shot, tree) : Promise.resolve(undefined),
-      desktopImage(),
-    ]);
+    const fresh = await captureShot();
+    captureFailed = !fresh;
+    // A failed capture must not silently reuse an older frame as if it were
+    // the current screen. The old frame is only kept for coordinate geometry.
+    shot = fresh ?? latestShot;
+    // Only the front window is sent. A second whole-display picture doubles
+    // the cost of every request and the window list already names the rest.
+    const image = fresh ? await annotate(fresh, tree) : undefined;
     if (image) images.push(image);
-    if (whole) images.push(whole);
   }
   const content = describeTree(
     tree,
@@ -917,7 +959,13 @@ async function observe(vision: boolean, note?: string, full = false): Promise<Sc
     desktop,
     !full,
   );
-  return { tree, shot, content, ...(images.length ? { images } : {}) };
+  return {
+    tree,
+    shot,
+    content,
+    ...(images.length ? { images } : {}),
+    ...(captureFailed ? { captureFailed } : {}),
+  };
 }
 
 /** One observation for the first turn of a screen conversation. */
@@ -1276,7 +1324,36 @@ export async function runScreenAction(
           reveal: revealed,
           app: app || undefined,
         });
-      } catch (error) {
+      } catch (first) {
+        // A bare name that is not a file in Desktop, Documents or Downloads is
+        // usually an app the user said out loud (“open Warp”). Retry it as an
+        // app before reporting a failure; `open -a` accepts a loose name.
+        let retried = false;
+        if (
+          !app &&
+          !revealed &&
+          target &&
+          !target.includes("/") &&
+          !target.startsWith("~") &&
+          !target.includes("://") &&
+          !/\.[a-z0-9]{1,6}$/i.test(target)
+        ) {
+          try {
+            openedAs = await openScreenTarget("", { app: target });
+            retried = true;
+          } catch {
+            retried = false;
+          }
+        }
+        if (retried) {
+          return {
+            ok: true,
+            summary: `Opened ${openedAs}`,
+            content: `Opened the app ${openedAs}. A snapshot now shows whatever came to the front.`,
+            resource,
+          };
+        }
+        const error = first;
         const reason = error instanceof Error ? error.message : String(error);
         return {
           ok: false,

@@ -38,7 +38,6 @@ import { useStore } from "./lib/store";
 import {
   acquireScreen,
   captureFrame,
-  captureNativeScreen,
   currentScreen,
   releaseScreen,
 } from "./lib/screen";
@@ -444,7 +443,10 @@ export function App() {
     // permissions and the accessibility tree, so open it and let it show the
     // one permission that is actually missing instead of refusing to start.
     if (inTauri()) {
-      setSettings({ screenAccess: true });
+      // Opening the screen panel is also turning on computer control: the
+      // panel can read and answer without it, but the point of the feature is
+      // to act. The cursor button in the panel turns it off again.
+      setSettings({ screenAccess: true, computerControl: true });
       const shown = await showScreenAssistant();
       notify(
         shown
@@ -1138,17 +1140,12 @@ export function App() {
 
       // A text-only model rejects the whole request when a frame is attached,
       // so screen sharing only sends pixels to a model that can read them.
+      // Only a browser stream is sampled here. The desktop screen assistant
+      // takes its own screenshot when it is asked, so an idle main chat never
+      // captures the Mac or lights up the recording indicator.
       const screen = state.settings.screenAccess && seesImages ? currentScreen() : null;
       let outgoing = attachments;
-      let frame = screen ? await captureFrame(screen) : null;
-      if (!frame && !screen && state.settings.screenAccess && seesImages && inTauri()) {
-        try {
-          frame = await captureNativeScreen();
-        } catch (error) {
-          setSettings({ screenAccess: false });
-          notify(error instanceof Error ? error.message : "Screen capture failed", "error");
-        }
-      }
+      const frame = screen ? await captureFrame(screen) : null;
       if (frame) {
         outgoing = [
           ...attachments,

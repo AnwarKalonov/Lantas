@@ -1,3 +1,15 @@
+Lantas 1.13.0
+
+- **The screen panel is a chat, not a screen mirror.** There is no live view, no preview and no capture while it sits open. One screenshot is taken when you send a message, the model reads it, answers, and points. Nothing records your Mac in the background.
+- **History stays.** The conversation is kept in local storage, so closing the panel or quitting Lantas no longer throws the thread away. Reopen it and continue where you left off; the new-chat button clears it.
+- **Pointing replaces describing.** The model is told to point, not only say where something is: `highlight` draws the blue pointer on the real control, and a reply can end with an inline point in window coordinates. The pointer event is re-sent while the transparent layer loads, so the first point is not dropped.
+- **Permissions stop gating every message.** The panel no longer polls macOS or refuses to send when a switch is off. It takes the shot, answers from the accessibility tree when it can, and shows one dismissible line with a Settings button only when something actually failed.
+- **Apps open by name.** A bare app name that is not a file is retried with `open -a`; VS Code, Chrome, Edge, Notes, iTerm, System Settings, Activity Monitor and the usual Windows names resolve to the Mac app.
+- **Main chat stops screenshotting the Mac on every turn.** Only the screen panel captures, and only when you ask it something.
+- **Simpler surface.** One header, the conversation and one composer. The live view, health pills, Test button, Beta badge, green status dot and footer are gone.
+
+This build is ad-hoc signed and not notarized. macOS may ask you to approve Lantas once: open **System Settings → Privacy & Security**, click **Open Anyway**, and authenticate. After an update, macOS may ask for Accessibility again because the signature changed; the panel's Settings line shows the truth.
+
 Lantas 1.12.0
 
 - **Your OpenCode install, inside Lantas.** A new provider, **OpenCode on this Mac**, reads the providers you already signed in to with `opencode auth login` and runs the local OpenCode server as the model gateway. Free OpenCode rows, subscriptions and your own OpenRouter/Fireworks/DeepSeek keys all appear in the picker without a second API key. The Zen gateway also lists the real Console catalog now, including free rows, instead of asking the wrong endpoint and hiding them.

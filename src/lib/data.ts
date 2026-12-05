@@ -208,7 +208,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fileAccess: false,
   terminalAccess: false,
   screenAccess: false,
-  computerControl: false,
+  computerControl: true,
   permissionsReviewed: false,
   allowedRules: [],
   telemetry: false,

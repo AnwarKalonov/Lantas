@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MouseEvent as ReactMouseEvent } from "react";
 import { useStore } from "../lib/store";
 import {
   hideScreenAssistant,
@@ -8,27 +7,15 @@ import {
   overlayHide,
   overlayShow,
   requestScreenPermission,
-  revealApp,
-  screenPermission,
 } from "../lib/native";
-import { captureFrame, captureNativeScreen, currentScreen } from "../lib/screen";
+import { captureFrame, currentScreen } from "../lib/screen";
 import { canSeeImages, isConfigured, type ChatTurn } from "../lib/providers";
 import { runToolLoop } from "../lib/agentRuntime";
 import {
-  clickScreen,
-  fileAccess,
   hideScreenCursor,
-  moveScreenPointer,
-  passPointerThrough,
-  pressScreenKey,
-  raiseScreenAssistant,
+  pointOnScreen,
   requestScreenControl,
-  screenControlAllowed,
-  screenInfo,
   screenSight,
-  scrollScreen,
-  showScreenCursor,
-  typeScreenText,
 } from "../lib/screenControl";
 import type { ToolCall, ToolContext } from "../lib/tools";
 import type { ProviderId } from "../lib/types";
@@ -44,37 +31,106 @@ import { cx } from "../lib/util";
 import { playChime } from "../lib/chime";
 
 /**
- * The screen assistant, as a heads-up card that floats above every app —
- * including another app's full-screen Space.
+ * The screen assistant.
  *
- * There is deliberately no live preview. The user does not need to watch their
- * own screen inside a card, and a preview costs a capture every second. What
- * the model gets is a private copy of the front window with a 16×10 grid and
- * every control boxed with a ref; that copy never appears in the UI. The only
- * thing drawn on the user's display is the blue pointer while a step runs.
+ * It is a normal side panel, not a screen mirror. Nothing is captured while it
+ * is idle: one screenshot is taken when a message is sent, the model answers
+ * or points at something from it, and the picture is dropped. There is no live
+ * feed, no preview and no background capture, so macOS never shows a recording
+ * indicator while the panel sits open.
+ *
+ * The conversation is kept in localStorage, so closing the panel (or quitting
+ * Lantas) does not throw the thread away.
  */
 
-interface ScreenPoint {
+interface ScreenMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  steps?: string[];
+  at: number;
+}
+
+interface Point {
   x: number;
   y: number;
   label?: string;
 }
 
+interface Notice {
+  text: string;
+  pane?: "screen" | "accessibility";
+  model?: boolean;
+}
+
+const HISTORY_KEY = "lantas.screen.thread.v1";
+const MAX_MESSAGES = 80;
+
 const PHRASES = [
-  "Open TextEdit and write a note",
   "What's on my screen?",
-  "Open my Downloads folder",
-  "Find my latest invoice",
-  "Open Calculator and type 12*8",
+  "Point at the search bar",
+  "Open TextEdit and write a note",
 ];
 
-function splitPoint(text: string): { clean: string; point: ScreenPoint | null } {
-  let point: ScreenPoint | null = null;
+let counter = 0;
+function nextId(prefix = "m"): string {
+  counter += 1;
+  return `${prefix}${Date.now().toString(36)}${counter}`;
+}
+
+function loadMessages(): ScreenMessage[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is ScreenMessage => {
+        const value = item as Partial<ScreenMessage>;
+        return (
+          typeof value?.id === "string" &&
+          (value.role === "user" || value.role === "assistant") &&
+          typeof value.text === "string"
+        );
+      })
+      .slice(-MAX_MESSAGES)
+      .map((item) => ({
+        id: item.id,
+        role: item.role,
+        text: item.text,
+        steps: Array.isArray(item.steps) ? item.steps.filter((s) => typeof s === "string") : undefined,
+        at: typeof item.at === "number" ? item.at : 0,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function saveMessages(messages: ScreenMessage[]) {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(messages.slice(-MAX_MESSAGES)));
+  } catch {
+    /* storage can be unavailable; the session still works */
+  }
+}
+
+function parseFraction(raw: string | undefined): number {
+  if (!raw) return Number.NaN;
+  const value = raw.trim();
+  const number = Number(value.replace("%", ""));
+  if (!Number.isFinite(number)) return Number.NaN;
+  const fraction = value.endsWith("%") || number > 1 ? number / 100 : number;
+  return Math.min(1, Math.max(0, fraction));
+}
+
+/** Pulls an inline `<point>` out of a reply; coordinates are window fractions. */
+function splitPoint(text: string): { clean: string; point: Point | null } {
+  let point: Point | null = null;
   const clean = text
     .replace(/<\s*point\s+([^>]*?)\/?>/gi, (_match, attrs: string) => {
-      const x = Number(/(?:^|\s)x\s*=\s*["']?([\d.]+)/i.exec(attrs)?.[1]);
-      const y = Number(/(?:^|\s)y\s*=\s*["']?([\d.]+)/i.exec(attrs)?.[1]);
-      const label = /(?:^|\s)label\s*=\s*["']([^"']*)["']/i.exec(attrs)?.[1];
+      const x = parseFraction(/(?:^|\s)x\s*=\s*["']?([\d.]+%?)/i.exec(attrs)?.[1]);
+      const y = parseFraction(/(?:^|\s)y\s*=\s*["']?([\d.]+%?)/i.exec(attrs)?.[1]);
+      const label = /(?:^|\s)label\s*=\s*["']([^"']*)[\"']/i.exec(attrs)?.[1];
       if (Number.isFinite(x) && Number.isFinite(y)) point = { x, y, label };
       return "";
     })
@@ -90,6 +146,7 @@ function visibleText(raw: string): string {
     .replace(/<tool_call>[\s\S]*$/i, " ")
     .replace(/<tool_result[\s\S]*?<\/tool_result>/gi, " ")
     .replace(/^\s*\{[\s\S]*"name"\s*:\s*"screen"[\s\S]*\}\s*$/i, " ")
+    .replace(/<\s*point[^>]*$/i, " ")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -108,53 +165,59 @@ function stepLabel(call: ToolCall): string {
           : "";
   switch (action) {
     case "snapshot":
-      return "Read the window";
+      return "Looking at your screen";
     case "zoom":
-      return `Zoom${target ? ` on ${target}` : ""}`;
+      return `Zooming in${target ? ` on ${target}` : ""}`;
     case "click":
     case "double_click":
     case "right_click":
-      return target ? `Press ${target}` : "Click the window";
+      return target ? `Pressing ${target}` : "Clicking";
     case "type":
     case "write":
-      return `Type “${String(args.text ?? "").slice(0, 24)}”`;
+      return `Typing “${String(args.text ?? "").slice(0, 24)}”`;
     case "fill":
     case "set_value":
-      return target ? `Fill ${target}` : "Fill the field";
+      return target ? `Filling ${target}` : "Filling the field";
     case "key":
     case "press":
-      return `Press ${String(args.key ?? "a key")}`;
+      return `Pressing ${String(args.key ?? "a key")}`;
     case "scroll":
-      return Number(args.dy ?? 3) < 0 ? "Scroll up" : "Scroll down";
+      return Number(args.dy ?? 3) < 0 ? "Scrolling up" : "Scrolling down";
     case "drag":
-      return "Drag";
+      return "Dragging";
     case "read":
     case "read_file":
-    case "cat":
-      return `Read ${String(args.path ?? "a file").split("/").pop()}`;
+      return `Reading ${String(args.path ?? "a file").split("/").pop()}`;
+    case "list":
+    case "ls":
+      return `Listing ${String(args.path ?? "a folder").split("/").pop()}`;
+    case "files":
+    case "find_files":
+      return `Finding “${String(args.query ?? "").slice(0, 24)}”`;
     case "delete":
     case "trash":
-      return "Move to the Trash";
+      return "Moving to the Trash";
     case "clipboard":
-    case "copy_text":
-    case "paste_text":
-      return typeof args.text === "string" ? "Copy to the clipboard" : "Read the clipboard";
+      return typeof args.text === "string" ? "Copying to the clipboard" : "Reading the clipboard";
     case "shell":
-    case "terminal":
-    case "run_command":
-      return `Run ${String(args.command ?? "a command").slice(0, 34)}`;
+      return `Running ${String(args.command ?? "a command").slice(0, 34)}`;
     case "duplicate":
-      return `Duplicate ${String(args.from ?? args.path ?? "the item").split("/").pop()}`;
+    case "copy":
+    case "move":
+    case "rename":
     case "mkdir":
-    case "folder":
-      return `Create ${String(args.path ?? "a folder").split("/").pop()}`;
+    case "create":
+      return `${target || action} ${String(args.path ?? args.from ?? "").split("/").pop()}`.trim();
     case "focus":
     case "activate":
-      return `Focus ${String(args.app ?? "an app")}`;
-    case "move":
-      return "Move the pointer";
+    case "open":
+      return `Opening ${String(args.app ?? args.path ?? "an app").split("/").pop()}`;
+    case "highlight":
+    case "point":
+    case "show":
+      return "Pointing";
     case "wait":
-      return "Wait";
+      return "Waiting";
     default:
       return action;
   }
@@ -162,135 +225,101 @@ function stepLabel(call: ToolCall): string {
 
 function systemPrompt(vision: boolean, control: boolean): string {
   return [
-    "You are Lantas Screen, working on the user's Mac. Your card floats above every app, including full-screen apps.",
+    "You are Lantas Screen, helping with the user's Mac from a small side panel.",
+    "The user does not watch their screen inside this panel and there is no live feed. One screenshot is taken at the start of each of your turns and a fresh one only when you ask for snapshot. Never say you are recording, watching continuously or able to see the future of the screen.",
     vision
-      ? "You get the whole display as the user sees it, the front window with a labelled grid and every control boxed with its ref, and a list of every window on the Mac. A picture is attached to a snapshot; it is yours, not a preview shown to the user."
-      : "You cannot see images. You read the screen as an accessibility tree: every control has a ref, a role, a label, a rectangle and a centre point, plus the visible text of the window and a list of every window on the Mac.",
+      ? "You get the front window as a picture with labelled grid cells and every control boxed with its ref, plus every open window and the window's visible text."
+      : "You cannot see images. You read the front window as an accessibility tree: every control has a ref, a role, a label, a rectangle and a centre point, plus the visible text and a list of every window.",
     control
-      ? "You may control the real pointer and keyboard. Use one screen tool call per step, then read the fresh snapshot the result contains before the next step."
+      ? "You may control the real pointer and keyboard. Take one step, read the fresh controls in the result, then take the next."
       : "Control is off. Read the screen and answer, but do not click, type, scroll, drag or switch windows.",
-    "Every result carries a new snapshot, so you are always looking at the screen as it is now. Never describe an earlier frame as the current screen.",
-    "The first turn already contains a snapshot, the visible text and every open window. Answer a question about the screen from that; do not click around the Mac to find out what is on it. If it already answers the question, reply with no tool call at all.",
-    "You have the user's whole Mac, not only the window: find a file by name, list a folder, open any file, folder or app, create a text file, rename, copy, move and duplicate. These file actions need no screen reading and no Finder window, so when the request is about a file or an app, do it directly instead of clicking around.",
-    "Point at something on the display with highlight. Showing a control is often a better answer than describing where it is.",
-    "The result of an action is the fresh controls and the visible text, which is what keeps a task quick; a picture comes with the first look and with snapshot. Ask for snapshot only when you need pixels; never repeat one just to check.",
     "",
-    "The target is the frontmost normal window behind this card; the card and its blue pointer are skipped, and Lantas Browser is a normal target too. The picture is captured from that window alone, so the card is never in it. The desktop list names every other window; to work in one, focus its app first.",
+    "The first turn already contains a screenshot, the visible text and every open window. If that answers the question, reply without calling a tool. Answer screen questions in one to three short sentences.",
+    "",
+    "Pointing is the main job when the user says point, show, where or find on screen. You MUST point, not only describe. Use highlight with a ref from the latest look, a cell like G4, or window fractions x/y. You may also end your reply with one inline tag:",
+    '<point x="0.42" y="0.18" label="Search bar"/>',
+    "x and y are fractions of the front window (0 to 1, or a percentage). The tag is not shown to the user; the pointer appears on their display. Put it at the end of the sentence and keep it to one per reply.",
+    "",
+    "You have the user's whole Mac: find, read, open, create, rename, copy, move, duplicate and trash files, open apps, and run shell commands. These need no screen reading, so when the request is about a file or an app, do it directly instead of clicking around Finder.",
     "",
     "The screen tool:",
     '<tool_call>{"name":"screen","arguments":{"action":"snapshot"}}</tool_call>',
+    '<tool_call>{"name":"screen","arguments":{"action":"highlight","ref":"s4","label":"The export button"}}</tool_call>',
     '<tool_call>{"name":"screen","arguments":{"action":"click","ref":"s4"}}</tool_call>',
-    '<tool_call>{"name":"screen","arguments":{"action":"click","cell":"G4"}}</tool_call>',
     '<tool_call>{"name":"screen","arguments":{"action":"type","ref":"s7","text":"hello","submit":true}}</tool_call>',
-    '<tool_call>{"name":"screen","arguments":{"action":"fill","ref":"s7","text":"hello"}}</tool_call>',
     '<tool_call>{"name":"screen","arguments":{"action":"key","key":"Tab","modifiers":["cmd"]}}</tool_call>',
-    '<tool_call>{"name":"screen","arguments":{"action":"scroll","dy":4}}</tool_call>',
-    '<tool_call>{"name":"screen","arguments":{"action":"zoom","ref":"s4"}}</tool_call>',
+    '<tool_call>{"name":"screen","arguments":{"action":"open","app":"TextEdit"}}</tool_call>',
+    '<tool_call>{"name":"screen","arguments":{"action":"open","path":"~/Desktop/report.pdf"}}</tool_call>',
     "",
     "Actions:",
-    "  snapshot {} — the whole display, the front window and every open window in one look",
-    "  desktop {} — every window on the Mac, front to back, with its app, title and frame",
-    "  zoom {\"ref\":\"s4\"} or {\"cell\":\"G4\"} — a closer 8×6 grid on one region, for small text",
-    "  windows {} — list the front app's windows",
-    "  focus {\"app\":\"Safari\",\"window\":\"GitHub\"} — bring an app or window to the front; app names do not have to be exact, so “logi options” finds Logi Options+",
-    "  click {\"ref\":\"s4\"}, {\"cell\":\"G4\"} or {\"x\":0.5,\"y\":0.4} — Lantas presses an element itself when it can, otherwise clicks; button right/middle and count 2 also work",
-    "  move {\"ref\":\"s4\"} — move the pointer without clicking",
-    "  type {\"text\":\"...\",\"submit\":true} — type into the focused field; add ref to focus that field first",
-    "  fill {\"ref\":\"s7\",\"text\":\"...\"} — set a field's value in one step, falling back to typing",
+    "  snapshot {} — the front window, its controls and every open window; the screenshot is fresh",
+    "  desktop {} — every window on the Mac, front to back",
+    "  zoom {ref or cell} — a closer look at one region, for small text",
+    "  windows {} — the front app's windows",
+    "  focus {\"app\":\"Safari\",\"window\":\"GitHub\"} — bring an app or window forward; the name can be loose",
+    "  click {ref|cell|x,y}, double_click, right_click — press a control; button and count also work",
+    "  move {ref|cell|x,y} — move the pointer without clicking",
+    "  type {\"text\":\"...\",\"submit\":true} — type into the focused field; add ref to focus a field first",
+    "  fill {\"ref\":\"s7\",\"text\":\"...\"} — set a field in one step",
     "  key {\"key\":\"Tab\",\"modifiers\":[\"cmd\"]} — press a key; modifiers are cmd, shift, alt, ctrl",
-    "  scroll {\"dy\":4} — positive scrolls down, negative scrolls up; {\"to\":\"bottom\"} or {\"to\":\"top\"} jumps the whole page once instead of crawling",
-    "  drag {\"fromRef\":\"s2\",\"toRef\":\"s6\"} or cells — drag one control onto another",
+    "  scroll {\"dy\":4} — positive scrolls down; {to:\"bottom\"} jumps to the end",
+    "  drag {fromRef,toRef} — drag one control onto another",
     "  wait {\"ms\":800} — let the app settle",
-    "  files {\"query\":\"resume\",\"limit\":8} — find files by name, Spotlight first and a folder walk if it is off; give the paths and ask before opening or moving one",
-    "  list {\"path\":\"~/Desktop\"} — the immediate contents of a folder, folders first, so you can see what is there without Finder",
-    "  open {\"path\":\"~/Desktop/report.pdf\"} or {\"app\":\"logi options\"} — open a file, folder or URL, or launch an app; app names do not have to be exact and this works even when Control is off",
-    "  read {\"path\":\"~/Documents/notes.md\"} — read a text file's contents without opening an app",
-    "  create {\"path\":\"~/Desktop/notes.md\",\"text\":\"…\"} — make a text file anywhere, creating its folders; append true adds to the end",
-    "  rename {\"from\":\"~/Desktop/a.txt\",\"to\":\"b.txt\"} — rename in place; a path as the new name moves it there",
-    "  reveal {\"path\":\"~/Desktop\"} — show it selected in Finder",
-    "  copy / move / duplicate {\"from\":\"~/Desktop/a.pdf\",\"to\":\"~/Documents\"}, mkdir {\"path\":\"~/Desktop/Invoices\"} — real file work without a Finder window",
-    "  delete {\"path\":\"~/Desktop/old.pdf\"} — move it to the Trash; macOS asks the user first, and nothing is removed without their yes",
-    "  clipboard {\"text\":\"…\"} — put text on the clipboard; clipboard {} reads it, so you can copy here and paste in any app with key {\"key\":\"v\",\"modifiers\":[\"cmd\"]}",
-    "  shell {\"command\":\"ls ~/Desktop\",\"cwd?\":\"~\",\"timeoutMs?\":30000} — run a command on this Mac and return its real output and exit code. Use it for CLI tools, git, conversions and anything with no button; read the output before claiming it worked.",
-    "  highlight {\"ref\":\"s4\",\"label\":\"The export button\"} — draw the blue pointer on something so the user can see what you mean, without clicking it",
+    "  highlight {ref|cell|x,y,\"label\":\"…\"} — point at something on the display without clicking",
+    "  open {\"path\":\"…\"} or {\"app\":\"logi options\"} — open a file, folder, URL or app; app names can be loose. For an app name always use app, never path.",
+    "  reveal {\"path\":\"…\"} — show it selected in Finder",
+    "  files {\"query\":\"resume\",\"limit\":8} — find files by name; list {\"path\":\"~/Desktop\"} reads a folder",
+    "  read {\"path\":\"~/Documents/notes.md\"} — read a text file",
+    "  create {\"path\":\"~/Desktop/notes.md\",\"text\":\"…\",\"append\":false} — make a text file, folders included",
+    "  rename {from,to}, copy {from,to}, move {from,to}, duplicate {from}, mkdir {path} — real file work",
+    "  delete {\"path\":\"…\"} — move to the Trash; macOS asks the user first",
+    "  clipboard {\"text\":\"…\"} — copy text; clipboard {} reads it",
+    "  shell {\"command\":\"ls ~/Desktop\"} — run a command and return its real output and exit code",
     "",
-    "Coordinates:",
-    "- ref: a control from the latest snapshot. This is the first choice; it is exact.",
-    "- cell: a grid cell from A1 to P10. Read the picture to choose one, then use its centre. Good for a canvas, a map or a blank part of a page.",
-    "- x, y: fractions of the target window, 0 to 1. 0,0 is the window's top-left. A 0–1000 convention is also accepted.",
-    "- screenX, screenY: absolute screen points, only when a global position is truly needed.",
-    "- The attached picture's header shows the window size, and its boxes carry the same refs as the tree. Never mention the grid, the picture or the refs to the user.",
+    "Coordinates: ref from the latest look is exact and is the first choice. cell is a grid cell A1–P10. x,y are fractions of the front window, 0 to 1; 0–1000 is also accepted. Never mention the grid, refs, the picture or raw JSON to the user.",
     "",
-    "When a step needs a detail only the user has, call ask_user instead of guessing. One detail: {\"question\":\"Which email?\",\"kind\":\"email\"}. Several: {\"question\":\"Fill the applicant details\",\"fields\":[{\"label\":\"Full name\",\"type\":\"text\"},{\"label\":\"Age\",\"type\":\"number\"}]}. Known choices: {\"question\":\"Which plan?\",\"options\":[\"Basic\",\"Pro\"]}. The card renders titled boxes and clickable choices.",
-    "",
-    "After every action the result contains fresh controls and visible text. Do not assume a click worked; read the result. Prefer one careful step over a burst of guesses. If a permission or password is needed, stop and explain what is blocked.",
-    "Finish the task. If the user asks you to fill a form, fill every field you can from their message or the screen, then call ask_user only for a value you genuinely cannot know. Do not stop with “You didn't fill out the form” or a raw JSON form; take the next screen action instead.",
-    "Answer in one to three short sentences. Never mention the tool protocol, the grid, refs or raw JSON.",
+    "If an action is blocked by Accessibility or Screen Recording, say in one sentence what to switch on. Do not ask for permission for ordinary actions. After every action the result contains fresh controls; read it before the next step.",
+    "If both a screenshot and the accessibility tree fail, say that screen access is off and stop. Answer in the user's language.",
   ].join("\n");
 }
 
 export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
   const { state, notify, setSettings } = useStore();
   const [open, setOpen] = useState(standalone);
-  const [answer, setAnswer] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [thread, setThread] = useState<ScreenMessage[]>(loadMessages);
   const [draft, setDraft] = useState("");
-  const [problem, setProblem] = useState("");
-  const [steps, setSteps] = useState<string[]>([]);
-  // The live view is the point of the card: it shows the real Mac, and it is
-  // also the place the user can click and type on it. Start it as soon as the
-  // desktop card opens; the permission gates explain a blank frame.
-  const [live, setLive] = useState(() => inTauri());
-  const [liveFrame, setLiveFrame] = useState<string | null>(null);
-  const [liveMisses, setLiveMisses] = useState(0);
-  const [liveText, setLiveText] = useState("");
-  const [filesStatus, setFilesStatus] = useState("");
-  const [testing, setTesting] = useState(false);
-  const [testNote, setTestNote] = useState("");
-  const liveRef = useRef<HTMLImageElement | null>(null);
-  // One switch for the whole app: the browser's drive permission and the
-  // floating card's pointer/keyboard permission cannot disagree.
-  const [control, setControl] = useState(() => state.settings.computerControl);
+  const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState<{ text: string; steps: string[] } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [pendingAsk, setPendingAsk] = useState(getActiveUserAsk);
-  // null means "not checked yet" (or an older build without the command).
-  const [allowed, setAllowed] = useState<boolean | null>(null);
-  const [axAllowed, setAxAllowed] = useState<boolean | null>(null);
-  const [checking, setChecking] = useState(false);
-  const history = useRef<ChatTurn[]>([]);
+  const [control, setControl] = useState(() => state.settings.computerControl);
   const controller = useRef<AbortController | null>(null);
-  const hideTimer = useRef<number | undefined>(undefined);
+  const threadRef = useRef<HTMLDivElement | null>(null);
   const native = inTauri();
 
-  useEffect(() => {
-    setControl(state.settings.computerControl);
-  }, [state.settings.computerControl]);
-
-  // The screen card is its own assistant, so it gets its own model choice.
-  // It starts from the active chat, but changing it here does not rewrite that
-  // chat's model — and it persists while the card stays mounted.
   const [screenSide, setScreenSide] = useState<{ provider: ProviderId; model: string } | null>(
     null,
   );
   const activeSession = state.sessions.find((item) => item.id === state.activeId);
   const provider = screenSide?.provider ?? activeSession?.provider ?? state.settings.defaultProvider;
   const model = screenSide?.model ?? activeSession?.model ?? state.settings.defaultModel;
-  const visionModel = canSeeImages(provider, model);
+  const vision = canSeeImages(provider, model);
 
   useEffect(() => subscribeUserAsk(setPendingAsk), []);
 
-  // Load the click-through pointer layer while the card opens, then take it
-  // down. The first action then shows its pointer immediately instead of
-  // waiting for a transparent window to finish loading.
+  // Warm the transparent pointer layer while the panel opens. Its bundle is
+  // the same one the app uses, so a cold first point would otherwise be sent
+  // before the canvas exists. Nothing is drawn or captured here.
   useEffect(() => {
     if (!native || !open) return;
     let alive = true;
     void (async () => {
       try {
         await overlayShow();
-        await new Promise((resolve) => setTimeout(resolve, 450));
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
         if (alive) await overlayHide();
       } catch {
-        /* the overlay is a visual aid */
+        /* the pointer is a visual aid */
       }
     })();
     return () => {
@@ -298,159 +327,20 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
     };
   }, [native, open]);
 
-  // Screen Recording is only needed for the private picture. Ask macOS for the
-  // switch while the card is open, so the banner can appear before a step
-  // fails. A text-only model does not need this at all.
   useEffect(() => {
-    if (!native || !open) return;
-    let alive = true;
-    const check = async () => {
-      const value = await screenPermission();
-      if (alive && value !== null) setAllowed(value);
-    };
-    void check();
-    const timer = window.setInterval(check, 4000);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [native, open]);
-
-  // Accessibility is what lets Lantas read controls, capture the target window
-  // and post real events.
-  useEffect(() => {
-    if (!native || !open) return;
-    let alive = true;
-    const check = async () => {
-      const value = await screenControlAllowed();
-      if (alive) setAxAllowed(value);
-    };
-    void check();
-    const timer = window.setInterval(check, 3500);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [native, open]);
-
-  // The card must not be a one-time visitor to the front. macOS resets a
-  // window's level when the user switches Space or another app goes full
-  // screen, which is how a card that starts on top ends up behind a full-screen
-  // window. Re-assert it while the card is open.
-  useEffect(() => {
-    if (!native || !open) return;
-    void raiseScreenAssistant();
-    const timer = window.setInterval(() => void raiseScreenAssistant(), 2_000);
-    return () => window.clearInterval(timer);
-  }, [native, open]);
-
-  // A real, refreshed view of the Mac inside the card: what the agent sees and
-  // a place the user can click, scroll and type on their own Mac.
-  useEffect(() => {
-    if (!native || !open || !live) return;
-    let alive = true;
-    let timer: number | undefined;
-    const tick = async () => {
-      try {
-        const frame = await captureNativeScreen();
-        if (!alive) return;
-        setLiveFrame(frame);
-        setLiveMisses((count) => (frame ? 0 : count + 1));
-      } catch {
-        if (!alive) return;
-        setLiveFrame(null);
-        setLiveMisses((count) => count + 1);
-      }
-      if (alive) timer = window.setTimeout(() => void tick(), 1_500);
-    };
-    void tick();
-    return () => {
-      alive = false;
-      if (timer) window.clearTimeout(timer);
-    };
-  }, [native, open, live]);
-
-  // Whether macOS is letting Lantas read Desktop, Documents and Downloads.
-  // It is the third permission a real file task needs, so the card shows it
-  // beside Screen and Controls instead of failing on a click.
-  useEffect(() => {
-    if (!native || !open) return;
-    let alive = true;
-    const read = async () => {
-      const value = await fileAccess().catch(() => "");
-      if (alive) setFilesStatus(value);
-    };
-    void read();
-    const timer = window.setInterval(() => void read(), 8_000);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [native, open]);
+    setControl(state.settings.computerControl);
+  }, [state.settings.computerControl]);
 
   useEffect(() => {
-    const node = liveRef.current;
-    if (!live || !native || !control || !node) return;
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      void passPointerThrough().then(() =>
-        scrollScreen(0, event.deltaY > 0 ? 4 : -4),
-      );
-    };
-    node.addEventListener("wheel", onWheel, { passive: false });
-    return () => node.removeEventListener("wheel", onWheel);
-  }, [live, native, control]);
+    saveMessages(thread);
+  }, [thread]);
 
-  /** A click on the live picture is a click at the same point on the display. */
-  const livePress = async (event: ReactMouseEvent<HTMLImageElement>) => {
-    if (!native || !control) return;
-    event.preventDefault();
-    const rect = event.currentTarget.getBoundingClientRect();
-    const info = await screenInfo().catch(() => null);
-    if (!info) return;
-    const x = info.x + ((event.clientX - rect.left) / Math.max(1, rect.width)) * info.width;
-    const y = info.y + ((event.clientY - rect.top) / Math.max(1, rect.height)) * info.height;
-    await showScreenCursor({ x, y });
-    // The point is under the card by definition; let the click through.
-    await passPointerThrough();
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    await clickScreen(x, y, event.button === 2 ? "right" : "left", event.detail >= 2 ? 2 : 1);
-  };
-
-  const liveSendText = async () => {
-    const text = liveText.trim();
-    if (!native || !control || !text) return;
-    await typeScreenText(text);
-    await pressScreenKey("Return");
-    setLiveText("");
-    setSteps((current) => [...current.slice(-5), `Typed “${text.slice(0, 22)}”`]);
-  };
-
-  /** A point the model asked to mark, drawn by the click-through layer. */
-  const draw = useCallback(
-    async (point: ScreenPoint) => {
-      if (!native) return;
-      try {
-        await overlayShow();
-        const { emitTo } = await import("@tauri-apps/api/event");
-        await emitTo("screen-overlay", "lantas:pointer", point);
-        // The layer is only needed while the mark lasts; a hidden window is
-        // one fewer thing above every other app.
-        window.clearTimeout(hideTimer.current);
-        hideTimer.current = window.setTimeout(async () => {
-          try {
-            const { overlayHide } = await import("../lib/native");
-            await overlayHide();
-          } catch {
-            /* not in the desktop app */
-          }
-        }, 5400);
-      } catch {
-        /* the overlay is a visual aid */
-      }
-    },
-    [native],
-  );
+  // Follow the newest message. The thread is the only scrolling surface, so
+  // this keeps the reply in view without moving the panel itself.
+  useEffect(() => {
+    const node = threadRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [thread, live]);
 
   useEffect(() => {
     if (standalone) return;
@@ -458,7 +348,6 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
     const onClose = () => {
       controller.current?.abort();
       setOpen(false);
-      setAnswer("");
     };
     window.addEventListener("lantas:screen-open", onOpen);
     window.addEventListener("lantas:screen-close", onClose);
@@ -468,99 +357,127 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
     };
   }, [standalone]);
 
-  /** Registers Lantas with the macOS list and opens the switch for the user. */
-  const askAccess = async () => {
-    setChecking(true);
-    try {
-      const granted = await requestScreenPermission();
-      if (granted !== null) setAllowed(granted);
-      if (!granted) await openPrivacySettings("screen");
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  const askControlAccess = async () => {
-    const granted = await requestScreenControl();
-    setAxAllowed(granted);
-    if (!granted) await openPrivacySettings("accessibility");
-  };
-
-  const stop = () => {
+  const stop = useCallback(() => {
     controller.current?.abort();
     controller.current = null;
     setBusy(false);
+    setLive(null);
     void hideScreenCursor();
+  }, []);
+
+  const close = useCallback(() => {
+    controller.current?.abort();
+    setBusy(false);
+    setLive(null);
+    void hideScreenCursor();
+    if (standalone) {
+      setSettings({ screenAccess: false });
+      void hideScreenAssistant();
+    } else {
+      window.dispatchEvent(new CustomEvent("lantas:screen-close"));
+    }
+  }, [setSettings, standalone]);
+
+  useEffect(() => {
+    if (!standalone || !open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) close();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, close, open, standalone]);
+
+  /** Opens the one macOS switch a failed capture needs. */
+  const fixAccess = async (pane: "screen" | "accessibility") => {
+    if (pane === "screen") await requestScreenPermission();
+    else await requestScreenControl();
+    await openPrivacySettings(pane);
   };
 
-  const send = async (text: string) => {
-    const question = text.trim();
-    if (!question || busy || !open) return;
+  const send = async (raw: string) => {
+    const question = raw.trim();
+    if (!question || busy) return;
     const config = state.settings.providers[provider];
     if (!isConfigured(provider, config)) {
-      setProblem("Connect a model in Settings → Providers, then ask again.");
-      notify("Connect a model in Settings to ask about your screen", "error");
-      return;
-    }
-    // Vision is a bonus, not a requirement. A text-only model reads the
-    // accessibility tree, which needs the desktop app.
-    const vision = visionModel;
-    if (native && allowed === false && vision) {
-      setProblem("Allow Lantas in Screen Recording so it can see the window.");
-      notify("Allow Lantas in Screen Recording first", "error");
-      return;
-    }
-    if (!native && !vision) {
-      setProblem(
-        "This web preview can only send a picture. Open the Lantas desktop app to read the screen as elements and control it.",
-      );
-      return;
-    }
-    if (native && !vision && axAllowed === false) {
-      setProblem(
-        "This model reads the screen as elements. Allow Lantas in System Settings › Privacy & Security › Accessibility first.",
-      );
+      setNotice({ text: "Connect a model first.", model: true });
       return;
     }
 
-    setBusy(true);
-    setProblem("");
-    setAnswer("");
-    setSteps([]);
+    setThread((prev) => [
+      ...prev,
+      { id: nextId("u"), role: "user", text: question, at: Date.now() },
+    ]);
     setDraft("");
+    setLive({ text: "", steps: [] });
+    setNotice(null);
+    setBusy(true);
 
     let context = "";
     let initialImage: { mime: string; data: string } | undefined;
     if (native) {
-      const sight = await screenSight(vision);
-      if (vision && !sight.shot) {
+      // One look per request, on demand. There is no interval and no preview,
+      // so an idle panel never touches the screen.
+      let sight;
+      try {
+        sight = await screenSight(vision);
+      } catch (error) {
+        sight = null;
+        setNotice({
+          text: error instanceof Error ? error.message : "Screen capture failed.",
+          pane: "screen",
+        });
+      }
+      if (!sight) {
         setBusy(false);
-        const message =
-          "Screen capture failed. Allow Lantas in System Settings › Privacy & Security › Screen Recording.";
-        setProblem(message);
-        notify(message, "error");
+        setLive(null);
         return;
       }
-      context = `\n\nCurrent screen:\n${sight.content}`;
+      if (!sight.tree && !sight.shot) {
+        setBusy(false);
+        setLive(null);
+        setNotice({
+          text: "Screen Recording is off. Turn it on for Lantas, then reopen Lantas.",
+          pane: "screen",
+        });
+        setThread((prev) => [
+          ...prev,
+          {
+            id: nextId(),
+            role: "assistant",
+            text: "I couldn't read your screen. Allow Lantas in System Settings › Privacy & Security › Screen Recording, then reopen Lantas and ask again.",
+            at: Date.now(),
+          },
+        ]);
+        return;
+      }
+      context = `\n\nWhat is on screen right now:\n${sight.content}`;
       initialImage = sight.images?.[0];
+      if (sight.captureFailed) {
+        setNotice({
+          text: "Screen Recording is off, so I'm reading controls and text only.",
+          pane: "screen",
+        });
+      }
     } else {
       const stream = currentScreen();
       const frame = stream && vision ? await captureFrame(stream) : null;
-      if (vision && !frame) {
-        setBusy(false);
-        const message = "No screen is shared. Press the screen button again and pick a window.";
-        setProblem(message);
-        notify(message, "error");
-        return;
-      }
       if (frame) {
         initialImage = { mime: "image/jpeg", data: frame.split(",")[1] ?? "" };
+      } else if (vision) {
+        setBusy(false);
+        setLive(null);
+        setNotice({ text: "No screen is shared in this browser tab.", pane: "screen" });
+        return;
       }
     }
 
     const active = new AbortController();
     controller.current = active;
-    let raw = "";
+    let buffer = "";
+    let steps: string[] = [];
+    const prior = thread.slice(-8).map(
+      (message) => ({ role: message.role, content: message.text }) as ChatTurn,
+    );
     const userTurn: ChatTurn = {
       role: "user",
       content: question + context,
@@ -581,175 +498,91 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
       saveFile: async () => false,
     };
 
+    const commit = (text: string) => {
+      if (!text) return;
+      setThread((prev) => [
+        ...prev,
+        {
+          id: nextId(),
+          role: "assistant",
+          text,
+          steps: steps.length ? steps.slice(-6) : undefined,
+          at: Date.now(),
+        },
+      ]);
+    };
+
     try {
       await runToolLoop({
         provider,
         config,
         model,
         system: systemPrompt(vision, native && control),
-        messages: [...history.current.slice(-6), userTurn],
+        messages: [...prior, userTurn],
         ctx,
         rules: [{ tool: "screen", pattern: "*", effect: "allow" }],
         signal: active.signal,
         only: ["screen", "ask_user"],
-        maxSteps: 10,
+        maxSteps: 12,
         approve: async () => true,
         onText: (chunk) => {
-          raw += chunk;
-          const { clean, point } = splitPoint(visibleText(raw));
-          setAnswer(clean);
-          if (point) void draw(point);
+          buffer += chunk;
+          const { clean, point } = splitPoint(visibleText(buffer));
+          setLive({ text: clean, steps: [...steps] });
+          if (point) void pointOnScreen(point.x, point.y, point.label);
         },
         onToolStart: (_id, call) => {
-          setSteps((current) => [...current.slice(-5), stepLabel(call)]);
+          steps = [...steps.slice(-5), stepLabel(call)];
+          setLive((current) => ({ text: current?.text ?? "", steps }));
         },
         onToolDone: (_id, outcome) => {
-          if (!outcome.ok) setProblem(outcome.summary);
+          if (outcome.ok) return;
+          const reason = String(outcome.summary || "");
+          if (/accessibility/i.test(reason)) {
+            setNotice({
+              text: "Accessibility is off, so I can't use the pointer or keyboard.",
+              pane: "accessibility",
+            });
+          } else if (/screen recording|screen access|capture/i.test(reason)) {
+            setNotice({ text: "Screen Recording is off, so I can't see the screen.", pane: "screen" });
+          }
         },
-        onNote: (note) => setProblem(note),
+        onNote: (note) => setNotice({ text: note }),
       });
       if (active.signal.aborted) return;
       if (state.settings.sound) playChime(state.settings.chimeDone, "done");
-      const { clean, point } = splitPoint(visibleText(raw));
-      setAnswer(clean || "I finished the steps I could take. Tell me what to do next.");
-      if (point) void draw(point);
-      if (clean) {
-        history.current = [
-          ...history.current,
-          { role: "user" as const, content: question },
-          { role: "assistant" as const, content: clean },
-        ].slice(-8);
-      }
+      const { clean, point } = splitPoint(visibleText(buffer));
+      commit(clean || "Done.");
+      if (point) void pointOnScreen(point.x, point.y, point.label);
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (error instanceof DOMException && error.name === "AbortError") {
+        const { clean } = splitPoint(visibleText(buffer));
+        if (clean) commit(clean);
+        return;
+      }
       if (state.settings.sound) playChime(state.settings.chimeError, "error");
-      const message = error instanceof Error ? error.message : "The screen question failed";
-      setProblem(message);
+      const message = error instanceof Error ? error.message : "The request failed";
+      setNotice({ text: message });
       notify(message, "error");
     } finally {
       setBusy(false);
+      setLive(null);
       controller.current = null;
       void hideScreenCursor();
     }
   };
 
-  /** Closing the floating card is also stopping the share, not just hiding it. */
-  const close = () => {
-    controller.current?.abort();
-    setAnswer("");
-    void hideScreenCursor();
-    if (standalone) {
-      setSettings({ screenAccess: false });
-      void hideScreenAssistant();
-    } else {
-      window.dispatchEvent(new CustomEvent("lantas:screen-close"));
-    }
-  };
-
-  /** Proves the pointer path in one visible step: the card moves the real one. */
-  const runControlTest = async () => {
-    if (!native) {
-      setTestNote("Control can only be tested in the desktop app.");
-      return;
-    }
-    setTesting(true);
-    setTestNote("");
-    try {
-      const [info, capture, control] = await Promise.all([
-        screenInfo(),
-        screenPermission().catch(() => null),
-        screenControlAllowed(),
-      ]);
-      if (control) {
-        const x = info.x + info.width / 2;
-        const y = info.y + info.height / 2;
-        await showScreenCursor({ x, y }, { label: "Control test" });
-        await moveScreenPointer(x, y);
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        await hideScreenCursor();
-      }
-      const facts = [
-        control
-          ? "Pointer moved."
-          : "Accessibility is off, so the pointer and keys cannot land.",
-        capture
-          ? "Screen Recording is on."
-          : "Screen Recording is off, so the live picture stays blank.",
-        `${Math.round(info.width)}×${Math.round(info.height)} display.`,
-      ];
-      setTestNote(facts.join(" "));
-      if (!control) await askControlAccess();
-    } catch (error) {
-      setTestNote(
-        error instanceof Error
-          ? `The test failed: ${error.message}`
-          : "The test failed. Restart Lantas and try again.",
-      );
-    } finally {
-      setTesting(false);
-    }
-  };
-
   if (!open) return null;
+
+  const empty = thread.length === 0 && !live;
 
   return (
     <aside
-      className={cx("screen-share", standalone && "is-standalone", live && "is-live")}
-      aria-label="Lantas screen assistant"
+      className={cx("screen-share", standalone && "is-standalone")}
+      aria-label="Screen assistant"
     >
       <header className="ss-head" data-tauri-drag-region>
-        <span className={cx("ss-dot", busy && "is-busy")} />
-        <span className="ss-title">Lantas Screen</span>
-        <span className="ss-beta">Beta</span>
-        <span className="ss-sp" />
-        {busy && (
-          <button type="button" className="ss-takeover" onClick={stop} title="Pause and take over">
-            Take over
-          </button>
-        )}
-        <button
-          type="button"
-          className={cx("ss-icon", live && "is-on")}
-          onClick={() => setLive((current) => !current)}
-          title={live ? "Hide the live view" : "Show a live view of the Mac"}
-          aria-label="Live view"
-          aria-pressed={live}
-        >
-          <Icon name="eye" size={12} />
-        </button>
-        <button
-          type="button"
-          className="ss-icon"
-          onClick={() => {
-            setAnswer("");
-            setProblem("");
-            setSteps([]);
-          }}
-          title="Clear this card"
-          aria-label="Clear"
-        >
-          <Icon name="refresh" size={12} />
-        </button>
-        <button
-          type="button"
-          className="ss-icon"
-          onClick={close}
-          title="Close and stop"
-          aria-label="Close"
-        >
-          <Icon name="close" size={12} />
-        </button>
-      </header>
-
-      <div className="ss-context">
-        <span className={cx("ss-chip", control && "is-on")}>
-          <Icon name="cursor" size={11} />
-          {control ? "Control on" : "Read only"}
-        </span>
-        <span className={cx("ss-chip", visionModel ? "is-on" : "is-quiet")}>
-          <Icon name={visionModel ? "eye" : "frame"} size={11} />
-          {visionModel ? "Whole screen" : "Window + text"}
-        </span>
+        <span className="ss-title">Screen</span>
         <span className="ss-model">
           <ModelPicker
             provider={provider}
@@ -767,160 +600,43 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
           />
         </span>
         <span className="ss-sp" />
-        {busy ? (
-          <span className="ss-working">
-            <i />
-            working
-          </span>
-        ) : null}
-      </div>
+        {busy && (
+          <button type="button" className="ss-icon" onClick={stop} title="Stop" aria-label="Stop">
+            <Icon name="stop" size={12} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="ss-icon"
+          onClick={() => {
+            if (busy) return;
+            setThread([]);
+            setLive(null);
+            setNotice(null);
+          }}
+          disabled={busy || empty}
+          title="New chat"
+          aria-label="New chat"
+        >
+          <Icon name="plus" size={13} />
+        </button>
+        <button
+          type="button"
+          className="ss-icon"
+          onClick={close}
+          title="Close"
+          aria-label="Close"
+        >
+          <Icon name="close" size={13} />
+        </button>
+      </header>
 
-      {native && (
-        <div className="ss-health" aria-label="Mac control status">
-          <button
-            type="button"
-            className={cx("ss-health-item", allowed === true ? "is-on" : "is-off")}
-            onClick={() => {
-              if (!allowed) void askAccess();
-            }}
-            title={
-              allowed
-                ? "Screen Recording is on, so Lantas can take a private picture"
-                : "Screen Recording is off. Click to ask macOS."
-            }
-          >
-            <i />
-            Screen {allowed === null ? "…" : allowed ? "on" : "off"}
-          </button>
-          <button
-            type="button"
-            className={cx("ss-health-item", axAllowed === true ? "is-on" : "is-off")}
-            onClick={() => {
-              if (!axAllowed) void askControlAccess();
-            }}
-            title={
-              axAllowed
-                ? "Accessibility is on, so the pointer and keyboard work"
-                : "Accessibility is off. Click to ask macOS."
-            }
-          >
-            <i />
-            Controls {axAllowed === null ? "…" : axAllowed ? "on" : "off"}
-          </button>
-          <span
-            className={cx(
-              "ss-health-item",
-              filesStatus && /blocking/i.test(filesStatus) ? "is-off" : "is-on",
-            )}
-            title={filesStatus || "Checking file access…"}
-          >
-            <i />
-            Files {filesStatus ? (/blocking/i.test(filesStatus) ? "limited" : "on") : "…"}
-          </span>
-          <button
-            type="button"
-            className="ss-health-test"
-            onClick={() => void runControlTest()}
-            disabled={testing}
-            title="Move the real pointer once to prove control works"
-          >
-            {testing ? "Testing…" : "Test"}
-          </button>
-        </div>
-      )}
-
-      {testNote && <p className="ss-test">{testNote}</p>}
-
-      {native && visionModel && allowed === false && (
-        <div className="ss-gate">
-          <Icon name="shield" size={13} />
-          <span>Screen Recording is off, so the private picture can’t be taken.</span>
-          <button type="button" onClick={() => void askAccess()} disabled={checking}>
-            {checking ? "Asking…" : "Allow"}
-          </button>
-          <button type="button" onClick={() => void openPrivacySettings("screen")}>
-            Settings
-          </button>
-        </div>
-      )}
-
-      {native && axAllowed === false && (
-        <div className="ss-gate">
-          <Icon name="shield" size={13} />
-          <span>Accessibility is off, so Lantas can’t read controls or use the pointer.</span>
-          <button type="button" onClick={() => void askControlAccess()}>
-            Enable
-          </button>
-          <button type="button" onClick={() => void revealApp()} title="Show Lantas in Finder">
-            Finder
-          </button>
-        </div>
-      )}
-
-      {live && (
-        <div className="ss-live">
-          <div className="ss-live-frame">
-            {liveFrame ? (
-              <img
-                ref={liveRef}
-                src={liveFrame}
-                alt="Live view of the Mac screen"
-                draggable={false}
-                onClick={(event) => void livePress(event)}
-                onContextMenu={(event) => void livePress(event)}
-              />
-            ) : (
-              <div className="ss-live-empty">
-                {native
-                  ? liveMisses > 1
-                    ? "No frame yet. Allow Lantas in Screen Recording, then reopen this view."
-                    : "Taking the first frame…"
-                  : "The live view needs the desktop app."}
-                {native && liveMisses > 1 && allowed === false && (
-                  <button type="button" onClick={() => void askAccess()}>
-                    Allow Screen Recording
-                  </button>
-                )}
-              </div>
-            )}
-            <span className="ss-live-badge">
-              <i /> live
-            </span>
-          </div>
-          <div className="ss-live-bar">
-            <span>
-              {control
-                ? "Click the picture to press there · scroll it to scroll the Mac"
-                : "Read-only view of your Mac"}
-            </span>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void liveSendText();
-              }}
-            >
-              <input
-                value={liveText}
-                onChange={(event) => setLiveText(event.target.value)}
-                placeholder="Type to the Mac…"
-                disabled={!control}
-                aria-label="Type to the Mac"
-              />
-            </form>
-          </div>
-        </div>
-      )}
-
-      <div className="ss-log">
-        {!answer && !busy && (
+      <div className="ss-thread" ref={threadRef}>
+        {empty && (
           <div className="ss-empty">
-            <p className="ss-greeting">I'm looking at your Mac.</p>
-            <p className="ss-lead">
-              Open an app and work in it, browse or change files, read a page, or run a command.
-              The picture above is live — click it to press there, or type to the Mac below. I ask
-              before moving anything to the Trash, and nothing is recorded or uploaded.
-            </p>
-            <div className="ss-chips">
+            <Icon name="sparkle" size={18} />
+            <p>Ask about anything on your Mac.</p>
+            <div className="ss-phrases">
               {PHRASES.map((phrase) => (
                 <button key={phrase} type="button" onClick={() => void send(phrase)}>
                   {phrase}
@@ -930,23 +646,69 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
             </div>
           </div>
         )}
-        {busy && !answer && <p className="ss-thinking">Working on your screen…</p>}
-        {steps.length > 0 && (
-          <ol className="ss-steps">
-            {steps.map((step, index) => (
-              <li
-                key={`${step}-${index}`}
-                className={cx(index === steps.length - 1 && busy && "is-now")}
-              >
-                <i />
-                {step}
-              </li>
-            ))}
-          </ol>
+
+        {thread.map((message) =>
+          message.role === "user" ? (
+            <div key={message.id} className="ss-msg is-user">
+              {message.text}
+            </div>
+          ) : (
+            <div key={message.id} className="ss-msg is-bot">
+              {message.steps && message.steps.length > 0 && (
+                <div className="ss-steps-line">{message.steps.join(" · ")}</div>
+              )}
+              <p>{message.text}</p>
+            </div>
+          ),
         )}
-        {answer && <p className="ss-answer">{answer}</p>}
-        {problem && <p className="ss-problem">{problem}</p>}
+
+        {live && (
+          <div className="ss-msg is-bot">
+            {live.steps.length > 0 && (
+              <div className="ss-steps-line">{live.steps[live.steps.length - 1]}</div>
+            )}
+            {live.text ? <p>{live.text}</p> : <div className="ss-thinking">Working</div>}
+          </div>
+        )}
+
+        {busy && !live && (
+          <div className="ss-thinking">
+            <i />
+            Working
+          </div>
+        )}
       </div>
+
+      {notice && (
+        <div className="ss-notice">
+          <span>{notice.text}</span>
+          {notice.model ? (
+            <button
+              type="button"
+              onClick={() =>
+                window.dispatchEvent(
+                  new CustomEvent("lantas:settings", { detail: { tab: "models" } }),
+                )
+              }
+            >
+              Models
+            </button>
+          ) : notice.pane ? (
+            <button type="button" onClick={() => void fixAccess(notice.pane!)}>
+              Settings
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="ss-notice-x"
+            onClick={() => setNotice(null)}
+            aria-label="Dismiss"
+            title="Dismiss"
+          >
+            <Icon name="close" size={10} />
+          </button>
+        </div>
+      )}
 
       {pendingAsk && (
         <div className="ss-ask">
@@ -971,7 +733,7 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
             }
           }}
           rows={1}
-          placeholder="Ask about your screen, or tell me what to do"
+          placeholder="Ask or tell me what to do"
           spellCheck={false}
           aria-label="Ask about your screen"
         />
@@ -979,31 +741,21 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
           <button
             type="button"
             className={cx("ss-control", control && "is-on")}
-            onClick={() => {
-              const next = !control;
-              setControl(next);
-              setSettings({ computerControl: next });
-            }}
+            onClick={() => setSettings({ computerControl: !control })}
             title={
               control
-                ? "Control is on: Lantas can use the pointer and keyboard"
-                : "Control is off: Lantas can read the screen but not act"
+                ? "Control is on: Lantas can click and type when you ask"
+                : "Control is off: Lantas can look and answer but not act"
             }
             aria-pressed={control}
+            aria-label="Computer control"
           >
             <Icon name="cursor" size={12} />
-            {control ? "Control on" : "Control off"}
           </button>
           <span className="ss-sp" />
           {busy ? (
-            <button
-              type="button"
-              className="ss-send is-stop"
-              onClick={stop}
-              aria-label="Stop"
-              title="Stop"
-            >
-              <Icon name="stop" size={13} />
+            <button type="button" className="ss-send is-stop" onClick={stop} aria-label="Stop">
+              <Icon name="stop" size={12} />
             </button>
           ) : (
             <button
@@ -1018,11 +770,6 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
           )}
         </div>
       </form>
-      <div className="ss-foot">
-        {control
-          ? "Lantas sees the whole screen and every window on it. Only the blue pointer is drawn on top."
-          : "Control is off. Lantas reads the screen but does not act."}
-      </div>
     </aside>
   );
 }

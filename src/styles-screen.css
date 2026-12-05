@@ -1,32 +1,33 @@
 /* ── screen assistant ─────────────────────────────────────────────────── */
 
-/* A heads-up card: a quiet glass panel that sits over the app the user is
-   working in, not a second window with a screen preview inside it. */
+/* A quiet side panel: a conversation, and nothing else. There is no live
+   preview of the Mac and no capture while it is idle. */
+
 .screen-share {
   position: fixed;
   right: 22px;
   bottom: 24px;
   z-index: 70;
   display: flex;
-  width: 352px;
+  width: 372px;
   max-width: calc(100vw - 28px);
-  max-height: min(560px, calc(100vh - 48px));
+  height: min(540px, calc(100vh - 48px));
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--line-strong) 82%, transparent);
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--raised) 90%, transparent);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--raised) 96%, transparent);
   box-shadow:
-    var(--shadow-float),
-    inset 0 1px 0 color-mix(in srgb, #ffffff 7%, transparent);
-  backdrop-filter: blur(22px) saturate(135%);
-  animation: ss-in 260ms var(--ease-out) both;
+    0 24px 70px -28px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(20px) saturate(120%);
+  animation: ss-in 160ms var(--ease-out) both;
 }
 
 @keyframes ss-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.98);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -36,40 +37,30 @@
 
 .ss-head {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 8px;
-  padding: 12px 12px 10px 14px;
+  gap: 6px;
+  height: 46px;
+  padding: 0 8px 0 14px;
   border-bottom: 1px solid var(--line);
 }
 
-.ss-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ok);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent);
-}
-
-.ss-dot.is-busy {
-  animation: pulse-dot 1.4s ease-in-out infinite;
-}
-
 .ss-title {
-  font-size: 12.5px;
-  font-weight: 560;
   color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
-.ss-beta {
-  padding: 2px 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  color: var(--text-4);
-  font-family: var(--font-mono);
-  font-size: 8.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.ss-model {
+  min-width: 0;
+  max-width: 160px;
+  overflow: hidden;
+}
+
+.ss-model > * {
+  max-width: 160px;
+  overflow: hidden;
 }
 
 .ss-sp {
@@ -78,241 +69,245 @@
 
 .ss-icon {
   display: grid;
+  flex: 0 0 auto;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--text-4);
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease;
+  transition: background 120ms ease, color 120ms ease;
 }
 
-.ss-icon:hover {
+.ss-icon:hover:not(:disabled) {
   background: var(--sel);
   color: var(--text);
 }
 
-.ss-context {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 9px 12px 1px;
-}
-
-.ss-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--text-4);
-  font-size: 9px;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-}
-
-.ss-chip.is-on {
-  border-color: rgba(92, 153, 255, 0.38);
-  background: rgba(76, 140, 255, 0.11);
-  color: #a9c6ff;
-}
-
-.ss-chip.is-quiet {
-  border-color: var(--line);
-  color: var(--text-4);
-}
-
-.ss-working {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--text-4);
-  font-family: var(--font-mono);
-  font-size: 8.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.ss-working i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--ok);
-  animation: pulse-dot 1.4s ease-in-out infinite;
-}
-
-.ss-working.is-idle {
-  opacity: 0.62;
-}
-
-.ss-working.is-idle i {
-  animation: none;
-}
-
-.ss-takeover {
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: var(--sel);
-  color: var(--text-2);
-  font-size: 10px;
-  cursor: pointer;
-  transition: color 140ms ease, border-color 140ms ease;
-}
-
-.ss-takeover:hover {
-  border-color: var(--text-4);
-  color: var(--text);
-}
-
-.ss-gate {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 8px 12px 0;
-  padding: 7px 8px;
-  border: 1px solid rgba(92, 153, 255, 0.3);
-  border-radius: 9px;
-  background: rgba(76, 140, 255, 0.1);
-  color: #b9cdf3;
-  font-size: 9.5px;
-  line-height: 1.4;
-}
-
-.ss-gate span {
-  flex: 1;
-}
-
-.ss-gate button {
-  flex: 0 0 auto;
-  padding: 3px 7px;
-  border: 0;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.12);
-  color: #e6efff;
-  font-size: 9.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.ss-gate button:disabled {
-  opacity: 0.6;
+.ss-icon:disabled {
+  opacity: 0.35;
   cursor: default;
 }
 
-.ss-log {
-  padding: 12px 14px 4px;
-  overflow-y: auto;
+.ss-thread {
+  display: flex;
   flex: 1;
-}
-
-.ss-greeting {
-  margin: 0;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 560;
-}
-
-.ss-lead {
-  margin: 3px 0 12px;
-  color: var(--text-3);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.ss-chips {
-  display: flex;
+  min-height: 0;
   flex-direction: column;
-  gap: 2px;
+  gap: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px;
+  scrollbar-width: thin;
 }
 
-.ss-chips button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 8px;
-  border: 0;
+.ss-thread::-webkit-scrollbar {
+  width: 8px;
+}
+
+.ss-thread::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
   border-radius: 8px;
-  background: transparent;
-  color: var(--text-2, var(--text-3));
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-  transition: background 140ms ease, color 140ms ease;
+  background: color-mix(in srgb, var(--text-4) 40%, transparent);
+  background-clip: padding-box;
 }
 
-.ss-chips button:hover {
+.ss-msg {
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ss-msg p {
+  margin: 0;
+}
+
+.ss-msg.is-user {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 7px 10px;
+  border-radius: 11px 11px 3px 11px;
   background: var(--sel);
   color: var(--text);
 }
 
-.ss-chips button svg {
+.ss-msg.is-bot {
+  align-self: stretch;
+}
+
+.ss-steps-line {
+  margin-bottom: 5px;
   color: var(--text-4);
+  font-size: 10.5px;
+  line-height: 1.5;
 }
 
 .ss-thinking {
-  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
   color: var(--text-4);
-  font-size: 12px;
-  animation: ss-breathe 1.6s ease-in-out infinite;
+  font-size: 11.5px;
 }
 
-@keyframes ss-breathe {
+.ss-thinking i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: ss-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes ss-pulse {
   0%,
   100% {
-    opacity: 0.45;
+    opacity: 0.25;
   }
   50% {
     opacity: 1;
   }
 }
 
-.ss-answer {
+.ss-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin: auto 0;
+  padding: 4px 2px;
+}
+
+.ss-empty > svg {
+  color: var(--text-4);
+}
+
+.ss-empty p {
   margin: 0;
-  color: var(--text);
-  font-size: 12.5px;
-  line-height: 1.6;
-  white-space: pre-wrap;
+  color: var(--text-2);
+  font-size: 13px;
 }
 
-.ss-ask {
-  max-height: 46vh;
-  padding: 8px 12px 0;
-  overflow-y: auto;
-}
-
-.ss-ask .trust-question {
-  margin: 0;
-}
-
-.ss-composer {
-  margin: 8px 12px 0;
-  padding: 8px 8px 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--surface);
-}
-
-.ss-composer textarea {
+.ss-phrases {
+  display: flex;
   width: 100%;
-  min-height: 22px;
-  max-height: 96px;
-  padding: 2px 4px;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 2px;
+}
+
+.ss-phrases button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ss-phrases button:hover {
+  background: var(--sel);
+  color: var(--text);
+}
+
+.ss-phrases button svg {
+  flex: 0 0 auto;
+  opacity: 0.45;
+}
+
+.ss-notice {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, #e0a03a 30%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, #e0a03a 8%, transparent);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.ss-notice span {
+  flex: 1;
+}
+
+.ss-notice > button {
+  flex: 0 0 auto;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 12.5px;
-  line-height: 1.45;
-  resize: none;
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.ss-notice .ss-notice-x {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  color: var(--text-4);
+  text-decoration: none;
+}
+
+.ss-notice .ss-notice-x:hover {
+  background: color-mix(in srgb, var(--text-4) 16%, transparent);
+  color: var(--text);
+}
+
+.ss-ask {
+  flex: 0 0 auto;
+  padding: 0 10px 8px;
+}
+
+.ss-composer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 10px 10px;
+  padding: 8px 8px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel) 64%, transparent);
+}
+
+.ss-composer:focus-within {
+  border-color: color-mix(in srgb, var(--text-4) 55%, var(--line-strong));
+}
+
+.ss-composer textarea {
+  width: 100%;
+  min-height: 20px;
+  max-height: 96px;
+  padding: 2px 3px;
+  border: 0;
   outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  resize: none;
 }
 
 .ss-composer textarea::placeholder {
@@ -322,26 +317,28 @@
 .ss-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 4px;
+  gap: 4px;
 }
 
-.ss-plus {
+.ss-control {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-4);
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease;
 }
 
-.ss-plus:hover {
+.ss-control:hover {
   background: var(--sel);
-  color: var(--text);
+  color: var(--text-3);
+}
+
+.ss-control.is-on {
+  color: var(--text-2);
 }
 
 .ss-send {
@@ -349,161 +346,61 @@
   place-items: center;
   width: 26px;
   height: 26px;
+  margin-left: auto;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--text);
-  color: var(--bg, #0b0b0a);
+  color: var(--bg);
   cursor: pointer;
-  transition: opacity 140ms ease, transform 140ms ease;
 }
 
 .ss-send:disabled {
-  opacity: 0.3;
+  background: var(--sel);
+  color: var(--text-4);
   cursor: default;
-}
-
-.ss-send:not(:disabled):active {
-  transform: scale(0.94);
 }
 
 .ss-send.is-stop {
   background: var(--sel);
-  color: var(--text);
-}
-
-.ss-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-4);
-  font-size: 10px;
-}
-
-.ss-control.is-on {
-  border-color: rgba(92, 153, 255, 0.42);
-  background: rgba(76, 140, 255, 0.13);
-  color: #a9c6ff;
-}
-
-.ss-control:hover {
-  border-color: var(--line-strong);
   color: var(--text-2);
 }
 
-.ss-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0 0 8px;
-  padding: 0;
-  list-style: none;
+/* ── the floating screen card ─────────────────────────────────────────── */
+/* The window itself is transparent; the card is the only visible surface. */
+html.is-screen-popup,
+html.is-screen-popup body,
+html.is-screen-popup #root {
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
 }
 
-.ss-steps li {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 3px 5px;
-  border-radius: 6px;
-  color: var(--text-3);
-  font-size: 10.5px;
-  line-height: 1.35;
+html.is-screen-popup body {
+  margin: 0;
 }
 
-.ss-steps li i {
-  flex: 0 0 auto;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--text-4);
-}
-
-.ss-steps li.is-now {
-  background: var(--sel);
-  color: var(--text);
-}
-
-.ss-steps li.is-now i {
-  background: var(--accent, #4c8cff);
-  animation: pulse-dot 1.2s ease-in-out infinite;
-}
-
-.ss-foot {
-  padding: 8px 14px 11px;
-  color: var(--text-4);
-  font-size: 10.5px;
-  text-align: center;
-}
-
-/* ── live view of the Mac ─────────────────────────────────────────────── */
-
-.ss-live {
-  flex: 0 0 auto;
-  padding: 0 12px 6px;
-}
-
-.ss-live img {
-  display: block;
+html.is-screen-popup .screen-share.is-standalone {
+  position: static;
   width: 100%;
-  max-height: 220px;
-  object-fit: contain;
-  border: 1px solid var(--line-strong);
-  border-radius: 9px;
-  background: #05070b;
-  cursor: crosshair;
-  user-select: none;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  border-radius: 14px;
+  box-shadow:
+    0 30px 90px -30px rgba(0, 0, 0, 0.82),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-.ss-live-empty {
-  display: grid;
-  place-items: center;
-  height: 132px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 9px;
-  color: var(--text-4);
-  font-size: 11px;
+html.is-screen-popup .ss-head {
+  cursor: grab;
 }
 
-.ss-live-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 5px;
+html.is-screen-popup .ss-head:active {
+  cursor: grabbing;
 }
 
-.ss-live-bar > span {
-  flex: 0 0 auto;
-  color: var(--text-4);
-  font-size: 9.5px;
-}
-
-.ss-live-bar form {
-  flex: 1;
-  min-width: 0;
-}
-
-.ss-live-bar input {
-  width: 100%;
-  padding: 4px 7px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 10.5px;
-}
-
-.ss-live-bar input:disabled {
-  opacity: 0.5;
-}
-
-.ss-icon.is-on {
-  background: var(--sel);
-  color: var(--accent, #4c8cff);
+html.is-screen-popup .ss-head button {
+  cursor: pointer;
 }
 
 /* ── pointing layer ───────────────────────────────────────────────────── */
@@ -781,202 +678,4 @@ body.is-overlay #root {
 
 .ss-perm-link:hover {
   color: rgba(255, 255, 255, 0.75);
-}
-
-/* ── the floating screen card ─────────────────────────────────────────── */
-/* The window itself is transparent; the card is the only visible surface. */
-html.is-screen-popup,
-html.is-screen-popup body,
-html.is-screen-popup #root {
-  height: 100%;
-  overflow: hidden;
-  background: transparent;
-}
-
-html.is-screen-popup body {
-  margin: 0;
-}
-
-html.is-screen-popup .screen-share.is-standalone {
-  position: static;
-  width: 100%;
-  height: 100vh;
-  max-width: none;
-  max-height: none;
-  border-radius: 18px;
-  border: 1px solid color-mix(in srgb, var(--line-strong) 80%, transparent);
-  box-shadow:
-    0 30px 90px -30px rgba(0, 0, 0, 0.82),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
-}
-
-html.is-screen-popup .ss-head {
-  cursor: grab;
-}
-
-html.is-screen-popup .ss-head:active {
-  cursor: grabbing;
-}
-
-html.is-screen-popup .ss-head button {
-  cursor: pointer;
-}
-
-.ss-problem {
-  margin: 8px 12px 0;
-  padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--danger) 38%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-  color: var(--text-2);
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-/* ── control HUD ──────────────────────────────────────────────────────── */
-
-/* A wider card while the live picture is open: the Mac is the subject, not a
-   thumbnail beside a chat. */
-.screen-share.is-live {
-  width: 396px;
-}
-
-.ss-health {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 7px 12px 0;
-  flex-wrap: wrap;
-}
-
-.ss-health-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 7px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-3);
-  font: inherit;
-  font-size: 9px;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-}
-
-button.ss-health-item {
-  cursor: pointer;
-}
-
-button.ss-health-item:hover {
-  border-color: var(--line-strong);
-  color: var(--text);
-}
-
-.ss-health-item i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--text-4);
-}
-
-.ss-health-item.is-on {
-  border-color: color-mix(in srgb, var(--ok) 34%, var(--line));
-  color: color-mix(in srgb, var(--ok) 72%, var(--text));
-}
-
-.ss-health-item.is-on i {
-  background: var(--ok);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 16%, transparent);
-}
-
-.ss-health-item.is-off {
-  border-color: color-mix(in srgb, #e0a03a 34%, var(--line));
-  color: color-mix(in srgb, #e0a03a 68%, var(--text));
-}
-
-.ss-health-item.is-off i {
-  background: #e0a03a;
-}
-
-.ss-health-test {
-  margin-left: auto;
-  padding: 3px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--sel);
-  color: var(--text-2);
-  font: inherit;
-  font-size: 9px;
-  cursor: pointer;
-  transition: color 140ms ease, border-color 140ms ease;
-}
-
-.ss-health-test:hover:not(:disabled) {
-  border-color: var(--text-4);
-  color: var(--text);
-}
-
-.ss-health-test:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.ss-test {
-  margin: 6px 12px 0;
-  padding: 7px 9px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--sel);
-  color: var(--text-3);
-  font-size: 9.5px;
-  line-height: 1.45;
-}
-
-.ss-live-frame {
-  position: relative;
-}
-
-.ss-live-badge {
-  position: absolute;
-  top: 7px;
-  left: 7px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(6, 8, 12, 0.72);
-  color: #dfe9ff;
-  font-family: var(--font-mono);
-  font-size: 8px;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  pointer-events: none;
-  backdrop-filter: blur(6px);
-}
-
-.ss-live-badge i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #ff5f57;
-  box-shadow: 0 0 0 3px rgba(255, 95, 87, 0.16);
-  animation: pulse-dot 1.8s ease-in-out infinite;
-}
-
-.ss-live-empty button {
-  margin-top: 8px;
-  padding: 4px 9px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: var(--sel);
-  color: var(--text-2);
-  font: inherit;
-  font-size: 10px;
-  cursor: pointer;
-}
-
-.screen-share.is-live .ss-live img {
-  max-height: 250px;
 }

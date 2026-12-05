@@ -228,10 +228,25 @@ fn find_entry(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
 #[cfg(target_os = "macos")]
 fn app_alias(name: &str) -> String {
     match name.trim().to_lowercase().as_str() {
-        "notepad" | "note pad" | "wordpad" => "TextEdit".to_string(),
-        "explorer" | "file explorer" | "windows explorer" => "Finder".to_string(),
-        "cmd" | "command prompt" | "powershell" => "Terminal".to_string(),
+        "notepad" | "note pad" | "wordpad" | "textedit" | "text edit" => "TextEdit".to_string(),
+        "explorer" | "file explorer" | "windows explorer" | "files" => "Finder".to_string(),
+        "cmd" | "command prompt" | "powershell" | "shell" => "Terminal".to_string(),
         "calc" => "Calculator".to_string(),
+        "vscode" | "vs code" | "visual studio code" | "code editor" => {
+            "Visual Studio Code".to_string()
+        }
+        "chrome" | "google chrome" => "Google Chrome".to_string(),
+        // Every Mac has Safari; “open the browser” should never fail because
+        // Chrome happens not to be installed.
+        "browser" | "web browser" | "default browser" => "Safari".to_string(),
+        "edge" | "microsoft edge" => "Microsoft Edge".to_string(),
+        "brave" => "Brave Browser".to_string(),
+        "task manager" | "taskmanager" => "Activity Monitor".to_string(),
+        "settings" | "system settings" | "system preferences" | "preferences" => {
+            "System Settings".to_string()
+        }
+        "notes" | "note app" => "Notes".to_string(),
+        "iterm" | "iterm2" => "iTerm".to_string(),
         _ => name.trim().to_string(),
     }
 }

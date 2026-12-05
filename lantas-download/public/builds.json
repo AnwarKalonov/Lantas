@@ -1,6 +1,40 @@
 {
   "builds": [
     {
+      "version": "1.13.0",
+      "label": "Lantas 1.13.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-05T18:28:20Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.13.0-arm64.dmg",
+      "size": 10534671,
+      "sha256": "073eac4e53722a250ac055afb1c80f666f84665853450704cc85e7a9c2da8357",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "A chat, not a screen mirror",
+          "items": [
+            "The live preview, health pills, Test button, Beta badge, green status dot and footer are gone. The panel is one header, the conversation and one composer.",
+            "Nothing is captured while the panel is open. One screenshot is taken when you send a message; it is used for that turn and then dropped.",
+            "The main chat no longer screenshots the Mac on every turn either. Only the screen panel captures, and only when you ask it something."
+          ]
+        },
+        {
+          "title": "History and permissions",
+          "items": [
+            "The thread is saved in local storage. Close the panel, quit Lantas and reopen it: the conversation is still there. The new-chat button clears it.",
+            "The panel no longer polls macOS or refuses to send because a switch looks off. It takes the shot, falls back to the accessibility tree, and shows one dismissible line with a Settings button only when a step actually failed."
+          ]
+        },
+        {
+          "title": "Pointing and apps",
+          "items": [
+            "The model is told to point instead of only describing. highlight draws the blue pointer on the real control, an inline point in window coordinates works in a reply, and the pointer event is re-sent while the transparent layer loads so the first point is not lost.",
+            "Opening an app retries a bare name with open -a, and VS Code, Chrome, Edge, Notes, iTerm, System Settings, Activity Monitor, plus the usual Windows names resolve to the Mac app."
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.12.0",
       "label": "Lantas 1.12.0 development build",
       "dev": true,
@@ -14,7 +48,7 @@
           "title": "Your own OpenCode models",
           "items": [
             "A new provider runs on the OpenCode install you already have. It reads `opencode models`, starts OpenCode's own local server and reuses the sign-ins from `opencode auth login`, so the models you use in OpenCode appear here without a key or a second copy.",
-            "Settings → Providers → OpenCode on this Mac has one Connect button: it finds the CLI, lists your models, and shows the exact reason if the install or server cannot be reached.",
+            "Settings \u2192 Providers \u2192 OpenCode on this Mac has one Connect button: it finds the CLI, lists your models, and shows the exact reason if the install or server cannot be reached.",
             "The OpenCode Zen catalog now asks the real models endpoint and keeps the free models it used to hide. Its test sends one tiny turn, so a key that lists models but cannot chat is reported as such."
           ]
         },
@@ -145,8 +179,8 @@
         {
           "title": "Files and apps",
           "items": [
-            "Open, reveal, copy, move, duplicate and mkdir use a native open call and the real home folder instead of a literal “~”, which is why opening a Desktop folder used to fail.",
-            "Bare names are found in the usual folders without Spotlight, and loose app names resolve to the installed app (“logi options” → Logi Options+)."
+            "Open, reveal, copy, move, duplicate and mkdir use a native open call and the real home folder instead of a literal \u201c~\u201d, which is why opening a Desktop folder used to fail.",
+            "Bare names are found in the usual folders without Spotlight, and loose app names resolve to the installed app (\u201clogi options\u201d \u2192 Logi Options+)."
           ]
         },
         {
@@ -374,7 +408,7 @@
           "title": "Approvals",
           "items": [
             "The approval sheet shows the action, its fields and three clear choices.",
-            "Always allow saves a literal rule that can be removed later in Settings → Permissions."
+            "Always allow saves a literal rule that can be removed later in Settings \u2192 Permissions."
           ]
         },
         {
@@ -502,7 +536,7 @@
           "title": "Design",
           "items": [
             "Light theme is finished: the same neutral palette in both themes, one primary action colour, green reserved for live status.",
-            "Every click has a little weight: press in quickly, release on a spring, menus grow from their anchor — all of it respecting Reduce motion."
+            "Every click has a little weight: press in quickly, release on a spring, menus grow from their anchor \u2014 all of it respecting Reduce motion."
           ]
         },
         {
@@ -598,8 +632,8 @@
         {
           "title": "CLI",
           "items": [
-            "Boxed input with the LANTAS mark above it, Build · provider model and tab agents ctrl+p commands under it.",
-            "History with ↑/↓, Tab to switch Plan/Build, Ctrl+P for the command list, Ctrl+C to stop a turn, and questions in the same box."
+            "Boxed input with the LANTAS mark above it, Build \u00b7 provider model and tab agents ctrl+p commands under it.",
+            "History with \u2191/\u2193, Tab to switch Plan/Build, Ctrl+P for the command list, Ctrl+C to stop a turn, and questions in the same box."
           ]
         },
         {
@@ -658,7 +692,7 @@
         {
           "title": "Browser",
           "items": [
-            "The browser never acts on its own: the local command layer that guessed addresses and ran \"open …\" itself is gone, and every sentence goes to the model.",
+            "The browser never acts on its own: the local command layer that guessed addresses and ran \"open \u2026\" itself is gone, and every sentence goes to the model.",
             "A search-results address is refused unless you actually asked to search.",
             "Element refs now come from the element's own identity, so a stale ref fails instead of clicking whatever moved into that slot.",
             "Batched steps run up to twelve actions in one call and return one fresh snapshot."
@@ -674,7 +708,7 @@
         {
           "title": "Sidebar",
           "items": [
-            "Threads are searchable with ⌘F, pinned threads sit in their own section, and project groups show counts and collapse.",
+            "Threads are searchable with \u2318F, pinned threads sit in their own section, and project groups show counts and collapse.",
             "Rename on double-click, a row menu with pin, copy ID and delete, and a footer that shows the folder, provider and model."
           ]
         },
@@ -761,7 +795,7 @@
         {
           "title": "Browser",
           "items": [
-            "\"Open X\" resolves through an explicit site table — GitHub, YouTube, Gmail, Drive, Notion, Reddit, Figma, ChatGPT, Claude, Spotify, Stack Overflow and the rest — with the command word stripped.",
+            "\"Open X\" resolves through an explicit site table \u2014 GitHub, YouTube, Gmail, Drive, Notion, Reddit, Figma, ChatGPT, Claude, Spotify, Stack Overflow and the rest \u2014 with the command word stripped.",
             "An unknown destination comes back as a question for the model, never as a Google query.",
             "A blue pointer is drawn inside the page for every click, field and scroll, with a ripple on a click."
           ]
@@ -807,7 +841,7 @@
           "items": [
             "A consent sheet on first launch lists files, commands, screen and computer control, each a separate grant.",
             "Every tool checks the grant before it runs, so a denied capability cannot reach the disk, a shell or the pointer.",
-            "Settings → Permissions reopens the sheet, and macOS keeps its own switches for Screen Recording and Accessibility with a button to the right pane."
+            "Settings \u2192 Permissions reopens the sheet, and macOS keeps its own switches for Screen Recording and Accessibility with a button to the right pane."
           ]
         },
         {

@@ -76,6 +76,19 @@ export const PROVIDERS: ProviderMeta[] = [
     docs: "opencode.ai/console · paid API key (oc_sk_…)",
   },
   {
+    id: "opencode_local",
+    name: "OpenCode on this Mac",
+    description: "Every provider you signed in to with opencode · no second key",
+    kind: "opencode",
+    baseUrl: "",
+    needsKey: false,
+    local: true,
+    // Filled from `opencode models`; the list is the user's own catalog, so
+    // free rows and subscriptions appear exactly as OpenCode shows them.
+    models: [],
+    docs: "opencode.ai · then run `opencode auth login` once",
+  },
+  {
     id: "groq",
     name: "Groq",
     description: "Fast hosted open models",
@@ -168,13 +181,18 @@ export const EMPTY_PROVIDER_CONFIG: ProviderConfig = {
 };
 
 function defaultProviders(): Record<ProviderId, ProviderConfig> {
-  return PROVIDERS.reduce(
+  const providers = PROVIDERS.reduce(
     (acc, provider) => {
       acc[provider.id] = { ...EMPTY_PROVIDER_CONFIG };
       return acc;
     },
     {} as Record<ProviderId, ProviderConfig>,
   );
+  // Reading the local catalog starts an OpenCode process, so it is opt-in:
+  // the Providers page has one Connect button and the model picker stays fast
+  // for people who do not use OpenCode.
+  providers.opencode_local = { ...providers.opencode_local, enabled: false };
+  return providers;
 }
 
 export const DEFAULT_SETTINGS: Settings = {

@@ -16,7 +16,9 @@ import { canSeeImages, isConfigured, type ChatTurn } from "../lib/providers";
 import { runToolLoop } from "../lib/agentRuntime";
 import {
   clickScreen,
+  fileAccess,
   hideScreenCursor,
+  moveScreenPointer,
   passPointerThrough,
   pressScreenKey,
   raiseScreenAssistant,
@@ -59,11 +61,11 @@ interface ScreenPoint {
 }
 
 const PHRASES = [
+  "Open TextEdit and write a note",
   "What's on my screen?",
   "Open my Downloads folder",
-  "Create a note on my Desktop",
-  "Where is the search field?",
-  "Open Safari and search for the weather",
+  "Find my latest invoice",
+  "Open Calculator and type 12*8",
 ];
 
 function splitPoint(text: string): { clean: string; point: ScreenPoint | null } {
@@ -126,6 +128,26 @@ function stepLabel(call: ToolCall): string {
       return Number(args.dy ?? 3) < 0 ? "Scroll up" : "Scroll down";
     case "drag":
       return "Drag";
+    case "read":
+    case "read_file":
+    case "cat":
+      return `Read ${String(args.path ?? "a file").split("/").pop()}`;
+    case "delete":
+    case "trash":
+      return "Move to the Trash";
+    case "clipboard":
+    case "copy_text":
+    case "paste_text":
+      return typeof args.text === "string" ? "Copy to the clipboard" : "Read the clipboard";
+    case "shell":
+    case "terminal":
+    case "run_command":
+      return `Run ${String(args.command ?? "a command").slice(0, 34)}`;
+    case "duplicate":
+      return `Duplicate ${String(args.from ?? args.path ?? "the item").split("/").pop()}`;
+    case "mkdir":
+    case "folder":
+      return `Create ${String(args.path ?? "a folder").split("/").pop()}`;
     case "focus":
     case "activate":
       return `Focus ${String(args.app ?? "an app")}`;
@@ -182,10 +204,14 @@ function systemPrompt(vision: boolean, control: boolean): string {
     "  files {\"query\":\"resume\",\"limit\":8} — find files by name, Spotlight first and a folder walk if it is off; give the paths and ask before opening or moving one",
     "  list {\"path\":\"~/Desktop\"} — the immediate contents of a folder, folders first, so you can see what is there without Finder",
     "  open {\"path\":\"~/Desktop/report.pdf\"} or {\"app\":\"logi options\"} — open a file, folder or URL, or launch an app; app names do not have to be exact and this works even when Control is off",
+    "  read {\"path\":\"~/Documents/notes.md\"} — read a text file's contents without opening an app",
     "  create {\"path\":\"~/Desktop/notes.md\",\"text\":\"…\"} — make a text file anywhere, creating its folders; append true adds to the end",
     "  rename {\"from\":\"~/Desktop/a.txt\",\"to\":\"b.txt\"} — rename in place; a path as the new name moves it there",
     "  reveal {\"path\":\"~/Desktop\"} — show it selected in Finder",
     "  copy / move / duplicate {\"from\":\"~/Desktop/a.pdf\",\"to\":\"~/Documents\"}, mkdir {\"path\":\"~/Desktop/Invoices\"} — real file work without a Finder window",
+    "  delete {\"path\":\"~/Desktop/old.pdf\"} — move it to the Trash; macOS asks the user first, and nothing is removed without their yes",
+    "  clipboard {\"text\":\"…\"} — put text on the clipboard; clipboard {} reads it, so you can copy here and paste in any app with key {\"key\":\"v\",\"modifiers\":[\"cmd\"]}",
+    "  shell {\"command\":\"ls ~/Desktop\",\"cwd?\":\"~\",\"timeoutMs?\":30000} — run a command on this Mac and return its real output and exit code. Use it for CLI tools, git, conversions and anything with no button; read the output before claiming it worked.",
     "  highlight {\"ref\":\"s4\",\"label\":\"The export button\"} — draw the blue pointer on something so the user can see what you mean, without clicking it",
     "",
     "Coordinates:",
@@ -211,9 +237,16 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState("");
   const [steps, setSteps] = useState<string[]>([]);
-  const [live, setLive] = useState(false);
+  // The live view is the point of the card: it shows the real Mac, and it is
+  // also the place the user can click and type on it. Start it as soon as the
+  // desktop card opens; the permission gates explain a blank frame.
+  const [live, setLive] = useState(() => inTauri());
   const [liveFrame, setLiveFrame] = useState<string | null>(null);
+  const [liveMisses, setLiveMisses] = useState(0);
   const [liveText, setLiveText] = useState("");
+  const [filesStatus, setFilesStatus] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [testNote, setTestNote] = useState("");
   const liveRef = useRef<HTMLImageElement | null>(null);
   // One switch for the whole app: the browser's drive permission and the
   // floating card's pointer/keyboard permission cannot disagree.
@@ -320,9 +353,13 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
     const tick = async () => {
       try {
         const frame = await captureNativeScreen();
-        if (alive) setLiveFrame(frame);
+        if (!alive) return;
+        setLiveFrame(frame);
+        setLiveMisses((count) => (frame ? 0 : count + 1));
       } catch {
-        if (alive) setLiveFrame(null);
+        if (!alive) return;
+        setLiveFrame(null);
+        setLiveMisses((count) => count + 1);
       }
       if (alive) timer = window.setTimeout(() => void tick(), 1_500);
     };
@@ -332,6 +369,24 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
       if (timer) window.clearTimeout(timer);
     };
   }, [native, open, live]);
+
+  // Whether macOS is letting Lantas read Desktop, Documents and Downloads.
+  // It is the third permission a real file task needs, so the card shows it
+  // beside Screen and Controls instead of failing on a click.
+  useEffect(() => {
+    if (!native || !open) return;
+    let alive = true;
+    const read = async () => {
+      const value = await fileAccess().catch(() => "");
+      if (alive) setFilesStatus(value);
+    };
+    void read();
+    const timer = window.setInterval(() => void read(), 8_000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [native, open]);
 
   useEffect(() => {
     const node = liveRef.current;
@@ -591,11 +646,55 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
     }
   };
 
+  /** Proves the pointer path in one visible step: the card moves the real one. */
+  const runControlTest = async () => {
+    if (!native) {
+      setTestNote("Control can only be tested in the desktop app.");
+      return;
+    }
+    setTesting(true);
+    setTestNote("");
+    try {
+      const [info, capture, control] = await Promise.all([
+        screenInfo(),
+        screenPermission().catch(() => null),
+        screenControlAllowed(),
+      ]);
+      if (control) {
+        const x = info.x + info.width / 2;
+        const y = info.y + info.height / 2;
+        await showScreenCursor({ x, y }, { label: "Control test" });
+        await moveScreenPointer(x, y);
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        await hideScreenCursor();
+      }
+      const facts = [
+        control
+          ? "Pointer moved."
+          : "Accessibility is off, so the pointer and keys cannot land.",
+        capture
+          ? "Screen Recording is on."
+          : "Screen Recording is off, so the live picture stays blank.",
+        `${Math.round(info.width)}×${Math.round(info.height)} display.`,
+      ];
+      setTestNote(facts.join(" "));
+      if (!control) await askControlAccess();
+    } catch (error) {
+      setTestNote(
+        error instanceof Error
+          ? `The test failed: ${error.message}`
+          : "The test failed. Restart Lantas and try again.",
+      );
+    } finally {
+      setTesting(false);
+    }
+  };
+
   if (!open) return null;
 
   return (
     <aside
-      className={cx("screen-share", standalone && "is-standalone")}
+      className={cx("screen-share", standalone && "is-standalone", live && "is-live")}
       aria-label="Lantas screen assistant"
     >
       <header className="ss-head" data-tauri-drag-region>
@@ -676,6 +775,62 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
         ) : null}
       </div>
 
+      {native && (
+        <div className="ss-health" aria-label="Mac control status">
+          <button
+            type="button"
+            className={cx("ss-health-item", allowed === true ? "is-on" : "is-off")}
+            onClick={() => {
+              if (!allowed) void askAccess();
+            }}
+            title={
+              allowed
+                ? "Screen Recording is on, so Lantas can take a private picture"
+                : "Screen Recording is off. Click to ask macOS."
+            }
+          >
+            <i />
+            Screen {allowed === null ? "…" : allowed ? "on" : "off"}
+          </button>
+          <button
+            type="button"
+            className={cx("ss-health-item", axAllowed === true ? "is-on" : "is-off")}
+            onClick={() => {
+              if (!axAllowed) void askControlAccess();
+            }}
+            title={
+              axAllowed
+                ? "Accessibility is on, so the pointer and keyboard work"
+                : "Accessibility is off. Click to ask macOS."
+            }
+          >
+            <i />
+            Controls {axAllowed === null ? "…" : axAllowed ? "on" : "off"}
+          </button>
+          <span
+            className={cx(
+              "ss-health-item",
+              filesStatus && /blocking/i.test(filesStatus) ? "is-off" : "is-on",
+            )}
+            title={filesStatus || "Checking file access…"}
+          >
+            <i />
+            Files {filesStatus ? (/blocking/i.test(filesStatus) ? "limited" : "on") : "…"}
+          </span>
+          <button
+            type="button"
+            className="ss-health-test"
+            onClick={() => void runControlTest()}
+            disabled={testing}
+            title="Move the real pointer once to prove control works"
+          >
+            {testing ? "Testing…" : "Test"}
+          </button>
+        </div>
+      )}
+
+      {testNote && <p className="ss-test">{testNote}</p>}
+
       {native && visionModel && allowed === false && (
         <div className="ss-gate">
           <Icon name="shield" size={13} />
@@ -704,20 +859,34 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
 
       {live && (
         <div className="ss-live">
-          {liveFrame ? (
-            <img
-              ref={liveRef}
-              src={liveFrame}
-              alt="Live view of the Mac screen"
-              draggable={false}
-              onClick={(event) => void livePress(event)}
-              onContextMenu={(event) => void livePress(event)}
-            />
-          ) : (
-            <div className="ss-live-empty">
-              {native ? "Taking the first frame…" : "The live view needs the desktop app."}
-            </div>
-          )}
+          <div className="ss-live-frame">
+            {liveFrame ? (
+              <img
+                ref={liveRef}
+                src={liveFrame}
+                alt="Live view of the Mac screen"
+                draggable={false}
+                onClick={(event) => void livePress(event)}
+                onContextMenu={(event) => void livePress(event)}
+              />
+            ) : (
+              <div className="ss-live-empty">
+                {native
+                  ? liveMisses > 1
+                    ? "No frame yet. Allow Lantas in Screen Recording, then reopen this view."
+                    : "Taking the first frame…"
+                  : "The live view needs the desktop app."}
+                {native && liveMisses > 1 && allowed === false && (
+                  <button type="button" onClick={() => void askAccess()}>
+                    Allow Screen Recording
+                  </button>
+                )}
+              </div>
+            )}
+            <span className="ss-live-badge">
+              <i /> live
+            </span>
+          </div>
           <div className="ss-live-bar">
             <span>
               {control
@@ -745,11 +914,11 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
       <div className="ss-log">
         {!answer && !busy && (
           <div className="ss-empty">
-            <p className="ss-greeting">Point me at the screen.</p>
+            <p className="ss-greeting">I'm looking at your Mac.</p>
             <p className="ss-lead">
-              I sit above your apps, even full screen, and I see the whole screen, every open
-              window and the text in them. Turn on the live view to watch and click on your own
-              Mac. Nothing is recorded or uploaded.
+              Open an app and work in it, browse or change files, read a page, or run a command.
+              The picture above is live — click it to press there, or type to the Mac below. I ask
+              before moving anything to the Trash, and nothing is recorded or uploaded.
             </p>
             <div className="ss-chips">
               {PHRASES.map((phrase) => (

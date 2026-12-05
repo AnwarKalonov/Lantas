@@ -83,8 +83,15 @@ function ProviderCard({ meta }: { meta: ProviderMeta }) {
   const [busy, setBusy] = useState<"test" | "models" | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [advanced, setAdvanced] = useState(false);
-  const ready = isConfigured(meta.id, config);
+  const ready =
+    isConfigured(meta.id, config) &&
+    (meta.kind !== "opencode" || config.models.length > 0);
   const models = Array.from(new Set([...config.models, ...meta.models]));
+
+  const connectOpenCode = async () => {
+    updateProvider(meta.id, { enabled: true });
+    await fetchModels();
+  };
 
   const runTest = async () => {
     setBusy("test");
@@ -92,7 +99,12 @@ function ProviderCard({ meta }: { meta: ProviderMeta }) {
     const result = await testProvider(meta.id, config);
     setBusy(null);
     setStatus(result.ok ? `Connected · ${result.detail}` : result.detail);
-    if (result.ok && result.models?.length) updateProvider(meta.id, { models: result.models });
+    if (result.ok && result.models?.length) {
+      updateProvider(meta.id, {
+        models: result.models,
+        ...(meta.kind === "opencode" ? { enabled: true } : {}),
+      });
+    }
     notify(
       result.ok ? `${meta.name} connected` : `${meta.name}: ${result.detail}`,
       result.ok ? "default" : "error",
@@ -105,7 +117,10 @@ function ProviderCard({ meta }: { meta: ProviderMeta }) {
     setBusy(null);
     setStatus(result.ok ? result.detail : result.detail);
     if (result.ok && result.models?.length) {
-      updateProvider(meta.id, { models: result.models });
+      updateProvider(meta.id, {
+        models: result.models,
+        ...(meta.kind === "opencode" ? { enabled: true } : {}),
+      });
       notify(`${result.models.length} models from ${meta.name}`);
     } else if (!result.ok) {
       notify(result.detail, "error");
@@ -121,7 +136,15 @@ function ProviderCard({ meta }: { meta: ProviderMeta }) {
           {ready ? (
             <span className="provider-status is-ready">ready</span>
           ) : (
-            <span className="provider-status">{meta.needsKey ? "no key" : "not connected"}</span>
+            <span className="provider-status">
+              {meta.needsKey
+                ? "no key"
+                : meta.kind === "opencode"
+                  ? config.enabled
+                    ? "no models"
+                    : "off"
+                  : "not connected"}
+            </span>
           )}
         </div>
         <span className="provider-desc">{meta.description}</span>
@@ -153,17 +176,43 @@ function ProviderCard({ meta }: { meta: ProviderMeta }) {
           </label>
         )}
 
-        <label className="field">
-          <span>Base URL</span>
-          <input
-            value={config.baseUrl}
-            onChange={(event) => updateProvider(meta.id, { baseUrl: event.target.value })}
-            placeholder={meta.baseUrl || "https://your-endpoint/v1"}
-            spellCheck={false}
-          />
-        </label>
+        {meta.kind !== "opencode" && (
+          <label className="field">
+            <span>Base URL</span>
+            <input
+              value={config.baseUrl}
+              onChange={(event) => updateProvider(meta.id, { baseUrl: event.target.value })}
+              placeholder={meta.baseUrl || "https://your-endpoint/v1"}
+              spellCheck={false}
+            />
+          </label>
+        )}
+
+        {meta.kind === "opencode" && (
+          <p className="provider-hint">
+            Lantas starts OpenCode's own local server and reads the providers you already
+            signed in to. Run <code>opencode auth login</code> once in Terminal, then find your
+            models here. Nothing is sent anywhere except the model call itself.
+          </p>
+        )}
 
         <div className="provider-actions">
+          {meta.kind === "opencode" && (
+            <button
+              type="button"
+              className="button-quiet"
+              onClick={() => {
+                if (config.enabled) {
+                  updateProvider(meta.id, { enabled: false });
+                } else {
+                  void connectOpenCode();
+                }
+              }}
+              disabled={busy !== null}
+            >
+              {config.enabled ? "Disconnect" : "Connect OpenCode"}
+            </button>
+          )}
           <button
             type="button"
             className="button-quiet"
@@ -173,7 +222,11 @@ function ProviderCard({ meta }: { meta: ProviderMeta }) {
             {busy === "test" ? "Testing" : "Test connection"}
           </button>
           <button type="button" className="button-quiet" onClick={fetchModels} disabled={busy !== null}>
-            {busy === "models" ? "Loading" : "Fetch models"}
+            {busy === "models"
+              ? "Loading"
+              : meta.kind === "opencode"
+                ? "Find my OpenCode models"
+                : "Fetch models"}
           </button>
           <button
             type="button"
@@ -197,7 +250,9 @@ function ProviderCard({ meta }: { meta: ProviderMeta }) {
                     ? "generateContent"
                     : meta.kind === "ollama"
                       ? "ollama /api/chat"
-                      : "openai chat/completions"}
+                      : meta.kind === "opencode"
+                        ? "opencode serve (this Mac)"
+                        : "openai chat/completions"}
               </span>
             </div>
             <div className="kv">

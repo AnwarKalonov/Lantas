@@ -1,3 +1,14 @@
+Lantas 1.12.0
+
+- **Your OpenCode install, inside Lantas.** A new provider, **OpenCode on this Mac**, reads the providers you already signed in to with `opencode auth login` and runs the local OpenCode server as the model gateway. Free OpenCode rows, subscriptions and your own OpenRouter/Fireworks/DeepSeek keys all appear in the picker without a second API key. The Zen gateway also lists the real Console catalog now, including free rows, instead of asking the wrong endpoint and hiding them.
+- **OpenCode is a model, not a second agent.** Lantas creates a session per turn, passes its own system prompt and disables OpenCode's tools, so the screen and file tools stay Lantas's — the model only answers.
+- **A control card that shows what it can do.** The floating card opens with the live view of your Mac, three live permission pills (Screen, Controls, Files) and a **Test** button that moves the real pointer once. If a permission is missing, the pill says which one and opens the right System Settings pane.
+- **File work is native and reversible.** Copy, move, duplicate, make a folder, read a text file and move to the Trash are Rust calls now, not shell one-liners, so quotes and spaces in names cannot change the command. Deleting asks you in a native dialog first and lands in the Trash, where Finder can put it back.
+- **Clipboard and shell, on the Mac.** `clipboard` copies or reads text through the system pasteboard; `shell` runs one command with a deadline and returns its real output and exit code.
+- **Better at doing things in apps.** Open any installed app (names do not have to be exact), read its controls, press a control directly through Accessibility, fill a field, type, use shortcuts, scroll, drag, and read the result back after every step. The card's prompt now names every file and clipboard action, so “open Notes and write…” no longer stops at the window.
+
+This build is ad-hoc signed and not notarized. macOS may ask you to approve Lantas once: open **System Settings → Privacy & Security**, click **Open Anyway**, and authenticate. After an update, macOS may ask for Accessibility again because the signature changed; the card's **Controls** pill shows the truth.
+
 Lantas 1.3.0
 
 - **The website moves like weather.** The home page sits in a slow field of cloud particles, and the pointer carries a breathing halo that swells, pushes and spins the particles it passes. It is ported from BreathDearMedusae and recoloured to the Lantas palette.

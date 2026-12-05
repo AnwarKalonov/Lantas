@@ -367,6 +367,74 @@ export async function fileAccess(): Promise<string> {
   }
 }
 
+export interface ScreenFileText {
+  path: string;
+  size: number;
+  truncated: boolean;
+  text: string;
+}
+
+/** Copies a file or folder natively; duplicate makes “name copy.ext” beside it. */
+export async function copyScreenTarget(
+  from: string,
+  to = "",
+  duplicate = false,
+): Promise<string> {
+  return await invoke<string>("file_copy", { from, to: to || null, duplicate });
+}
+
+export async function moveScreenTarget(from: string, to: string): Promise<string> {
+  return await invoke<string>("file_move", { from, to });
+}
+
+export async function createScreenFolder(path: string): Promise<string> {
+  return await invoke<string>("file_mkdir", { path });
+}
+
+/** Moves an item to the Trash, where Finder can put it back. */
+export async function deleteScreenTarget(path: string): Promise<string> {
+  return await invoke<string>("file_delete", { path });
+}
+
+/** Reads a text file without opening an app. */
+export async function readScreenText(
+  path: string,
+  limit = 200_000,
+): Promise<ScreenFileText> {
+  const raw = await invoke<string>("file_read", { path, limit });
+  return JSON.parse(raw) as ScreenFileText;
+}
+
+export interface ScreenShellResult {
+  code: number | null;
+  output: string;
+  timedOut: boolean;
+  cwd: string;
+  command: string;
+}
+
+/** Runs one shell command on the Mac with a deadline. */
+export async function runScreenCommand(
+  command: string,
+  cwd?: string,
+  timeoutMs = 30_000,
+): Promise<ScreenShellResult> {
+  const raw = await invoke<string>("shell_run", {
+    command,
+    cwd: cwd || null,
+    timeoutMs,
+  });
+  return JSON.parse(raw) as ScreenShellResult;
+}
+
+export async function readScreenClipboard(): Promise<string> {
+  return await invoke<string>("clipboard_read");
+}
+
+export async function writeScreenClipboard(text: string): Promise<string> {
+  return await invoke<string>("clipboard_write", { text });
+}
+
 export async function dragScreen(
   fromX: number,
   fromY: number,
@@ -1077,19 +1145,25 @@ export async function runScreenAction(
     "open_file",
     "open_path",
     "reveal",
-    // File work is not screen driving either: creating, renaming, listing,
-    // copying and moving files must not require the pointer switch.
+    // File work is not screen driving either: creating, reading, renaming,
+    // listing, copying, moving and trashing files must not require the pointer
+    // switch. Trashing asks the user in a native dialog before it happens.
     "create",
     "new_file",
     "write_file",
     "rename",
     "list",
     "ls",
+    "read",
+    "read_file",
+    "cat",
     "copy",
     "move",
     "duplicate",
     "mkdir",
     "folder",
+    "delete",
+    "trash",
   ].includes(action);
   // With Screen access off, the chat can still open apps and files: that is
   // not reading the screen, and a request like “open Logi Options” should not
@@ -1113,6 +1187,11 @@ export async function runScreenAction(
     "rename",
     "list",
     "ls",
+    "read",
+    "read_file",
+    "cat",
+    "delete",
+    "trash",
   ];
   if (options.mode === "files" && !fileActions.includes(action)) {
     return {
@@ -1467,109 +1546,163 @@ export async function runScreenAction(
       };
     }
 
+    if (action === "mkdir" || action === "folder") {
+      const target = String(args.path ?? args.folder ?? args.from ?? "").trim();
+      if (!target) {
+        throw new Error('Give the folder path to create, e.g. {"path":"~/Desktop/Invoices"}.');
+      }
+      const folder = await newPath(target);
+      if (!folder.startsWith("/")) {
+        throw new Error(
+          `“${target}” is not a folder path. Use a folder word like Desktop, or a path like ~/Projects.`,
+        );
+      }
+      const made = await createScreenFolder(folder);
+      return {
+        ok: true,
+        summary: `Created ${made.split("/").filter(Boolean).pop() || made}`,
+        content: `Created the folder ${made}.`,
+        resource,
+      };
+    }
+
     // `move` is also the pointer action. It means files only when the call
-    // names a source; otherwise it is the pointer move below. Before this,
-    // "move the pointer to the Save button" silently did nothing.
+    // names a source; otherwise it is the pointer move below.
     if (
-      (action === "copy" ||
-        action === "move" ||
-        action === "duplicate" ||
-        action === "mkdir" ||
-        action === "folder") &&
+      (action === "copy" || action === "move" || action === "duplicate") &&
       (action !== "move" || Boolean(args.from ?? args.path ?? args.source))
     ) {
-      const [{ homeDir }, { runTerminalCommand }] = await Promise.all([
-        import("@tauri-apps/api/path"),
-        import("./terminal"),
-      ]);
-      const home = (await homeDir()).replace(/\/$/, "");
-      const quote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
-      const clip = (lines: string[]) =>
-        lines
-          .join("\n")
-          .replace(/^\[stderr\] /gm, "")
-          .trim()
-          .slice(-1_500);
       const from = await naturalPath(String(args.from ?? args.path ?? args.source ?? ""));
-      const to = await naturalPath(String(args.to ?? args.destination ?? args.target ?? ""));
-
-      if (action === "mkdir" || action === "folder") {
-        if (!from) {
-          throw new Error(
-            'Give the folder path to create, e.g. {"path":"~/Desktop/Invoices"}.',
-          );
-        }
-        const result = await runTerminalCommand(home, `mkdir -p ${quote(from)}`, 30_000);
-        const ok = result.code === 0 && !result.timedOut;
-        return {
-          ok,
-          summary: ok ? `Created ${from}` : "Could not create the folder",
-          content: ok
-            ? `Created the folder ${from}.`
-            : `Could not create ${from}.\n${clip(result.output) || `mkdir exited ${result.code}.`}`,
-          resource,
-        };
-      }
-
       if (!from) {
         throw new Error(
           'Give the file or folder with from (or path), e.g. {"action":"copy","from":"~/Desktop/a.pdf","to":"~/Documents"}.',
         );
       }
-      const probe = await runTerminalCommand(
-        home,
-        `test -e ${quote(from)} && echo yes || echo no`,
-        20_000,
-      );
-      if (!probe.output.join("").includes("yes")) {
-        throw new Error(`There is nothing at ${from} on this Mac. Use files to find the real path first.`);
+      let to = "";
+      if (action !== "duplicate") {
+        const raw = String(args.to ?? args.destination ?? args.target ?? "").trim();
+        if (!raw) throw new Error("Give the destination with to.");
+        // A destination is not a name search: expand `~` and folder words
+        // first, then find an existing folder only when the name is still bare.
+        to = await newPath(raw);
+        if (!to.startsWith("/")) to = await naturalPath(raw);
       }
+      const made =
+        action === "duplicate"
+          ? await copyScreenTarget(from, "", true)
+          : action === "copy"
+            ? await copyScreenTarget(from, to)
+            : await moveScreenTarget(from, to);
+      const name = made.split("/").filter(Boolean).pop() || made;
+      const verb = action === "copy" ? "Copied" : action === "move" ? "Moved" : "Duplicated";
+      return {
+        ok: true,
+        summary: `${verb} as ${name}`,
+        content:
+          action === "duplicate"
+            ? `Made a copy at ${made}.`
+            : `${verb} ${from} to ${to}. The result is at ${made}.`,
+        resource,
+      };
+    }
 
-      if (action === "copy" || action === "move") {
-        if (!to) throw new Error("Give the destination with to.");
-        const result = await runTerminalCommand(
-          home,
-          `${action === "copy" ? "cp -R" : "mv"} ${quote(from)} ${quote(to)}`,
-          120_000,
-        );
-        const ok = result.code === 0 && !result.timedOut;
-        const verb = action === "copy" ? "Copied" : "Moved";
+    if (action === "read" || action === "read_file" || action === "cat") {
+      const target = await naturalPath(String(args.path ?? args.file ?? args.from ?? ""));
+      if (!target) throw new Error("Give the file to read.");
+      const file = await readScreenText(
+        target,
+        Math.min(400_000, Math.max(1_000, num(args.limit) ?? 200_000)),
+      );
+      return {
+        ok: true,
+        summary: `Read ${file.path.split("/").filter(Boolean).pop() || file.path}`,
+        content: [
+          `${file.path} — ${file.size} bytes${file.truncated ? " (first part only)" : ""}`,
+          file.text.slice(0, 24_000),
+        ].join("\n"),
+        resource,
+      };
+    }
+
+    if (action === "delete" || action === "trash") {
+      const target = await naturalPath(String(args.path ?? args.from ?? args.file ?? ""));
+      if (!target) throw new Error("Give the item to move to the Trash.");
+      const name = target.split("/").filter(Boolean).pop() || target;
+      const question = `Move “${name}” to the Trash? You can put it back from the Trash.`;
+      let approved = false;
+      if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+        const { confirm } = await import("@tauri-apps/plugin-dialog");
+        approved = await confirm(question, {
+          title: "Lantas",
+          kind: "warning",
+          okLabel: "Move to Trash",
+          cancelLabel: "Keep",
+        });
+      } else if (typeof window !== "undefined") {
+        approved = window.confirm(question);
+      }
+      if (!approved) {
         return {
-          ok,
-          summary: ok
-            ? `${verb} ${from.split("/").pop()} to ${to}`
-            : `Could not ${action} it`,
-          content: ok
-            ? `${verb} ${from} to ${to}.`
-            : `Could not ${action} ${from} to ${to}.\n${clip(result.output) || `the command exited ${result.code}.`}`,
+          ok: false,
+          summary: "Kept the item",
+          content: `The user chose not to move ${target} to the Trash. Nothing changed.`,
           resource,
         };
       }
+      const trashed = await deleteScreenTarget(target);
+      return {
+        ok: true,
+        summary: `Moved ${name} to the Trash`,
+        content: `Moved ${target} to ${trashed}. It can be restored from the Trash.`,
+        resource,
+      };
+    }
 
-      const script = [
-        `src=${quote(from)}`,
-        'ext=""; base=$(basename "$src"); dir=$(dirname "$src")',
-        'case "$base" in *.*) ext=".${base##*.}"; stem="${base%.*}" ;; *) stem="$base" ;; esac',
-        to
-          ? `dest=${quote(to)}; cp -R "$src" "$dest"`
-          : 'n=1; while :; do suffix=" copy"; [ "$n" -gt 1 ] && suffix=" copy $n"; dest="$dir/$stem$suffix$ext"; [ ! -e "$dest" ] && break; n=$((n+1)); done; cp -R "$src" "$dest"',
-        'printf "%s" "$dest"',
-      ].join("; ");
-      const result = await runTerminalCommand(home, script, 120_000);
-      const ok = result.code === 0 && !result.timedOut;
-      const made =
-        result.output
-          .map((line) => line.replace(/^\[stderr\] /, "").trim())
-          .filter(Boolean)
-          .pop() ?? to;
+    if (action === "shell" || action === "terminal" || action === "run_command") {
+      const command = String(args.command ?? args.script ?? "").trim();
+      if (!command) throw new Error('Give the command to run, e.g. {"action":"shell","command":"ls ~/Desktop"}.');
+      const cwd = args.cwd ? await newPath(String(args.cwd)) : "";
+      const result = await runScreenCommand(
+        command,
+        cwd || undefined,
+        Math.min(120_000, Math.max(1_000, num(args.timeoutMs ?? args.timeout_ms) ?? 30_000)),
+      );
+      const ok = !result.timedOut && result.code === 0;
       return {
         ok,
-        summary: ok
-          ? `Duplicated as ${made.split("/").pop()}`
-          : "Could not duplicate it",
-        content: ok
-          ? `Made a copy at ${made}.`
-          : `Could not duplicate ${from}.\n${clip(result.output) || `the command exited ${result.code}.`}`,
+        summary: result.timedOut
+          ? `Timed out: ${command.slice(0, 40)}`
+          : `${command.slice(0, 48)}${ok ? "" : ` exited ${result.code ?? "with an error"}`}`,
+        content: [
+          `$ ${command}`,
+          `Working folder: ${result.cwd}`,
+          result.timedOut
+            ? `The command was stopped after the time limit.${result.output ? `\n${result.output}` : ""}`
+            : result.output || "(no output)",
+          ok ? "Exited 0." : `Exit code ${result.code ?? "unknown"}.`,
+        ].join("\n"),
+        resource,
+      };
+    }
+
+    if (action === "clipboard" || action === "copy_text" || action === "paste_text") {
+      const text = args.text ?? args.value;
+      if (typeof text === "string" && text.length > 0) {
+        const made = await writeScreenClipboard(text);
+        return {
+          ok: true,
+          summary: "Copied to the clipboard",
+          content: `${made} Paste it with key {\"action\":\"key\",\"key\":\"v\",\"modifiers\":[\"cmd\"]}.`,
+          resource,
+        };
+      }
+      const current = await readScreenClipboard();
+      return {
+        ok: true,
+        summary: current ? `Clipboard has ${current.length} characters` : "Clipboard is empty",
+        content: current
+          ? current.slice(0, 8_000)
+          : "The clipboard is empty. Put text on it with {\"action\":\"clipboard\",\"text\":\"…\"}.",
         resource,
       };
     }

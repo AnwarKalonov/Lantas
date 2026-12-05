@@ -155,6 +155,370 @@ pub fn file_access() -> String {
     }
 }
 
+/// A name that is free to use: `report copy.pdf`, then `report copy 2.pdf`.
+fn unique_path(target: &Path) -> PathBuf {
+    if !target.exists() {
+        return target.to_path_buf();
+    }
+    let parent = target.parent().unwrap_or_else(|| Path::new(""));
+    let stem = target
+        .file_stem()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_else(|| "item".to_string());
+    let ext = target
+        .extension()
+        .map(|value| format!(".{}", value.to_string_lossy()))
+        .unwrap_or_default();
+    for index in 1..2_000 {
+        let name = if index == 1 {
+            format!("{stem} copy{ext}")
+        } else {
+            format!("{stem} copy {index}{ext}")
+        };
+        let candidate = parent.join(name);
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    parent.join(format!("{stem} copy {}{ext}", std::process::id()))
+}
+
+/// Copies a file, a folder or a symlink. Native recursion keeps working when
+/// a name contains quotes, spaces or newlines, where a shell one-liner would
+/// change the command.
+fn copy_tree(source: &Path, target: &Path) -> Result<(), String> {
+    let meta = std::fs::symlink_metadata(source).map_err(|error| file_problem(error, source))?;
+    if meta.file_type().is_symlink() {
+        #[cfg(unix)]
+        {
+            let link = std::fs::read_link(source).map_err(|error| file_problem(error, source))?;
+            std::os::unix::fs::symlink(link, target)
+                .map_err(|error| file_problem(error, target))?;
+        }
+        #[cfg(not(unix))]
+        {
+            return Err("Copying a link is only supported on macOS.".into());
+        }
+        return Ok(());
+    }
+    if meta.is_dir() {
+        std::fs::create_dir_all(target).map_err(|error| file_problem(error, target))?;
+        let entries = std::fs::read_dir(source).map_err(|error| file_problem(error, source))?;
+        for entry in entries {
+            let entry = entry.map_err(|error| file_problem(error, source))?;
+            copy_tree(&entry.path(), &target.join(entry.file_name()))?;
+        }
+        return Ok(());
+    }
+    std::fs::copy(source, target).map_err(|error| file_problem(error, source))?;
+    Ok(())
+}
+
+/// Removes a copy that only exists because a move had to cross a volume.
+fn remove_tree(path: &Path) -> Result<(), String> {
+    let meta = std::fs::symlink_metadata(path).map_err(|error| file_problem(error, path))?;
+    if meta.is_dir() {
+        std::fs::remove_dir_all(path).map_err(|error| file_problem(error, path))
+    } else {
+        std::fs::remove_file(path).map_err(|error| file_problem(error, path))
+    }
+}
+
+/// The real destination of a copy or a move: an existing folder means “inside
+/// it”, and a new name means exactly that path.
+fn destination_for(source: &Path, to: &str, duplicate: bool) -> Result<PathBuf, String> {
+    if duplicate {
+        let parent = source.parent().unwrap_or_else(|| Path::new(""));
+        let name = source
+            .file_name()
+            .ok_or_else(|| "That item has no name.".to_string())?;
+        return Ok(unique_path(&parent.join(name)));
+    }
+    if to.trim().is_empty() {
+        return Err("Give the destination with `to`.".into());
+    }
+    let mut target = expand_home(to);
+    if target.is_dir() {
+        let name = source
+            .file_name()
+            .ok_or_else(|| "That item has no name.".to_string())?;
+        target = target.join(name);
+    }
+    Ok(target)
+}
+
+/// Creates an empty folder, including any missing parents.
+#[tauri::command]
+pub fn file_mkdir(path: String) -> Result<String, String> {
+    let target = expand_home(&path);
+    if target.as_os_str().is_empty() {
+        return Err("A folder path is required.".into());
+    }
+    std::fs::create_dir_all(&target).map_err(|error| file_problem(error, &target))?;
+    Ok(target.display().to_string())
+}
+
+/// Copies a file or folder, or makes a numbered copy beside the original.
+#[tauri::command]
+pub fn file_copy(
+    from: String,
+    to: Option<String>,
+    duplicate: Option<bool>,
+) -> Result<String, String> {
+    let source = expand_home(&from);
+    if !source.exists() {
+        return Err(format!("There is nothing at {} on this Mac.", source.display()));
+    }
+    if source.parent().is_none() {
+        return Err("Choose an item inside a folder.".into());
+    }
+    let target = destination_for(&source, to.as_deref().unwrap_or(""), duplicate.unwrap_or(false))?;
+    if target.exists() {
+        return Err(format!(
+            "{} already exists. Choose another name instead of replacing it.",
+            target.display()
+        ));
+    }
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| file_problem(error, parent))?;
+    }
+    copy_tree(&source, &target)?;
+    Ok(target.display().to_string())
+}
+
+/// Moves a file or folder. Across volumes it copies first and only then
+/// removes the original, so a failed copy cannot lose it.
+#[tauri::command]
+pub fn file_move(from: String, to: String) -> Result<String, String> {
+    let source = expand_home(&from);
+    if !source.exists() {
+        return Err(format!("There is nothing at {} on this Mac.", source.display()));
+    }
+    let target = destination_for(&source, &to, false)?;
+    if target.exists() {
+        return Err(format!(
+            "{} already exists. Choose another name instead of replacing it.",
+            target.display()
+        ));
+    }
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| file_problem(error, parent))?;
+    }
+    match std::fs::rename(&source, &target) {
+        Ok(()) => Ok(target.display().to_string()),
+        Err(error) if error.raw_os_error() == Some(18) => {
+            copy_tree(&source, &target)?;
+            remove_tree(&source)?;
+            Ok(target.display().to_string())
+        }
+        Err(error) => Err(file_problem(error, &source)),
+    }
+}
+
+/// Moves an item to the Trash, which is reversible in Finder. A delete that
+/// skips the Trash is deliberately not exposed to the model.
+#[tauri::command]
+pub fn file_delete(path: String) -> Result<String, String> {
+    let target = expand_home(&path);
+    if !target.exists() {
+        return Err(format!("There is nothing at {} on this Mac.", target.display()));
+    }
+    let home = home_dir().ok_or_else(|| "No home folder was found.".to_string())?;
+    if target == home || target == Path::new("/") || target.parent().is_none() {
+        return Err("That is a home or root folder. Choose the item inside it.".into());
+    }
+    let trash = home.join(".Trash");
+    std::fs::create_dir_all(&trash).map_err(|error| file_problem(error, &trash))?;
+    let destination = unique_path(&trash.join(
+        target
+            .file_name()
+            .ok_or_else(|| "That item has no name.".to_string())?,
+    ));
+    match std::fs::rename(&target, &destination) {
+        Ok(()) => Ok(destination.display().to_string()),
+        Err(error) if error.raw_os_error() == Some(18) => {
+            copy_tree(&target, &destination)?;
+            remove_tree(&target)?;
+            Ok(destination.display().to_string())
+        }
+        Err(error) => Err(file_problem(error, &target)),
+    }
+}
+
+/// Runs one shell command on the Mac and returns its real output.
+///
+/// Output goes to temporary files instead of pipes, so a talkative command
+/// cannot fill a pipe buffer and deadlock while the timeout watches it. The
+/// agent shows the command and the output, so “it ran” always has evidence.
+#[tauri::command]
+pub fn shell_run(
+    command: String,
+    cwd: Option<String>,
+    timeout_ms: Option<u64>,
+) -> Result<String, String> {
+    use std::io::Read;
+    let command = command.trim().to_string();
+    if command.is_empty() {
+        return Err("A command is required.".into());
+    }
+    let directory = cwd
+        .as_deref()
+        .map(expand_home)
+        .filter(|path| path.is_dir())
+        .or_else(home_dir)
+        .unwrap_or_else(|| PathBuf::from("/"));
+    let stamp = std::process::id();
+    let out_path = std::env::temp_dir().join(format!("lantas-shell-{stamp}.out"));
+    let err_path = std::env::temp_dir().join(format!("lantas-shell-{stamp}.err"));
+    let out_file = std::fs::File::create(&out_path)
+        .map_err(|error| format!("Could not open a temporary file: {error}"))?;
+    let err_file = std::fs::File::create(&err_path)
+        .map_err(|error| format!("Could not open a temporary file: {error}"))?;
+
+    let mut child = std::process::Command::new("/bin/zsh")
+        .args(["-lc", &command])
+        .current_dir(&directory)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(out_file))
+        .stderr(std::process::Stdio::from(err_file))
+        .spawn()
+        .map_err(|error| format!("Could not start the command: {error}"))?;
+
+    let deadline = std::time::Duration::from_millis(timeout_ms.unwrap_or(30_000).clamp(1_000, 120_000));
+    let started = Instant::now();
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {}
+            Err(error) => return Err(format!("Could not wait for the command: {error}")),
+        }
+        if started.elapsed() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            timed_out = true;
+            break None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(80));
+    };
+
+    let read_capped = |path: &Path| -> String {
+        let mut text = String::new();
+        if let Ok(file) = std::fs::File::open(path) {
+            let _ = file.take(40_000).read_to_string(&mut text);
+        }
+        text
+    };
+    let stdout = read_capped(&out_path);
+    let stderr = read_capped(&err_path);
+    let _ = std::fs::remove_file(&out_path);
+    let _ = std::fs::remove_file(&err_path);
+
+    let output = [stdout.trim_end(), stderr.trim_end()]
+        .iter()
+        .filter(|part| !part.is_empty())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok(serde_json::json!({
+        "code": status.and_then(|value| value.code()),
+        "output": output,
+        "timedOut": timed_out,
+        "cwd": directory.display().to_string(),
+        "command": command,
+    })
+    .to_string())
+}
+
+/// Reads a text file so the agent can answer from its contents without
+/// opening an app. Binary files are refused rather than turned into noise.
+#[tauri::command]
+pub fn file_read(path: String, limit: Option<u32>) -> Result<String, String> {
+    use std::io::Read;
+    let target = expand_home(&path);
+    let meta = std::fs::metadata(&target).map_err(|error| file_problem(error, &target))?;
+    if meta.is_dir() {
+        return Err(format!("{} is a folder. Use file_list instead.", target.display()));
+    }
+    let cap = limit.unwrap_or(200_000).clamp(1_000, 2_000_000) as usize;
+    let mut file = std::fs::File::open(&target).map_err(|error| file_problem(error, &target))?;
+    let mut buffer = Vec::new();
+    file.by_ref()
+        .take(cap as u64 + 1)
+        .read_to_end(&mut buffer)
+        .map_err(|error| file_problem(error, &target))?;
+    if buffer.iter().take(8_000).any(|byte| *byte == 0) {
+        return Err(format!(
+            "{} looks like a binary file ({}). Open it instead of reading it as text.",
+            target.display(),
+            meta.len()
+        ));
+    }
+    let cut = buffer.len() > cap;
+    let text = String::from_utf8_lossy(&buffer[..buffer.len().min(cap)]).to_string();
+    Ok(serde_json::json!({
+        "path": target.display().to_string(),
+        "size": meta.len(),
+        "truncated": cut,
+        "text": text,
+    })
+    .to_string())
+}
+
+fn clipboard_command(read: bool, text: Option<&str>) -> Result<String, String> {
+    let (program, args): (&str, Vec<&str>) = if cfg!(target_os = "macos") {
+        (if read { "/usr/bin/pbpaste" } else { "/usr/bin/pbcopy" }, vec![])
+    } else if read {
+        ("wl-paste", vec!["--no-newline"])
+    } else {
+        ("wl-copy", vec![])
+    };
+    let mut command = std::process::Command::new(program);
+    command.args(args);
+    if read {
+        let output = command
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map_err(|error| format!("Could not read the clipboard: {error}"))?;
+        if !output.status.success() {
+            return Err("The clipboard is not available in this build.".into());
+        }
+        return Ok(String::from_utf8_lossy(&output.stdout).to_string());
+    }
+    use std::io::Write;
+    let mut child = command
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|error| format!("Could not write to the clipboard: {error}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(text.unwrap_or("").as_bytes())
+            .map_err(|error| format!("Could not write to the clipboard: {error}"))?;
+    }
+    let status = child
+        .wait()
+        .map_err(|error| format!("Could not finish the clipboard copy: {error}"))?;
+    if !status.success() {
+        return Err("The clipboard is not available in this build.".into());
+    }
+    Ok(String::new())
+}
+
+/// The text on the user's clipboard, so “summarise what I copied” works.
+#[tauri::command]
+pub fn clipboard_read() -> Result<String, String> {
+    clipboard_command(true, None)
+}
+
+/// Puts text on the clipboard, ready to paste anywhere on the Mac.
+#[tauri::command]
+pub fn clipboard_write(text: String) -> Result<String, String> {
+    clipboard_command(false, Some(&text))?;
+    Ok(format!("{} characters copied to the clipboard.", text.chars().count()))
+}
+
 /// A bounded name walk for when Spotlight is off or has not indexed a folder.
 fn walk_for_names(
     dir: &Path,

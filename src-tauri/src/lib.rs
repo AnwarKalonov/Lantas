@@ -2,6 +2,7 @@ mod bookmarks;
 mod bridge;
 mod control;
 mod git;
+mod opencode;
 mod terminal;
 mod vscode;
 mod workspace;
@@ -221,6 +222,20 @@ fn find_entry(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
     partial
 }
 
+/// The Windows names people still use for the Mac app that does the same job.
+/// “Open Notepad” is a reasonable request in any chat; on a Mac it means
+/// TextEdit, not a failed app lookup.
+#[cfg(target_os = "macos")]
+fn app_alias(name: &str) -> String {
+    match name.trim().to_lowercase().as_str() {
+        "notepad" | "note pad" | "wordpad" => "TextEdit".to_string(),
+        "explorer" | "file explorer" | "windows explorer" => "Finder".to_string(),
+        "cmd" | "command prompt" | "powershell" => "Terminal".to_string(),
+        "calc" => "Calculator".to_string(),
+        _ => name.trim().to_string(),
+    }
+}
+
 /// Opens a file, folder, URL or app with macOS's own opener.
 ///
 /// This runs `/usr/bin/open` directly. Screen actions used to go through the
@@ -265,7 +280,7 @@ fn open_target(path: String, reveal: Option<bool>, app: Option<String>) -> Resul
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .map(str::to_string);
+            .map(app_alias);
         let mut command = std::process::Command::new("/usr/bin/open");
         let mut label = target.clone();
         if let Some(name) = wanted {
@@ -1306,6 +1321,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(terminal::TerminalState::default())
+        // OpenCode on this Mac: its own sign-ins, its own model catalog.
+        .manage(opencode::OpenCodeState::default())
         // Loopback WebSocket the Lantas Chrome extension connects to.
         .setup(|_app| {
             bridge::start();
@@ -1346,6 +1363,17 @@ pub fn run() {
             control::file_rename,
             control::file_list,
             control::file_access,
+            control::file_mkdir,
+            control::file_copy,
+            control::file_move,
+            control::file_delete,
+            control::file_read,
+            control::shell_run,
+            control::clipboard_read,
+            control::clipboard_write,
+            opencode::opencode_status,
+            opencode::opencode_serve,
+            opencode::opencode_stop,
             control::screen_info,
             control::screen_control_permission,
             control::screen_control_request,

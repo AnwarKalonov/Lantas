@@ -40,7 +40,7 @@ No account, no subscription, no telemetry. Bring a model key, or run a model loc
 
 **The app got quieter, and a lot more capable.**
 
-- **It can use your Mac.** Point the assistant at a window and it reads the controls actually on screen, moves the real pointer, clicks and types, then reads the window again to check the step landed. Touch anything yourself and control comes straight back. Screen Recording and Accessibility are the only permissions it asks for, and they stay under your control in System Settings.
+- **It can use your Mac.** The floating card opens with a live view, a Screen / Controls / Files status row and a one-press test. Point the assistant at a window and it reads the controls actually on screen, moves the real pointer, clicks and types, then reads the window again to check the step landed. It can also list and search folders, read and create files, copy, move, duplicate, rename, make folders, copy and paste text, run a shell command, and move an item to the Trash after a native confirmation. Touch anything yourself and control comes straight back. Screen Recording and Accessibility are the only permissions it asks for, and they stay under your control in System Settings.
 - **GitHub lives in the Code tab.** Add a token, choose an existing repository or create one, set the origin, stage files, commit, pull and push without leaving the window. The token stays in local storage and is sent only to GitHub.
 - **Edits arrive as one card.** A run no longer scatters ten diffs through the transcript. Every change lands in a single review card with **Keep** and **Discard**, and the model's reasoning stays out of the answer.
 - **The IDE follows the folder.** Change a file in another editor and it comes back, create one and it appears in the tree, delete one and it leaves the tree and any pending review.
@@ -163,7 +163,7 @@ The browser tool can list, switch, open and close tabs through the same tab stri
 ## What is in the app
 
 - **Build, Plan and Chat agents.** Build can write and run; Plan and Chat are read-only. Plan approval and max-step continuation keep long tasks predictable.
-- **Any model, and two at once.** Anthropic, OpenAI, OpenRouter, OpenCode Zen, Groq, Google, NVIDIA NIM, Ollama, LM Studio and any OpenAI-compatible endpoint. Test a connection and fetch its model list from Settings. **Compare** lives inside Chat, asks two models the same question in two columns, and shows time, tokens and a Faster mark.
+- **Any model, and two at once.** Anthropic, OpenAI, OpenRouter, OpenCode Zen, **OpenCode on this Mac** (the providers you already signed in to, free rows included), Groq, Google, NVIDIA NIM, Ollama, LM Studio and any OpenAI-compatible endpoint. Test a connection and fetch its model list from Settings. **Compare** lives inside Chat, asks two models the same question in two columns, and shows time, tokens and a Faster mark.
 - **A small, explicit toolset.** `read`, `glob`, `grep`, `semantic_search`, `write`, `edit`, `terminal`, `browser`, `skill` and connected-app tools. Writes are verified against disk.
 - **Diffs you approve.** Assistant edits in Code mode are staged. Review a side-by-side diff and Keep or Discard each file, or all of them, from the review bar.
 - **A real terminal, and the real Terminal.** Run commands in the workspace, see live stdout/stderr in the terminal panel, and get the same output in the transcript. **CLI in Terminal** opens Terminal.app already running `lantas` in the open folder, and the title-bar terminal button does the same on the desktop.

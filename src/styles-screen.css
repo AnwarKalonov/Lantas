@@ -832,3 +832,151 @@ html.is-screen-popup .ss-head button {
   font-size: 11px;
   line-height: 1.45;
 }
+
+/* ── control HUD ──────────────────────────────────────────────────────── */
+
+/* A wider card while the live picture is open: the Mac is the subject, not a
+   thumbnail beside a chat. */
+.screen-share.is-live {
+  width: 396px;
+}
+
+.ss-health {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 12px 0;
+  flex-wrap: wrap;
+}
+
+.ss-health-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 9px;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+button.ss-health-item {
+  cursor: pointer;
+}
+
+button.ss-health-item:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.ss-health-item i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-4);
+}
+
+.ss-health-item.is-on {
+  border-color: color-mix(in srgb, var(--ok) 34%, var(--line));
+  color: color-mix(in srgb, var(--ok) 72%, var(--text));
+}
+
+.ss-health-item.is-on i {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 16%, transparent);
+}
+
+.ss-health-item.is-off {
+  border-color: color-mix(in srgb, #e0a03a 34%, var(--line));
+  color: color-mix(in srgb, #e0a03a 68%, var(--text));
+}
+
+.ss-health-item.is-off i {
+  background: #e0a03a;
+}
+
+.ss-health-test {
+  margin-left: auto;
+  padding: 3px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--sel);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.ss-health-test:hover:not(:disabled) {
+  border-color: var(--text-4);
+  color: var(--text);
+}
+
+.ss-health-test:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ss-test {
+  margin: 6px 12px 0;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--sel);
+  color: var(--text-3);
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+.ss-live-frame {
+  position: relative;
+}
+
+.ss-live-badge {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(6, 8, 12, 0.72);
+  color: #dfe9ff;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+
+.ss-live-badge i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ff5f57;
+  box-shadow: 0 0 0 3px rgba(255, 95, 87, 0.16);
+  animation: pulse-dot 1.8s ease-in-out infinite;
+}
+
+.ss-live-empty button {
+  margin-top: 8px;
+  padding: 4px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--sel);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.screen-share.is-live .ss-live img {
+  max-height: 250px;
+}

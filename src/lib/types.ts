@@ -5,6 +5,7 @@ export type ProviderId =
   | "openai"
   | "openrouter"
   | "opencode"
+  | "opencode_local"
   | "groq"
   | "google"
   | "nvidia"
@@ -199,7 +200,7 @@ export interface ProviderMeta {
   id: ProviderId;
   name: string;
   description: string;
-  kind: "anthropic" | "openai" | "ollama" | "google";
+  kind: "anthropic" | "openai" | "ollama" | "google" | "opencode";
   baseUrl: string;
   needsKey: boolean;
   local: boolean;

@@ -1,5 +1,6 @@
 import type { ProviderConfig, ProviderId, ProviderMeta } from "./types";
 import { PROVIDERS } from "./data";
+import { opencodeBase, opencodeStatus } from "./opencode";
 import { MarkerFilter } from "./text";
 
 /* ------------------------------------------------------------------ *
@@ -95,6 +96,10 @@ export function canSeeImages(_provider: ProviderId, model: string): boolean {
 export function isConfigured(id: ProviderId, config: ProviderConfig): boolean {
   const meta = getProvider(id);
   if (!config.enabled) return false;
+  // The local OpenCode install has no base URL to type and no key to paste.
+  // It is offered as soon as it is enabled; the picker asks its CLI for the
+  // catalog when it opens, so the first look fills the list.
+  if (meta.kind === "opencode") return true;
   if (meta.needsKey && !apiKeyOf(config)) return false;
   return Boolean(resolveBase(config, meta));
 }
@@ -345,6 +350,101 @@ async function streamOpenAI(options: StreamOptions): Promise<void> {
 }
 
 /* ------------------------------------------------------------------ *
+ * OpenCode on this Mac
+ *
+ * OpenCode's local server already holds the user's provider sign-ins. A
+ * session message accepts a model, a system prompt and a tools map, so Lantas
+ * can use those models for its own agent loop without OpenCode's tools
+ * interfering. One request answers one turn; the transcript carries the
+ * conversation.
+ * ------------------------------------------------------------------ */
+
+async function streamOpenCodeLocal(options: StreamOptions): Promise<void> {
+  const base = await opencodeBase();
+  const created = await httpFetch(`${base}/session`, {
+    method: "POST",
+    signal: options.signal,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title: "Lantas" }),
+  });
+  if (!created.ok) throw await httpError(created);
+  const session = (await created.json()) as { id?: string };
+  const id = session.id;
+  if (!id) throw new Error("OpenCode did not return a session.");
+
+  try {
+    const transcript = options.messages
+      .map(
+        (message) =>
+          `${message.role === "user" ? "User" : "Assistant"}:\n${message.content}`,
+      )
+      .join("\n\n");
+    const images = options.messages.reduce(
+      (total, message) => total + (message.images?.length ?? 0),
+      0,
+    );
+    const slash = options.model.indexOf("/");
+    const providerID = slash > 0 ? options.model.slice(0, slash) : "opencode";
+    const modelID = slash > 0 ? options.model.slice(slash + 1) : options.model;
+
+    const response = await httpFetch(`${base}/session/${id}/message`, {
+      method: "POST",
+      signal: options.signal,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: { providerID, modelID },
+        ...(options.system ? { system: options.system } : {}),
+        // OpenCode is the model gateway here; Lantas owns the tools, so none
+        // of OpenCode's own tools run during this turn.
+        tools: { "*": false },
+        parts: [
+          {
+            type: "text",
+            text: images
+              ? `${transcript}\n\n[${images} image${images === 1 ? " is" : "s are"} attached to this chat but not sent to this provider.]`
+              : transcript,
+          },
+        ],
+      }),
+    });
+    if (!response.ok) throw await httpError(response);
+    const data: any = await response.json();
+    const parts: any[] = Array.isArray(data.parts) ? data.parts : [];
+    const reasoning = parts
+      .filter((part) => part?.type === "reasoning" && typeof part.text === "string")
+      .map((part) => part.text)
+      .join("");
+    if (reasoning) options.onReasoning?.(reasoning);
+    const text = parts
+      .filter((part) => part?.type === "text" && typeof part.text === "string")
+      .map((part) => part.text)
+      .join("");
+    if (text) options.onDelta(text);
+    const tokens = data.info?.tokens;
+    if (tokens) {
+      options.onUsage?.({
+        input: tokens.input ?? tokens.prompt,
+        output: tokens.output ?? tokens.completion,
+      });
+    }
+    if (!text) {
+      const reason =
+        data.info?.error?.data?.message ??
+        data.info?.error?.message ??
+        data.info?.error?.name;
+      throw new Error(
+        reason ||
+          "OpenCode returned an empty answer. Check the model in Settings → Providers, then try again.",
+      );
+    }
+  } finally {
+    // A session per turn keeps the transcript in Lantas; do not leave one
+    // behind for every message.
+    void httpFetch(`${base}/session/${id}`, { method: "DELETE" }).catch(() => {});
+  }
+}
+
+/* ------------------------------------------------------------------ *
  * Google Gemini (streaming generateContent)
  * ------------------------------------------------------------------ */
 
@@ -561,7 +661,12 @@ async function httpError(response: Response): Promise<Error> {
     detail = text.slice(0, 400);
     // Providers answer with {error:{message}}; show the sentence, not the wrapper.
     const parsed = JSON.parse(text);
-    detail = parsed?.error?.message ?? parsed?.message ?? detail;
+    detail =
+      parsed?.error?.message ??
+      parsed?.error?.data?.message ??
+      parsed?.data?.message ??
+      parsed?.message ??
+      detail;
   } catch {
     /* keep the raw text */
   }
@@ -604,6 +709,7 @@ export async function streamChat(options: StreamOptions): Promise<void> {
       if (meta.kind === "anthropic") await streamAnthropic(wrapped);
       else if (meta.kind === "google") await streamGoogle(wrapped);
       else if (meta.kind === "ollama") await streamOllama(wrapped);
+      else if (meta.kind === "opencode") await streamOpenCodeLocal(wrapped);
       else await streamOpenAI(wrapped);
       const rest = filter.end();
       if (rest) options.onDelta(rest);
@@ -637,7 +743,9 @@ const FREE_GOOGLE = new Set([
 /** Free today: OpenRouter's :free variants and Google's free-tier rows. */
 export function isFreeModel(provider: ProviderId, model: string): boolean {
   if (model.includes(":free")) return true;
-  if (provider === "opencode") return /-free$/.test(model) || model === "big-pickle";
+  if (provider === "opencode" || provider === "opencode_local") {
+    return /-free$/.test(model) || model === "big-pickle";
+  }
   if (provider === "google") return FREE_GOOGLE.has(model);
   return false;
 }
@@ -646,11 +754,12 @@ export function isFreeModel(provider: ProviderId, model: string): boolean {
 export function pickTestModel(provider: ProviderId, models: string[]): string {
   // OpenCode's live catalog includes free ids that only work inside its own
   // app. Testing one of those would fail every otherwise-valid paid key.
-  if (provider === "opencode") {
+  if (provider === "opencode" || provider === "opencode_local") {
     return (
-      models.find((model) => /(^|-)flash($|-)/i.test(model)) ??
-      models.find((model) => /glm|kimi|deepseek|qwen|minimax/i.test(model)) ??
+      models.find((model) => /(^|-)flash($|-)/i.test(model) && !isFreeModel(provider, model)) ??
+      models.find((model) => /glm|kimi|deepseek|qwen|minimax|sonnet|gpt/i.test(model) && !isFreeModel(provider, model)) ??
       models.find((model) => !isFreeModel(provider, model)) ??
+      models.find((model) => /(^|-)flash($|-)/i.test(model)) ??
       models[0]
     );
   }
@@ -675,6 +784,51 @@ export async function listModels(
   const base = resolveBase(config, meta);
 
   try {
+    if (meta.kind === "opencode") {
+      const status = await opencodeStatus();
+      return {
+        ok: status.found,
+        detail: status.detail,
+        models: status.models,
+      };
+    }
+
+    if (id === "opencode") {
+      // The Console catalog lives at /inference/v1/models; the chat base is
+      // /inference/openai/v1, so appending /models to the chat base was a 404.
+      // Free rows are listed too: they run from OpenCode itself, which is why
+      // the local provider exists.
+      const headers = apiKeyOf(config)
+        ? { authorization: `Bearer ${apiKeyOf(config)}` }
+        : undefined;
+      const read = async (url: string): Promise<string[]> => {
+        try {
+          const response = await httpFetch(url, { method: "GET", headers });
+          if (!response.ok) return [];
+          const data = await response.json();
+          return (data.data ?? [])
+            .map((model: any) => String(model.id ?? model.name ?? ""))
+            .filter(Boolean);
+        } catch {
+          return [];
+        }
+      };
+      const [zen, go] = await Promise.all([
+        read("https://opencode.ai/inference/v1/models"),
+        read("https://opencode.ai/inference/go/v1/models"),
+      ]);
+      const models = Array.from(new Set([...zen, ...go])).sort((a, b) =>
+        a.localeCompare(b),
+      );
+      return {
+        ok: true,
+        detail: models.length
+          ? `${models.length} models · free rows run inside OpenCode, so use “OpenCode on this Mac” for those`
+          : "The catalog answered with no models. Check your key at opencode.ai/console.",
+        models,
+      };
+    }
+
     if (meta.kind === "ollama") {
       const response = await httpFetch(`${base}/api/tags`, { method: "GET" });
       if (!response.ok) return { ok: false, detail: await failure(response) };
@@ -733,9 +887,7 @@ export async function listModels(
           ? !/(embed|embedqa|nvclip|gliner|safety|guard|nemoguard|detector|retriever|riva|arctic-embed|calibration)/i.test(
               name,
             )
-          : id === "opencode"
-            ? !isFreeModel(id, name)
-            : true,
+          : true,
       )
       .sort((a: string, b: string) => {
         if (id === "openrouter") {
@@ -799,11 +951,19 @@ export async function testProvider(
   if (!result.ok) return result;
 
   // A key can be valid for /models but not for chat; send one tiny turn.
-  if (meta.kind === "openai" || meta.kind === "anthropic" || meta.kind === "google") {
-    const model = pickTestModel(id, result.models?.length ? result.models : meta.models);
+  if (
+    meta.kind === "openai" ||
+    meta.kind === "anthropic" ||
+    meta.kind === "google" ||
+    meta.kind === "opencode"
+  ) {
+    const available = result.models?.length ? result.models : meta.models;
+    if (!available.length) return result;
+    const model = pickTestModel(id, available);
     const controller = new AbortController();
+    const deadline = window.setTimeout(() => controller.abort(), 60_000);
+    let text = "";
     try {
-      let text = "";
       await streamChat({
         provider: id,
         config,
@@ -816,9 +976,18 @@ export async function testProvider(
         },
       });
     } catch (error) {
-      if (!(error instanceof DOMException && error.name === "AbortError")) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        if (!text) {
+          return {
+            ok: false,
+            detail: "No answer within 60 seconds. Check the model and the provider sign-in.",
+          };
+        }
+      } else {
         return { ok: false, detail: describeError(error, meta) };
       }
+    } finally {
+      window.clearTimeout(deadline);
     }
   }
 

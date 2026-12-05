@@ -1,33 +1,31 @@
 {
-  "version": "1.13.0",
-  "label": "Lantas 1.13.0 development build",
+  "version": "1.14.0",
+  "label": "Lantas 1.14.0 development build",
   "dev": true,
-  "builtAt": "2026-12-05T18:28:20Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.13.0-arm64.dmg",
-  "size": 10534671,
-  "sha256": "073eac4e53722a250ac055afb1c80f666f84665853450704cc85e7a9c2da8357",
+  "builtAt": "2026-12-05T19:55:53Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.14.0-arm64.dmg",
+  "size": 10542598,
+  "sha256": "fa7ef7805803b93f8f5bdec1807a5223f296738aeb48a22ca118d68eab0700cd",
   "arch": "arm64",
   "sections": [
     {
-      "title": "A chat, not a screen mirror",
+      "title": "A mascot that follows the turn",
       "items": [
-        "The live preview, health pills, Test button, Beta badge, green status dot and footer are gone. The panel is one header, the conversation and one composer.",
-        "Nothing is captured while the panel is open. One screenshot is taken when you send a message; it is used for that turn and then dropped.",
-        "The main chat no longer screenshots the Mac on every turn either. Only the screen panel captures, and only when you ask it something."
+        "The cloud and the stepped face from avatar/ are drawn in the app: the home hero, the title bar, the chat composer, reasoning rows, the screen panel and About.",
+        "The pose is the status. It thinks while the model thinks, spins while a tool runs, talks while text streams, turns its eyes into text cursors while you type, and grins or frowns when a turn settles."
       ]
     },
     {
-      "title": "History and permissions",
+      "title": "Alive, not a logo",
       "items": [
-        "The thread is saved in local storage. Close the panel, quit Lantas and reopen it: the conversation is still there. The new-chat button clears it.",
-        "The panel no longer polls macOS or refuses to send because a switch looks off. It takes the shot, falls back to the accessibility tree, and shows one dismissible line with a Settings button only when a step actually failed."
+        "Eyes and body follow your pointer. Four quick pokes make it angry, rubbing it back and forth makes it melt, and left alone it drifts from bored to asleep and wakes when you return.",
+        "Every pose is drawn from the same pixel masks, so it stays crisp from the 16px thinking row to the 132px home hero. Reduce motion freezes the rig."
       ]
     },
     {
-      "title": "Pointing and apps",
+      "title": "Pick your mascot",
       "items": [
-        "The model is told to point instead of only describing. highlight draws the blue pointer on the real control, an inline point in window coordinates works in a reply, and the pointer event is re-sent while the transparent layer loads so the first point is not lost.",
-        "Opening an app retries a bare name with open -a, and VS Code, Chrome, Edge, Notes, iTerm, System Settings, Activity Monitor, plus the usual Windows names resolve to the Mac app."
+        "Settings → Appearance shows both avatars live and switches every instance between Cloud and Face. The choice is saved with the rest of your settings."
       ]
     }
   ]

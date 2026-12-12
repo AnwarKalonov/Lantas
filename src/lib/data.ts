@@ -198,6 +198,8 @@ function defaultProviders(): Record<ProviderId, ProviderConfig> {
 export const DEFAULT_SETTINGS: Settings = {
   theme: "dark",
   avatar: "cloud",
+  customAvatars: [],
+  avatarColors: {},
   sendOnEnter: true,
   reduceMotion: false,
   defaultAgent: "build",
@@ -227,6 +229,14 @@ export const DEFAULT_SETTINGS: Settings = {
     tabSize: 2,
     wordWrap: "off",
     minimap: true,
+  },
+  notch: {
+    enabled: true,
+    shortcut: "Alt+Space",
+    agentAlerts: true,
+    appearance: "graphite",
+    liveActivity: true,
+    characters: true,
   },
 };
 

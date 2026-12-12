@@ -6,6 +6,9 @@ Every public version of Lantas, and the changes a person using it will notice. N
 
 ### Added
 
+- **A smart notch for the Mac.** A second borderless window hugs the camera housing with the Lantas mark, a live agent count and the clock. Hover or click to drop it open: a timer with 5/15/25/50-minute presets and a countdown in the bar, Music and Spotify controls, a running-agent monitor with a selected-thread detail, and local battery, memory, CPU and storage readings with a CPU history. A customizable global shortcut (⌥Space by default) opens a clean side chat at the right edge from any app. The notch and chat are in **Settings → Notch**; timers, agent status and system readings stay on the Mac.
+- **Fifteen more mascots.** Cloud and Face are joined by a pixel library — Sprout, Ghost, Cat, Fox, Robot, Moon, Star, Key, Book, Coffee, Rocket, Cactus, Whale, Owl and Mushroom — each with its own meaning and palette. The playground gains a colour row for body, face and shade, with a reset, and it works on made mascots too.
+- **An avatar playground.** Settings → Mascot plays every expression on the live rig, keeps the built-in cloud and face beside mascots you design, and turns a reference picture or a one-line brief into a new pixel mascot with the model you already connected.
 - **The original lockup on Home.** The full Lantas cloud-and-wordmark artwork sits above the greeting again, at a size that belongs on the first screen.
 - **Download totals on the website and GitHub.** The download page, home page, versions page and README all read the public GitHub release assets, so the number is the same everywhere and needs no manual update.
 - **A public changelog.** This file records each version and the changes in it, with a short entry added as work lands.
@@ -14,6 +17,7 @@ Every public version of Lantas, and the changes a person using it will notice. N
 ### Changed
 
 - **A calmer app shell.** The sidebar, title bar, composer, transcript, approval card, question card and permissions sheet share one quiet surface treatment. Provider and workspace status live in the footer, thread rows show the title first, and the IDE assistant is narrower so the editor stays the main surface.
+- **Compare starts inside the composer.** Clicking Compare turns the text box into the compare box: the question takes the draft's place, both model pickers sit in the bottom bar, and Compare takes the send button's spot. No card floats over the thread, and closing it brings the draft back.
 - **Chat reads like a conversation.** Reasoning stays out of the reply, a long run collapses into one line that opens on demand, and assistant edits appear as a single review card with Keep and Discard instead of scattering diffs through the transcript.
 - **The first screen is simpler.** Home keeps the lockup, one sentence, the composer and three example actions; the extra panels that competed with them are gone.
 - **Light theme is a first-class theme.** Both themes use the same neutral palette and the same single primary action colour; green is reserved for live status. Surfaces, borders, menus, dialogs, the browser and the IDE were checked in light mode.

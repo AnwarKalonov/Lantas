@@ -25,7 +25,7 @@
   --accent-soft: rgba(228, 225, 214, 0.14);
   --sel: rgba(240, 238, 230, 0.065);
 
-  --ok: #8fbf9a;
+  --ok: #c9c6bc;
   --warn: #d3a771;
   --err: #dd8b82;
 
@@ -77,7 +77,7 @@
   --accent-soft: rgba(34, 33, 28, 0.12);
   --sel: rgba(30, 29, 25, 0.05);
 
-  --ok: #2f6d43;
+  --ok: #55534b;
   --warn: #8a5f21;
   --err: #a8453b;
 
@@ -1072,7 +1072,7 @@ code {
 }
 
 .status-dot.is-ok {
-  background: var(--ok);
+  background: var(--text-2);
 }
 
 /* ── composer ──────────────────────────────────────────────────────────── */

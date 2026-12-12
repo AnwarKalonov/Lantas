@@ -2,6 +2,7 @@ mod bookmarks;
 mod bridge;
 mod control;
 mod git;
+mod notch;
 mod opencode;
 mod terminal;
 mod vscode;
@@ -1335,12 +1336,27 @@ pub fn run() {
         // release, and every bundle is checked against the key in tauri.conf.json.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        // One system-wide shortcut opens the notch chat; the handler lives in
+        // Rust so it fires even while Lantas is behind another app.
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        let _ = notch::toggle_chat(app);
+                    }
+                })
+                .build(),
+        )
         .manage(terminal::TerminalState::default())
         // OpenCode on this Mac: its own sign-ins, its own model catalog.
         .manage(opencode::OpenCodeState::default())
         // Loopback WebSocket the Lantas Chrome extension connects to.
-        .setup(|_app| {
+        .setup(|app| {
             bridge::start();
+            #[cfg(target_os = "macos")]
+            if let Err(error) = notch::startup(app.handle()) {
+                eprintln!("notch: {error}");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1436,7 +1452,33 @@ pub fn run() {
             terminal::terminal_stop,
             vscode::vscode_import,
             bookmarks::browser_bookmarks,
-            bookmarks::browser_profile_paths
+            bookmarks::browser_profile_paths,
+            notch::notch_set_enabled,
+            notch::notch_set_shortcut,
+            notch::notch_set_expanded,
+            notch::notch_chat_toggle,
+            notch::notch_chat_show,
+            notch::notch_chat_hide,
+            notch::notch_focus_main,
+            notch::notch_now_playing,
+            notch::notch_media,
+            notch::notch_media_seek,
+            notch::notch_stats,
+            notch::notch_agenda,
+            notch::notch_open_app,
+            notch::notch_airdrop,
+            notch::notch_open_path,
+            notch::notch_reveal_path,
+            notch::notch_quick_look,
+            notch::notch_volume,
+            notch::notch_set_volume,
+            notch::notch_widgets_load,
+            notch::notch_widgets_save,
+            notch::notch_widgets_delete,
+            notch::notch_widgets_open_folder,
+            notch::notch_cli_agents,
+            notch::notch_open_settings,
+            notch::notch_open_view
         ])
         .run(tauri::generate_context!())
         .expect("error while running Lantas");

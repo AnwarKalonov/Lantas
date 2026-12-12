@@ -4,6 +4,7 @@ import type { Attachment } from "../lib/types";
 import { SUGGESTIONS } from "../lib/data";
 import { isConfigured, prettyModel } from "../lib/providers";
 import { Composer } from "./Composer";
+import type { CompareSetupProps } from "./CompareSetup";
 import { Mascot } from "./Mascot";
 import { Icon, type IconName } from "./Icons";
 
@@ -17,9 +18,10 @@ interface HomeProps {
   onSend: (text: string, attachments?: Attachment[]) => void;
   onOpenSettings: () => void;
   onScreenToggle: () => void;
+  compare?: CompareSetupProps | null;
 }
 
-export function Home({ onSend, onOpenSettings, onScreenToggle }: HomeProps) {
+export function Home({ onSend, onOpenSettings, onScreenToggle, compare }: HomeProps) {
   const { state, setSettings } = useStore();
   const [typing, setTyping] = useState(false);
   const configured = isConfigured(
@@ -56,6 +58,7 @@ export function Home({ onSend, onOpenSettings, onScreenToggle }: HomeProps) {
           onSend={onSend}
           onScreenToggle={onScreenToggle}
           onTyping={setTyping}
+          compare={compare}
         />
 
         <div className="suggestions">

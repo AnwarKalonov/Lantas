@@ -7,6 +7,7 @@ import { inTauri } from "../lib/native";
 import { captureNativeWindow } from "../lib/screen";
 import type { AgentId, Attachment, ProviderId } from "../lib/types";
 import { cx, uid } from "../lib/util";
+import { CompareSetup, type CompareSetupProps } from "./CompareSetup";
 import { Icon } from "./Icons";
 
 const IMAGE_LIMIT = 4_000_000;
@@ -28,6 +29,8 @@ interface ComposerProps {
   onScreenToggle?: () => void;
   /** Fired when the draft becomes empty or non-empty, so the mascot can listen. */
   onTyping?: (typing: boolean) => void;
+  /** Present while Compare is armed: the composer becomes the compare box. */
+  compare?: CompareSetupProps | null;
 }
 
 export function Composer({
@@ -45,6 +48,7 @@ export function Composer({
   onOpenProviders,
   onScreenToggle,
   onTyping,
+  compare,
 }: ComposerProps) {
   const { state, setSettings, notify } = useStore();
   const [text, setText] = useState("");
@@ -124,6 +128,17 @@ export function Composer({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [text]);
+
+  // Closing the compare box hands the caret back to the draft.
+  const wasComparing = useRef(false);
+  useEffect(() => {
+    if (compare) {
+      wasComparing.current = true;
+    } else if (wasComparing.current) {
+      wasComparing.current = false;
+      textareaRef.current?.focus();
+    }
+  }, [compare]);
 
   const attach = async (list: FileList | null) => {
     if (!list?.length) return;
@@ -206,6 +221,18 @@ export function Composer({
     onTyping?.(true);
     textareaRef.current?.focus();
   };
+
+  // While Compare is armed the text box is the compare box: no floating card,
+  // no second input, no lost draft. Closing it brings the draft back.
+  if (compare) {
+    return (
+      <div className={cx("composer-wrap", `composer-${variant}`)}>
+        <div className="composer composer-compare">
+          <CompareSetup {...compare} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={cx("composer-wrap", `composer-${variant}`)}>

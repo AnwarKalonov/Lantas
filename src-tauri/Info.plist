@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSCameraUsageDescription</key>
+  <string>Lantas turns on the camera only while the notch Mirror is open, so you can check your framing before a call.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Lantas reads the current track, output volume, Calendar events and Reminders through AppleScript when you open the notch. It never writes to your calendars or reminders.</string>
+</dict>
+</plist>

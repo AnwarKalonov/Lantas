@@ -1,12 +1,23 @@
 // The Lantas mascot: two pixel silhouettes and their expression roster, ported
 // from the avatar preview in `avatar/`. Shapes are ASCII masks rasterised into
 // hard-edged rectangles, so every pose keeps the 8px pixel grammar.
-import type { Message } from "./types";
+import { MASCOT_LIBRARY } from "./mascotLibrary";
+import type { CustomAvatar, Message } from "./types";
+
+export { MASCOT_LIBRARY } from "./mascotLibrary";
+export type { MascotSeed } from "./mascotLibrary";
+
+/** Everything the pickers offer: the two vector mascots, then the library. */
+export const BUILT_IN_MASCOTS = [
+  { id: "cloud", name: "Cloud", blurb: "The stepped cumulus" },
+  { id: "face", name: "Face", blurb: "The dome with a face" },
+  ...MASCOT_LIBRARY.map(({ id, name, blurb }) => ({ id, name, blurb })),
+];
 
 export type AvatarId = "cloud" | "face";
 
 export interface AvatarSpec {
-  id: AvatarId;
+  id: string;
   name: string;
   viewBox: string;
   body: string;
@@ -18,6 +29,8 @@ export interface AvatarSpec {
   pivot: [number, number];
   clip: [number, number, number, number];
   eyeSpread: number;
+  /** Fixed palette for a mascot made in the playground; built-ins follow the theme. */
+  colors?: { body: string; ink: string; shadow: string };
 }
 
 /** The face: stepped dome + rectangular face (from the first idea sketch). */
@@ -28,7 +41,7 @@ const BODY_FACE =
 const BODY_CLOUD =
   "M230 88H281V100H294V116H332V128H345V144H358V156H371V192H358V200H141V192H128V156H141V144H153V128H166V116H179V104H217V100H230Z";
 
-export const AVATARS: Record<AvatarId, AvatarSpec> = {
+export const AVATARS: Record<string, AvatarSpec> = {
   face: {
     id: "face",
     name: "Face",
@@ -63,7 +76,112 @@ export const AVATARS: Record<AvatarId, AvatarSpec> = {
     clip: [128, 88, 243, 112],
     eyeSpread: 26.5,
   },
+  ...Object.fromEntries(
+    MASCOT_LIBRARY.map((mascot) => [
+      mascot.id,
+      pixelSpec({
+        ...mascot,
+        colors: { body: mascot.body, ink: mascot.ink, shadow: mascot.shadow },
+      }),
+    ]),
+  ),
 };
+
+/** A mask mascot: a pixel silhouette plus the face and colours it was drawn with. */
+export interface PixelMascot {
+  id: string;
+  name: string;
+  rows: string[];
+  colors: { body: string; ink: string; shadow: string };
+  eyes?: [number, number][];
+  mouth?: [number, number];
+  featureScale?: number;
+}
+
+/**
+ * Turn a mask-built mascot into something the rig can animate. The silhouette
+ * keeps an 8px pixel grid, so a library or model-built mascot has the same
+ * crisp edges as the two shipped vector ones.
+ */
+export function pixelSpec(mascot: PixelMascot): AvatarSpec {
+  const rows = mascot.rows.length ? mascot.rows : ["................"];
+  const cols = rows.reduce((max, row) => Math.max(max, row.length), 0);
+  const cell = 8;
+  const pad = 8;
+  const body = pathFromMask(rows, cell, pad, pad);
+
+  let left = cols;
+  let right = -1;
+  let top = rows.length;
+  let bottom = -1;
+  rows.forEach((row, r) => {
+    for (let c = 0; c < row.length; c += 1) {
+      if (row[c] !== "#") continue;
+      left = Math.min(left, c);
+      right = Math.max(right, c);
+      top = Math.min(top, r);
+      bottom = Math.max(bottom, r);
+    }
+  });
+  if (right < 0) return { ...AVATARS.cloud, id: mascot.id, name: mascot.name };
+
+  const px = (col: number) => pad + (col + 0.5) * cell;
+  const py = (row: number) => pad + (row + 0.5) * cell;
+  const leftPx = pad + left * cell;
+  const rightPx = pad + (right + 1) * cell;
+  const topPx = pad + top * cell;
+  const bottomPx = pad + (bottom + 1) * cell;
+  const midX = Math.round((leftPx + rightPx) / 2);
+  const midY = Math.round((topPx + bottomPx) / 2);
+  const spread = Math.max(cell * 2, Math.round((rightPx - leftPx) * 0.18));
+
+  const eyes: [number, number][] = mascot.eyes
+    ? [mascot.eyes[0], mascot.eyes[1]].map(([col, row]) => [px(col), py(row)])
+    : [
+        [midX - spread, midY - cell],
+        [midX + spread, midY - cell],
+      ];
+  const mouth: [number, number] = mascot.mouth
+    ? [px(mascot.mouth[0]), py(mascot.mouth[1])]
+    : [midX, midY + cell * 2];
+
+  const featureCell = Math.max(2, Math.round(cell * (mascot.featureScale || 0.5)));
+  const faceY = Math.round((eyes[0][1] + mouth[1]) / 2);
+
+  return {
+    id: mascot.id,
+    name: mascot.name,
+    viewBox: `0 0 ${cols * cell + pad * 2} ${rows.length * cell + pad * 2}`,
+    body,
+    shadow: [Math.round(cell * 1.4), Math.round(cell * 0.5)],
+    cell: featureCell,
+    eyes,
+    mouth,
+    center: [midX, faceY],
+    pivot: [midX, bottomPx],
+    clip: [leftPx, topPx, rightPx - leftPx, bottomPx - topPx],
+    eyeSpread: spread,
+    colors: mascot.colors,
+  };
+}
+
+/** A mascot saved from the playground. */
+export function customSpec(custom: CustomAvatar): AvatarSpec {
+  return pixelSpec({
+    ...custom,
+    colors: { body: custom.body, ink: custom.ink, shadow: custom.shadow },
+  });
+}
+
+/** Resolve the saved avatar id, falling back to the cloud if it was removed. */
+export function resolveAvatar(
+  id: string | undefined,
+  customAvatars: CustomAvatar[] = [],
+): AvatarSpec {
+  if (id && id in AVATARS) return AVATARS[id];
+  const custom = customAvatars.find((entry) => entry.id === id);
+  return custom ? customSpec(custom) : AVATARS.cloud;
+}
 
 /* ------------------------------------------------------------------ shapes */
 

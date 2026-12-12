@@ -8,7 +8,15 @@ import type { ToolCall, ToolContext } from "./lib/tools";
 import { brandForTool } from "./lib/brands";
 import { getElContext, readPage, setElContext } from "./lib/el";
 import { consumeGoogleHash, getGoogleToken } from "./lib/google";
-import { hideScreenAssistant, inTauri, showScreenAssistant } from "./lib/native";
+import {
+  hideScreenAssistant,
+  inTauri,
+  isMacDesktop,
+  notchSetEnabled,
+  notchSetShortcut,
+  showScreenAssistant,
+} from "./lib/native";
+import { NOTCH_BUS, agentsFromSessions, writeAgentSnapshot } from "./lib/notch";
 import { openCliInTerminal } from "./lib/terminal";
 import { agentClick, agentEnter, agentScroll, agentType } from "./lib/browserAgent";
 import {
@@ -66,6 +74,7 @@ import type {
   ProviderId,
   Session,
   Settings,
+  ViewId,
   WorkspaceFile,
 } from "./lib/types";
 import { cx, titleFrom, uid } from "./lib/util";
@@ -78,7 +87,7 @@ import { IdeView } from "./components/IdeView";
 import { setEngineModel } from "./lib/browserSidecar";
 import { CommandPalette } from "./components/CommandPalette";
 import { CompareView } from "./components/CompareView";
-import { CompareSetup } from "./components/CompareSetup";
+import type { CompareSetupProps } from "./components/CompareSetup";
 import { ContextPanel } from "./components/ContextPanel";
 import { Home } from "./components/Home";
 import { IntegrationsView } from "./components/IntegrationsView";
@@ -503,6 +512,30 @@ export function App() {
       .catch(() => undefined);
     return () => release?.();
   }, [setSettings]);
+
+  // The notch asks the main window to open a settings tab or a view, so it
+  // never has to grow a second copy of those screens.
+  useEffect(() => {
+    if (!inTauri()) return;
+    let release: (() => void) | undefined;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        Promise.all([
+          listen<string>("lantas:open-settings", (event) => {
+            openSettings((event.payload as SettingsTab) || "general");
+          }),
+          listen<string>("lantas:open-view", (event) => {
+            const next = event.payload as ViewId;
+            if (next === "chats" || next === "skills" || next === "integrations") setView(next);
+          }),
+        ]),
+      )
+      .then((unlisten) => {
+        release = () => unlisten.forEach((off) => off());
+      })
+      .catch(() => undefined);
+    return () => release?.();
+  }, [openSettings, setView]);
 
   const openFolder = useCallback(async () => {
     try {
@@ -955,6 +988,44 @@ export function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The notch and its chat are separate windows. Keep the native bar in step
+  // with the setting, and publish a tiny agent snapshot over a broadcast
+  // channel so the bar shows runs without mounting the whole app twice.
+  const notchEnabled = state.settings.notch?.enabled ?? true;
+  const notchShortcut = state.settings.notch?.shortcut ?? "Alt+Space";
+  useEffect(() => {
+    if (!isMacDesktop()) return;
+    void notchSetEnabled(notchEnabled);
+    void notchSetShortcut(notchShortcut).then((ok) => {
+      if (ok || notchShortcut === "Alt+Space") return;
+      setSettings({
+        notch: { ...state.settings.notch, shortcut: "Alt+Space" },
+      });
+      notify("That shortcut is taken — the notch chat is back on ⌥Space", "error");
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notchEnabled, notchShortcut]);
+
+  const lastAgentsKey = useRef("");
+  useEffect(() => {
+    const key = state.sessions
+      .map(
+        (session) =>
+          `${session.id}:${session.title}:${session.agent}:${session.model}:${Boolean(
+            session.messages[session.messages.length - 1]?.streaming,
+          )}`,
+      )
+      .join("|");
+    if (key === lastAgentsKey.current) return;
+    lastAgentsKey.current = key;
+    const agents = agentsFromSessions(state.sessions);
+    writeAgentSnapshot(agents);
+    if (!("BroadcastChannel" in window)) return;
+    const bus = new BroadcastChannel(NOTCH_BUS);
+    bus.postMessage({ type: "agents", agents });
+    bus.close();
+  }, [state.sessions]);
 
   // A browser call can begin while the user is in Code, where BrowserView is
   // unmounted. Switch to the Browser tab and carry the address with it so the
@@ -2203,6 +2274,23 @@ export function App() {
     return () => window.removeEventListener("lantas:compare-exit", exit);
   }, []);
 
+  // The compare form lives inside the composer, so Compare turns the text box
+  // into the compare box in place instead of floating a card over the thread.
+  const compareSetup: CompareSetupProps | null =
+    compareArmed && !compareOpen && state.view === "chats"
+      ? {
+          session: activeSession,
+          seed: compareSeed,
+          onCancel: () => setCompareArmed(false),
+          onConnect: () => openSettings("providers"),
+          onStart: (sides, question) => {
+            setCompareStart({ sides, question });
+            setCompareArmed(false);
+            setCompareOpen(true);
+          },
+        }
+      : null;
+
   const overlayOpen =
     paletteOpen ||
     settingsOpen ||
@@ -2310,6 +2398,7 @@ export function App() {
                         onDeleteMessage={(messageId) =>
                           deleteMessage(activeSession.id, messageId)
                         }
+                        compare={compareSetup}
                       />
                     </ErrorBoundary>
                   ) : (
@@ -2317,24 +2406,12 @@ export function App() {
                       onSend={handleSend}
                       onOpenSettings={() => openSettings("providers")}
                       onScreenToggle={handleScreenToggle}
+                      compare={compareSetup}
                     />
                   ))}
               </>
             )}
 
-            {state.view === "chats" && compareArmed && !compareOpen && (
-              <CompareSetup
-                session={activeSession}
-                seed={compareSeed}
-                onCancel={() => setCompareArmed(false)}
-                onConnect={() => openSettings("providers")}
-                onStart={(sides, question) => {
-                  setCompareStart({ sides, question });
-                  setCompareArmed(false);
-                  setCompareOpen(true);
-                }}
-              />
-            )}
           </main>
 
           {state.panelOpen && (

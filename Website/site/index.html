@@ -11,6 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/site.css">
 <link rel="stylesheet" href="assets/v2.css">
+<link rel="stylesheet" href="assets/notch.css">
 <script>try{var t=localStorage.getItem("lantas-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body class="v2-page">
@@ -38,6 +39,7 @@
 
     <nav class="nav-links" aria-label="Sections">
       <a href="#demos">Demos</a>
+      <a href="#notch">Notch</a>
       <a href="#surfaces">The app</a>
       <a href="#control">Computer control</a>
       <a href="#install">Install</a>
@@ -269,30 +271,198 @@
       </div>
     </div>
 
-    <p class="v2-caption">These loops are built in HTML, CSS and JavaScript, so they stay sharp at any size and run offline. They mirror the real interaction; the screenshots below are from the app itself.</p>
-
-    <div class="v2-reel-links" data-reveal>
-      <span>Demo clips</span>
-      <button type="button" data-reel="chat"><i>▶</i>Chat</button>
-      <button type="button" data-reel="code"><i>▶</i>Code</button>
-      <button type="button" data-reel="browser"><i>▶</i>Browser</button>
-      <button type="button" data-reel="screen"><i>▶</i>Computer</button>
-      <small>8 seconds each · no sound</small>
-    </div>
   </div>
 </section>
 
-<div class="v2-reel-overlay" data-reel-overlay hidden>
-  <div class="v2-reel-modal" role="dialog" aria-modal="true" aria-label="Lantas demo clip">
-    <div class="v2-reel-head">
-      <span class="v2-card-dot"></span>
-      <b data-reel-title>Lantas demo</b>
-      <button type="button" class="v2-reel-close" data-reel-close aria-label="Close demo">Close</button>
+<!-- the notch -->
+<section class="v2-sec v2-notch" id="notch">
+  <div class="wrap v2-notch-grid">
+    <div class="v2-notch-copy">
+      <p class="v2-kicker" data-reveal><span class="dot"></span>The notch</p>
+      <h2 data-reveal style="--d:60ms">Your Mac's notch.<br><em>The whole desk.</em></h2>
+      <p class="v2-dek" data-reveal style="--d:120ms">It sits where the camera already is. Open it and the work is there: what is playing, what is next, which agent is running, what is on your shelf. Close it and it is a 44-pixel bar again.</p>
+      <ul class="v2-notch-list" data-reveal style="--d:180ms">
+        <li>Music, calendar, timers and system stats, without a window</li>
+        <li>Claude Code, Codex, Antigravity and OpenCode in one agent list</li>
+        <li>MCP servers and skills installed from the marketplace</li>
+        <li>Drop files on the shelf, mirror the camera, pin widgets</li>
+        <li>Your own shortcut for the side chat, and one for the notch</li>
+      </ul>
+      <div class="v2-notch-keys" data-reveal style="--d:220ms">
+        <span><kbd>⌥</kbd><kbd>Space</kbd> side chat</span>
+        <span><kbd>⌃</kbd><kbd>⌥</kbd><kbd>N</kbd> notch</span>
+      </div>
     </div>
-    <video data-reel-video controls muted playsinline preload="none"></video>
-    <p class="v2-reel-foot">Recorded from the live demo above. Nothing is staged in post.</p>
+
+    <div class="v2-notch-stage" data-reveal style="--d:100ms">
+      <div class="nt-fit" data-nt-fit>
+        <div class="nt" data-notch data-open="true">
+          <div class="nt-bar" data-nt-bar>
+            <div class="nt-left">
+              <img class="nt-mascot" src="assets/img/mark.png" alt="" width="19" height="19" aria-hidden="true">
+              <div class="nt-tabs" role="tablist" aria-label="Notch sections">
+                <button class="nt-tab is-on" type="button" role="tab" aria-selected="true" aria-label="Home" data-nt-tab="home">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>
+                </button>
+                <button class="nt-tab" type="button" role="tab" aria-selected="false" aria-label="Today" data-nt-tab="today">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M8 3.5v4M16 3.5v4M4 10h16"/></svg>
+                </button>
+                <button class="nt-tab" type="button" role="tab" aria-selected="false" aria-label="Agents" data-nt-tab="agents">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3.5"/><path d="M12 3.5V7M8.5 12.5h.01M15.5 12.5h.01M9 16h6"/></svg>
+                </button>
+                <button class="nt-tab" type="button" role="tab" aria-selected="false" aria-label="Shelf" data-nt-tab="shelf">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 13h4l1.5 2.5h5L16 13h4"/><path d="M5.5 5h13l1.5 8v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4z"/></svg>
+                </button>
+                <button class="nt-tab" type="button" role="tab" aria-selected="false" aria-label="Connect" data-nt-tab="connect">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0zM12 16.5V21"/></svg>
+                </button>
+                <button class="nt-tab" type="button" role="tab" aria-selected="false" aria-label="Widgets" data-nt-tab="widgets">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="nt-camera" aria-hidden="true"></div>
+            <div class="nt-actions">
+              <button class="nt-round" type="button" aria-label="Open the side chat" title="Side chat">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 13.7 9l5.5 1.7-5.5 1.7L12 18l-1.7-5.6L4.8 10.7 10.3 9z"/></svg>
+              </button>
+              <button class="nt-round" type="button" aria-label="Collapse the notch" title="Collapse" data-nt-collapse>
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+            </div>
+            <div class="nt-idle" aria-hidden="true"><span>14:32</span><i></i><span>2 agents</span></div>
+          </div>
+
+          <div class="nt-deck">
+            <div class="nt-pane is-on" data-nt-pane="home">
+              <div class="nt-home">
+                <div class="nt-media">
+                  <div class="nt-art">
+                    <img src="assets/img/weightless.jpg" alt="Weightless album art" width="148" height="148" loading="lazy">
+                  </div>
+                  <div class="nt-media-main">
+                    <div class="nt-media-top"><b>Weightless</b><span>Marconi Union</span></div>
+                    <div class="nt-track"><span style="--p:38%"></span></div>
+                    <div class="nt-times"><span>1:42</span><span>−2:51</span></div>
+                    <div class="nt-transport">
+                      <button type="button" aria-label="Previous"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M7 5h2v14H7zM19 5v14l-9-7z"/></svg></button>
+                      <button type="button" class="is-play" aria-label="Pause"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></button>
+                      <button type="button" aria-label="Next"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M15 5h2v14h-2zM5 5v14l9-7z"/></svg></button>
+                    </div>
+                  </div>
+                </div>
+                <div class="nt-next">
+                  <span class="nt-label">Up next</span>
+                  <div class="nt-event is-past"><i>09:00</i><div><b>Standup</b><span>Engineering · 15m</span></div></div>
+                  <div class="nt-event"><i>10:30</i><div><b>Design review</b><span>Studio · 25m</span></div></div>
+                  <div class="nt-event"><i>13:00</i><div><b>Notch motion pass</b><span>Focus · 50m</span></div></div>
+                </div>
+              </div>
+              <div class="nt-dock">
+                <span class="nt-timer">25:00</span>
+                <div class="nt-presets"><button type="button">5</button><button type="button" class="is-on">15</button><button type="button">25</button><button type="button">50</button></div>
+                <span class="nt-dock-right">2 agents running</span>
+              </div>
+            </div>
+
+            <div class="nt-pane" data-nt-pane="today">
+              <div class="nt-today">
+                <div class="nt-date"><span>Friday</span><b>12</b><small>December 2026</small></div>
+                <div class="nt-agenda">
+                  <div class="nt-agenda-row is-now"><i>10:30</i><div><b>Design review</b><span>Studio · in 12 minutes</span></div></div>
+                  <div class="nt-agenda-row"><i>13:00</i><div><b>Notch motion pass</b><span>Focus block · 50 minutes</span></div></div>
+                  <div class="nt-agenda-row"><i>16:15</i><div><b>Ship 1.3.1</b><span>Release · tag, build, notarize</span></div></div>
+                  <div class="nt-agenda-row"><i>18:00</i><div><b>Call Mira</b><span>Personal · 30 minutes</span></div></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="nt-pane" data-nt-pane="agents">
+              <div class="nt-agents">
+                <div class="nt-agent">
+                  <span class="nt-agent-mark">C</span>
+                  <div class="nt-agent-main"><b>Claude Code</b><span>notch motion pass · editing NotchApp.tsx</span></div>
+                  <div class="nt-agent-bar"><span style="--p:62%"></span></div>
+                  <span class="nt-agent-state">62%</span>
+                </div>
+                <div class="nt-agent">
+                  <span class="nt-agent-mark">X</span>
+                  <div class="nt-agent-main"><b>Codex</b><span>widget schema · running the test suite</span></div>
+                  <div class="nt-agent-bar"><span style="--p:28%"></span></div>
+                  <span class="nt-agent-state">28%</span>
+                </div>
+                <div class="nt-agent">
+                  <span class="nt-agent-mark">A</span>
+                  <div class="nt-agent-main"><b>Antigravity</b><span>idle · last run 18m ago</span></div>
+                  <div class="nt-agent-bar"><span style="--p:100%"></span></div>
+                  <span class="nt-agent-state">Done</span>
+                </div>
+                <div class="nt-agent">
+                  <span class="nt-agent-mark">O</span>
+                  <div class="nt-agent-main"><b>OpenCode</b><span>local model · qwen2.5-coder</span></div>
+                  <div class="nt-agent-bar"><span style="--p:8%"></span></div>
+                  <span class="nt-agent-state">8%</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="nt-pane" data-nt-pane="shelf">
+              <div class="nt-shelf">
+                <div class="nt-file"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg><b>brief.pdf</b><small>2.4 MB</small></div>
+                <div class="nt-file"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 15 5-4 4 3 3-2 6 4"/></svg><b>hero.png</b><small>1.1 MB</small></div>
+                <div class="nt-file"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><b>release</b><small>Folder</small></div>
+                <div class="nt-file"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg><b>mix.wav</b><small>8.2 MB</small></div>
+                <div class="nt-file"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M9 12h6M9 16h4"/></svg><b>notes.md</b><small>12 KB</small></div>
+                <div class="nt-file"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16v12H4z"/><path d="M4 7l8 6 8-6"/></svg><b>invoice</b><small>88 KB</small></div>
+              </div>
+            </div>
+
+            <div class="nt-pane" data-nt-pane="connect">
+              <div class="nt-connect">
+                <div class="nt-col">
+                  <div class="nt-col-head"><span>Lantas</span><em>2 live</em></div>
+                  <div class="nt-kv"><span>Model</span><b>Claude Sonnet 4.6</b></div>
+                  <div class="nt-kv"><span>Provider</span><b>Anthropic</b></div>
+                  <div class="nt-kv"><span>MCP</span><b>4/6 connected</b></div>
+                  <div class="nt-kv"><span>Skills</span><b>11 on</b></div>
+                  <div class="nt-kv"><span>Threads</span><b>24</b></div>
+                  <button class="nt-connect-btn" type="button">Open Lantas</button>
+                </div>
+                <div class="nt-col">
+                  <div class="nt-col-head"><span>On this Mac</span></div>
+                  <div class="nt-cli"><span class="nt-cli-mark is-on">✓</span><b>Claude Code</b><span>2.1.4</span></div>
+                  <div class="nt-cli"><span class="nt-cli-mark is-on">✓</span><b>Codex</b><span>0.48.0</span></div>
+                  <div class="nt-cli"><span class="nt-cli-mark is-on">✓</span><b>Antigravity</b><span>1.0.2</span></div>
+                  <div class="nt-cli"><span class="nt-cli-mark is-on">✓</span><b>OpenCode</b><span>0.9.1</span></div>
+                  <div class="nt-cli"><span class="nt-cli-mark">–</span><b>Gemini CLI</b><span>Not found</span></div>
+                </div>
+                <div class="nt-col">
+                  <div class="nt-col-head"><span>MCP</span><em>+</em></div>
+                  <div class="nt-cli"><b>GitHub</b><span>Connected</span></div>
+                  <div class="nt-cli"><b>Linear</b><span>Connected</span></div>
+                  <div class="nt-cli"><b>Figma</b><span>Not tested</span></div>
+                  <div class="nt-cli"><b>Postgres</b><span>Connected</span></div>
+                  <div class="nt-cli"><b>Notion</b><span>Off</span></div>
+                  <button class="nt-connect-btn" type="button">Marketplace</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="nt-pane" data-nt-pane="widgets">
+              <div class="nt-widgets">
+                <div class="nt-widget"><div class="nt-widget-head">Deploys today</div><strong>3</strong><small>Last one 12m ago</small></div>
+                <div class="nt-widget"><div class="nt-widget-head">CI status</div><strong>Passing</strong><small>main · 4m ago</small></div>
+                <div class="nt-widget"><div class="nt-widget-head">Disk free</div><strong>280<small> GB</small></strong><small>57% available</small></div>
+                <div class="nt-widget is-text"><div class="nt-widget-head">Pinned note</div><p>Ship the notch motion pass before Friday.</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="v2-notch-caption">Live mock of the real notch. Click a tab, or collapse it.</p>
+    </div>
   </div>
-</div>
+</section>
 
 <!-- three surfaces, stacked by scroll -->
 <section class="v2-sec v2-surfaces v2-stack" id="surfaces" data-stack>
@@ -440,6 +610,7 @@
 
 <script src="assets/site.js"></script>
 <script src="assets/v2.js"></script>
+<script src="assets/notch.js" defer></script>
 <script src="assets/spectral.js" defer></script>
 </body>
 </html>

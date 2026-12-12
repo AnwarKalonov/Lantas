@@ -5,7 +5,9 @@
   "windows": [
     "main",
     "screen-overlay",
-    "screen-assistant"
+    "screen-assistant",
+    "notch",
+    "notch-chat"
   ],
   "permissions": [
     "core:default",

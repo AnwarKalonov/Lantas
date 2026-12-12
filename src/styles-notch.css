@@ -1,0 +1,2092 @@
+/* ==========================================================================
+   Lantas Notch
+   A black bar that reads as part of the camera housing, a warm-neutral deck
+   underneath, and a side chat that floats at the right edge. The palette is
+   the app's own: near-black, cream ink, one green for something running.
+   ========================================================================== */
+
+:root {
+  --n-bg: #070706;
+  --n-bg-soft: #0b0b0a;
+  --n-card: #131312;
+  --n-card-2: #171716;
+  --n-line: rgba(240, 238, 230, 0.075);
+  --n-line-strong: rgba(240, 238, 230, 0.14);
+  --n-ink: #f1efe9;
+  --n-ink-2: #c9c6bc;
+  --n-muted: #8d8a80;
+  --n-dim: #625f57;
+  --n-ok: #c9c6bc;
+  --n-accent: #f2f0e9;
+  --n-accent-ink: #11110e;
+}
+
+html.is-notch,
+html.is-notch body,
+html.is-notch #root,
+html.is-notch-chat,
+html.is-notch-chat body,
+html.is-notch-chat #root {
+  background: transparent;
+}
+
+html.is-notch body,
+html.is-notch-chat body {
+  margin: 0;
+  overflow: hidden;
+  color: var(--n-ink);
+  font-family: var(--font-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif);
+  -webkit-font-smoothing: antialiased;
+}
+
+html.is-notch #root,
+html.is-notch-chat #root {
+  height: 100vh;
+}
+
+/* Browser-only staging so the transparent windows can be judged on a desktop. */
+html.is-notch-demo body,
+html.is-notch-chat-demo body {
+  background:
+    radial-gradient(1100px 560px at 16% 8%, rgba(240, 238, 230, 0.09), transparent 62%),
+    radial-gradient(820px 620px at 86% 0%, rgba(143, 191, 154, 0.055), transparent 58%),
+    linear-gradient(160deg, #1b1d1c 0%, #111312 46%, #0a0b0b 100%);
+}
+
+html.is-notch-demo #root,
+html.is-notch-chat-demo #root {
+  height: 100vh;
+}
+
+/* ------------------------------------------------------------------ *
+   The bar
+   ------------------------------------------------------------------ */
+
+.notch-root {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: 360px;
+  margin: 0 auto;
+  color: var(--n-ink);
+  z-index: 20;
+}
+
+.notch-root.is-open {
+  width: 460px;
+}
+
+.notch-window {
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  border-top: 0;
+  border-radius: 0 0 17px 17px;
+  background: rgba(7, 7, 6, 0.97);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.025);
+  -webkit-backdrop-filter: blur(28px) saturate(1.15);
+  backdrop-filter: blur(28px) saturate(1.15);
+}
+
+.notch-root.is-open .notch-window {
+  border-radius: 0 0 24px 24px;
+  background: rgba(7, 7, 6, 0.985);
+}
+
+.notch-bar {
+  display: grid;
+  grid-template-columns: 1fr 168px 1fr;
+  align-items: center;
+  width: 100%;
+  height: 30px;
+  margin: 0;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.notch-root.is-open .notch-bar {
+  height: 32px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+}
+
+.notch-side {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.notch-left {
+  gap: 6px;
+  justify-content: flex-start;
+}
+
+.notch-right {
+  gap: 7px;
+  justify-content: flex-end;
+}
+
+.notch-camera {
+  height: 1px;
+}
+
+.notch-mark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  border-radius: 5px;
+  color: #15140f;
+  background:
+    radial-gradient(120% 120% at 25% 15%, #ffffff 0%, #e9e6dc 42%, #b9b4a5 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5),
+    0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
+.notch-wordmark {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: var(--n-ink);
+}
+
+.notch-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 14px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(143, 191, 154, 0.1);
+  color: var(--n-ok);
+  font-size: 9px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.notch-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px rgba(143, 191, 154, 0.12);
+}
+
+.notch-preview {
+  padding: 2px 5px;
+  border: 1px solid var(--n-line);
+  border-radius: 4px;
+  color: var(--n-dim);
+  font-size: 8.5px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.notch-clock {
+  color: var(--n-ink-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.notch-root:not(.is-open) .notch-preview {
+  display: none;
+}
+
+.notch-countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--n-ink);
+  font-size: 11px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.notch-countdown::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--n-ok);
+  box-shadow: 0 0 0 2px rgba(143, 191, 154, 0.1);
+}
+
+.notch-chevron {
+  color: var(--n-dim);
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.notch-chevron.is-flipped,
+.notch-root .is-flipped {
+  transform: rotate(180deg);
+}
+
+/* ------------------------------------------------------------------ *
+   Expanded deck
+   ------------------------------------------------------------------ */
+
+.notch-panel {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 32px);
+  padding: 8px 13px 9px;
+}
+
+html.is-notch-demo .notch-panel {
+  height: 568px;
+}
+
+.notch-intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 4px 10px;
+}
+
+.notch-intro-text {
+  min-width: 0;
+}
+
+.notch-eyebrow {
+  margin: 0 0 2px;
+  color: var(--n-muted);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.notch-intro h1 {
+  margin: 0;
+  color: var(--n-ink);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.032em;
+  line-height: 1.12;
+}
+
+.notch-sub {
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--n-muted);
+  font-size: 10.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notch-intro-actions {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.notch-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--n-line);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.028);
+  color: var(--n-muted);
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.notch-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--n-ink);
+}
+
+.notch-icon-btn.is-on {
+  border-color: rgba(240, 238, 230, 0.22);
+  background: rgba(240, 238, 230, 0.12);
+  color: var(--n-ink);
+}
+
+.notch-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.notch-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--n-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.notch-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 1;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--n-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    color 150ms ease;
+}
+
+.notch-tab:hover {
+  color: var(--n-ink-2);
+}
+
+.notch-tab.is-active {
+  background: rgba(240, 238, 230, 0.09);
+  color: var(--n-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+}
+
+.notch-tab-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: rgba(143, 191, 154, 0.12);
+  color: var(--n-ok);
+  font-size: 8.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.notch-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 9px 1px 2px;
+  scrollbar-width: none;
+}
+
+.notch-body::-webkit-scrollbar {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ *
+   Cards
+   ------------------------------------------------------------------ */
+
+.notch-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px;
+  border: 1px solid var(--n-line);
+  border-radius: 15px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.018), transparent 42%),
+    var(--n-card);
+}
+
+.notch-now {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notch-card-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.notch-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.notch-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--n-muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.notch-card-meta {
+  overflow: hidden;
+  color: var(--n-dim);
+  font-size: 9px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notch-ring-wrap {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  flex: 0 0 78px;
+}
+
+.notch-ring {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.notch-ring-track {
+  fill: none;
+  stroke: rgba(240, 238, 230, 0.07);
+  stroke-width: 3.5;
+}
+
+.notch-ring-fill {
+  fill: none;
+  stroke: var(--n-accent);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 5px rgba(240, 238, 230, 0.18));
+  transition: stroke-dashoffset 400ms linear;
+}
+
+.notch-ring-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+
+.notch-ring-label strong {
+  color: var(--n-ink);
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.notch-ring-label span {
+  color: var(--n-muted);
+  font-size: 8.5px;
+  font-weight: 500;
+}
+
+.notch-presets {
+  display: flex;
+  gap: 4px;
+}
+
+.notch-preset {
+  height: 23px;
+  flex: 1;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--n-muted);
+  font: inherit;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background 130ms ease,
+    color 130ms ease,
+    border-color 130ms ease;
+}
+
+.notch-preset:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--n-ink);
+}
+
+.notch-preset.is-active {
+  border-color: rgba(240, 238, 230, 0.17);
+  background: rgba(240, 238, 230, 0.1);
+  color: var(--n-ink);
+}
+
+.notch-card-actions {
+  display: flex;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.notch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 9.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background 130ms ease,
+    border-color 130ms ease,
+    color 130ms ease;
+}
+
+.notch-btn.is-primary {
+  flex: 1;
+  background: var(--n-accent);
+  color: var(--n-accent-ink);
+}
+
+.notch-btn.is-primary:hover {
+  background: #ffffff;
+}
+
+.notch-btn.is-ghost {
+  width: 26px;
+  padding: 0;
+  border-color: var(--n-line);
+  background: transparent;
+  color: var(--n-muted);
+}
+
+.notch-btn.is-ghost:hover {
+  color: var(--n-ink);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+/* Music */
+
+.notch-art {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  flex: 0 0 58px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background:
+    radial-gradient(130% 120% at 20% 10%, rgba(240, 238, 230, 0.22), transparent 55%),
+    linear-gradient(145deg, #45423a 0%, #26241f 58%, #171613 100%);
+  color: #ece9e0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.notch-art.is-playing {
+  animation: notch-art-breathe 5.5s ease-in-out infinite;
+}
+
+@keyframes notch-art-breathe {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      0 0 0 0 rgba(240, 238, 230, 0);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      0 0 0 3px rgba(240, 238, 230, 0.035);
+  }
+}
+
+.notch-track-title {
+  display: block;
+  overflow: hidden;
+  color: var(--n-ink);
+  font-size: 12.5px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notch-track-artist {
+  display: block;
+  margin-top: 1px;
+  overflow: hidden;
+  color: var(--n-muted);
+  font-size: 9.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notch-progress {
+  height: 2px;
+  margin: 8px 0 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(240, 238, 230, 0.08);
+}
+
+.notch-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--n-accent);
+  transition: width 500ms linear;
+}
+
+.notch-music-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.notch-music-row .notch-icon-btn {
+  width: 22px;
+  height: 22px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.notch-play {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  margin: 0 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--n-accent);
+  color: var(--n-accent-ink);
+  cursor: pointer;
+  transition: background 130ms ease;
+}
+
+.notch-play:hover {
+  background: #ffffff;
+}
+
+.notch-play:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.notch-track-time {
+  margin-left: auto;
+  color: var(--n-dim);
+  font-size: 8.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compact live agents */
+
+.notch-running {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 1px;
+}
+
+.notch-running-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1px 4px 3px;
+  color: var(--n-muted);
+  font-size: 9px;
+  font-weight: 500;
+}
+
+.notch-running-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--n-dim);
+  font: inherit;
+  font-size: 8.5px;
+  cursor: pointer;
+}
+
+.notch-running-head button:hover {
+  color: var(--n-ink-2);
+}
+
+.notch-running-row,
+.notch-running-empty {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 9px;
+  border: 1px solid var(--n-line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.018);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 130ms ease,
+    border-color 130ms ease;
+}
+
+.notch-running-row:hover,
+.notch-running-empty:hover {
+  border-color: var(--n-line-strong);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.notch-running-dot {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-radius: 50%;
+  background: var(--n-dim);
+}
+
+.notch-running-dot.is-running {
+  background: var(--n-ink-2);
+}
+
+.notch-running-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--n-ink-2);
+  font-size: 10.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notch-running-tag {
+  flex: 0 0 auto;
+  color: var(--n-dim);
+  font-size: 8.5px;
+}
+
+.notch-running-tag.is-running {
+  color: var(--n-ok);
+}
+
+.notch-running-empty {
+  color: var(--n-muted);
+  font-size: 9.5px;
+}
+
+.notch-running-empty > span:nth-child(2) {
+  flex: 1;
+}
+
+.notch-running-empty svg {
+  color: var(--n-dim);
+}
+
+/* Ask row */
+
+.notch-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 40px;
+  margin-top: 2px;
+  padding: 0 9px;
+  border: 1px solid var(--n-line);
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent),
+    var(--n-card);
+  color: var(--n-muted);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease,
+    color 150ms ease;
+}
+
+.notch-ask:hover {
+  border-color: rgba(240, 238, 230, 0.18);
+  background: var(--n-card-2);
+  color: var(--n-ink-2);
+}
+
+.notch-ask-mark {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  border-radius: 7px;
+  background: rgba(240, 238, 230, 0.08);
+  color: var(--n-ink);
+}
+
+.notch-ask-text {
+  flex: 1;
+}
+
+.notch-ask kbd,
+.notch-foot kbd {
+  padding: 2px 5px;
+  border: 1px solid var(--n-line);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--n-muted);
+  font-family: var(--font-ui, inherit);
+  font-size: 8.5px;
+  line-height: 1.2;
+}
+
+/* ------------------------------------------------------------------ *
+   Agents
+   ------------------------------------------------------------------ */
+
+.notch-agents,
+.notch-data {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.notch-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 3px 8px;
+  color: var(--n-muted);
+  font-size: 9px;
+  font-weight: 500;
+}
+
+.notch-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--n-ink-2);
+  font: inherit;
+  font-size: 8.5px;
+  cursor: pointer;
+}
+
+.notch-text-btn:hover {
+  color: var(--n-ink);
+}
+
+.notch-agent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.notch-agent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 9px;
+  border: 1px solid var(--n-line);
+  border-radius: 11px;
+  background: var(--n-card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease;
+}
+
+.notch-agent:hover {
+  border-color: var(--n-line-strong);
+  background: var(--n-card-2);
+}
+
+.notch-agent.is-selected {
+  border-color: rgba(240, 238, 230, 0.2);
+  background: var(--n-card-2);
+}
+
+.notch-agent-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: var(--n-dim);
+}
+
+.notch-agent-dot.is-running {
+  background: var(--n-ink-2);
+}
+
+.notch-agent-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.notch-agent-title {
+  overflow: hidden;
+  color: var(--n-ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notch-agent-meta {
+  overflow: hidden;
+  color: var(--n-muted);
+  font-size: 9.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notch-agent-state {
+  flex: 0 0 auto;
+  color: var(--n-dim);
+  font-size: 8.5px;
+  font-weight: 500;
+}
+
+.notch-agent-state.is-running {
+  color: var(--n-ok);
+}
+
+.notch-agents-note,
+.notch-agent-note {
+  margin: 8px 3px 2px;
+  color: var(--n-dim);
+  font-size: 8.5px;
+  line-height: 1.45;
+}
+
+.notch-agent-detail {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 174px;
+  margin-top: 6px;
+  padding: 12px;
+  border: 1px solid var(--n-line);
+  border-radius: 13px;
+  background:
+    radial-gradient(260px 150px at 95% 0%, rgba(240, 238, 230, 0.045), transparent 70%),
+    var(--n-card);
+}
+
+.notch-detail-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--n-muted);
+  font-size: 8.5px;
+  white-space: nowrap;
+}
+
+.notch-detail-top .is-live {
+  color: var(--n-ok);
+}
+
+.notch-detail-sep {
+  color: var(--n-dim);
+}
+
+.notch-detail-model {
+  margin-left: auto;
+  overflow: hidden;
+  max-width: 120px;
+  color: var(--n-dim);
+  text-overflow: ellipsis;
+}
+
+.notch-agent-detail h3 {
+  margin: 8px 0 5px;
+  color: var(--n-ink);
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+
+.notch-agent-detail p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: var(--n-muted);
+  font-size: 9.5px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.notch-detail-steps {
+  margin-top: 10px;
+}
+
+.notch-detail-steps-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 5px;
+  color: var(--n-dim);
+  font-size: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.notch-detail-steps .notch-meter {
+  height: 3px;
+  margin-bottom: 0;
+}
+
+.notch-detail-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0 9px;
+}
+
+.notch-detail-meta div {
+  min-width: 0;
+  padding: 6px 7px;
+  border: 1px solid var(--n-line);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.018);
+}
+
+.notch-detail-meta span {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--n-dim);
+  font-size: 7.5px;
+}
+
+.notch-detail-meta strong {
+  display: block;
+  overflow: hidden;
+  color: var(--n-ink-2);
+  font-size: 9px;
+  font-weight: 550;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notch-agent-detail .notch-btn.notch-detail-open {
+  width: auto;
+  flex: 0 0 auto;
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 0 11px;
+}
+
+.notch-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 290px;
+  padding: 24px;
+  border: 1px solid var(--n-line);
+  border-radius: 15px;
+  background:
+    radial-gradient(220px 150px at 50% 0%, rgba(240, 238, 230, 0.045), transparent 70%),
+    var(--n-card);
+  text-align: center;
+}
+
+.notch-empty-orb {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 4px;
+  border: 1px solid var(--n-line);
+  border-radius: 13px;
+  background: rgba(240, 238, 230, 0.05);
+  color: var(--n-ink-2);
+}
+
+.notch-empty strong {
+  color: var(--n-ink);
+  font-size: 12px;
+  font-weight: 560;
+}
+
+.notch-empty p {
+  max-width: 250px;
+  margin: 0 0 7px;
+  color: var(--n-muted);
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
+.notch-empty .notch-btn {
+  width: auto;
+  flex: 0 0 auto;
+  padding: 0 14px;
+}
+
+/* ------------------------------------------------------------------ *
+   Data
+   ------------------------------------------------------------------ */
+
+.notch-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.notch-stat {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--n-line);
+  border-radius: 12px;
+  background: var(--n-card);
+}
+
+.notch-stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  color: var(--n-muted);
+  font-size: 8px;
+  white-space: nowrap;
+}
+
+.notch-stat-head > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.notch-stat-icon.is-charging {
+  color: var(--n-ok);
+}
+
+.notch-stat strong {
+  display: block;
+  margin: 7px 0 6px;
+  color: var(--n-ink);
+  font-size: 18px;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.notch-stat-note {
+  color: var(--n-dim);
+  font-size: 7.5px;
+  white-space: nowrap;
+}
+
+.notch-meter {
+  height: 3px;
+  margin-bottom: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(240, 238, 230, 0.075);
+}
+
+.notch-meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--n-accent);
+  transition: width 600ms ease;
+}
+
+.notch-spark-card {
+  margin-top: 6px;
+  padding: 9px 10px 8px;
+  border: 1px solid var(--n-line);
+  border-radius: 12px;
+  background: var(--n-card);
+}
+
+.notch-spark-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+  color: var(--n-muted);
+  font-size: 8px;
+}
+
+.notch-spark-head span:last-child {
+  color: var(--n-dim);
+  font-size: 7.5px;
+}
+
+.notch-spark {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 30px;
+}
+
+.notch-spark-bar {
+  flex: 1;
+  min-width: 2px;
+  border-radius: 1.5px 1.5px 1px 1px;
+  background: var(--n-accent);
+  transition: height 600ms ease;
+}
+
+.notch-spark-wait {
+  color: var(--n-dim);
+  font-size: 8.5px;
+}
+
+.notch-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-top: 6px;
+  padding: 2px 11px;
+  border: 1px solid var(--n-line);
+  border-radius: 12px;
+  background: var(--n-card);
+}
+
+.notch-fact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 30px;
+  border-bottom: 1px solid var(--n-line);
+  color: var(--n-muted);
+  font-size: 9px;
+}
+
+.notch-fact:last-child {
+  border-bottom: 0;
+}
+
+.notch-fact strong {
+  color: var(--n-ink-2);
+  font-size: 9px;
+  font-weight: 550;
+}
+
+/* ------------------------------------------------------------------ *
+   Footer
+   ------------------------------------------------------------------ */
+
+.notch-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 7px 3px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  color: var(--n-dim);
+  font-size: 8.5px;
+}
+
+.notch-foot-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.notch-foot-state .notch-dot {
+  color: var(--n-ok);
+}
+
+.notch-foot-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ------------------------------------------------------------------ *
+   Side chat
+   ------------------------------------------------------------------ */
+
+.notch-chat {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+  height: 100vh;
+  color: var(--n-ink);
+  font-family: var(--font-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif);
+  -webkit-font-smoothing: antialiased;
+}
+
+.notch-chat.is-demo {
+  align-items: flex-start;
+  padding: 44px 18px 44px 0;
+}
+
+.notch-chat-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+  background:
+    radial-gradient(420px 220px at 80% -8%, rgba(240, 238, 230, 0.055), transparent 66%),
+    rgba(8, 8, 7, 0.985);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 30px 90px rgba(0, 0, 0, 0.55);
+  -webkit-backdrop-filter: blur(30px) saturate(1.15);
+  backdrop-filter: blur(30px) saturate(1.15);
+}
+
+.notch-chat.is-demo .notch-chat-panel {
+  width: 392px;
+  height: calc(100vh - 88px);
+  max-height: 760px;
+}
+
+.notch-chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: 0 0 auto;
+  height: 52px;
+  padding: 0 12px 0 14px;
+  border-bottom: 1px solid var(--n-line);
+}
+
+.notch-chat-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.notch-chat-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.notch-chat-pill {
+  padding: 2px 6px;
+  border: 1px solid var(--n-line);
+  border-radius: 999px;
+  color: var(--n-muted);
+  font-size: 8px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.notch-chat-preview {
+  color: var(--n-dim);
+}
+
+.notch-chat-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.notch-chat-model {
+  max-width: 104px;
+  overflow: hidden;
+  margin-right: 3px;
+  color: var(--n-dim);
+  font-size: 8.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notch-chat-icon {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--n-muted);
+  cursor: pointer;
+  transition:
+    background 130ms ease,
+    color 130ms ease;
+}
+
+.notch-chat-icon:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--n-ink);
+}
+
+.notch-chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(240, 238, 230, 0.12) transparent;
+}
+
+.notch-chat-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.notch-chat-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(240, 238, 230, 0.12);
+}
+
+/* Empty state */
+
+.notch-chat-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 40px 25px 24px;
+}
+
+.notch-chat-orb {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 17px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 120% at 25% 15%, #ffffff 0%, #e9e6dc 40%, #b3ae9f 100%);
+  color: #17160f;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.45),
+    0 8px 30px rgba(0, 0, 0, 0.35);
+}
+
+.notch-chat-empty h1 {
+  margin: 0 0 7px;
+  color: var(--n-ink);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+
+.notch-chat-empty p {
+  max-width: 292px;
+  margin: 0 0 22px;
+  color: var(--n-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.notch-chat-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+}
+
+.notch-chat-suggestion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--n-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.022);
+  color: var(--n-ink-2);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.notch-chat-suggestion:hover {
+  border-color: var(--n-line-strong);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--n-ink);
+}
+
+.notch-chat-suggestion:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.notch-chat-suggestion svg {
+  flex: 0 0 auto;
+  color: var(--n-dim);
+}
+
+.notch-chat-context {
+  width: 100%;
+  margin-top: 22px;
+  padding-top: 15px;
+  border-top: 1px solid var(--n-line);
+}
+
+.notch-chat-context-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 7px;
+  color: var(--n-dim);
+  font-size: 8.5px;
+}
+
+.notch-chat-context-head .notch-dot {
+  color: var(--n-ok);
+}
+
+.notch-chat-context-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.notch-chat-context-row:last-child {
+  border-bottom: 0;
+}
+
+.notch-context-dot {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-radius: 50%;
+  background: var(--n-dim);
+}
+
+.notch-context-dot.is-running {
+  background: var(--n-ok);
+}
+
+.notch-chat-context-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--n-ink-2);
+  font-size: 10px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notch-chat-context-state {
+  color: var(--n-dim);
+  font-size: 8.5px;
+}
+
+.notch-chat-context-state.is-running {
+  color: var(--n-ok);
+}
+
+/* Thread */
+
+.notch-chat-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 16px 18px;
+}
+
+.notch-chat-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  max-width: 100%;
+}
+
+.notch-chat-message.is-user {
+  justify-content: flex-end;
+}
+
+.notch-chat-avatar {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  flex: 0 0 19px;
+  margin-top: 2px;
+  border-radius: 6px;
+  background: var(--n-accent);
+  color: var(--n-accent-ink);
+}
+
+.notch-chat-bubble {
+  max-width: 86%;
+  color: var(--n-ink-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.notch-chat-message.is-assistant .notch-chat-bubble {
+  padding-top: 1px;
+}
+
+.notch-chat-message.is-user .notch-chat-bubble {
+  padding: 8px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  border-radius: 13px 13px 4px 13px;
+  background: #1b1b19;
+  color: var(--n-ink);
+}
+
+.notch-chat-text {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notch-chat-code {
+  margin: 7px 0;
+  padding: 9px 10px;
+  overflow-x: auto;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: #0c0c0b;
+  color: #d8d5cb;
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+  font-size: 9.5px;
+  line-height: 1.55;
+  white-space: pre;
+}
+
+.notch-chat-caret {
+  display: inline-block;
+  width: 2px;
+  height: 11px;
+  margin-left: 2px;
+  vertical-align: -1px;
+  border-radius: 1px;
+  background: var(--n-ink);
+  animation: notch-caret 900ms steps(2, start) infinite;
+}
+
+@keyframes notch-caret {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+.notch-chat-thinking {
+  display: inline-flex;
+  gap: 3px;
+  padding: 4px 0;
+}
+
+.notch-chat-thinking span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--n-muted);
+  animation: notch-thinking 1.1s ease-in-out infinite;
+}
+
+.notch-chat-thinking span:nth-child(2) {
+  animation-delay: 120ms;
+}
+
+.notch-chat-thinking span:nth-child(3) {
+  animation-delay: 240ms;
+}
+
+@keyframes notch-thinking {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+/* Connect notice */
+
+.notch-chat-connect {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px 8px;
+  padding: 10px;
+  border: 1px solid rgba(211, 167, 113, 0.24);
+  border-radius: 10px;
+  background: rgba(211, 167, 113, 0.055);
+  color: var(--n-muted);
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.notch-chat-connect strong {
+  color: var(--n-ink-2);
+  font-weight: 550;
+}
+
+.notch-chat-connect-btn {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border: 1px solid var(--n-line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--n-ink-2);
+  font: inherit;
+  font-size: 8.5px;
+  cursor: pointer;
+}
+
+.notch-chat-connect-btn:hover {
+  color: var(--n-ink);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+/* Composer */
+
+.notch-chat-composer {
+  flex: 0 0 auto;
+  padding: 9px 12px 11px;
+  border-top: 1px solid var(--n-line);
+}
+
+.notch-chat-input {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 7px 7px 7px 11px;
+  border: 1px solid var(--n-line-strong);
+  border-radius: 13px;
+  background: #111110;
+  transition: border-color 140ms ease;
+}
+
+.notch-chat-input:focus-within {
+  border-color: rgba(240, 238, 230, 0.24);
+}
+
+.notch-chat-input textarea {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  max-height: 132px;
+  padding: 2px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--n-ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: none;
+  scrollbar-width: none;
+}
+
+.notch-chat-input textarea::-webkit-scrollbar {
+  display: none;
+}
+
+.notch-chat-input textarea::placeholder {
+  color: var(--n-dim);
+}
+
+.notch-chat-send {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--n-accent);
+  color: var(--n-accent-ink);
+  cursor: pointer;
+  transition:
+    background 130ms ease,
+    opacity 130ms ease;
+}
+
+.notch-chat-send:hover {
+  background: #ffffff;
+}
+
+.notch-chat-send:disabled {
+  background: rgba(240, 238, 230, 0.1);
+  color: var(--n-dim);
+  cursor: default;
+}
+
+.notch-chat-send.is-stop {
+  background: rgba(240, 238, 230, 0.12);
+  color: var(--n-ink);
+}
+
+.notch-chat-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 7px 2px 0;
+  color: var(--n-dim);
+  font-size: 8px;
+}
+
+.notch-chat-hint kbd {
+  padding: 1px 3px;
+  border: 1px solid var(--n-line);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--n-muted);
+  font-family: var(--font-ui, inherit);
+  font-size: 7.5px;
+}
+
+/* ------------------------------------------------------------------ *
+   Settings
+   ------------------------------------------------------------------ */
+
+.notch-settings-preview {
+  overflow: hidden;
+  margin: 2px 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background:
+    radial-gradient(600px 300px at 20% 0%, rgba(255, 255, 255, 0.11), transparent 62%),
+    radial-gradient(500px 320px at 90% 0%, rgba(143, 191, 154, 0.08), transparent 58%),
+    linear-gradient(160deg, #202321 0%, #111312 62%, #0a0b0b 100%);
+}
+
+.notch-mini {
+  display: grid;
+  grid-template-columns: 1fr 126px 1fr;
+  align-items: center;
+  width: 302px;
+  height: 28px;
+  margin: 26px auto 0;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 0;
+  border-radius: 0 0 11px 11px;
+  background: rgba(5, 5, 5, 0.97);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+
+.notch-mini-left,
+.notch-mini-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #f1efe9;
+  font-size: 8px;
+  font-weight: 550;
+}
+
+.notch-mini-right {
+  justify-content: flex-end;
+  color: #c9c6bc;
+  font-variant-numeric: tabular-nums;
+}
+
+.notch-mini-mark {
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  background: #f1efe9;
+  color: #0b0b0a;
+}
+
+.notch-mini-live {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--n-ink-2);
+}
+
+.notch-mini-gap {
+  min-width: 0;
+}
+
+.notch-mini-caption {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 16px 18px 14px;
+  color: rgba(241, 239, 233, 0.52);
+  font-size: 9px;
+}
+
+.notch-shortcut-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.notch-shortcut-record {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 146px;
+  height: 38px;
+  padding: 0 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    border-color 130ms ease,
+    background 130ms ease;
+}
+
+.notch-shortcut-record:hover {
+  border-color: var(--text-4);
+}
+
+.notch-shortcut-record.is-recording {
+  border-color: var(--ok);
+  box-shadow: 0 0 0 3px rgba(143, 191, 154, 0.09);
+}
+
+.notch-shortcut-record kbd {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: 0.04em;
+}
+
+.notch-shortcut-listening {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ok);
+  font-size: 11px;
+}
+
+.notch-shortcut-save {
+  min-width: 76px;
+  height: 38px;
+}
+
+.notch-setting-error {
+  margin: 8px 0 0;
+  color: var(--err);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.notch-setting-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 8px 0 0;
+  color: var(--ok);
+  font-size: 10.5px;
+}
+
+.notch-try-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.notch-settings-note {
+  display: flex;
+  gap: 11px;
+  margin-top: 20px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--sel);
+  color: var(--text-3);
+}
+
+.notch-settings-note svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--text-2);
+}
+
+.notch-settings-note strong {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.notch-settings-note p {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+/* ------------------------------------------------------------------ *
+   Reduced motion
+   ------------------------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  .notch-chevron,
+  .notch-ring-fill,
+  .notch-progress span,
+  .notch-meter span {
+    transition: none;
+  }
+
+  .notch-agent-dot.is-running,
+  .notch-art.is-playing,
+  .notch-chat-caret,
+  .notch-chat-thinking span {
+    animation: none;
+  }
+}

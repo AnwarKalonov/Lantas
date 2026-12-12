@@ -16,6 +16,29 @@ export type ProviderId =
 export type AgentId = "build" | "plan" | "chat";
 export type ThemeMode = "dark" | "light" | "system";
 export type AvatarId = "cloud" | "face";
+
+/** A body / ink / shadow palette override for one mascot. */
+export interface AvatarColors {
+  body: string;
+  ink: string;
+  shadow: string;
+}
+
+/** A mascot made in the avatar playground, stored beside the settings. */
+export interface CustomAvatar {
+  id: string;
+  name: string;
+  /** Pixel silhouette: `#` is body, `.` is empty. */
+  rows: string[];
+  body: string;
+  ink: string;
+  shadow: string;
+  /** Eye centres in mask cell coordinates. */
+  eyes?: [[number, number], [number, number]];
+  mouth?: [number, number];
+  featureScale: number;
+  createdAt: number;
+}
 export type ViewId = "chats" | "skills" | "integrations";
 export type Mode = "chat" | "code" | "browser";
 
@@ -35,6 +58,24 @@ export interface EditorSettings {
   tabSize: number;
   wordWrap: "on" | "off";
   minimap: boolean;
+}
+
+export type NotchAppearance = "graphite" | "warm" | "frost" | "terminal";
+
+/** The Mac notch: a slim bar in the menu bar and a chat that drops in from the right. */
+export interface NotchSettings {
+  /** Show the bar at the top of the screen (desktop build, macOS). */
+  enabled: boolean;
+  /** Tauri accelerator that opens the side chat, e.g. "Alt+Space". */
+  shortcut: string;
+  /** Drop the bar open when an agent starts or finishes. */
+  agentAlerts: boolean;
+  /** A restrained set of looks; the shape stays native in all of them. */
+  appearance: NotchAppearance;
+  /** Show music, battery and timers in the closed wings. */
+  liveActivity: boolean;
+  /** Show the Lantas mascot and let it react to agent state. */
+  characters: boolean;
 }
 
 /** One file change from the assistant, held for Keep or Decline. */
@@ -290,8 +331,12 @@ export interface Project {
 
 export interface Settings {
   theme: ThemeMode;
-  /** The mascot's silhouette: the cloud, or the stepped face. */
-  avatar: AvatarId;
+  /** A built-in avatar id, or the id of one of `customAvatars`. */
+  avatar: string;
+  /** Mascots designed in the avatar playground, newest at the end. */
+  customAvatars: CustomAvatar[];
+  /** Per-mascot colour overrides, keyed by avatar id. */
+  avatarColors: Record<string, AvatarColors>;
   sendOnEnter: boolean;
   reduceMotion: boolean;
   defaultAgent: AgentId;
@@ -319,6 +364,7 @@ export interface Settings {
   allowedRules: PermissionRule[];
   providers: Record<ProviderId, ProviderConfig>;
   editor: EditorSettings;
+  notch: NotchSettings;
 }
 
 export interface AppState {

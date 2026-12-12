@@ -15,6 +15,12 @@ export default defineConfig({
     host: "0.0.0.0",
     port: 1420,
     strictPort: true,
+    // The cloud preview proxy forwards its own hostname; Vite 7 rejects it
+    // unless the exact host is listed. These are this workspace's previews.
+    allowedHosts: [
+      "pv-608deec2e769-agent37-d8fde7d9-622e-4f2b-89df-547a219c54cf.freebuff.site",
+      "pv-608deec2e769-agent37-67bbd326-9e4a-47d1-9f6b-e125a4be7237.freebuff.site",
+    ],
     watch: { ignored: ["**/src-tauri/**"] },
   },
   build: {

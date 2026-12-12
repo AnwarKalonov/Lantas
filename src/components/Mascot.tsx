@@ -1,11 +1,10 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useMemo, useRef, type CSSProperties } from "react";
 import {
-  AVATARS,
   byName,
   eyePath,
   mergedPath,
   mouthPath,
-  type AvatarId,
+  resolveAvatar,
   type MascotExpression,
   type Pose,
 } from "../lib/mascot";
@@ -16,7 +15,7 @@ interface MascotProps {
   /** The state to hold. One-shot moods (think, success, poke…) settle to idle. */
   expression?: MascotExpression;
   /** Overrides the avatar chosen in Settings, for previews and pickers. */
-  avatar?: AvatarId;
+  avatar?: string;
   size?: number;
   /** Eyes and body follow the pointer. */
   follow?: boolean;
@@ -46,9 +45,22 @@ export function Mascot({
   label,
 }: MascotProps) {
   const { state } = useStore();
-  const avatarId: AvatarId = avatar ?? state.settings.avatar ?? "cloud";
-  const av = AVATARS[avatarId] ?? AVATARS.cloud;
+  const avatarId = avatar ?? state.settings.avatar ?? "cloud";
+  // A custom spec is rebuilt only when the saved mascots change, so a parent
+  // re-render never restarts the animation.
+  const av = useMemo(
+    () => resolveAvatar(avatarId, state.settings.customAvatars),
+    [avatarId, state.settings.customAvatars],
+  );
   const still = state.settings.reduceMotion;
+  const colors = state.settings.avatarColors?.[avatarId] ?? av.colors;
+  const palette = colors
+    ? ({
+        "--mascot-body": colors.body,
+        "--mascot-ink": colors.ink,
+        "--mascot-shadow": colors.shadow,
+      } as CSSProperties)
+    : undefined;
   const clipId = `mascot-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   const svgRef = useRef<SVGSVGElement>(null);
@@ -322,7 +334,7 @@ export function Mascot({
   }, [avatarId, follow, interactive, ambient, still, label, av]);
 
   return (
-    <span className={cx("mascot", className)} style={{ width: size, height: size }}>
+    <span className={cx("mascot", className)} style={{ width: size, height: size, ...palette }}>
       <svg
         ref={svgRef}
         viewBox={av.viewBox}

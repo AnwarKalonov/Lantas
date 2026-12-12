@@ -15,7 +15,6 @@ import { clearAuditLog, getAuditLog, subscribeAudit } from "../lib/audit";
 import { CHIME_PRESETS, playChime } from "../lib/chime";
 import type {
   AgentId,
-  AvatarId,
   ChimeKind,
   ChimePreset,
   ProviderId,
@@ -23,8 +22,12 @@ import type {
   ThemeMode,
 } from "../lib/types";
 import { cx, uid } from "../lib/util";
+import { BUILT_IN_MASCOTS } from "../lib/mascot";
+import { AvatarStudio } from "./AvatarStudio";
 import { Icon, type IconName } from "./Icons";
 import { Mascot } from "./Mascot";
+import { NotchSettings } from "./NotchSettings";
+import { shortcutLabel } from "../lib/notch";
 import { McpManager } from "./McpManager";
 
 export type SettingsTab =
@@ -37,6 +40,8 @@ export type SettingsTab =
   | "commands"
   | "integrations"
   | "appearance"
+  | "studio"
+  | "notch"
   | "keybinds"
   | "about";
 
@@ -50,6 +55,8 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
   { id: "commands", label: "Commands", icon: "terminal" },
   { id: "integrations", label: "Integrations", icon: "plug" },
   { id: "appearance", label: "Appearance", icon: "palette" },
+  { id: "studio", label: "Mascot", icon: "smile" },
+  { id: "notch", label: "Notch", icon: "monitor" },
   { id: "keybinds", label: "Keybinds", icon: "keyboard" },
   { id: "about", label: "About", icon: "frame" },
 ];
@@ -415,7 +422,7 @@ export function SettingsModal({
   return (
     <div className="overlay" onMouseDown={onClose}>
       <div
-        className="settings"
+        className={cx("settings", tab === "studio" && "settings-studio")}
         onMouseDown={(event) => event.stopPropagation()}
         role="dialog"
         aria-label="Settings"
@@ -1085,12 +1092,18 @@ export function SettingsModal({
                     <Mascot avatar={settings.avatar} size={76} label="Selected mascot" />
                   </div>
                   <div className="mascot-choices">
-                    {(
-                      [
-                        { id: "cloud", name: "Cloud", blurb: "The stepped cumulus" },
-                        { id: "face", name: "Face", blurb: "The dome with a face" },
-                      ] as Array<{ id: AvatarId; name: string; blurb: string }>
-                    ).map((option) => (
+                    {[
+                      ...BUILT_IN_MASCOTS.map((mascot) => ({
+                        id: mascot.id,
+                        name: mascot.name,
+                        blurb: mascot.blurb,
+                      })),
+                      ...settings.customAvatars.map((custom) => ({
+                        id: custom.id,
+                        name: custom.name,
+                        blurb: "Made with AI",
+                      })),
+                    ].map((option) => (
                       <button
                         key={option.id}
                         type="button"
@@ -1118,6 +1131,13 @@ export function SettingsModal({
                     ))}
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className="text-button mascot-studio-link"
+                  onClick={() => setTab("studio")}
+                >
+                  Open the avatar playground →
+                </button>
               </div>
 
               <div className="settings-field">
@@ -1241,12 +1261,31 @@ export function SettingsModal({
             </section>
           )}
 
+          {tab === "studio" && (
+            <section className="settings-section">
+              <h2>Avatar playground</h2>
+              <p className="settings-lede">
+                Try every state, swap silhouettes, recolour any mascot, or have your model
+                design one from a picture or a short brief.
+              </p>
+              <AvatarStudio onNavigate={(next) => setTab(next)} />
+            </section>
+          )}
+
+          {tab === "notch" && <NotchSettings />}
+
           {tab === "keybinds" && (
             <section className="settings-section">
               <h2>Keybinds</h2>
               <p className="settings-lede">Active shortcuts in this build.</p>
               <div className="keybind-table">
-                {KEYBINDS.map((bind) => (
+                {[
+                  ...KEYBINDS,
+                  {
+                    keys: shortcutLabel(settings.notch.shortcut),
+                    action: "Open the notch chat",
+                  },
+                ].map((bind) => (
                   <div className="keybind-row" key={bind.keys + bind.action}>
                     <span className="keybind-action">{bind.action}</span>
                     <kbd>{bind.keys}</kbd>

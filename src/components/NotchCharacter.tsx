@@ -1,0 +1,114 @@
+import { useMemo, type CSSProperties } from "react";
+import {
+  eyePath,
+  mouthPath,
+  resolveAvatar,
+  type AvatarSpec,
+} from "../lib/mascot";
+import type { Settings } from "../lib/types";
+import { cx } from "../lib/util";
+
+export type NotchMood = "idle" | "working" | "success" | "curious";
+
+interface NotchCharacterProps {
+  settings: Settings | null;
+  mood?: NotchMood;
+  size?: number;
+  className?: string;
+  label?: string;
+}
+
+/**
+ * The mascot, drawn small for the notch.
+ *
+ * The main app's Mascot is tied to the store and runs a full expression rig.
+ * This is the same silhouette and eye/mouth grammar, just static paths plus a
+ * little CSS life, so a 22px notch character still looks like the one Lantas
+ * uses everywhere else.
+ */
+export function NotchCharacter({
+  settings,
+  mood = "idle",
+  size = 24,
+  className,
+  label,
+}: NotchCharacterProps) {
+  const avatarId = settings?.avatar ?? "cloud";
+  const av = useMemo<AvatarSpec>(
+    () => resolveAvatar(avatarId, settings?.customAvatars ?? []),
+    [avatarId, settings?.customAvatars],
+  );
+  const colors = settings?.avatarColors?.[avatarId] ?? av.colors;
+  const still = settings?.reduceMotion ?? false;
+
+  const eyes = mood === "success" ? "happy" : mood === "working" ? "wide" : "open";
+  const mouth = mood === "success" ? "grin" : mood === "working" ? "tiny" : "smile";
+  const face = (
+    <>
+      <path
+        d={avatarBodyShadow(av)}
+        fill="var(--nn-mascot-shadow, rgba(0, 0, 0, 0.42))"
+        opacity={0.55}
+      />
+      <path d={av.body} fill="var(--nn-mascot-body, #ece9df)" />
+      <g className="nn-character-eyes">
+        <path d={eyePath(av, eyes, "L")} fill="var(--nn-mascot-ink, #11110e)" />
+        <path d={eyePath(av, eyes, "R")} fill="var(--nn-mascot-ink, #11110e)" />
+      </g>
+      <path d={mouthPath(av, mouth)} fill="var(--nn-mascot-ink, #11110e)" />
+    </>
+  );
+
+  return (
+    <span
+      className={cx(
+        "nn-character",
+        `is-${mood}`,
+        still && "is-still",
+        className,
+      )}
+      style={
+        {
+          width: size,
+          height: size,
+          "--nn-mascot-body": colors?.body,
+          "--nn-mascot-ink": colors?.ink,
+          "--nn-mascot-shadow": colors?.shadow,
+        } as CSSProperties
+      }
+      role="img"
+      aria-label={label ?? `Lantas ${av.name} mascot, ${mood}`}
+    >
+      <svg
+        viewBox={av.viewBox}
+        width={size}
+        height={size}
+        className="nn-character-svg"
+        aria-hidden="true"
+      >
+        {face}
+      </svg>
+      {mood === "working" && <span className="nn-character-spark" aria-hidden="true" />}
+      {mood === "success" && <span className="nn-character-ring" aria-hidden="true" />}
+    </span>
+  );
+}
+
+/**
+ * The mascot body shifted by its authored shadow vector. The main rig sets a
+ * transform on a separate path; doing it in path coordinates keeps this SVG
+ * free of transform-origin surprises at tiny sizes.
+ */
+function avatarBodyShadow(av: AvatarSpec): string {
+  return shiftPath(av.body, av.shadow[0], av.shadow[1]);
+}
+
+function shiftPath(path: string, dx: number, dy: number): string {
+  if (!dx && !dy) return path;
+  // The authored silhouettes use absolute M/h/v/z segments only. Rewriting the
+  // absolute move is enough to offset the whole path without parsing arcs.
+  return path.replace(
+    /M(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g,
+    (_match, x: string, y: string) => `M${Number(x) + dx} ${Number(y) + dy}`,
+  );
+}

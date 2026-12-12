@@ -4,6 +4,7 @@ import { useStore } from "../lib/store";
 import { AGENTS } from "../lib/data";
 import { prettyModel } from "../lib/providers";
 import { Composer } from "./Composer";
+import type { CompareSetupProps } from "./CompareSetup";
 import { Icon } from "./Icons";
 import { Mascot } from "./Mascot";
 import { Transcript } from "./Transcript";
@@ -24,6 +25,7 @@ interface SessionViewProps {
   onEditMessage?: (messageId: string, text: string) => void;
   onRetryMessage?: (messageId: string) => void;
   onDeleteMessage?: (messageId: string) => void;
+  compare?: CompareSetupProps | null;
 }
 
 export function SessionView({
@@ -40,6 +42,7 @@ export function SessionView({
   onEditMessage,
   onRetryMessage,
   onDeleteMessage,
+  compare,
 }: SessionViewProps) {
   const {
     renameSession,
@@ -279,6 +282,7 @@ export function SessionView({
           onOpenProviders={onOpenProviders}
           onScreenToggle={onScreenToggle}
           onTyping={setTyping}
+          compare={compare}
         />
       </div>
     </section>

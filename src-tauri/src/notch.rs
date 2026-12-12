@@ -1,0 +1,1181 @@
+//! The Mac notch: a slim, always-on-top bar that hugs the camera notch, plus
+//! the side chat it opens.
+//!
+//! Both are secondary webview windows pointed at the same bundle. They are
+//! distinguished from the main app by an initialization script, the same way
+//! the screen assistant and the pointer overlay are, so neither mounts the
+//! full app. Everything here is macOS-only in effect; on other targets the
+//! commands exist but return empty data, and the desktop app never starts
+//! either window.
+
+use serde::Serialize;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use tauri::{
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
+
+#[cfg(target_os = "macos")]
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
+
+/// The bar is wider than the camera housing so both shoulders have room for
+/// content; the middle stays empty and reads as one piece with the notch.
+// The webview is a little larger than the visible bar and deck so the CSS
+// shadow has room to render. The extra strip is transparent and only a few
+// pixels wide.
+const COLLAPSED_W: f64 = 300.0;
+const COLLAPSED_H: f64 = 44.0;
+const EXPANDED_W: f64 = 660.0;
+const EXPANDED_H: f64 = 270.0;
+const CHAT_W: f64 = 392.0;
+const CHAT_INSET: f64 = 14.0;
+const CHAT_TOP: f64 = 44.0;
+
+pub const DEFAULT_SHORTCUT: &str = "Alt+Space";
+
+fn display(app: &AppHandle) -> Result<(f64, f64, f64, f64), String> {
+    let monitor = app
+        .primary_monitor()
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "No display is available.".to_string())?;
+    let scale = monitor.scale_factor();
+    let size = monitor.size().to_logical::<f64>(scale);
+    let position = monitor.position().to_logical::<f64>(scale);
+    Ok((position.x, position.y, size.width, size.height))
+}
+
+fn place(window: &WebviewWindow, app: &AppHandle, expanded: bool) -> Result<(), String> {
+    let (x, y, width, _height) = display(app)?;
+    let target_w = if expanded { EXPANDED_W } else { COLLAPSED_W };
+    let target_h = if expanded { EXPANDED_H } else { COLLAPSED_H };
+    window
+        .set_size(LogicalSize::new(target_w, target_h))
+        .map_err(|error| error.to_string())?;
+    window
+        .set_position(LogicalPosition::new(x + (width - target_w) / 2.0, y))
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// Reuses the bar or builds it. The bar starts collapsed and above everything,
+/// with no focus, so it never takes a keystroke from the app being used.
+pub fn ensure_notch(app: &AppHandle) -> Result<WebviewWindow, String> {
+    if let Some(window) = app.get_webview_window("notch") {
+        return Ok(window);
+    }
+
+    let (x, y, width, _height) = display(app)?;
+    let window = WebviewWindowBuilder::new(app, "notch", WebviewUrl::App("index.html".into()))
+        .initialization_script("window.__lantasNotch = true;")
+        .title("Lantas Notch")
+        .decorations(false)
+        .transparent(true)
+        .accept_first_mouse(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .visible(true)
+        .inner_size(COLLAPSED_W, COLLAPSED_H)
+        .position(x + (width - COLLAPSED_W) / 2.0, y)
+        .build()
+        .map_err(|error| format!("notch: {error}"))?;
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = window.set_visible_on_all_workspaces(true);
+        crate::float_above_everything(&window);
+    }
+    Ok(window)
+}
+
+pub fn startup(app: &AppHandle) -> Result<(), String> {
+    ensure_notch(app)?;
+    #[cfg(target_os = "macos")]
+    {
+        let _ = apply_shortcut(app, DEFAULT_SHORTCUT);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn apply_shortcut(app: &AppHandle, shortcut: &str) -> Result<(), String> {
+    let manager = app.global_shortcut();
+    let _ = manager.unregister_all();
+    if let Err(error) = manager.register(shortcut) {
+        // Never leave the user with no way in because a stored combination
+        // stopped being available. Put the default back and report why.
+        let _ = manager.register(DEFAULT_SHORTCUT);
+        return Err(format!("{error}"));
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn apply_shortcut(_app: &AppHandle, _shortcut: &str) -> Result<(), String> {
+    Ok(())
+}
+
+#[tauri::command]
+pub fn notch_set_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
+    if !enabled {
+        if let Some(window) = app.get_webview_window("notch") {
+            let _ = window.hide();
+        }
+        if let Some(window) = app.get_webview_window("notch-chat") {
+            let _ = window.hide();
+        }
+        return Ok(());
+    }
+
+    let window = ensure_notch(&app)?;
+    window.show().map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn notch_set_shortcut(app: AppHandle, shortcut: String) -> Result<(), String> {
+    let accelerator = shortcut.trim();
+    if accelerator.is_empty() {
+        return Err("Choose at least one modifier and a key.".into());
+    }
+    apply_shortcut(&app, accelerator)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn notch_set_expanded(app: AppHandle, expanded: bool) -> Result<(), String> {
+    let window = ensure_notch(&app)?;
+    place(&window, &app, expanded)?;
+    window.show().map_err(|error| error.to_string())?;
+    // Deliberately not focused. The bar opens on hover, and taking key focus
+    // there would pull the caret out of whatever app the user was typing in.
+    // A click still focuses the webview on its own.
+    Ok(())
+}
+
+/// Shows the right-side chat, creating it once. Used by the notch's Ask row and
+/// by Settings, where clicking twice should not hide the chat.
+pub fn show_chat(app: &AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("notch-chat") {
+        window.show().map_err(|error| error.to_string())?;
+        let _ = window.set_focus();
+        return Ok(());
+    }
+
+    let (x, y, width, height) = display(app)?;
+    let chat_h = (height - CHAT_TOP - CHAT_INSET).max(420.0);
+    let chat_x = x + width - CHAT_W - CHAT_INSET;
+    let window = WebviewWindowBuilder::new(app, "notch-chat", WebviewUrl::App("index.html".into()))
+        .initialization_script("window.__lantasNotchChat = true;")
+        .title("Lantas Chat")
+        .decorations(false)
+        .transparent(true)
+        .accept_first_mouse(true)
+        .shadow(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(true)
+        .focused(true)
+        .visible(true)
+        .inner_size(CHAT_W, chat_h)
+        .min_inner_size(320.0, 380.0)
+        .position(chat_x, y + CHAT_TOP)
+        .build()
+        .map_err(|error| format!("notch chat: {error}"))?;
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = window.set_visible_on_all_workspaces(true);
+        // The panel is opened from inside another app, often a full-screen one,
+        // so it belongs at the same level as the screen card.
+        crate::float_above_everything(&window);
+    }
+    let _ = window.set_focus();
+    Ok(())
+}
+
+/// Opens or closes the right-side chat. This is what the global shortcut calls.
+pub fn toggle_chat(app: &AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("notch-chat") {
+        if window.is_visible().unwrap_or(false) {
+            window.hide().map_err(|error| error.to_string())?;
+            return Ok(());
+        }
+    }
+    show_chat(app)
+}
+
+#[tauri::command]
+pub fn notch_chat_show(app: AppHandle) -> Result<(), String> {
+    show_chat(&app)
+}
+
+#[tauri::command]
+pub fn notch_chat_toggle(app: AppHandle) -> Result<(), String> {
+    toggle_chat(&app)
+}
+
+#[tauri::command]
+pub fn notch_chat_hide(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("notch-chat") {
+        window.hide().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// Brings Lantas forward from an agent row or an empty state.
+#[tauri::command]
+pub fn notch_focus_main(app: AppHandle) -> Result<(), String> {
+    if let Some(chat) = app.get_webview_window("notch-chat") {
+        let _ = chat.hide();
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        window.show().map_err(|error| error.to_string())?;
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    Ok(())
+}
+
+/* ------------------------------------------------------------------ *
+ * Music
+ * ------------------------------------------------------------------ */
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NotchMedia {
+    app: String,
+    playing: bool,
+    title: String,
+    artist: String,
+    position: f64,
+    duration: f64,
+    /// Spotify's artwork URL. Music players that do not expose one send "".
+    artwork: String,
+}
+
+#[cfg(target_os = "macos")]
+fn now_playing_mac() -> Option<NotchMedia> {
+    // Read whichever player is open, preferring Spotify. Both are asked only
+    // after `is running`, which never launches them.
+    let script = r#"
+set output to ""
+if application "Spotify" is running then
+  tell application "Spotify"
+    set artworkUrl to "none"
+    try
+      set artworkUrl to artwork url of current track
+    end try
+    if artworkUrl is missing value or artworkUrl is "" then set artworkUrl to "none"
+    set output to "Spotify" & linefeed & (player state as string) & linefeed & (name of current track) & linefeed & (artist of current track) & linefeed & (player position as string) & linefeed & ((duration of current track) / 1000 as string) & linefeed & artworkUrl
+  end tell
+else if application "Music" is running then
+  tell application "Music"
+    set output to "Music" & linefeed & (player state as string) & linefeed & (name of current track) & linefeed & (artist of current track) & linefeed & (player position as string) & linefeed & (duration of current track as string) & linefeed & "none"
+  end tell
+end if
+return output
+"#;
+    let result = Command::new("osascript").arg("-e").arg(script).output().ok()?;
+    if !result.status.success() {
+        return None;
+    }
+    // AppleScript order: app, player state, title, artist, position,
+    // duration, artwork ("none" when the player exposes no URL).
+    let text = String::from_utf8_lossy(&result.stdout);
+    let fields: Vec<&str> = text.trim().split('\n').collect();
+    if fields.len() < 6 || fields[0].trim().is_empty() {
+        return None;
+    }
+    let artwork = fields.get(6).map(|value| value.trim()).unwrap_or("");
+    Some(NotchMedia {
+        app: fields[0].trim().to_string(),
+        playing: fields[1].trim() == "playing",
+        title: fields[2].trim().to_string(),
+        artist: fields[3].trim().to_string(),
+        position: fields[4].trim().parse().unwrap_or(0.0),
+        duration: fields[5].trim().parse().unwrap_or(0.0),
+        artwork: if artwork == "none" { String::new() } else { artwork.to_string() },
+    })
+}
+
+#[tauri::command]
+pub fn notch_now_playing() -> Option<NotchMedia> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+    #[cfg(target_os = "macos")]
+    {
+        now_playing_mac()
+    }
+}
+
+#[tauri::command]
+pub fn notch_media_seek(position: f64) -> Result<(), String> {
+    if !position.is_finite() {
+        return Err("That seek position is not valid.".into());
+    }
+    let seconds = position.max(0.0);
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = seconds;
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!(
+            r#"
+if application "Spotify" is running then
+  tell application "Spotify" to set player position to {seconds:.3}
+else if application "Music" is running then
+  tell application "Music" to set player position to {seconds:.3}
+else
+  error "Nothing is playing in Music or Spotify."
+end if
+"#
+        );
+        let output = Command::new("osascript")
+            .arg("-e")
+            .arg(script)
+            .output()
+            .map_err(|error| error.to_string())?;
+        if !output.status.success() {
+            return Err("Could not seek because Music or Spotify is not playing.".into());
+        }
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub fn notch_media(action: String) -> Result<(), String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = action;
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let command = match action.as_str() {
+            "playpause" => "playpause",
+            "next" => "next track",
+            "previous" => "previous track",
+            _ => return Err("Unknown media action.".into()),
+        };
+        let script = format!(
+            r#"
+if application "Spotify" is running then
+  tell application "Spotify" to {command}
+else if application "Music" is running then
+  tell application "Music" to {command}
+end if
+"#
+        );
+        let status = Command::new("osascript")
+            .arg("-e")
+            .arg(script)
+            .status()
+            .map_err(|error| error.to_string())?;
+        if !status.success() {
+            return Err("Nothing is playing in Music or Spotify.".into());
+        }
+        Ok(())
+    }
+}
+
+/* ------------------------------------------------------------------ *
+ * System data
+ * ------------------------------------------------------------------ */
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NotchStats {
+    battery: Option<u8>,
+    charging: bool,
+    memory_used: u64,
+    memory_total: u64,
+    disk_used: u64,
+    disk_total: u64,
+    cpu: f64,
+    cores: u32,
+}
+
+#[cfg(target_os = "macos")]
+fn run_text(program: &str, args: &[&str]) -> String {
+    Command::new(program)
+        .args(args)
+        .output()
+        .ok()
+        .map(|output| String::from_utf8_lossy(&output.stdout).to_string())
+        .unwrap_or_default()
+}
+
+#[cfg(target_os = "macos")]
+fn battery() -> (Option<u8>, bool) {
+    let text = run_text("pmset", &["-g", "batt"]);
+    let lower = text.to_lowercase();
+    let level = text
+        .split('%')
+        .next()
+        .and_then(|head| head.split_whitespace().last())
+        .and_then(|value| value.parse::<u8>().ok());
+    (level, lower.contains("ac power"))
+}
+
+#[cfg(target_os = "macos")]
+fn memory() -> (u64, u64) {
+    let total = run_text("sysctl", &["-n", "hw.memsize"])
+        .trim()
+        .parse::<u64>()
+        .unwrap_or(0);
+    let text = run_text("vm_stat", &[]);
+    let page_size = text
+        .lines()
+        .next()
+        .and_then(|line| line.split("page size of ").nth(1))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(4096);
+    let pages = |prefix: &str| -> u64 {
+        text.lines()
+            .find(|line| line.starts_with(prefix))
+            .and_then(|line| line.split(':').nth(1))
+            .map(|value| value.trim().trim_end_matches('.').parse::<u64>().unwrap_or(0))
+            .unwrap_or(0)
+    };
+    let used_pages = pages("Pages active") + pages("Pages wired down") + pages("Pages occupied by compressor");
+    (used_pages * page_size, total)
+}
+
+#[cfg(target_os = "macos")]
+fn disk() -> (u64, u64) {
+    // The data volume is the one with the user's files. `-k` gives KiB.
+    let text = run_text("df", &["-k", "/"]);
+    let line = text.lines().nth(1).unwrap_or_default();
+    let fields: Vec<&str> = line.split_whitespace().collect();
+    if fields.len() < 3 {
+        return (0, 0);
+    }
+    let total = fields[1].parse::<u64>().unwrap_or(0) * 1024;
+    let used = fields[2].parse::<u64>().unwrap_or(0) * 1024;
+    (used, total)
+}
+
+#[cfg(target_os = "macos")]
+fn cpu_load(cores: u32) -> f64 {
+    let text = run_text("ps", &["-A", "-o", "%cpu="]);
+    let total: f64 = text
+        .lines()
+        .filter_map(|line| line.trim().parse::<f64>().ok())
+        .sum();
+    let count = cores.max(1) as f64;
+    (total / count).clamp(0.0, 100.0)
+}
+
+#[tauri::command]
+pub fn notch_stats() -> NotchStats {
+    #[cfg(not(target_os = "macos"))]
+    {
+        NotchStats::default()
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let (battery, charging) = battery();
+        let (memory_used, memory_total) = memory();
+        let (disk_used, disk_total) = disk();
+        let cores = run_text("sysctl", &["-n", "hw.logicalcpu"])
+            .trim()
+            .parse::<u32>()
+            .unwrap_or(8);
+        NotchStats {
+            battery,
+            charging,
+            memory_used,
+            memory_total,
+            disk_used,
+            disk_total,
+            cpu: cpu_load(cores),
+            cores,
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ *
+ * Calendar and reminders
+ * ------------------------------------------------------------------ */
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NotchAgendaItem {
+    id: String,
+    /// "event" or "reminder".
+    kind: String,
+    title: String,
+    /// Local ISO-8601, e.g. "2026-12-06T09:30:00". Empty when unknown.
+    start: String,
+    end: String,
+    calendar: String,
+    all_day: bool,
+    completed: bool,
+}
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NotchAgenda {
+    items: Vec<NotchAgendaItem>,
+    error: Option<String>,
+}
+
+fn iso_local(fields: &[&str], offset: usize) -> String {
+    let number = |index: usize| {
+        fields
+            .get(index)
+            .and_then(|value| value.trim().parse::<i32>().ok())
+    };
+    let year = number(offset);
+    let month = number(offset + 1);
+    let day = number(offset + 2);
+    let hour = number(offset + 3);
+    let minute = number(offset + 4);
+    match (year, month, day, hour, minute) {
+        (Some(year), Some(month), Some(day), Some(hour), Some(minute))
+            if (1..=12).contains(&month)
+                && (1..=31).contains(&day)
+                && (0..=23).contains(&hour)
+                && (0..=59).contains(&minute) =>
+        {
+            format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:00")
+        }
+        _ => String::new(),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn agenda_mac() -> NotchAgenda {
+    use std::cmp::Ordering;
+
+    // Both applications are only addressed behind `is running`, so a fetch
+    // never launches Calendar or Reminders just because the notch opened.
+    let script = r#"
+set calendarRunning to (application "Calendar" is running)
+set remindersRunning to (application "Reminders" is running)
+set runningAny to calendarRunning or remindersRunning
+set output to "RUNNING" & tab & (runningAny as string) & linefeed
+if calendarRunning then
+  set startDate to (current date) - (1 * days)
+  set endDate to (current date) + (8 * days)
+  tell application "Calendar"
+    repeat with cal in calendars
+      set calName to name of cal
+      repeat with evt in (every event of cal whose start date is greater than or equal to startDate and start date is less than or equal to endDate)
+        set s to start date of evt
+        set e to end date of evt
+        set uidText to ""
+        try
+          set uidText to uid of evt
+        end try
+        set isAllDay to false
+        try
+          set isAllDay to allday event of evt
+        end try
+        set output to output & "event" & tab & uidText & tab & (summary of evt) & tab & (year of s) & tab & ((month of s) as integer) & tab & (day of s) & tab & (hours of s) & tab & (minutes of s) & tab & (year of e) & tab & ((month of e) as integer) & tab & (day of e) & tab & (hours of e) & tab & (minutes of e) & tab & calName & tab & (isAllDay as string) & linefeed
+      end repeat
+    end repeat
+  end tell
+end if
+if remindersRunning then
+  tell application "Reminders"
+    repeat with rem in (every reminder whose completed is false)
+      set listName to ""
+      set listCandidate to ""
+      try
+        set listCandidate to name of container of rem
+      end try
+      if listCandidate is not missing value then set listName to listCandidate
+      set d to missing value
+      set hasDue to false
+      try
+        set d to due date of rem
+        if d is not missing value then set hasDue to true
+      end try
+      if hasDue then
+        set output to output & "reminder" & tab & (id of rem) & tab & (name of rem) & tab & (year of d) & tab & ((month of d) as integer) & tab & (day of d) & tab & (hours of d) & tab & (minutes of d) & tab & "" & tab & "" & tab & "" & tab & "" & tab & "" & tab & listName & tab & "false" & linefeed
+      else
+        set output to output & "reminder" & tab & (id of rem) & tab & (name of rem) & tab & "" & tab & "" & tab & "" & tab & "" & tab & "" & tab & "" & tab & "" & tab & "" & tab & "" & tab & "" & tab & listName & tab & "false" & linefeed
+      end if
+    end repeat
+  end tell
+end if
+return output
+"#;
+
+    let result = match Command::new("osascript").arg("-e").arg(script).output() {
+        Ok(result) => result,
+        Err(error) => {
+            return NotchAgenda {
+                items: Vec::new(),
+                error: Some(format!("Could not run osascript: {error}")),
+            }
+        }
+    };
+
+    if !result.status.success() {
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        let message = stderr.trim();
+        let detail: String = if message.is_empty() {
+            "Calendar access was not granted.".to_string()
+        } else {
+            message.chars().take(240).collect()
+        };
+        return NotchAgenda {
+            items: Vec::new(),
+            error: Some(format!("Could not read Calendar or Reminders: {detail}")),
+        };
+    }
+
+    let text = String::from_utf8_lossy(&result.stdout);
+    let mut items: Vec<NotchAgendaItem> = Vec::new();
+    let mut running: Option<bool> = None;
+    let mut serial = 0usize;
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.first().map(|value| value.trim()) == Some("RUNNING") {
+            running = Some(
+                fields
+                    .get(1)
+                    .map(|value| value.trim() == "true")
+                    .unwrap_or(false),
+            );
+            continue;
+        }
+        // kind, id, title, 5 start parts, 5 end parts, calendar, all-day
+        if fields.len() < 15 {
+            continue;
+        }
+        let kind = fields[0].trim();
+        if kind != "event" && kind != "reminder" {
+            continue;
+        }
+        serial += 1;
+        let start = iso_local(&fields, 3);
+        let end = iso_local(&fields, 8);
+        let raw_id = fields[1].trim();
+        // A recurring event can share a UID across occurrences, so keep the
+        // local start in the key. The serial keeps malformed rows unique too.
+        let id = if raw_id.is_empty() || raw_id == "missing value" {
+            format!("{kind}-{serial}")
+        } else if kind == "event" && !start.is_empty() {
+            format!(
+                "{raw_id}-{}",
+                start.replace(':', "").replace('-', "").replace('T', "")
+            )
+        } else {
+            raw_id.to_string()
+        };
+        let title = fields[2].trim();
+        items.push(NotchAgendaItem {
+            id,
+            kind: kind.to_string(),
+            title: if title.is_empty() || title == "missing value" {
+                "Untitled".to_string()
+            } else {
+                title.to_string()
+            },
+            start,
+            end,
+            calendar: fields[13].trim().to_string(),
+            all_day: fields[14].trim() == "true",
+            completed: false,
+        });
+    }
+
+    match running {
+        Some(true) => {
+            items.sort_by(|left, right| {
+                match (left.start.is_empty(), right.start.is_empty()) {
+                    (true, true) => left.title.cmp(&right.title),
+                    (true, false) => Ordering::Greater,
+                    (false, true) => Ordering::Less,
+                    (false, false) => left.start.cmp(&right.start).then(left.title.cmp(&right.title)),
+                }
+            });
+            items.truncate(60);
+            NotchAgenda {
+                items,
+                error: None,
+            }
+        }
+        Some(false) => NotchAgenda {
+            items: Vec::new(),
+            error: Some("Calendar and Reminders are not open.".to_string()),
+        },
+        None => NotchAgenda {
+            items: Vec::new(),
+            error: Some("Could not read Calendar or Reminders.".to_string()),
+        },
+    }
+}
+
+#[tauri::command(async)]
+pub fn notch_agenda() -> NotchAgenda {
+    #[cfg(not(target_os = "macos"))]
+    {
+        NotchAgenda {
+            items: Vec::new(),
+            error: Some(
+                "Calendar and Reminders are only available in the macOS app.".to_string(),
+            ),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        agenda_mac()
+    }
+}
+
+/* ------------------------------------------------------------------ *
+ * Opening things and volume
+ * ------------------------------------------------------------------ */
+
+#[tauri::command]
+pub fn notch_open_app(name: String) -> Result<(), String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = name;
+        Err("Opening Mac apps is only available on macOS.".to_string())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let app = match name.as_str() {
+            "Calendar" => "Calendar",
+            "Reminders" => "Reminders",
+            "Music" => "Music",
+            "Spotify" => "Spotify",
+            "Finder" => "Finder",
+            "System Settings" => "System Settings",
+            _ => return Err("That app is not on the notch allowlist.".to_string()),
+        };
+        let status = Command::new("open")
+            .arg("-a")
+            .arg(app)
+            .status()
+            .map_err(|error| error.to_string())?;
+        if !status.success() {
+            return Err(format!("Could not open {app}."));
+        }
+        Ok(())
+    }
+}
+
+fn existing_path(path: &str) -> Result<PathBuf, String> {
+    let candidate = PathBuf::from(path);
+    if !candidate.is_absolute() {
+        return Err("Choose a file with an absolute path.".to_string());
+    }
+    if !candidate.exists() {
+        return Err("That file no longer exists.".to_string());
+    }
+    Ok(candidate)
+}
+
+fn open_path_default(path: &Path) -> Result<(), String> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        let program = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        let status = Command::new(program)
+            .arg(path)
+            .status()
+            .map_err(|error| error.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err("The system could not open that file.".to_string())
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = path;
+        Err("Opening files is not supported on this platform.".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn notch_airdrop() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let path = "/System/Library/CoreServices/Finder.app/Contents/Applications/AirDrop.app";
+        let status = Command::new("open")
+            .arg(path)
+            .status()
+            .map_err(|error| error.to_string())?;
+        if !status.success() {
+            return Err("Could not open AirDrop.".to_string());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("AirDrop is only available on macOS.".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn notch_open_path(path: String) -> Result<(), String> {
+    let target = existing_path(&path)?;
+    open_path_default(&target)
+}
+
+#[tauri::command]
+pub fn notch_reveal_path(path: String) -> Result<(), String> {
+    let target = existing_path(&path)?;
+    #[cfg(target_os = "macos")]
+    {
+        let status = Command::new("open")
+            .arg("-R")
+            .arg(&target)
+            .status()
+            .map_err(|error| error.to_string())?;
+        if !status.success() {
+            return Err("Finder could not reveal that file.".to_string());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = target;
+        Err("Reveal in Finder is only available on macOS.".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn notch_quick_look(path: String) -> Result<(), String> {
+    let target = existing_path(&path)?;
+    #[cfg(target_os = "macos")]
+    {
+        // Quick Look stays open until the user closes it, so do not wait here.
+        Command::new("qlmanage")
+            .arg("-p")
+            .arg(&target)
+            .spawn()
+            .map_err(|error| format!("Quick Look could not open: {error}"))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = target;
+        Err("Quick Look is only available on macOS.".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn notch_volume() -> u8 {
+    #[cfg(not(target_os = "macos"))]
+    {
+        0
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let output = Command::new("osascript")
+            .arg("-e")
+            .arg("output volume of (get volume settings)")
+            .output();
+        match output {
+            Ok(result) if result.status.success() => {
+                String::from_utf8_lossy(&result.stdout)
+                    .trim()
+                    .parse::<u8>()
+                    .unwrap_or(0)
+                    .min(100)
+            }
+            _ => 0,
+        }
+    }
+}
+
+#[tauri::command]
+pub fn notch_set_volume(volume: u8) -> Result<(), String> {
+    let level = volume.min(100);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = level;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!("set volume output volume {level}");
+        let status = Command::new("osascript")
+            .arg("-e")
+            .arg(script)
+            .status()
+            .map_err(|error| error.to_string())?;
+        if !status.success() {
+            return Err("Could not change the output volume.".to_string());
+        }
+        Ok(())
+    }
+}
+
+/* ------------------------------------------------------------------ *
+ * File-backed custom widgets
+ * ------------------------------------------------------------------ */
+
+const WIDGET_MAX_BYTES: usize = 64 * 1024;
+
+#[derive(Serialize, Clone)]
+pub struct NotchWidgetFile {
+    name: String,
+    content: String,
+}
+
+fn widgets_dir() -> PathBuf {
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    PathBuf::from(home)
+        .join(".lantas")
+        .join("notch")
+        .join("widgets")
+}
+
+fn widget_stem(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim().trim_end_matches(".json");
+    let mut out = String::new();
+    for character in trimmed.chars() {
+        let lower = character.to_ascii_lowercase();
+        if lower.is_ascii_alphanumeric() || lower == '-' || lower == '_' {
+            out.push(lower);
+        } else if lower.is_whitespace() || lower == '.' {
+            if !out.ends_with('-') {
+                out.push('-');
+            }
+        }
+    }
+    let out = out.trim_matches('-').to_string();
+    if out.is_empty() {
+        return Err("Give the widget a file name.".to_string());
+    }
+    Ok(out.chars().take(48).collect())
+}
+
+#[tauri::command]
+pub fn notch_widgets_load() -> Vec<NotchWidgetFile> {
+    let dir = widgets_dir();
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(_) => return Vec::new(),
+    };
+    let mut files: Vec<(String, PathBuf)> = entries
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let path = entry.path();
+            if !entry.file_type().ok()?.is_file() {
+                return None;
+            }
+            if path.extension().and_then(|extension| extension.to_str()) != Some("json") {
+                return None;
+            }
+            let name = path.file_name()?.to_string_lossy().to_string();
+            Some((name, path))
+        })
+        .collect();
+    files.sort_by(|left, right| left.0.cmp(&right.0));
+    files.truncate(100);
+    files
+        .into_iter()
+        .filter_map(|(name, path)| {
+            let metadata = fs::metadata(&path).ok()?;
+            if metadata.len() > WIDGET_MAX_BYTES as u64 {
+                return None;
+            }
+            let content = fs::read_to_string(&path).ok()?;
+            if content.len() > WIDGET_MAX_BYTES {
+                return None;
+            }
+            Some(NotchWidgetFile { name, content })
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn notch_widgets_save(name: String, content: String) -> Result<String, String> {
+    if content.len() > WIDGET_MAX_BYTES {
+        return Err("That widget is larger than 64 KiB.".to_string());
+    }
+    let value: serde_json::Value = serde_json::from_str(&content)
+        .map_err(|error| format!("That widget is not valid JSON: {error}"))?;
+    if !value.is_object() {
+        return Err("A widget must be a JSON object.".to_string());
+    }
+    let stem = widget_stem(&name)?;
+    let dir = widgets_dir();
+    fs::create_dir_all(&dir).map_err(|error| format!("Could not create the widgets folder: {error}"))?;
+    let target = dir.join(format!("{stem}.json"));
+    let temp = dir.join(format!(".{stem}.{}.tmp", std::process::id()));
+    fs::write(&temp, content.as_bytes())
+        .map_err(|error| format!("Could not write the widget: {error}"))?;
+    if let Err(error) = fs::rename(&temp, &target) {
+        let _ = fs::remove_file(&temp);
+        return Err(format!("Could not save the widget: {error}"));
+    }
+    Ok(format!("{stem}.json"))
+}
+
+#[tauri::command]
+pub fn notch_widgets_delete(name: String) -> Result<(), String> {
+    let stem = widget_stem(&name)?;
+    let target = widgets_dir().join(format!("{stem}.json"));
+    match fs::remove_file(&target) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("Could not delete the widget: {error}")),
+    }
+}
+
+#[tauri::command]
+pub fn notch_widgets_open_folder() -> Result<(), String> {
+    let dir = widgets_dir();
+    fs::create_dir_all(&dir)
+        .map_err(|error| format!("Could not create the widgets folder: {error}"))?;
+    open_path_default(&dir)
+}
+
+/* ------------------------------------------------------------------ *
+ * Connections
+ * ------------------------------------------------------------------ */
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CliAgent {
+    pub id: String,
+    pub name: String,
+    pub found: bool,
+    pub version: String,
+    pub path: String,
+}
+
+/// The notch is started from Finder, so PATH is the short GUI one. Ask the
+/// login shell where a binary lives instead of trusting `which` directly.
+fn which(binary: &str) -> Option<String> {
+    let probe = format!("command -v {binary}");
+    let output = Command::new("/bin/zsh")
+        .args(["-lc", probe.as_str()])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if path.is_empty() {
+        None
+    } else {
+        Some(path)
+    }
+}
+
+/// `--version` is safe for these CLIs, but never let a slow one hold the notch.
+fn version_of(path: &str) -> String {
+    use std::io::Read;
+    use std::time::{Duration, Instant};
+
+    let mut child = match Command::new(path)
+        .arg("--version")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(_) => return String::new(),
+    };
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if start.elapsed() < Duration::from_millis(700) => {
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            _ => {
+                let _ = child.kill();
+                return String::new();
+            }
+        }
+    }
+    let mut buffer = String::new();
+    if let Some(mut stdout) = child.stdout.take() {
+        let _ = stdout.read_to_string(&mut buffer);
+    }
+    buffer.lines().next().unwrap_or("").trim().to_string()
+}
+
+/// Which agent CLIs this Mac can run. The notch shows the result as-is.
+/// Probing shells is slow, so it runs off the UI thread.
+#[tauri::command]
+pub async fn notch_cli_agents() -> Vec<CliAgent> {
+    tauri::async_runtime::spawn_blocking(probe_cli_agents)
+        .await
+        .unwrap_or_default()
+}
+
+fn probe_cli_agents() -> Vec<CliAgent> {
+    let specs = [
+        ("claude", "Claude Code", "claude"),
+        ("codex", "Codex", "codex"),
+        ("antigravity", "Antigravity", "antigravity"),
+        ("opencode", "OpenCode", "opencode"),
+    ];
+    specs
+        .iter()
+        .map(|(id, name, binary)| {
+            let path = which(binary);
+            let version = path.as_deref().map(version_of).unwrap_or_default();
+            CliAgent {
+                id: (*id).to_string(),
+                name: (*name).to_string(),
+                found: path.is_some(),
+                version,
+                path: path.unwrap_or_default(),
+            }
+        })
+        .collect()
+}
+
+fn bring_main_forward(app: &AppHandle) -> Result<(), String> {
+    if let Some(chat) = app.get_webview_window("notch-chat") {
+        let _ = chat.hide();
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        window.show().map_err(|error| error.to_string())?;
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    Ok(())
+}
+
+/// Open Lantas on one settings tab, so the notch never has to duplicate the
+/// settings UI it already has a better copy of.
+#[tauri::command]
+pub fn notch_open_settings(app: AppHandle, tab: String) -> Result<(), String> {
+    bring_main_forward(&app)?;
+    app.emit_to("main", "lantas:open-settings", tab)
+        .map_err(|error| error.to_string())
+}
+
+/// Open Lantas on a top-level view: integrations, skills, chats.
+#[tauri::command]
+pub fn notch_open_view(app: AppHandle, view: String) -> Result<(), String> {
+    bring_main_forward(&app)?;
+    app.emit_to("main", "lantas:open-view", view)
+        .map_err(|error| error.to_string())
+}

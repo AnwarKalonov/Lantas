@@ -195,11 +195,7 @@ button {
 }
 
 .eyebrow .dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--green);
-  flex: none;
+  display: none;
 }
 
 .eyebrow--plain .dot {
@@ -1105,7 +1101,7 @@ h3 {
 
 .resid .dot:hover,
 .resid .dot.on {
-  fill: var(--green);
+  fill: var(--ink);
 }
 
 .resid .seg {
@@ -4010,7 +4006,7 @@ main,
 }
 
 .agent .is-live {
-  background: rgba(44, 106, 78, 0.07);
+  background: var(--sel);
   border-radius: 8px;
 }
 
@@ -6613,11 +6609,7 @@ img.mark {
 
 .ver-kicker .dot,
 .ver-kicker .dot::after {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--green);
+  display: none;
 }
 
 .ver-head {

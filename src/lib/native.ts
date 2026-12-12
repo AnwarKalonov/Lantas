@@ -3,6 +3,15 @@ export function inTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+/** The notch is a Mac feature; other desktop builds keep their own menu bars. */
+export function isMacDesktop(): boolean {
+  return (
+    inTauri() &&
+    typeof navigator !== "undefined" &&
+    /Macintosh|Mac OS X/.test(navigator.userAgent)
+  );
+}
+
 export interface ElBox {
   x: number;
   y: number;
@@ -63,6 +72,197 @@ export async function showScreenAssistant(): Promise<boolean> {
 
 export async function hideScreenAssistant(): Promise<void> {
   await command("screen_assistant_hide", {});
+}
+
+/* ------------------------------------------------------------------ *
+ * Notch
+ * ------------------------------------------------------------------ */
+
+export interface NotchMedia {
+  app: string;
+  playing: boolean;
+  title: string;
+  artist: string;
+  position: number;
+  duration: number;
+  /** Spotify's album art URL; empty for Music and when nothing is playing. */
+  artwork: string;
+}
+
+export interface NotchAgendaItem {
+  id: string;
+  kind: "event" | "reminder";
+  title: string;
+  /** Local ISO, e.g. "2026-12-06T09:30:00"; empty when unknown. */
+  start: string;
+  end: string;
+  calendar: string;
+  allDay: boolean;
+  completed: boolean;
+}
+
+export interface NotchAgenda {
+  items: NotchAgendaItem[];
+  error: string | null;
+}
+
+export interface NotchWidgetFile {
+  name: string;
+  content: string;
+}
+
+export interface NotchStats {
+  battery: number | null;
+  charging: boolean;
+  memoryUsed: number;
+  memoryTotal: number;
+  diskUsed: number;
+  diskTotal: number;
+  cpu: number;
+  cores: number;
+}
+
+/** Hides or shows the top bar. No-op outside the desktop build. */
+export async function notchSetEnabled(enabled: boolean): Promise<void> {
+  await command("notch_set_enabled", { enabled });
+}
+
+/** Re-registers the global shortcut that opens the side chat. False when the system rejects it. */
+export async function notchSetShortcut(shortcut: string): Promise<boolean> {
+  await command("notch_set_shortcut", { shortcut });
+  return lastNativeOk;
+}
+
+export interface NotchCliAgent {
+  id: string;
+  name: string;
+  found: boolean;
+  version: string;
+  path: string;
+}
+
+/** Which agent CLIs this Mac can run. Empty outside the desktop build. */
+export async function notchCliAgents(): Promise<NotchCliAgent[]> {
+  if (!inTauri()) return [];
+  return (await command<NotchCliAgent[]>("notch_cli_agents", {})) ?? [];
+}
+
+/** Bring Lantas forward on one settings tab. */
+export async function notchOpenSettings(tab: string): Promise<void> {
+  await command("notch_open_settings", { tab });
+}
+
+/** Bring Lantas forward on a top-level view. */
+export async function notchOpenView(
+  view: "chats" | "skills" | "integrations",
+): Promise<void> {
+  await command("notch_open_view", { view });
+}
+
+export async function notchSetExpanded(expanded: boolean): Promise<void> {
+  await command("notch_set_expanded", { expanded });
+}
+
+/** Shows the right-side chat and focuses it. Off unless the desktop app is running. */
+export async function notchChatShow(): Promise<boolean> {
+  await command("notch_chat_show", {});
+  return lastNativeOk;
+}
+
+/** Toggles the right-side chat, the way the global shortcut does. */
+export async function notchChatToggle(): Promise<boolean> {
+  await command("notch_chat_toggle", {});
+  return lastNativeOk;
+}
+
+export async function notchChatHide(): Promise<void> {
+  await command("notch_chat_hide", {});
+}
+
+/** Brings the main Lantas window forward. */
+export async function notchFocusMain(): Promise<void> {
+  await command("notch_focus_main", {});
+}
+
+export async function notchNowPlaying(): Promise<NotchMedia | null> {
+  if (!inTauri()) return null;
+  return command<NotchMedia | null>("notch_now_playing", {});
+}
+
+export async function notchMedia(action: "playpause" | "next" | "previous"): Promise<void> {
+  await command("notch_media", { action });
+}
+
+export async function notchMediaSeek(position: number): Promise<boolean> {
+  await command("notch_media_seek", { position });
+  return lastNativeOk;
+}
+
+export async function notchAgenda(): Promise<NotchAgenda | null> {
+  if (!inTauri()) return null;
+  return command<NotchAgenda>("notch_agenda", {});
+}
+
+export async function notchOpenApp(
+  name: "Calendar" | "Reminders" | "Music" | "Spotify" | "Finder" | "System Settings",
+): Promise<boolean> {
+  await command("notch_open_app", { name });
+  return lastNativeOk;
+}
+
+export async function notchAirDrop(): Promise<boolean> {
+  await command("notch_airdrop", {});
+  return lastNativeOk;
+}
+
+export async function notchOpenPath(path: string): Promise<boolean> {
+  await command("notch_open_path", { path });
+  return lastNativeOk;
+}
+
+export async function notchRevealPath(path: string): Promise<boolean> {
+  await command("notch_reveal_path", { path });
+  return lastNativeOk;
+}
+
+export async function notchQuickLook(path: string): Promise<boolean> {
+  await command("notch_quick_look", { path });
+  return lastNativeOk;
+}
+
+export async function notchVolume(): Promise<number | null> {
+  if (!inTauri()) return null;
+  return command<number>("notch_volume", {});
+}
+
+export async function notchSetVolume(volume: number): Promise<boolean> {
+  await command("notch_set_volume", { volume: Math.max(0, Math.min(100, Math.round(volume))) });
+  return lastNativeOk;
+}
+
+export async function notchWidgetsLoad(): Promise<NotchWidgetFile[]> {
+  if (!inTauri()) return [];
+  return (await command<NotchWidgetFile[]>("notch_widgets_load", {})) ?? [];
+}
+
+export async function notchWidgetsSave(name: string, content: string): Promise<string | null> {
+  if (!inTauri()) return null;
+  return command<string>("notch_widgets_save", { name, content });
+}
+
+export async function notchWidgetsDelete(name: string): Promise<boolean> {
+  await command("notch_widgets_delete", { name });
+  return lastNativeOk;
+}
+
+export async function notchWidgetsOpenFolder(): Promise<boolean> {
+  await command("notch_widgets_open_folder", {});
+  return lastNativeOk;
+}
+
+export async function notchStats(): Promise<NotchStats | null> {
+  if (!inTauri()) return null;
+  return command<NotchStats>("notch_stats", {});
 }
 
 export async function elNavigate(url: string): Promise<void> {

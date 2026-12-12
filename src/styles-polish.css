@@ -217,7 +217,7 @@
 }
 
 .bar-dot.is-live {
-  background: var(--ok);
+  background: var(--text-2);
 }
 
 .send-button,

@@ -7,12 +7,13 @@ import { Icon } from "./Icons";
 import { ModelPicker } from "./ModelPicker";
 
 /**
- * The step before a comparison.
+ * The step before a comparison, drawn inside the composer.
  *
- * Clicking Compare must not replace the thread you are reading. This card sits
- * over the composer, asks for the two models and the question, and only then
- * opens the two-column surface. It is the same shape as the Keep/Discard bar:
- * one line of context, the choices, then one clear action.
+ * Clicking Compare turns the text box you were typing in into the compare
+ * box: the same surface, the same width, the same place. The question replaces
+ * the draft, the two model pickers sit in the bottom bar where the agent and
+ * model chips were, and Compare takes the send button's spot. Only that button
+ * opens the two-column surface; the thread behind it never changes.
  */
 
 function modelsOf(id: ProviderId, settings: ReturnType<typeof useStore>["state"]["settings"]) {
@@ -30,7 +31,7 @@ export function pickDefaultSides(
   );
   // Prefer the model this chat is using, but only when it can actually answer.
   // An empty “New session” can still point at an old provider with no key; the
-  // setup card must fall back to a connected one instead of disabling Start.
+  // setup must fall back to a connected one instead of disabling Start.
   const sessionReady = Boolean(
     session && isConfigured(session.provider, settings.providers[session.provider]),
   );
@@ -62,19 +63,21 @@ export function pickDefaultSides(
   return [left, { ...left }];
 }
 
+export interface CompareSetupProps {
+  session: Session | null;
+  seed?: string;
+  onStart: (sides: [CompareSide, CompareSide], question: string) => void;
+  onCancel: () => void;
+  onConnect: () => void;
+}
+
 export function CompareSetup({
   session,
   seed = "",
   onStart,
   onCancel,
   onConnect,
-}: {
-  session: Session | null;
-  seed?: string;
-  onStart: (sides: [CompareSide, CompareSide], question: string) => void;
-  onCancel: () => void;
-  onConnect: () => void;
-}) {
+}: CompareSetupProps) {
   const { state } = useStore();
   const settings = state.settings;
   const [sides, setSides] = useState<[CompareSide, CompareSide]>(() =>
@@ -85,10 +88,14 @@ export function CompareSetup({
 
   useEffect(() => {
     inputRef.current?.focus();
-    // The question is what this card is for; the pickers are already sensible.
-    const id = window.setTimeout(() => inputRef.current?.focus(), 60);
-    return () => window.clearTimeout(id);
   }, []);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [question]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -119,66 +126,62 @@ export function CompareSetup({
   };
 
   return (
-    <div className="compare-setup-wrap">
-      <section className="compare-setup" aria-label="Compare two models">
-        <header className="compare-setup-head">
-          <span className="compare-setup-mark" aria-hidden="true">
-            <Icon name="diff" size={14} />
-          </span>
-          <span className="compare-setup-title">Compare two models</span>
-          <span className="compare-setup-note">Same thread, same question</span>
-          <button
-            type="button"
-            className="compare-setup-close"
-            onClick={onCancel}
-            aria-label="Close compare"
-            title="Close"
-          >
-            <Icon name="close" size={12} />
-          </button>
-        </header>
+    <div className="compare-inline">
+      <textarea
+        ref={inputRef}
+        className="composer-input compare-inline-input"
+        rows={1}
+        value={question}
+        placeholder="Ask both models the same question…"
+        onChange={(event) => setQuestion(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            start();
+          }
+        }}
+        aria-label="Question for both models"
+      />
 
-        <div className="compare-setup-models">
+      <div className="composer-bar compare-inline-bar">
+        <div className="compare-inline-tools">
+          <span className="compare-inline-label">
+            <Icon name="diff" size={12} />
+            Compare
+          </span>
           {sides.map((side, index) => (
-            <div className="compare-setup-side" key={index}>
-              {index === 1 && <span className="compare-setup-vs">vs</span>}
-              <span className="compare-setup-side-label">
-                {index === 0 ? "Model A" : "Model B"}
-              </span>
+            <span className="compare-inline-model" key={index}>
+              {index === 1 && <span className="compare-vs">vs</span>}
+              <span className="compare-inline-side">{index === 0 ? "A" : "B"}</span>
               <ModelPicker
                 provider={side.provider}
                 model={side.model}
-                placement="down"
+                placement="up"
                 onPick={(provider, model) => setSide(index as 0 | 1, provider, model)}
                 onConnect={onConnect}
               />
-            </div>
+            </span>
           ))}
         </div>
 
-        <div className="compare-setup-question">
-          <textarea
-            ref={inputRef}
-            rows={1}
-            value={question}
-            placeholder="What should both models answer?"
-            onChange={(event) => setQuestion(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                start();
-              }
-            }}
-            aria-label="Question for both models"
-          />
+        <div className="composer-end">
           <button
             type="button"
-            className="compare-setup-start"
+            className="compare-inline-close"
+            onClick={onCancel}
+            aria-label="Close compare"
+            title="Close · esc"
+          >
+            <Icon name="close" size={12} />
+          </button>
+          <button
+            type="button"
+            className="compare-inline-start"
             onClick={start}
             disabled={!ready}
             title={
               ready
-                ? "Open both chats side by side"
+                ? `Compare ${prettyModel(sides[0].model)} and ${prettyModel(sides[1].model)} · ↵`
                 : "Connect both providers and write a question first"
             }
           >
@@ -186,15 +189,7 @@ export function CompareSetup({
             <Icon name="arrowUp" size={12} strokeWidth={2} />
           </button>
         </div>
-
-        <footer className="compare-setup-foot">
-          <span>
-            {prettyModel(sides[0].model)} and {prettyModel(sides[1].model)} answer in their own
-            chat. Nothing in this thread changes.
-          </span>
-          <span className="compare-setup-key">↵ to start · esc to close</span>
-        </footer>
-      </section>
+      </div>
     </div>
   );
 }

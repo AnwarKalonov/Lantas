@@ -1,0 +1,1068 @@
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useRef, useState, type WheelEvent } from "react";
+import { playChime } from "../lib/chime";
+import {
+  inTauri,
+  notchAgenda,
+  notchAirDrop,
+  notchChatShow,
+  notchFocusMain,
+  notchMedia,
+  notchMediaSeek,
+  notchNowPlaying,
+  notchOpenApp,
+  notchOpenPath,
+  notchOpenSettings,
+  notchOpenView,
+  notchQuickLook,
+  notchRevealPath,
+  notchSetEnabled,
+  notchSetExpanded,
+  notchSetVolume,
+  notchStats,
+  notchVolume,
+  type NotchAgenda,
+  type NotchMedia,
+  type NotchStats,
+} from "../lib/native";
+import {
+  DEMO_AGENDA,
+  DEMO_AGENTS,
+  DEMO_CPU_HISTORY,
+  DEMO_MEDIA,
+  DEMO_SHELF,
+  DEMO_STATS,
+  NOTCH_BUS,
+  NOTCH_SHELF_KEY,
+  NOTCH_TIMER_KEY,
+  formatClock,
+  formatDuration,
+  readSettings,
+  readStoredAgents,
+  type NotchAgent,
+  type NotchShelfItem,
+  type NotchTimerState,
+} from "../lib/notch";
+import {
+  DEMO_WIDGETS,
+  loadAllWidgets,
+  type NotchWidget,
+} from "../lib/notchWidgets";
+import type { Settings } from "../lib/types";
+import { cx } from "../lib/util";
+import { Icon, type IconName } from "./Icons";
+import { NotchAgents } from "./NotchAgents";
+import { NotchCharacter } from "./NotchCharacter";
+import { NotchConnect } from "./NotchConnect";
+import { NotchData } from "./NotchData";
+import { NotchHome } from "./NotchHome";
+import { NotchMirror } from "./NotchMirror";
+import { NotchShelf } from "./NotchShelf";
+import { NotchToday } from "./NotchToday";
+import { NotchWidgets } from "./NotchWidgets";
+
+type TabId =
+  | "home"
+  | "today"
+  | "agents"
+  | "shelf"
+  | "data"
+  | "widgets"
+  | "mirror"
+  | "connect";
+
+const TABS: { id: TabId; label: string; icon: IconName }[] = [
+  { id: "home", label: "Home", icon: "home" },
+  { id: "today", label: "Today", icon: "calendar" },
+  { id: "agents", label: "Agents", icon: "bot" },
+  { id: "shelf", label: "Shelf", icon: "tray" },
+  { id: "data", label: "Data", icon: "chart" },
+  { id: "widgets", label: "Widgets", icon: "grid" },
+  { id: "mirror", label: "Mirror", icon: "camera" },
+  { id: "connect", label: "Connect", icon: "plug" },
+];
+
+const DEFAULT_MINUTES = 25;
+
+function loadTimer(): NotchTimerState {
+  const fallback: NotchTimerState = {
+    duration: DEFAULT_MINUTES * 60,
+    endsAt: null,
+    remaining: DEFAULT_MINUTES * 60,
+  };
+  try {
+    const raw = localStorage.getItem(NOTCH_TIMER_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<NotchTimerState>;
+    const duration = Number(parsed.duration) || fallback.duration;
+    if (parsed.endsAt) {
+      const left = (parsed.endsAt - Date.now()) / 1000;
+      return {
+        duration,
+        endsAt: left > 0 ? parsed.endsAt : null,
+        remaining: Math.max(0, Math.min(duration, left)),
+      };
+    }
+    return {
+      duration,
+      endsAt: null,
+      remaining: Math.max(0, Math.min(duration, Number(parsed.remaining) || 0)),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function readShelf(demo: boolean): NotchShelfItem[] {
+  try {
+    const raw = localStorage.getItem(NOTCH_SHELF_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as NotchShelfItem[];
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    /* fall through */
+  }
+  return demo ? DEMO_SHELF : [];
+}
+
+function baseName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
+export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
+  const native = inTauri();
+  const demo = !native;
+  const reduceMotion = useReducedMotion() ?? false;
+
+  const [settings, setSettings] = useState<Settings | null>(() => readSettings());
+  const [now, setNow] = useState(() => new Date());
+  const [expanded, setExpanded] = useState(initialOpen);
+  const [pinned, setPinned] = useState(initialOpen);
+  const [hovering, setHovering] = useState(false);
+  const [tab, setTab] = useState<TabId>("home");
+  const [timer, setTimer] = useState<NotchTimerState>(() =>
+    demo
+      ? { duration: DEFAULT_MINUTES * 60, endsAt: null, remaining: DEFAULT_MINUTES * 60 }
+      : loadTimer(),
+  );
+  const [agents, setAgents] = useState<NotchAgent[]>(() => (demo ? DEMO_AGENTS : readStoredAgents()));
+  const [media, setMedia] = useState<NotchMedia | null>(demo ? DEMO_MEDIA : null);
+  const [mediaAt, setMediaAt] = useState(() => Date.now());
+  const [stats, setStats] = useState<NotchStats | null>(demo ? DEMO_STATS : null);
+  const [cpuHistory, setCpuHistory] = useState<number[]>(demo ? DEMO_CPU_HISTORY : []);
+  const [agenda, setAgenda] = useState<NotchAgenda | null>(demo ? DEMO_AGENDA : null);
+  const [agendaLoading, setAgendaLoading] = useState(false);
+  const [shelf, setShelf] = useState<NotchShelfItem[]>(() => readShelf(demo));
+  const [widgets, setWidgets] = useState<NotchWidget[]>([]);
+  const [widgetsLoading, setWidgetsLoading] = useState(false);
+  const [widgetsError, setWidgetsError] = useState<string | null>(null);
+  const [volume, setVolumeState] = useState<number | null>(demo ? 62 : null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [celebrateUntil, setCelebrateUntil] = useState(0);
+  const [flash, setFlash] = useState<string | null>(null);
+
+  const enabled = settings?.notch?.enabled ?? true;
+  const characters = settings?.notch?.characters ?? true;
+  const liveActivity = settings?.notch?.liveActivity ?? true;
+  const appearance = settings?.notch?.appearance ?? "graphite";
+  const running = agents.filter((agent) => agent.running).length;
+
+  const pinnedRef = useRef(pinned);
+  const expandedRef = useRef(expanded);
+  const hoverOpen = useRef<number | null>(null);
+  const hoverClose = useRef<number | null>(null);
+  const windowClose = useRef<number | null>(null);
+  const liveRef = useRef(false);
+  const finishedRef = useRef<number | null>(null);
+  const previousRunning = useRef<number | null>(null);
+  const lastWheel = useRef(0);
+  const volumeTimer = useRef<number | null>(null);
+  const volumeRef = useRef(volume);
+  const flashTimer = useRef<number | null>(null);
+  const tabRef = useRef(tab);
+
+  pinnedRef.current = pinned;
+  expandedRef.current = expanded;
+  tabRef.current = tab;
+
+  const notice = useCallback((message: string) => {
+    setFlash(message);
+    if (flashTimer.current) window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlash(null), 2600);
+  }, []);
+
+  /* --------------------------------------------------------------- clock */
+
+  useEffect(() => {
+    const clock = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(clock);
+  }, []);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "lantas.app.v2") setSettings(readSettings());
+    };
+    window.addEventListener("storage", onStorage);
+    const poll = window.setInterval(() => setSettings(readSettings()), 10000);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.clearInterval(poll);
+    };
+  }, []);
+
+  /* -------------------------------------------------------------- window */
+
+  useEffect(() => {
+    if (!native) return;
+    void notchSetEnabled(enabled);
+  }, [native, enabled]);
+
+  useEffect(() => {
+    if (!native || !enabled) return;
+    if (expanded) {
+      if (windowClose.current) {
+        window.clearTimeout(windowClose.current);
+        windowClose.current = null;
+      }
+      void notchSetExpanded(true);
+      return;
+    }
+    if (windowClose.current) window.clearTimeout(windowClose.current);
+    // Let the shell finish its spring before the native window is clipped.
+    windowClose.current = window.setTimeout(() => void notchSetExpanded(false), 280);
+    return () => {
+      if (windowClose.current) {
+        window.clearTimeout(windowClose.current);
+        windowClose.current = null;
+      }
+    };
+  }, [native, enabled, expanded]);
+
+  /* -------------------------------------------------------------- motion */
+
+  const open = () => {
+    if (hoverOpen.current) window.clearTimeout(hoverOpen.current);
+    if (hoverClose.current) window.clearTimeout(hoverClose.current);
+    setExpanded(true);
+  };
+
+  const enter = () => {
+    setHovering(true);
+    if (hoverClose.current) window.clearTimeout(hoverClose.current);
+    if (!expanded && !hoverOpen.current) {
+      hoverOpen.current = window.setTimeout(() => {
+        hoverOpen.current = null;
+        setExpanded(true);
+      }, 110);
+    }
+  };
+
+  const leave = () => {
+    setHovering(false);
+    if (hoverOpen.current) {
+      window.clearTimeout(hoverOpen.current);
+      hoverOpen.current = null;
+    }
+    if (!pinnedRef.current && expandedRef.current && !hoverClose.current) {
+      hoverClose.current = window.setTimeout(() => {
+        hoverClose.current = null;
+        if (!pinnedRef.current) setExpanded(false);
+      }, 330);
+    }
+  };
+
+  const pinOpen = () => {
+    open();
+    setPinned(true);
+  };
+
+  const close = () => {
+    if (hoverClose.current) {
+      window.clearTimeout(hoverClose.current);
+      hoverClose.current = null;
+    }
+    setExpanded(false);
+    setPinned(false);
+  };
+
+  const togglePin = () => {
+    if (pinned) {
+      setPinned(false);
+      if (!hovering) setExpanded(false);
+    } else {
+      setPinned(true);
+      setExpanded(true);
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      close();
+    };
+    const onBlur = () => {
+      if (expandedRef.current && !pinnedRef.current) setExpanded(false);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
+  const onWheel = (event: WheelEvent) => {
+    const stamp = Date.now();
+    if (stamp - lastWheel.current < 180) return;
+    if (!expanded && Math.abs(event.deltaY) > 7) {
+      lastWheel.current = stamp;
+      open();
+      return;
+    }
+    if (expanded && Math.abs(event.deltaX) > 16) {
+      lastWheel.current = stamp;
+      const index = TABS.findIndex((entry) => entry.id === tabRef.current);
+      const direction = event.deltaX > 0 ? 1 : -1;
+      const next = TABS[(index + direction + TABS.length) % TABS.length];
+      setTab(next.id);
+    }
+  };
+
+  /* -------------------------------------------------------------- agents */
+
+  useEffect(() => {
+    if (!("BroadcastChannel" in window)) return;
+    const bus = new BroadcastChannel(NOTCH_BUS);
+    bus.onmessage = (event: MessageEvent<{ type?: string; agents?: NotchAgent[] }>) => {
+      if (event.data?.type !== "agents" || !Array.isArray(event.data.agents)) return;
+      liveRef.current = true;
+      setAgents(event.data.agents);
+    };
+    return () => bus.close();
+  }, []);
+
+  useEffect(() => {
+    if (demo) return;
+    const refresh = () => {
+      if (!liveRef.current) setAgents(readStoredAgents());
+    };
+    const poll = window.setInterval(refresh, 8000);
+    return () => window.clearInterval(poll);
+  }, [demo]);
+
+  useEffect(() => {
+    const count = agents.filter((agent) => agent.running).length;
+    if (previousRunning.current !== null) {
+      if (count > previousRunning.current && (settings?.notch?.agentAlerts ?? true) && enabled) {
+        open();
+        window.setTimeout(() => {
+          if (!pinnedRef.current) setExpanded(false);
+        }, 5200);
+      }
+      if (count < previousRunning.current) {
+        setCelebrateUntil(Date.now() + 4200);
+      }
+    }
+    previousRunning.current = count;
+  }, [agents, settings?.notch?.agentAlerts, enabled]);
+
+  useEffect(() => {
+    if (selectedId && !agents.some((agent) => agent.id === selectedId)) setSelectedId(null);
+  }, [agents, selectedId]);
+
+  /* --------------------------------------------------------------- timer */
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(NOTCH_TIMER_KEY, JSON.stringify(timer));
+    } catch {
+      /* A full store never breaks the timer. */
+    }
+  }, [timer]);
+
+  const timerRemaining = timer.endsAt
+    ? Math.max(0, (timer.endsAt - now.getTime()) / 1000)
+    : timer.remaining;
+
+  useEffect(() => {
+    if (!timer.endsAt || timerRemaining > 0) return;
+    if (finishedRef.current === timer.endsAt) return;
+    finishedRef.current = timer.endsAt;
+    setTimer({ duration: timer.duration, endsAt: null, remaining: 0 });
+    playChime(settings?.chimeDone ?? "chime");
+    if ("Notification" in window && Notification.permission === "granted") {
+      new Notification("Timer finished", {
+        body: `${Math.round(timer.duration / 60)} minutes are up.`,
+      });
+    }
+    setExpanded(true);
+  }, [timer.endsAt, timerRemaining, timer.duration, settings?.chimeDone]);
+
+  const startTimer = (minutes?: number) => {
+    if (minutes) {
+      const seconds = minutes * 60;
+      setTimer({ duration: seconds, endsAt: Date.now() + seconds * 1000, remaining: seconds });
+      open();
+      return;
+    }
+    if (timer.endsAt) {
+      setTimer({
+        ...timer,
+        endsAt: null,
+        remaining: Math.max(0, (timer.endsAt - Date.now()) / 1000),
+      });
+      return;
+    }
+    const remainingSeconds = timer.remaining > 0 ? timer.remaining : timer.duration;
+    setTimer({ ...timer, endsAt: Date.now() + remainingSeconds * 1000, remaining: remainingSeconds });
+  };
+
+  const resetTimer = () => {
+    finishedRef.current = null;
+    setTimer({ duration: timer.duration, endsAt: null, remaining: timer.duration });
+  };
+
+  /* --------------------------------------------------------------- media */
+
+  const loadMedia = useCallback(async () => {
+    if (!native) return;
+    const next = await notchNowPlaying();
+    setMedia(next);
+    setMediaAt(Date.now());
+  }, [native]);
+
+  useEffect(() => {
+    if (!native) return;
+    void loadMedia();
+    const poll = window.setInterval(() => void loadMedia(), 5000);
+    return () => window.clearInterval(poll);
+  }, [native, loadMedia]);
+
+  const control = async (action: "playpause" | "next" | "previous") => {
+    if (!native) {
+      if (action === "playpause" && media) {
+        setMedia({ ...media, playing: !media.playing });
+        setMediaAt(Date.now());
+      }
+      return;
+    }
+    await notchMedia(action);
+    window.setTimeout(() => void loadMedia(), 320);
+  };
+
+  const seek = async (position: number) => {
+    if (native) {
+      await notchMediaSeek(position);
+      window.setTimeout(() => void loadMedia(), 240);
+      return;
+    }
+    if (media) {
+      setMedia({ ...media, position });
+      setMediaAt(Date.now());
+    }
+  };
+
+  /* --------------------------------------------------------------- stats */
+
+  useEffect(() => {
+    if (!native) return;
+    let alive = true;
+    const load = async () => {
+      const next = await notchStats();
+      if (alive && next) setStats(next);
+    };
+    void load();
+    const poll = window.setInterval(() => void load(), 12000);
+    return () => {
+      alive = false;
+      window.clearInterval(poll);
+    };
+  }, [native]);
+
+  useEffect(() => {
+    if (!stats) return;
+    setCpuHistory((current) => [...current, stats.cpu].slice(-48));
+  }, [stats]);
+
+  /* -------------------------------------------------------------- agenda */
+
+  const loadAgenda = useCallback(async () => {
+    if (demo) {
+      setAgenda(DEMO_AGENDA);
+      return;
+    }
+    setAgendaLoading(true);
+    const next = await notchAgenda();
+    setAgenda(next);
+    setAgendaLoading(false);
+  }, [demo]);
+
+  useEffect(() => {
+    if (!expanded && tab !== "today") return;
+    void loadAgenda();
+    const poll = window.setInterval(() => void loadAgenda(), 60000);
+    return () => window.clearInterval(poll);
+  }, [expanded, tab, loadAgenda]);
+
+  /* -------------------------------------------------------------- volume */
+
+  useEffect(() => {
+    if (!native || (!expanded && tab !== "data")) return;
+    void notchVolume().then((value) => setVolumeState(value));
+  }, [native, expanded, tab]);
+
+  volumeRef.current = volume;
+
+  const onVolume = (value: number) => {
+    setVolumeState(value);
+    volumeRef.current = value;
+    if (!native) return;
+    if (volumeTimer.current) window.clearTimeout(volumeTimer.current);
+    volumeTimer.current = window.setTimeout(() => void notchSetVolume(value), 120);
+  };
+
+  /* ------------------------------------------------------------- widgets */
+
+  const loadWidgets = useCallback(async () => {
+    setWidgetsLoading(true);
+    const result = await loadAllWidgets(native);
+    setWidgets(result.widgets.length === 0 && demo ? DEMO_WIDGETS : result.widgets);
+    setWidgetsError(result.error);
+    setWidgetsLoading(false);
+  }, [demo, native]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    void loadWidgets();
+    const poll = window.setInterval(() => void loadWidgets(), 20000);
+    return () => window.clearInterval(poll);
+  }, [expanded, loadWidgets]);
+
+  /* --------------------------------------------------------------- shelf */
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(NOTCH_SHELF_KEY, JSON.stringify(shelf));
+    } catch {
+      /* ignore */
+    }
+  }, [shelf]);
+
+  const addShelfPaths = useCallback((paths: string[]) => {
+    if (paths.length === 0) return;
+    const stamp = Date.now();
+    setShelf((current) => {
+      const base = current.filter((item) => !item.demo);
+      const seen = new Set(base.map((item) => item.path));
+      const added = paths
+        .filter((path) => !seen.has(path))
+        .map((path, index) => ({
+          id: `shelf-${stamp}-${index}`,
+          name: baseName(path),
+          path,
+          kind: "file" as const,
+          added: stamp,
+        }));
+      return [...added, ...base].slice(0, 24);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!native) return;
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    void import("@tauri-apps/api/webview")
+      .then(({ getCurrentWebview }) =>
+        getCurrentWebview().onDragDropEvent((event) => {
+          const payload = event.payload as { type?: string; paths?: string[] };
+          if (payload.type !== "drop") return;
+          if (!payload.paths?.length) return;
+          addShelfPaths(payload.paths);
+          setTab("shelf");
+          setExpanded(true);
+          setPinned(true);
+        }),
+      )
+      .then((dispose) => {
+        if (cancelled) dispose();
+        else unlisten = dispose;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [native, addShelfPaths]);
+
+  useEffect(() => {
+    const flushVolume = () => {
+      if (volumeTimer.current) {
+        window.clearTimeout(volumeTimer.current);
+        volumeTimer.current = null;
+        if (native && volumeRef.current != null) void notchSetVolume(volumeRef.current);
+      }
+    };
+    return () => {
+      flushVolume();
+      if (flashTimer.current) window.clearTimeout(flashTimer.current);
+      if (hoverOpen.current) window.clearTimeout(hoverOpen.current);
+      if (hoverClose.current) window.clearTimeout(hoverClose.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const addShelfFiles = (files: File[]) => {
+    if (native) return;
+    const stamp = Date.now();
+    setShelf((current) => {
+      const base = current.filter((item) => !item.demo);
+      return [
+        ...files.map((file, index) => ({
+          id: `file-${stamp}-${index}`,
+          name: file.name,
+          path: file.name,
+          size: file.size,
+          kind: "file" as const,
+          added: stamp,
+          demo: true,
+        })),
+        ...base,
+      ].slice(0, 24);
+    });
+  };
+
+  const openShelf = (item: NotchShelfItem) => {
+    if (native && !item.demo) {
+      void notchOpenPath(item.path).then((ok) => {
+        if (!ok) notice("Could not open that file");
+      });
+      return;
+    }
+    notice("Sample file in the browser preview");
+  };
+
+  const airDropShelf = () => {
+    if (!native) {
+      notice("AirDrop needs the Mac app");
+      return;
+    }
+    void notchAirDrop().then((ok) => {
+      if (!ok) notice("Could not open AirDrop");
+    });
+  };
+
+  const revealShelf = (item: NotchShelfItem) => {
+    if (native && !item.demo) {
+      void notchRevealPath(item.path);
+      return;
+    }
+    notice("Reveal needs the Mac app");
+  };
+
+  const quickLookShelf = (item: NotchShelfItem) => {
+    if (native && !item.demo) {
+      void notchQuickLook(item.path);
+      return;
+    }
+    notice("Quick Look needs the Mac app");
+  };
+
+  /* ------------------------------------------------------------- actions */
+
+  const openChat = () => {
+    if (native) {
+      void notchChatShow();
+      close();
+    } else {
+      window.location.href = "?notch=chat";
+    }
+  };
+
+  const openLantas = () => {
+    if (native) void notchFocusMain();
+    else notice("Open Lantas from the desktop app");
+  };
+
+  const openMusic = () => {
+    if (native) {
+      void notchOpenApp(media?.app === "Spotify" ? "Spotify" : "Music");
+    } else {
+      notice("Music opens in the Mac app");
+    }
+  };
+
+  const openCalendar = (name: "Calendar" | "Reminders") => {
+    if (native) {
+      void notchOpenApp(name).then((ok) => {
+        if (!ok) notice(`Could not open ${name}`);
+      });
+    } else {
+      notice(`${name} is read-only in the browser preview`);
+    }
+  };
+
+  const openWidgetsFolder = () => {
+    if (!native) {
+      notice("Widgets folder lives on the Mac");
+      return;
+    }
+    void import("../lib/native").then(({ notchWidgetsOpenFolder }) =>
+      notchWidgetsOpenFolder().then((ok) => {
+        if (!ok) notice("Could not open the widgets folder");
+      }),
+    );
+  };
+
+  const mood =
+    celebrateUntil > now.getTime()
+      ? "success"
+      : running > 0
+        ? "working"
+        : agents.length > 0
+          ? "idle"
+          : "curious";
+
+  const spring = reduceMotion
+    ? { duration: 0.001 }
+    : ({ type: "spring", stiffness: 420, damping: 34, mass: 0.9 } as const);
+
+  const nextLive = (
+    <LiveWing
+      active={liveActivity}
+      now={now}
+      timer={timer}
+      media={media}
+      charging={Boolean(stats?.charging)}
+      battery={stats?.battery ?? null}
+      timerRemaining={timerRemaining}
+    />
+  );
+
+  return (
+    <div
+      className={cx("nn-root", expanded && "is-open", hovering && "is-hovering", demo && "is-demo")}
+      data-appearance={appearance}
+      onPointerEnter={enter}
+      onPointerLeave={leave}
+      onWheel={onWheel}
+    >
+      {demo && (
+        <div className="nn-demo-desktop" aria-hidden="true">
+          <div className="nn-demo-menubar">
+            <span className="nn-demo-apple">
+              <Icon name="sparkle" size={10} /> Lantas
+            </span>
+            <span className="nn-demo-menu">File&nbsp;&nbsp;Edit&nbsp;&nbsp;View&nbsp;&nbsp;Window</span>
+            <span className="nn-demo-status">
+              {formatClock(now)}
+              <Icon name="battery" size={13} />
+              {stats?.battery ?? 84}%
+            </span>
+          </div>
+        </div>
+      )}
+
+      <motion.div className="nn-shell" initial={false} animate={{ width: expanded ? 640 : 284 }} transition={spring}>
+        <motion.div
+          className={cx("nn-surface", expanded && "is-open")}
+          initial={false}
+          animate={{ height: expanded ? 236 : 34 }}
+          transition={spring}
+        >
+          <div
+            className={cx("nn-idle-bar", expanded && "is-hidden")}
+            role="button"
+            tabIndex={expanded ? -1 : 0}
+            onClick={pinOpen}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                pinOpen();
+              }
+            }}
+          >
+            <div className="nn-wing is-left">
+              {characters ? (
+                <NotchCharacter settings={settings} mood={mood} size={21} />
+              ) : (
+                <span className="nn-wing-mark">
+                  <Icon name="sparkle" size={10} />
+                </span>
+              )}
+              {running > 0 && <span className="nn-wing-count">{running}</span>}
+            </div>
+            <div className="nn-camera-gap">
+              {demo && <span className="nn-demo-lens" />}
+            </div>
+            <div className="nn-wing is-right">{nextLive}</div>
+          </div>
+
+          <AnimatePresence>
+            {expanded && (
+              <motion.div
+                key="deck"
+                className="nn-deck"
+                initial={{ opacity: 0, scale: 0.94, y: -8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.98, y: -4 }}
+                transition={
+                  reduceMotion
+                    ? { duration: 0.001 }
+                    : {
+                        type: "spring",
+                        stiffness: 420,
+                        damping: 34,
+                        mass: 0.9,
+                        opacity: { duration: 0.16 },
+                      }
+                }
+              >
+                <header className="nn-bar">
+                  <div className="nn-bar-left">
+                    {characters && (
+                      <NotchCharacter settings={settings} mood={mood} size={19} />
+                    )}
+                    <nav className="nn-tabs" role="tablist" aria-label="Notch sections">
+                    {TABS.map((entry) => (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === entry.id}
+                        aria-label={entry.label}
+                        className={cx("nn-tab", tab === entry.id && "is-active")}
+                        onClick={() => setTab(entry.id)}
+                        title={entry.label}
+                      >
+                        {tab === entry.id && (
+                          <motion.span
+                            layoutId="nn-tab-pill"
+                            className="nn-tab-pill"
+                            transition={
+                              reduceMotion
+                                ? { duration: 0.001 }
+                                : { type: "spring", stiffness: 460, damping: 42 }
+                            }
+                          />
+                        )}
+                        <Icon name={entry.icon} size={14} />
+                      </button>
+                    ))}
+                    </nav>
+                  </div>
+                  <div className="nn-camera-gap">
+                    {demo && <span className="nn-demo-lens" />}
+                  </div>
+                  <div className="nn-bar-actions">
+                    <button
+                      type="button"
+                      className="nn-round"
+                      onClick={openChat}
+                      aria-label="Ask Lantas"
+                      title="Ask Lantas"
+                    >
+                      <Icon name="sparkle" size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className={cx("nn-round", pinned && "is-on")}
+                      onClick={togglePin}
+                      aria-label={pinned ? "Unpin the notch" : "Pin the notch open"}
+                      aria-pressed={pinned}
+                      title={pinned ? "Unpin" : "Pin open"}
+                    >
+                      <Icon name="pin" size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nn-round"
+                      onClick={close}
+                      aria-label="Collapse the notch"
+                      title="Collapse"
+                    >
+                      <Icon name="chevronDown" size={13} className="is-flipped" />
+                    </button>
+                  </div>
+                </header>
+
+                <div className="nn-pane-wrap">
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={tab}
+                      className="nn-pane"
+                      initial={{ opacity: 0, y: 9, scale: 0.995 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={
+                        reduceMotion
+                          ? { duration: 0.001 }
+                          : {
+                              opacity: { duration: 0.13 },
+                              y: { type: "spring", stiffness: 520, damping: 40, mass: 0.7 },
+                              scale: { duration: 0.18 },
+                            }
+                      }
+                    >
+                      {tab === "home" && (
+                        <NotchHome
+                          media={media}
+                          mediaAt={mediaAt}
+                          now={now}
+                          timer={timer}
+                          running={running}
+                          agendaItems={agenda?.items ?? []}
+                          onStartTimer={startTimer}
+                          onResetTimer={resetTimer}
+                          onControl={(action) => void control(action)}
+                          onSeek={(position) => void seek(position)}
+                          onOpenAgents={() => setTab("agents")}
+                          onOpenToday={() => setTab("today")}
+                          onOpenMusic={openMusic}
+                        />
+                      )}
+                      {tab === "today" && (
+                        <NotchToday
+                          agenda={agenda}
+                          loading={agendaLoading}
+                          now={now}
+                          onRefresh={() => void loadAgenda()}
+                          onOpenApp={openCalendar}
+                        />
+                      )}
+                      {tab === "agents" && (
+                        <NotchAgents
+                          agents={agents}
+                          running={running}
+                          selectedId={selectedId}
+                          onSelect={setSelectedId}
+                          onOpenLantas={openLantas}
+                          settings={settings}
+                        />
+                      )}
+                      {tab === "shelf" && (
+                        <NotchShelf
+                          items={shelf}
+                          native={native}
+                          onDropFiles={addShelfFiles}
+                          onAirDrop={airDropShelf}
+                          onOpen={openShelf}
+                          onReveal={revealShelf}
+                          onQuickLook={quickLookShelf}
+                          onRemove={(item) =>
+                            setShelf((current) => current.filter((entry) => entry.id !== item.id))
+                          }
+                          onClear={() => setShelf([])}
+                        />
+                      )}
+                      {tab === "data" && (
+                        <NotchData
+                          stats={stats}
+                          cpuHistory={cpuHistory}
+                          volume={volume}
+                          onVolume={onVolume}
+                        />
+                      )}
+                      {tab === "widgets" && (
+                        <NotchWidgets
+                          widgets={widgets}
+                          native={native}
+                          loading={widgetsLoading}
+                          error={widgetsError}
+                          onRefresh={loadWidgets}
+                          onOpenFolder={openWidgetsFolder}
+                        />
+                      )}
+                      {tab === "mirror" && <NotchMirror />}
+                      {tab === "connect" && (
+                        <NotchConnect
+                          settings={settings}
+                          running={running}
+                          onOpenSettings={(next) => void notchOpenSettings(next)}
+                          onOpenView={(next) => void notchOpenView(next)}
+                        />
+                      )}
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.div>
+      </motion.div>
+
+      <AnimatePresence>
+        {flash && (
+          <motion.div
+            className="nn-toast"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+          >
+            {flash}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function LiveWing({
+  active,
+  now,
+  timer,
+  media,
+  charging,
+  battery,
+  timerRemaining,
+}: {
+  active: boolean;
+  now: Date;
+  timer: NotchTimerState;
+  media: NotchMedia | null;
+  charging: boolean;
+  battery: number | null;
+  timerRemaining: number;
+}) {
+  const timerActive =
+    timer.endsAt !== null || (timerRemaining > 0 && timerRemaining < timer.duration);
+  if (!active) return <span className="nn-clock">{formatClock(now)}</span>;
+  if (timerActive) {
+    return (
+      <span className="nn-live-timer">
+        <span className="nn-live-dot" />
+        {formatDuration(timerRemaining)}
+      </span>
+    );
+  }
+  if (media?.playing) {
+    return (
+      <span className="nn-live-media">
+        {media.artwork && (
+          <img
+            src={media.artwork}
+            alt=""
+            draggable={false}
+            onError={(event) => {
+              event.currentTarget.style.display = "none";
+            }}
+          />
+        )}
+        <span className="nn-mini-eq" aria-hidden="true">
+          {[0, 1, 2].map((bar) => (
+            <span key={bar} style={{ animationDelay: `${bar * 120}ms` }} />
+          ))}
+        </span>
+      </span>
+    );
+  }
+  if (charging && battery != null) {
+    return (
+      <span className="nn-live-charge">
+        <Icon name="bolt" size={11} />
+        {battery}%
+      </span>
+    );
+  }
+  return <span className="nn-clock">{formatClock(now)}</span>;
+}

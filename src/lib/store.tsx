@@ -161,6 +161,18 @@ function normalizeSettings(raw: any): Settings {
     ...DEFAULT_SETTINGS,
     ...(raw ?? {}),
     providers: { ...DEFAULT_SETTINGS.providers, ...(raw?.providers ?? {}) },
+    notch: {
+      enabled: raw?.notch?.enabled ?? DEFAULT_SETTINGS.notch.enabled,
+      shortcut: raw?.notch?.shortcut ?? DEFAULT_SETTINGS.notch.shortcut,
+      agentAlerts: raw?.notch?.agentAlerts ?? DEFAULT_SETTINGS.notch.agentAlerts,
+      appearance: ["graphite", "warm", "frost", "terminal"].includes(
+        raw?.notch?.appearance ?? "",
+      )
+        ? (raw?.notch?.appearance as Settings["notch"]["appearance"])
+        : DEFAULT_SETTINGS.notch.appearance,
+      liveActivity: raw?.notch?.liveActivity ?? DEFAULT_SETTINGS.notch.liveActivity,
+      characters: raw?.notch?.characters ?? DEFAULT_SETTINGS.notch.characters,
+    },
   } as Settings;
   // The Liquid Glass theme was removed; stored state falls back to dark.
   if ((merged.theme as string) === "glass") merged.theme = "dark";

@@ -119,11 +119,7 @@ body.v2-page {
 }
 
 .v2-kicker .dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--v2-green);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--v2-green) 12%, transparent);
+  display: none;
 }
 
 .v2-title {
@@ -305,12 +301,10 @@ body.v2-page {
 }
 .v2-window-live i,
 .v2-player-status i {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: #61c98d;
-  box-shadow: 0 0 0 3px rgba(97, 201, 141, 0.12);
-  animation: v2-pulse 2.6s ease-in-out infinite;
+  background: #a9b3ac;
 }
 
 @keyframes v2-pulse {
@@ -768,7 +762,7 @@ body.v2-page {
 .v2-tree span { padding: 5px 8px; border-radius: 5px; }
 .v2-tree .file { padding-left: 23px; }
 .v2-tree .file.on { background: rgba(255, 255, 255, 0.07); color: #e7f0e9; }
-.v2-dot-green { width: 6px; height: 6px; border-radius: 50%; background: #4cbb7a; }
+.v2-dot-green { width: 5px; height: 5px; border-radius: 50%; background: #a9b3ac; }
 
 .v2-code-main {
   display: flex;
@@ -983,7 +977,7 @@ body.v2-page {
   gap: 14px;
   margin-top: 22px;
 }
-.v2-stock { color: #5f7d67; font-size: 9px; }
+.v2-stock { color: #9aa39c; font-size: 9px; }
 .v2-buy {
   margin-left: auto;
   height: 34px;
@@ -1271,13 +1265,13 @@ body.v2-page {
 }
 .v2-screen-card b { display: block; font-size: 9.5px; font-weight: 500; }
 .v2-screen-card small { display: block; margin-top: 1px; color: #87968c; font-size: 8px; }
-.v2-card-dot { width: 6px; height: 6px; border-radius: 50%; background: #5fc78c; }
+.v2-card-dot { width: 5px; height: 5px; border-radius: 50%; background: #a9b3ac; }
 .v2-card-switch {
   width: 24px;
   height: 14px;
   padding: 2px;
   border-radius: 99px;
-  background: #2d6b4d;
+  background: #4b514d;
 }
 .v2-card-switch i { display: block; width: 10px; height: 10px; margin-left: 10px; border-radius: 50%; background: #eaf5ed; }
 

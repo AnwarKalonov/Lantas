@@ -893,9 +893,14 @@
 .nt-widgets {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-content: start;
   gap: 7px;
   flex: 1;
   min-height: 0;
+}
+
+.nt-widget {
+  min-height: 96px;
 }
 
 .nt-widget {

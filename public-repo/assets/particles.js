@@ -77,7 +77,9 @@
   }`;
 
   const FRAG = `#version 300 es
-  precision mediump float;
+  // High precision here too: a uniform shared with the vertex stage must
+  // declare the same precision there, or the link fails.
+  precision highp float;
 
   in float vRim;
   out vec4 outColor;

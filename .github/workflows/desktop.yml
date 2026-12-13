@@ -111,13 +111,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          VERSION="$(node -p "require('./package.json').version" 2>/dev/null || echo '1.0.0')"
-          node -e '
-            const fs = require("fs");
-            const cfg = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
-            fs.writeFileSync("/tmp/version", cfg.version);
-          '
-          VERSION="$(cat /tmp/version)"
+          # This job has no checkout; the version comes from the file names.
+          VERSION="$(ls release-assets/Lantas-*-arm64.dmg 2>/dev/null | head -1 | sed -E 's#.*/Lantas-(.*)-arm64\.dmg#\1#')"
+          [ -n "$VERSION" ] || VERSION="${GITHUB_REF_NAME:-dev}"
           NOTES="Development build of \`${GITHUB_SHA:0:7}\` for macOS, Windows and Linux. Not offered to installed apps."
           if gh release view dev-latest --repo "$RELEASES_REPO" >/dev/null 2>&1; then
             gh release upload dev-latest release-assets/* --repo "$RELEASES_REPO" --clobber

@@ -1,0 +1,150 @@
+name: Build desktop apps
+
+# One download for every computer: macOS (Apple Silicon), Windows x64 and
+# Linux x64. Each job builds its own bundle, the last job gathers them into one
+# release so a single tag holds all three installers.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dev_release:
+        description: Publish these builds as the dev-latest prerelease
+        type: boolean
+        default: true
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  RELEASES_REPO: AnwarKalonov/Lantas
+  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            label: macOS arm64
+            bundles: dmg
+          - os: windows-latest
+            label: Windows x64
+            bundles: nsis
+          - os: ubuntu-22.04
+            label: Linux x64
+            bundles: deb,appimage
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      # WebKitGTK is the window engine on Linux; the rest are Tauri's own deps.
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libgtk-3-dev \
+            build-essential \
+            curl wget file libxdo-dev libssl-dev
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        shell: bash
+        run: |
+          # A trailing newline in the signing secret breaks the bundler; strip it.
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            export TAURI_SIGNING_PRIVATE_KEY="$(printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" | tr -d '[:space:]')"
+          fi
+          npm run tauri build -- --bundles "${{ matrix.bundles }}"
+
+      - name: Collect the installers
+        shell: bash
+        run: bash scripts/package-release-platform.sh
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lantas-${{ matrix.label }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish one release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List what will ship
+        run: ls -la release-assets
+
+      - name: Publish the development build
+        if: github.event_name == 'workflow_dispatch' && inputs.dev_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version" 2>/dev/null || echo '1.0.0')"
+          node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+            fs.writeFileSync("/tmp/version", cfg.version);
+          '
+          VERSION="$(cat /tmp/version)"
+          NOTES="Development build of \`${GITHUB_SHA:0:7}\` for macOS, Windows and Linux. Not offered to installed apps."
+          if gh release view dev-latest --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release upload dev-latest release-assets/* --repo "$RELEASES_REPO" --clobber
+            gh release edit dev-latest --repo "$RELEASES_REPO" --notes "$NOTES" --prerelease
+          else
+            gh release create dev-latest release-assets/* \
+              --repo "$RELEASES_REPO" \
+              --title "Lantas ${VERSION} development build" \
+              --notes "$NOTES" \
+              --prerelease \
+              --latest=false
+          fi
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES=(--notes "Lantas ${GITHUB_REF_NAME#v}")
+          if [ -f RELEASE_NOTES.md ]; then NOTES=(--notes-file RELEASE_NOTES.md); fi
+          if gh release view "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release-assets/* --repo "$RELEASES_REPO" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release-assets/* \
+              --repo "$RELEASES_REPO" \
+              --title "Lantas ${GITHUB_REF_NAME#v}" \
+              "${NOTES[@]}" \
+              --latest
+          fi

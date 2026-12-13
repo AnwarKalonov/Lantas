@@ -6,13 +6,11 @@
 <title>Lantas — one window for chat, code, browser and your Mac</title>
 <meta name="description" content="Lantas is a free macOS agent in one window. Chat with any model, edit a real codebase, drive a browser, and control your Mac — with one switch and a visible blue pointer.">
 
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/site.css">
 <link rel="stylesheet" href="assets/v2.css">
 <link rel="stylesheet" href="assets/notch.css">
 <script>try{var t=localStorage.getItem("lantas-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(e){}</script>
+<link rel="stylesheet" href="assets/system.css">
 </head>
 <body class="v2-page">
 
@@ -35,7 +33,7 @@
 
 <header class="nav">
   <div class="wrap nav-in">
-    <a class="brand" href="index.html" aria-label="Lantas home"><span class="brand-mark" aria-hidden="true"></span></a>
+    <a class="brand" href="index.html" aria-label="Lantas home">Lantas</a>
 
     <nav class="nav-links" aria-label="Sections">
       <a href="#demos">Demos</a>
@@ -72,7 +70,7 @@
   </div>
 
   <div class="wrap">
-    <p class="v2-kicker" data-reveal><span class="dot"></span>Lantas <span data-version>1.3.0</span> · free for macOS</p>
+    <p class="v2-kicker" data-reveal>Lantas <span data-version>1.3.0</span>, free for macOS</p>
 
     <h1 class="v2-title" data-reveal style="--d:60ms">Your Mac,<br><em>with an agent in it.</em></h1>
 
@@ -92,7 +90,7 @@
       </a>
     </div>
 
-    <p class="v2-micro" data-reveal style="--d:220ms">Apple silicon · macOS 11+ · ~10 MB · no account</p>
+    <p class="v2-micro" data-reveal style="--d:220ms">Apple silicon, macOS 11+, about 10 MB. No account.</p>
 
     <figure class="v2-hero-shot" data-reveal style="--d:260ms">
       <div class="v2-window">
@@ -105,7 +103,7 @@
 
     <div class="v2-model-line" data-reveal style="--d:320ms">
       <span>Any model</span>
-      <p>Claude <i>·</i> GPT <i>·</i> Gemini <i>·</i> Llama <i>·</i> Qwen <i>·</i> Mistral <i>·</i> local</p>
+      <p>Claude, GPT, Gemini, Llama, Qwen, Mistral, local</p>
     </div>
   </div>
 </section>
@@ -127,7 +125,7 @@
           <button type="button" role="tab" data-demo-tab="browser" aria-selected="false">Browser</button>
           <button type="button" role="tab" data-demo-tab="screen" aria-selected="false">Computer</button>
         </div>
-        <span class="v2-player-status"><i></i>playing</span>
+        <span class="v2-player-status">playing</span>
       </div>
 
       <div class="v2-player-stage">
@@ -145,20 +143,20 @@
             <div class="v2-mock-foot"><span class="v2-mock-avatar">A</span>Local workspace</div>
           </aside>
           <div class="v2-mock-main">
-            <div class="v2-mock-head"><span>Persist the favorites</span><small>Opus 4.5 · Build</small></div>
+            <div class="v2-mock-head"><span>Persist the favorites</span><small>Opus 4.5, Build</small></div>
             <div class="v2-mock-chat">
               <p class="v2-bubble">Add a favorites filter to the track list, keep the empty state honest, and run the tests.</p>
               <div class="v2-steps">
-                <div class="v2-step" style="--i:0"><span class="v2-step-ic">⌕</span><span>Read <b>App.tsx</b> and <b>data/tracks.ts</b></span><small>2 files</small></div>
-                <div class="v2-step" style="--i:1"><span class="v2-step-ic">✎</span><span>Edit the filter and the empty state</span><small>+24 −6</small></div>
-                <div class="v2-step" style="--i:2"><span class="v2-step-ic">›_</span><span>Run typecheck and tests</span><small>passing</small></div>
+                <div class="v2-step" style="--i:0"><span class="v2-step-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 3.5 3.5"/></svg></span><span>Read <b>App.tsx</b> and <b>data/tracks.ts</b></span><small>2 files</small></div>
+                <div class="v2-step" style="--i:1"><span class="v2-step-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></span><span>Edit the filter and the empty state</span><small>+24 −6</small></div>
+                <div class="v2-step" style="--i:2"><span class="v2-step-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 3.5 4L5 16M12 16h7"/></svg></span><span>Run typecheck and tests</span><small>passing</small></div>
               </div>
               <div class="v2-answer" style="--i:3">
                 <p>The filter now lives in <code>localStorage</code>, and the empty state names the active view. Typecheck and all 12 tests pass.</p>
-                <span class="v2-answer-chip">✓ finished in 48 s</span>
+                <span class="v2-answer-chip"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg> finished in 48 s</span>
               </div>
             </div>
-            <div class="v2-mock-composer"><span>Ask a follow-up…</span><i></i></div>
+            <div class="v2-mock-composer"><span>Ask a follow-up…</span><i><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></i></div>
           </div>
         </section>
 
@@ -189,7 +187,7 @@
               <div class="v2-cursor-line" aria-hidden="true"></div>
             </div>
             <div class="v2-code-alert" style="--i:2">
-              <span class="v2-done">✓</span>
+              <span class="v2-done"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>
               <div><b>12 tests passed</b><small>typecheck · vitest · 2.4 s</small></div>
               <span class="v2-ai-tag">Lantas</span>
             </div>
@@ -202,16 +200,16 @@
           <div class="v2-browser">
             <div class="v2-browser-bar">
               <span class="v2-lights" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="v2-browser-url"><i>⌕</i>soundgoods.co/store</span>
+              <span class="v2-browser-url"><i aria-hidden="true"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 3.5 3.5"/></svg></i>soundgoods.co/store</span>
               <span class="v2-browser-ai">Ask AI</span>
             </div>
             <div class="v2-store">
-              <div class="v2-store-nav"><b>SOUNDGOODS</b><span>Shop</span><span>Journal</span><span>Cart · 1</span></div>
-              <p class="v2-store-kicker">Field recordings · 2026</p>
+              <div class="v2-store-nav"><b>SOUNDGOODS</b><span>Shop</span><span>Journal</span><span>Cart (1)</span></div>
+              <p class="v2-store-kicker">Field recordings, 2026</p>
               <h3>Rain on a tin roof,<br>recorded in one take.</h3>
               <div class="v2-store-row">
                 <div class="v2-store-art"><i></i><i></i><i></i></div>
-                <div class="v2-store-info"><b>Rain, 04:12</b><span>24-bit · 48 kHz</span><strong>$18</strong></div>
+                <div class="v2-store-info"><b>Rain, 04:12</b><span>24-bit, 48 kHz</span><strong>$18</strong></div>
               </div>
               <div class="v2-store-foot"><span class="v2-stock">In stock</span><button class="v2-buy" type="button" tabindex="-1">Add to cart</button></div>
             </div>
@@ -223,9 +221,9 @@
               <div class="v2-mock-head"><span>Lantas</span><small>Act on</small></div>
               <p class="v2-bubble small">Add the rain recording to the cart, then check that the cart count changed.</p>
               <div class="v2-mini-steps">
-                <div class="v2-mini-step" style="--i:0"><span>✓</span>Read the page <small>41 controls</small></div>
-                <div class="v2-mini-step" style="--i:1"><span>✓</span>Clicked <b>Add to cart</b><small>button</small></div>
-                <div class="v2-mini-step" style="--i:2"><span>✓</span>Cart now says <b>2</b><small>verified</small></div>
+                <div class="v2-mini-step" style="--i:0"><span class="v2-tick"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>Read the page <small>41 controls</small></div>
+                <div class="v2-mini-step" style="--i:1"><span class="v2-tick"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>Clicked <b>Add to cart</b><small>button</small></div>
+                <div class="v2-mini-step" style="--i:2"><span class="v2-tick"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>Cart now says <b>2</b><small>verified</small></div>
               </div>
               <div class="v2-browser-composer">Keep going…<i></i></div>
             </div>
@@ -254,7 +252,7 @@
               <span class="v2-screen-ring"></span>
               <b>Lantas</b>
             </div>
-            <div class="v2-screen-toast" style="--i:3"><span>✓</span>Client created · 3 fields filled</div>
+            <div class="v2-screen-toast" style="--i:3"><span class="v2-toast-ic"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>Client created, 3 fields filled</div>
             <div class="v2-screen-card">
               <span class="v2-card-dot"></span>
               <div><b>Computer control</b><small>Blue pointer is on your screen</small></div>
@@ -299,7 +297,6 @@
         <div class="nt" data-notch data-open="true">
           <div class="nt-bar" data-nt-bar>
             <div class="nt-left">
-              <img class="nt-mascot" src="assets/img/mark.png" alt="" width="19" height="19" aria-hidden="true">
               <div class="nt-tabs" role="tablist" aria-label="Notch sections">
                 <button class="nt-tab is-on" type="button" role="tab" aria-selected="true" aria-label="Home" data-nt-tab="home">
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>
@@ -459,7 +456,7 @@
           </div>
         </div>
       </div>
-      <p class="v2-notch-caption">Live mock of the real notch. Click a tab, or collapse it.</p>
+      <p class="v2-notch-caption">A live mock of the notch. Click a tab, or collapse it.</p>
     </div>
   </div>
 </section>
@@ -537,9 +534,9 @@
       <h2 data-reveal style="--d:60ms">It can use your Mac.<br><em>You can take it back.</em></h2>
       <p class="v2-dek" data-reveal style="--d:120ms">Lantas reads the accessibility tree of the front window, draws a private labelled grid over a screenshot, and acts with the real pointer and keyboard. Only the blue pointer is drawn on your display; the picture stays private.</p>
       <ul class="v2-checks" data-reveal style="--d:180ms">
-        <li><span>✓</span>Click, type, scroll, drag and switch windows by control name</li>
-        <li><span>✓</span>One Control switch shared by the composer, browser and screen card</li>
-        <li><span>✓</span>Any real input pauses the run; nothing continues behind your back</li>
+        <li><span class="v2-check"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>Click, type, scroll, drag and switch windows by control name</li>
+        <li><span class="v2-check"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>One Control switch shared by the composer, browser and screen card</li>
+        <li><span class="v2-check"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>Any real input pauses the run; nothing continues behind your back</li>
       </ul>
       <a class="v2-text-link" href="docs.html#screen">Screen control docs <span>→</span></a>
     </div>
@@ -556,7 +553,7 @@
       </div>
       <div class="v2-control-foot">
         <span><span class="v2-card-dot"></span>Control on</span>
-        <span class="v2-control-step">Step 4 of 6 · verified</span>
+        <span class="v2-control-step">Step 4 of 6, verified</span>
       </div>
       <p class="v2-control-note">This is the one surface where a mistake is expensive, so every click is preceded by a read and followed by a fresh one.</p>
     </div>
@@ -577,7 +574,7 @@
       </a>
       <a class="v2-play" href="docs.html">Read the docs <span>→</span></a>
     </div>
-    <p class="v2-micro" data-reveal style="--d:220ms">Apple silicon · macOS 11+ · <span data-version>1.3.0</span> · ad-hoc signed, approve it once</p>
+    <p class="v2-micro" data-reveal style="--d:220ms">Apple silicon, macOS 11+. Version <span data-version>1.3.0</span>. Ad-hoc signed, approve it once.</p>
   </div>
 </section>
 
@@ -587,8 +584,7 @@
   <div class="wrap">
     <div class="foot-top">
       <div class="foot-mark">
-        <img class="lockup lockup-ink" src="assets/img/lockup-ink.png" alt="Lantas" width="284" height="140">
-        <img class="lockup lockup-light" src="assets/img/lockup-light.png" alt="" aria-hidden="true" width="284" height="140">
+        <a class="foot-brand" href="index.html">Lantas<span>One window for chat, code, the browser and your Mac.</span></a>
       </div>
       <div class="foot-links">
         <a href="docs.html">Docs</a>
@@ -602,7 +598,7 @@
       </div>
     </div>
     <div class="foot-bottom">
-      <span class="line">chat, code, browser, and your Mac · free</span>
+      <span class="line">Chat, code, browser and your Mac. Free.</span>
       <span class="mono">© 2026 Lantas</span>
     </div>
   </div>

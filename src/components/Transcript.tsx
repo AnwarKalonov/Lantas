@@ -102,8 +102,8 @@ function runLabel(parts: Part[], running: boolean, durationMs?: number): string 
   const ms = measured || durationMs || 0;
   const seconds = ms ? Math.max(1, Math.round(ms / 1000)) : 0;
   const stepText = steps ? `${steps} step${steps === 1 ? "" : "s"}` : "";
-  if (running) return ["Working", stepText].filter(Boolean).join(" · ");
-  return [seconds ? `Worked for ${seconds}s` : "Worked", stepText].filter(Boolean).join(" · ");
+  if (running) return ["Working", stepText].filter(Boolean).join(", ");
+  return [seconds ? `Worked for ${seconds}s` : "Worked", stepText].filter(Boolean).join(", ");
 }
 
 type Block = { kind: "text"; part: Part } | { kind: "run"; parts: Part[] };
@@ -709,7 +709,9 @@ function ShellBlock({ part }: { part: Extract<Part, { kind: "shell" }> }) {
               key={index}
               className={cx(
                 "shell-line",
-                /error|Found \d+ error/.test(line) && "is-error",
+                /error/i.test(line) &&
+                  !/\b0 errors?\b|\bno errors?\b/i.test(line) &&
+                  "is-error",
                 line.startsWith("✓") && "is-ok",
               )}
             >

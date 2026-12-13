@@ -21,7 +21,8 @@
   --nn-red: #ff453a;
   --nn-blue: #0a84ff;
   --nn-orange: #ff9f0a;
-  --nn-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+  --nn-font:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
     "Helvetica Neue", sans-serif;
 
   position: fixed;
@@ -3503,7 +3504,11 @@ html.is-notch body {
 
 .nn-surface {
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 34%),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.045) 0%,
+      rgba(255, 255, 255, 0) 34%
+    ),
     var(--nn-surface);
   border-radius: 12px 12px 26px 26px;
 }
@@ -3544,7 +3549,11 @@ html.is-notch body {
   border: 1px solid var(--nn-line);
   border-radius: 16px;
   background:
-    radial-gradient(120% 140% at 0% 0%, rgba(255, 255, 255, 0.05), transparent 58%),
+    radial-gradient(
+      120% 140% at 0% 0%,
+      rgba(255, 255, 255, 0.05),
+      transparent 58%
+    ),
     var(--nn-panel);
 }
 
@@ -3700,7 +3709,11 @@ html.is-notch body {
 .nn-surface {
   border-radius: 0 0 13px 13px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 42%),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.05) 0%,
+      rgba(255, 255, 255, 0) 42%
+    ),
     var(--nn-surface);
   box-shadow:
     inset 0 -1px 0 rgba(255, 255, 255, 0.05),
@@ -3874,7 +3887,9 @@ html.is-notch body {
 }
 
 /* With the connect banner showing, one suggestion is what fits. */
-.nn-chat .notch-chat.is-pane:has(.notch-chat-connect) .notch-chat-suggestion:nth-child(n + 2) {
+.nn-chat
+  .notch-chat.is-pane:has(.notch-chat-connect)
+  .notch-chat-suggestion:nth-child(n + 2) {
   display: none;
 }
 
@@ -3998,5 +4013,2421 @@ html.is-notch body {
   .nn-tab,
   .nn-root:not(.is-open) .nn-idle-bar {
     transition: none;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   The instrument pass
+   The notch is one black surface hanging from the screen edge: warm paper ink,
+   hairlines instead of cards, a serif word for each pane and one paper accent.
+   See docs/DESIGN.md. Loaded last, so it owns the language.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.nn-root {
+  --nn-surface: #000;
+  --nn-panel: transparent;
+  --nn-panel-2: rgba(243, 241, 234, 0.045);
+  --nn-fill: rgba(243, 241, 234, 0.05);
+  --nn-fill-2: rgba(243, 241, 234, 0.09);
+  --nn-fill-3: rgba(243, 241, 234, 0.14);
+  --nn-ink: #f3f1ea;
+  --nn-ink-2: rgba(243, 241, 234, 0.74);
+  --nn-muted: rgba(243, 241, 234, 0.52);
+  --nn-dim: rgba(243, 241, 234, 0.33);
+  --nn-line: rgba(243, 241, 234, 0.075);
+  --nn-line-2: rgba(243, 241, 234, 0.14);
+  /* The palette has one accent: paper. Old tints resolve to ink. */
+  --nn-green: var(--nn-ink);
+  --nn-blue: var(--nn-ink);
+  --nn-orange: var(--nn-ink);
+  --nn-red: #d2736a;
+  --nn-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --nn-r-chip: 6px;
+  --nn-r-control: 8px;
+  --nn-r-card: 12px;
+  --nn-t-press: 110ms;
+  --nn-t-hover: 170ms;
+  --nn-t-panel: 260ms;
+
+  font-family: var(
+    --font-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    system-ui,
+    sans-serif
+  );
+  font-size: 12px;
+  letter-spacing: 0;
+}
+
+.nn-root[data-appearance="warm"] {
+  --nn-surface: #070605;
+  --nn-ink: #f7f2e8;
+  --nn-ink-2: rgba(247, 242, 232, 0.74);
+  --nn-muted: rgba(247, 242, 232, 0.52);
+  --nn-dim: rgba(247, 242, 232, 0.33);
+}
+
+.nn-root[data-appearance="frost"] {
+  --nn-surface: #04070a;
+  --nn-ink: #f1f6fa;
+  --nn-ink-2: rgba(241, 246, 250, 0.74);
+  --nn-muted: rgba(241, 246, 250, 0.52);
+  --nn-dim: rgba(241, 246, 250, 0.33);
+}
+
+.nn-root[data-appearance="terminal"] {
+  --nn-surface: #030705;
+  --nn-ink: #f2f5ef;
+  --nn-ink-2: rgba(242, 245, 239, 0.74);
+  --nn-muted: rgba(242, 245, 239, 0.52);
+  --nn-dim: rgba(242, 245, 239, 0.33);
+}
+
+.nn-root :focus-visible {
+  outline: 1px solid var(--nn-ink-2);
+  outline-offset: 2px;
+}
+
+/* A focused field in the notch shows its border, not a paper ring. */
+.nn-root textarea:focus,
+.nn-root textarea:focus-visible,
+.nn-root input:focus,
+.nn-root input:focus-visible {
+  outline: none;
+}
+
+.nn-root .notch-chat-input:focus-within {
+  outline: none;
+}
+
+.nn-root button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The browser preview stands in for a Mac desktop: graphite, not green. */
+.nn-root.is-demo {
+  background:
+    radial-gradient(760px 420px at 18% 0%, #2c2d2b 0%, transparent 64%),
+    radial-gradient(620px 380px at 86% 6%, #232423 0%, transparent 60%),
+    linear-gradient(158deg, #1a1b1a 0%, #101110 55%, #090909 100%);
+}
+
+/* ── One surface ──────────────────────────────────────────────────────── */
+
+.nn-root .nn-surface {
+  background: var(--nn-surface);
+  border-radius: 0 0 13px 13px;
+  box-shadow: inset 0 -1px 0 var(--nn-line);
+  transition:
+    border-radius var(--nn-t-panel) var(--nn-ease),
+    box-shadow var(--nn-t-panel) var(--nn-ease);
+}
+
+.nn-root .nn-surface.is-open {
+  border-radius: 0 0 20px 20px;
+  box-shadow:
+    inset 0 -1px 0 rgba(243, 241, 234, 0.09),
+    0 22px 48px -12px rgba(0, 0, 0, 0.72),
+    0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+.nn-root .nn-deck {
+  background: transparent;
+}
+
+/* ── Bar ──────────────────────────────────────────────────────────────── */
+
+.nn-root .nn-bar {
+  flex: 0 0 32px;
+  height: 32px;
+  padding: 0 8px 0 10px;
+}
+
+.nn-root .nn-tabs {
+  gap: 1px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.nn-root .nn-tab {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--nn-r-chip);
+  color: var(--nn-dim);
+  transition:
+    color var(--nn-t-hover) var(--nn-ease),
+    background var(--nn-t-hover) var(--nn-ease),
+    transform var(--nn-t-press) var(--nn-ease);
+}
+
+.nn-root .nn-tab:hover {
+  background: var(--nn-fill);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-tab:active {
+  transform: scale(0.94);
+}
+
+.nn-root .nn-tab.is-active {
+  background: transparent;
+  box-shadow: none;
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-tab-pill {
+  inset: 0;
+  border-radius: var(--nn-r-chip);
+  background: rgba(243, 241, 234, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(243, 241, 234, 0.06);
+}
+
+.nn-root .nn-round {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--nn-r-chip);
+  color: var(--nn-muted);
+  transition:
+    color var(--nn-t-hover) var(--nn-ease),
+    background var(--nn-t-hover) var(--nn-ease),
+    transform var(--nn-t-press) var(--nn-ease);
+}
+
+.nn-root .nn-round:hover {
+  background: var(--nn-fill);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-round:active {
+  transform: scale(0.92);
+}
+
+.nn-root .nn-round.is-on {
+  background: var(--nn-fill-2);
+  box-shadow: inset 0 0 0 1px var(--nn-line);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-bar-actions {
+  gap: 2px;
+}
+
+/* Closed bar: quiet wings, one live signal on the right. */
+.nn-root .nn-idle-bar {
+  height: 34px;
+  padding: 0 12px;
+  transition: opacity var(--nn-t-press) var(--nn-ease);
+}
+
+.nn-root .nn-wing-count {
+  min-width: 16px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--nn-fill-2);
+  color: var(--nn-ink);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  font-weight: 500;
+}
+
+.nn-root .nn-clock {
+  color: var(--nn-ink-2);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.nn-root .nn-live-timer,
+.nn-root .nn-live-charge {
+  gap: 5px;
+  color: var(--nn-ink);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.nn-root .nn-live-charge svg {
+  color: var(--nn-ink-2);
+}
+
+.nn-root .nn-live-media img {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--nn-line);
+}
+
+.nn-root .nn-live-dot,
+.nn-root .nn-dot {
+  width: 5px;
+  height: 5px;
+  background: var(--nn-ink);
+  opacity: 0.85;
+}
+
+.nn-root .nn-dot.is-idle {
+  background: var(--nn-dim);
+  opacity: 1;
+}
+
+.nn-root:not(.is-open) .nn-surface:hover .nn-idle-bar {
+  background: transparent;
+}
+
+.nn-root:not(.is-open) .nn-surface:hover {
+  box-shadow:
+    inset 0 -1px 0 rgba(243, 241, 234, 0.14),
+    0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+/* ── Shared primitives ────────────────────────────────────────────────── */
+
+.nn-root .nn-pane-wrap {
+  padding: 0 14px 12px;
+}
+
+.nn-root .nn-pane {
+  padding: 0;
+}
+
+.nn-root .nn-pane-bar {
+  height: 28px;
+  margin-bottom: 4px;
+}
+
+.nn-root .nn-pane-title {
+  gap: 6px;
+  color: var(--nn-ink);
+  font-family: var(--font-display, "New York", ui-serif, Georgia, serif);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  line-height: 1.1;
+}
+
+.nn-root .nn-pane-title > svg {
+  color: var(--nn-muted);
+}
+
+.nn-root .nn-pane-actions {
+  gap: 10px;
+}
+
+.nn-root .nn-count {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nn-line);
+  color: var(--nn-muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  font-weight: 400;
+}
+
+.nn-root .nn-pane-badge {
+  height: 18px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--nn-dim);
+  font-size: 10px;
+}
+
+.nn-root .nn-pane-note {
+  margin-top: 4px;
+  color: var(--nn-dim);
+  font-size: 10px;
+}
+
+.nn-root .nn-section-label {
+  padding: 0 0 2px;
+  color: var(--nn-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.nn-root .nn-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--nn-r-control);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nn-line);
+  color: var(--nn-ink-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  transition:
+    background var(--nn-t-hover) var(--nn-ease),
+    box-shadow var(--nn-t-hover) var(--nn-ease),
+    color var(--nn-t-hover) var(--nn-ease),
+    transform var(--nn-t-press) var(--nn-ease);
+}
+
+.nn-root .nn-btn:hover {
+  background: var(--nn-fill);
+  box-shadow: inset 0 0 0 1px var(--nn-line-2);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-btn:active {
+  transform: scale(0.98);
+}
+
+.nn-root .nn-btn.is-primary {
+  background: var(--nn-ink);
+  box-shadow: none;
+  color: #0b0b0a;
+  font-weight: 550;
+}
+
+.nn-root .nn-btn.is-primary:hover {
+  background: #fffdf6;
+}
+
+.nn-root .nn-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--nn-r-chip);
+  color: var(--nn-muted);
+  transition:
+    background var(--nn-t-hover) var(--nn-ease),
+    color var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-icon-btn:hover {
+  background: var(--nn-fill);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-link,
+.nn-root .nn-text-btn {
+  color: var(--nn-muted);
+  font-size: 11px;
+  font-weight: 500;
+  transition: color var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-link:hover,
+.nn-root .nn-text-btn:hover {
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-text-btn.is-danger {
+  color: var(--nn-red);
+}
+
+.nn-root .nn-shell kbd,
+.nn-root kbd {
+  height: 16px;
+  padding: 0 5px;
+  border: 1px solid var(--nn-line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--nn-muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  font-weight: 400;
+}
+
+.nn-root .nn-mini-segment,
+.nn-root .nn-segment {
+  gap: 1px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--nn-fill);
+}
+
+.nn-root .nn-mini-segment button,
+.nn-root .nn-segment button {
+  height: 20px;
+  border-radius: 5px;
+  color: var(--nn-muted);
+  font-size: 10.5px;
+  transition:
+    background var(--nn-t-hover) var(--nn-ease),
+    color var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-mini-segment button.is-active,
+.nn-root .nn-segment button.is-active {
+  background: var(--nn-fill-3);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-meter,
+.nn-root .nn-stat-track {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--nn-line-2);
+}
+
+.nn-root .nn-meter > span,
+.nn-root .nn-stat-track > span {
+  background: var(--nn-ink);
+}
+
+/* ── Home ─────────────────────────────────────────────────────────────── */
+
+.nn-root .nn-home {
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 10px 20px;
+}
+
+.nn-root .nn-player {
+  gap: 14px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.nn-root .nn-player-glow {
+  display: none;
+}
+
+.nn-root .nn-art-wrap {
+  width: 84px;
+  height: 84px;
+  flex-basis: 84px;
+  border-radius: 10px;
+  background: var(--nn-panel-2);
+  box-shadow: inset 0 0 0 1px var(--nn-line);
+  transition: transform var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-art-wrap:hover {
+  transform: translateY(-1px);
+}
+
+.nn-root .nn-art-wrap.is-paused {
+  transform: none;
+}
+
+.nn-root .nn-art.is-placeholder {
+  background: var(--nn-panel-2);
+  color: var(--nn-muted);
+}
+
+.nn-root .nn-equalizer {
+  bottom: 5px;
+  left: 5px;
+  height: 12px;
+  padding: 2px 3px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.nn-root .nn-track {
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.nn-root .nn-artist {
+  color: var(--nn-muted);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.nn-root .nn-slider {
+  height: 12px;
+  margin-top: 6px;
+}
+
+.nn-root .nn-slider-track {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--nn-line-2);
+  transition: height var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-slider:hover .nn-slider-track {
+  height: 5px;
+}
+
+.nn-root .nn-slider-fill {
+  background: var(--nn-ink);
+  transition: width 480ms linear;
+}
+
+.nn-root .nn-slider-knob {
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  background: var(--nn-ink);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  transition:
+    opacity var(--nn-t-hover) var(--nn-ease),
+    transform var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-times {
+  margin-top: 0;
+  color: var(--nn-dim);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  font-weight: 400;
+}
+
+.nn-root .nn-transport {
+  gap: 8px;
+  margin-top: 4px;
+  padding-left: 0;
+}
+
+.nn-root .nn-hover-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--nn-r-chip);
+  color: var(--nn-muted);
+  transition:
+    background var(--nn-t-hover) var(--nn-ease),
+    color var(--nn-t-hover) var(--nn-ease),
+    transform var(--nn-t-press) var(--nn-ease);
+}
+
+.nn-root .nn-hover-btn:hover {
+  background: var(--nn-fill);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-hover-btn:active {
+  transform: scale(0.92);
+}
+
+.nn-root .nn-hover-btn.is-play {
+  width: 30px;
+  height: 30px;
+  background: var(--nn-fill-2);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-hover-btn.is-play:hover {
+  background: var(--nn-fill-3);
+  transform: none;
+}
+
+.nn-root .nn-day {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.nn-root .nn-day-head {
+  align-items: center;
+  margin-bottom: 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--nn-line);
+}
+
+.nn-root .nn-day-kicker {
+  color: var(--nn-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.nn-root .nn-day-date {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--nn-dim);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+}
+
+.nn-root .nn-day-list {
+  gap: 0;
+}
+
+.nn-root .nn-day-event {
+  position: relative;
+  grid-template-columns: 54px minmax(0, 1fr);
+  column-gap: 8px;
+  margin: 0;
+  padding: 6px 0;
+  border-radius: 0;
+  box-shadow: inset 0 -1px 0 var(--nn-line);
+  transition: background var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-day-event:hover {
+  background: transparent;
+}
+
+.nn-root .nn-day-event:hover .nn-day-event-title {
+  color: var(--nn-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--nn-line-2);
+  text-underline-offset: 3px;
+}
+
+.nn-root .nn-day-event.is-next::before {
+  top: 6px;
+  bottom: 6px;
+  left: -10px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--nn-ink);
+}
+
+.nn-root .nn-day-event-time {
+  color: var(--nn-muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  font-weight: 400;
+}
+
+.nn-root .nn-day-event-title {
+  font-size: 12px;
+  font-weight: 450;
+  transition: color var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-day-event.is-next .nn-day-event-title {
+  font-weight: 500;
+}
+
+.nn-root .nn-day-event-cal {
+  margin-top: 1px;
+  color: var(--nn-dim);
+  font-size: 9.5px;
+}
+
+.nn-root .nn-day-empty {
+  gap: 6px;
+  padding: 10px 0;
+  color: var(--nn-muted);
+  font-size: 11px;
+}
+
+.nn-root .nn-day-more {
+  padding-top: 8px;
+  font-size: 10.5px;
+}
+
+.nn-root .nn-dock {
+  height: 28px;
+  padding-top: 0;
+  border-top: 1px solid var(--nn-line);
+}
+
+.nn-root .nn-chip {
+  gap: 0;
+  height: 26px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.nn-root .nn-chip-btn {
+  height: 26px;
+  gap: 6px;
+  padding: 0 2px;
+  border-radius: var(--nn-r-chip);
+  color: var(--nn-ink-2);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.nn-root .nn-chip-btn:hover {
+  background: transparent;
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-chip.is-live .nn-chip-btn {
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-chip-sep {
+  width: 1px;
+  height: 12px;
+  margin: 0 8px;
+  background: var(--nn-line-2);
+}
+
+.nn-root .nn-chip-preset {
+  min-width: 28px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 5px;
+  color: var(--nn-dim);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  transition:
+    background var(--nn-t-hover) var(--nn-ease),
+    color var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-chip-preset:hover {
+  background: var(--nn-fill);
+  color: var(--nn-ink-2);
+}
+
+.nn-root .nn-chip-preset.is-active {
+  background: var(--nn-fill-2);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-chip-btn.is-agent {
+  height: 26px;
+  margin-left: auto;
+  padding: 0 2px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--nn-muted);
+  font-family: var(--font-ui, -apple-system, sans-serif);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.nn-root .nn-chip-btn.is-agent:hover {
+  color: var(--nn-ink);
+}
+
+/* ── Today ────────────────────────────────────────────────────────────── */
+
+.nn-root .nn-today {
+  gap: 10px 18px;
+}
+
+.nn-root .nn-date-strip {
+  gap: 2px;
+  border-bottom: 1px solid var(--nn-line);
+  padding-bottom: 8px;
+}
+
+.nn-root .nn-date {
+  position: relative;
+  gap: 2px;
+  height: 38px;
+  padding: 4px 0 3px;
+  border-radius: var(--nn-r-chip);
+  background: transparent;
+  box-shadow: none;
+  color: var(--nn-dim);
+  transition:
+    background var(--nn-t-hover) var(--nn-ease),
+    color var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-date:hover {
+  background: var(--nn-fill);
+  color: var(--nn-ink-2);
+}
+
+.nn-root .nn-date span {
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.nn-root .nn-date strong {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.nn-root .nn-date.is-active,
+.nn-root .nn-date.is-today {
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-date.is-active {
+  background: var(--nn-fill);
+}
+
+.nn-root .nn-date.is-today strong {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--nn-r-chip);
+  background: var(--nn-ink);
+  color: #0b0b0a;
+}
+
+.nn-root .nn-date.is-active.is-today strong {
+  background: var(--nn-ink);
+  color: #0b0b0a;
+}
+
+.nn-root .nn-date-dot {
+  bottom: 2px;
+  width: 2px;
+  height: 2px;
+  background: var(--nn-muted);
+}
+
+.nn-root .nn-agenda-section {
+  gap: 4px;
+}
+
+.nn-root .nn-today > .nn-agenda-section.is-side {
+  padding-left: 18px;
+  border-left: 1px solid var(--nn-line);
+}
+
+.nn-root .nn-event-list,
+.nn-root .nn-reminder-list {
+  gap: 0;
+}
+
+.nn-root .nn-event {
+  min-height: 38px;
+  gap: 10px;
+  padding: 6px 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--nn-line);
+}
+
+.nn-root .nn-event-line {
+  width: 2px;
+  border-radius: 2px;
+  background: var(--nn-line-2);
+}
+
+.nn-root .nn-event-time {
+  flex-basis: 44px;
+}
+
+.nn-root .nn-event-time strong {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.nn-root .nn-event-time span {
+  color: var(--nn-dim);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+}
+
+.nn-root .nn-event-copy strong {
+  font-size: 12px;
+  font-weight: 450;
+}
+
+.nn-root .nn-event-copy span {
+  margin-top: 1px;
+  color: var(--nn-dim);
+  font-size: 9.5px;
+}
+
+.nn-root .nn-reminder {
+  min-height: 28px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--nn-line);
+  color: var(--nn-ink-2);
+  font-size: 11.5px;
+}
+
+.nn-root .nn-reminder-circle {
+  width: 12px;
+  height: 12px;
+  flex-basis: 12px;
+  border: 1px solid var(--nn-dim);
+}
+
+.nn-root .nn-reminder-time {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+}
+
+.nn-root .nn-agenda-empty {
+  align-items: flex-start;
+  gap: 5px;
+  padding: 14px 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.nn-root .nn-empty-orb {
+  width: 26px;
+  height: 26px;
+  margin-bottom: 2px;
+  border-radius: var(--nn-r-chip);
+  background: var(--nn-fill);
+}
+
+.nn-root .nn-agenda-empty strong {
+  color: var(--nn-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.nn-root .nn-agenda-empty p {
+  color: var(--nn-dim);
+  font-size: 10.5px;
+}
+
+.nn-root .nn-today-error {
+  gap: 10px;
+  padding: 8px 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--nn-line);
+}
+
+.nn-root .nn-error-icon {
+  width: 22px;
+  height: 22px;
+  background: rgba(210, 115, 106, 0.12);
+  color: var(--nn-red);
+}
+
+/* ── Agents ───────────────────────────────────────────────────────────── */
+
+.nn-root .nn-agents-pane {
+  gap: 8px;
+}
+
+.nn-root .nn-agents-body {
+  grid-template-columns: 196px minmax(0, 1fr);
+  gap: 0;
+}
+
+.nn-root .nn-agent-rail {
+  padding: 0 14px 0 0;
+  border-radius: 0;
+  background: transparent;
+  border-right: 1px solid var(--nn-line);
+}
+
+.nn-root .nn-agent-item {
+  gap: 8px;
+  height: 38px;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: inset 0 -1px 0 var(--nn-line);
+  transition: background var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-agent-item:hover {
+  background: transparent;
+}
+
+.nn-root .nn-agent-item:hover .nn-agent-item-title {
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-agent-item.is-active {
+  background: var(--nn-fill);
+}
+
+.nn-root .nn-agent-item.is-active .nn-agent-item-title {
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-agent-avatar {
+  width: 22px;
+  height: 22px;
+  flex-basis: 22px;
+  border-radius: var(--nn-r-chip);
+  background: var(--nn-fill);
+  box-shadow: inset 0 0 0 1px var(--nn-line);
+  color: var(--nn-ink-2);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  font-weight: 500;
+}
+
+.nn-root .nn-agent-avatar.is-running {
+  background: var(--nn-fill-2);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-agent-item-title {
+  color: var(--nn-ink-2);
+  font-size: 11.5px;
+  font-weight: 450;
+  transition: color var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-agent-item-meta {
+  margin-top: 2px;
+  color: var(--nn-dim);
+  font-size: 9.5px;
+}
+
+.nn-root .nn-agent-item-dot.is-running,
+.nn-root .nn-agent-dot.is-running {
+  background: var(--nn-ink);
+}
+
+.nn-root .nn-agent-detail {
+  padding: 0 0 0 16px;
+  border-radius: 0;
+  background: transparent;
+}
+
+.nn-root .nn-detail-top {
+  gap: 6px;
+  color: var(--nn-dim);
+  font-size: 9.5px;
+}
+
+.nn-root .nn-detail-top .is-live {
+  color: var(--nn-muted);
+}
+
+.nn-root .nn-detail-model {
+  padding: 1px 5px;
+  border: 1px solid var(--nn-line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--nn-dim);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 8.5px;
+}
+
+.nn-root .nn-agent-detail h3 {
+  margin: 7px 0 4px;
+  color: var(--nn-ink);
+  font-family: var(--font-display, "New York", ui-serif, Georgia, serif);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  line-height: 1.2;
+}
+
+.nn-root .nn-detail-preview {
+  color: var(--nn-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.nn-root .nn-detail-steps {
+  margin-top: 10px;
+}
+
+.nn-root .nn-detail-steps > div:first-child {
+  margin-bottom: 5px;
+  color: var(--nn-muted);
+  font-size: 9.5px;
+}
+
+.nn-root .nn-detail-meta {
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--nn-line);
+}
+
+.nn-root .nn-detail-meta span {
+  color: var(--nn-dim);
+  font-size: 9px;
+}
+
+.nn-root .nn-detail-meta strong {
+  color: var(--nn-ink-2);
+  font-size: 10.5px;
+  font-weight: 450;
+}
+
+.nn-root .nn-agents-empty {
+  gap: 6px;
+  align-items: flex-start;
+  justify-content: center;
+  padding-left: 2px;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.nn-root .nn-agents-empty strong {
+  font-family: var(--font-display, "New York", ui-serif, Georgia, serif);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.nn-root .nn-agents-empty p {
+  color: var(--nn-muted);
+  font-size: 11px;
+}
+
+.nn-root .nn-rail-empty {
+  color: var(--nn-dim);
+  font-size: 10.5px;
+}
+
+/* ── Shelf ────────────────────────────────────────────────────────────── */
+
+.nn-root .nn-shelf {
+  gap: 6px;
+}
+
+.nn-root .nn-shelf-head-actions {
+  gap: 12px;
+}
+
+.nn-root .nn-dropzone {
+  border-radius: 0;
+  outline-offset: 0;
+  transition: background var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-dropzone.is-dragging {
+  background: var(--nn-fill);
+  outline-color: var(--nn-ink-2);
+}
+
+.nn-root .nn-dropzone.is-empty {
+  outline: 1px dashed var(--nn-line-2);
+  border-radius: var(--nn-r-card);
+}
+
+.nn-root .nn-shelf-empty {
+  gap: 5px;
+}
+
+.nn-root .nn-shelf-glyph {
+  width: 34px;
+  height: 34px;
+  margin-bottom: 2px;
+  border-radius: var(--nn-r-control);
+  background: var(--nn-fill);
+  color: var(--nn-muted);
+}
+
+.nn-root .nn-shelf-empty strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.nn-root .nn-shelf-empty p {
+  color: var(--nn-muted);
+  font-size: 10.5px;
+}
+
+.nn-root .nn-shelf-grid {
+  gap: 2px;
+}
+
+.nn-root .nn-shelf-tile {
+  min-height: 82px;
+  gap: 3px;
+  padding: 8px 4px 6px;
+  border-radius: var(--nn-r-chip);
+  transition: background var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-shelf-tile:hover {
+  background: var(--nn-fill);
+}
+
+.nn-root .nn-shelf-icon {
+  width: 30px;
+  height: 30px;
+  margin-bottom: 3px;
+  border-radius: var(--nn-r-chip);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nn-line-2);
+}
+
+.nn-root .nn-shelf-icon.is-camera,
+.nn-root .nn-shelf-icon.is-archive,
+.nn-root .nn-shelf-icon.is-terminal,
+.nn-root .nn-shelf-icon.is-doc {
+  color: var(--nn-ink-2);
+}
+
+.nn-root .nn-shelf-name {
+  color: var(--nn-ink-2);
+  font-size: 10.5px;
+  font-weight: 400;
+}
+
+.nn-root .nn-shelf-meta {
+  color: var(--nn-dim);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 8.5px;
+}
+
+.nn-root .nn-shelf-actions button {
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.nn-root .nn-shelf-add {
+  min-height: 32px;
+  margin-top: 4px;
+  border-radius: var(--nn-r-control);
+  outline: 1px dashed var(--nn-line);
+  color: var(--nn-muted);
+  font-size: 10.5px;
+  transition: color var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-shelf-add:hover {
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-preview-hint {
+  color: var(--nn-dim);
+  font-size: 9.5px;
+}
+
+/* ── Data ─────────────────────────────────────────────────────────────── */
+
+.nn-root .nn-data {
+  gap: 12px 0;
+}
+
+.nn-root .nn-stat-grid {
+  gap: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--nn-line);
+}
+
+.nn-root .nn-stat {
+  padding: 0 12px;
+  border-radius: 0;
+  background: transparent;
+  border-left: 1px solid var(--nn-line);
+}
+
+.nn-root .nn-stat:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.nn-root .nn-stat-head {
+  color: var(--nn-dim);
+  font-size: 9.5px;
+  font-weight: 450;
+}
+
+.nn-root .nn-stat-value {
+  margin: 3px 0 4px;
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.nn-root .nn-stat-percent {
+  color: var(--nn-dim);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+}
+
+.nn-root .nn-stat-note {
+  margin-top: 4px;
+  color: var(--nn-dim);
+  font-size: 9px;
+}
+
+.nn-root .nn-stat.is-green .nn-stat-track > span {
+  background: var(--nn-ink);
+}
+
+.nn-root .nn-stat.is-red .nn-stat-track > span {
+  background: var(--nn-red);
+}
+
+.nn-root .nn-volume-card,
+.nn-root .nn-spark-card {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.nn-root .nn-volume-card {
+  padding-right: 14px;
+  border-right: 1px solid var(--nn-line);
+}
+
+.nn-root .nn-volume-head,
+.nn-root .nn-spark-head {
+  color: var(--nn-dim);
+  font-size: 9.5px;
+  font-weight: 450;
+}
+
+.nn-root .nn-volume-head > span:last-child,
+.nn-root .nn-spark-head > span:last-child {
+  color: var(--nn-dim);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+}
+
+.nn-root .nn-volume-row {
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.nn-root .nn-volume-row input[type="range"] {
+  height: 3px;
+  background: linear-gradient(
+    90deg,
+    var(--nn-ink) 0%,
+    var(--nn-ink) var(--value, 50%),
+    var(--nn-line-2) var(--value, 50%),
+    var(--nn-line-2) 100%
+  );
+}
+
+.nn-root .nn-volume-row input[type="range"]::-webkit-slider-thumb {
+  width: 10px;
+  height: 10px;
+  background: var(--nn-ink);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+.nn-root .nn-volume-value {
+  width: 26px;
+  color: var(--nn-ink-2);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+}
+
+.nn-root .nn-spark {
+  gap: 2px;
+  height: 20px;
+  margin-top: 8px;
+}
+
+.nn-root .nn-spark-bar {
+  border-radius: 1px;
+  background: var(--nn-ink-2);
+  opacity: 0.55;
+}
+
+.nn-root .nn-spark-scale {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 8px;
+}
+
+/* ── Widgets ──────────────────────────────────────────────────────────── */
+
+.nn-root .nn-widgets-pane {
+  gap: 6px;
+}
+
+.nn-root .nn-widget-toolbar {
+  color: var(--nn-dim);
+  font-size: 9.5px;
+}
+
+.nn-root .nn-widget-grid {
+  gap: 8px;
+}
+
+.nn-root .nn-widget-card {
+  padding: 8px 10px;
+  border-radius: var(--nn-r-control);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nn-line);
+  transition:
+    background var(--nn-t-hover) var(--nn-ease),
+    box-shadow var(--nn-t-hover) var(--nn-ease),
+    transform var(--nn-t-press) var(--nn-ease);
+}
+
+.nn-root .nn-widget-card:hover {
+  background: var(--nn-fill);
+  box-shadow: inset 0 0 0 1px var(--nn-line-2);
+}
+
+.nn-root .nn-widget-card:active {
+  transform: scale(0.99);
+}
+
+.nn-root .nn-widget-icon {
+  background: transparent;
+  color: var(--nn-muted);
+}
+
+.nn-root .nn-widget-kind {
+  color: var(--nn-dim);
+  font-size: 9px;
+}
+
+.nn-root .nn-widget-title {
+  color: var(--nn-muted);
+  font-size: 10px;
+  font-weight: 450;
+}
+
+.nn-root .nn-widget-value strong {
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.nn-root .nn-widget-value small {
+  color: var(--nn-muted);
+  font-size: 9.5px;
+}
+
+.nn-root .nn-widget-detail {
+  color: var(--nn-dim);
+  font-size: 9px;
+}
+
+.nn-root .nn-widget-card.is-green .nn-widget-value strong,
+.nn-root .nn-widget-card.is-blue .nn-widget-value strong,
+.nn-root .nn-widget-card.is-orange .nn-widget-value strong {
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-widget-card.is-red .nn-widget-value strong {
+  color: var(--nn-red);
+}
+
+.nn-root .nn-widget-list em {
+  font-size: 10px;
+}
+
+.nn-root .nn-widgets-empty {
+  align-items: flex-start;
+  gap: 5px;
+  padding: 16px 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.nn-root .nn-widgets-glyph {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--nn-r-control);
+  background: var(--nn-fill);
+}
+
+.nn-root .nn-widgets-empty strong {
+  font-family: var(--font-display, "New York", ui-serif, Georgia, serif);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.nn-root .nn-widgets-empty p {
+  font-size: 11px;
+  color: var(--nn-muted);
+}
+
+.nn-root .nn-widget-template {
+  height: 26px;
+  border-radius: var(--nn-r-chip);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nn-line);
+  color: var(--nn-ink-2);
+  font-size: 10.5px;
+}
+
+.nn-root .nn-widget-template:hover {
+  background: var(--nn-fill);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-import {
+  padding: 10px;
+  border-radius: var(--nn-r-control);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nn-line);
+}
+
+.nn-root .nn-import textarea {
+  background: var(--nn-fill);
+  border-radius: var(--nn-r-chip);
+  color: var(--nn-ink-2);
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.nn-root .nn-widget-error {
+  border-radius: var(--nn-r-chip);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgba(210, 115, 106, 0.3);
+  color: var(--nn-red);
+}
+
+.nn-root .nn-field input,
+.nn-root .nn-field textarea {
+  height: 28px;
+  border-radius: var(--nn-r-chip);
+  background: var(--nn-fill);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-field input:focus,
+.nn-root .nn-field textarea:focus {
+  background: var(--nn-fill-2);
+  box-shadow: inset 0 0 0 1px var(--nn-line-2);
+}
+
+.nn-root .nn-field > span {
+  color: var(--nn-muted);
+  font-size: 10px;
+}
+
+.nn-root .nn-icon-grid button {
+  border-radius: var(--nn-r-chip);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nn-line);
+}
+
+.nn-root .nn-icon-grid button.is-active {
+  background: var(--nn-fill-2);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-tint {
+  width: 18px;
+  height: 18px;
+  border-width: 1px;
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--nn-line-2);
+}
+
+.nn-root .nn-tint.is-green,
+.nn-root .nn-tint.is-blue,
+.nn-root .nn-tint.is-orange {
+  background: var(--nn-ink-2);
+}
+
+.nn-root .nn-tint.is-red {
+  background: var(--nn-red);
+}
+
+.nn-root .nn-tint.is-neutral {
+  background: var(--nn-ink-2);
+}
+
+.nn-root .nn-tint.is-active {
+  border-color: var(--nn-ink);
+}
+
+/* ── Mirror ───────────────────────────────────────────────────────────── */
+
+.nn-root .nn-mirror {
+  gap: 0;
+}
+
+.nn-root .nn-mirror-shapes {
+  gap: 1px;
+  padding: 2px;
+  border-radius: var(--nn-r-chip);
+  background: var(--nn-fill);
+}
+
+.nn-root .nn-mirror-shapes button {
+  width: 26px;
+  height: 20px;
+  border-radius: 5px;
+}
+
+.nn-root .nn-mirror-shapes button.is-active {
+  background: var(--nn-fill-3);
+}
+
+.nn-root .nn-shape-icon {
+  width: 9px;
+  height: 9px;
+  background: var(--nn-muted);
+}
+
+.nn-root .nn-shape-icon.is-rounded {
+  width: 11px;
+  height: 8px;
+}
+
+.nn-root .nn-mirror-stage {
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 24px;
+  padding: 14px 0 0;
+}
+
+.nn-root .nn-mirror-frame {
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  background: var(--nn-fill);
+  transition: border-radius var(--nn-t-panel) var(--nn-ease);
+}
+
+.nn-root .nn-mirror-stage.is-rounded .nn-mirror-frame {
+  border-radius: 16px;
+}
+
+.nn-root .nn-mirror-glyph {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nn-line-2);
+  color: var(--nn-muted);
+}
+
+.nn-root .nn-mirror-title {
+  font-family: var(--font-display, "New York", ui-serif, Georgia, serif);
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+}
+
+.nn-root .nn-mirror-side p {
+  max-width: 34ch;
+  color: var(--nn-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.nn-root .nn-mirror-open {
+  margin-top: 10px;
+}
+
+.nn-root .nn-mirror-ring {
+  box-shadow: inset 0 0 0 1px var(--nn-line-2);
+}
+
+.nn-root .nn-mirror-live {
+  color: var(--nn-dim);
+  font-size: 10px;
+}
+
+.nn-root .nn-mirror-error {
+  padding: 8px 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--nn-muted);
+  font-size: 10.5px;
+}
+
+.nn-root .nn-mirror-error .nn-text-btn {
+  color: var(--nn-red);
+}
+
+/* ── Connect ──────────────────────────────────────────────────────────── */
+
+.nn-root .nn-connect {
+  gap: 6px;
+}
+
+.nn-root .nn-connect-cols {
+  gap: 0;
+}
+
+.nn-root .nn-connect-col {
+  gap: 5px;
+  padding: 0 16px;
+  border-radius: 0;
+  background: transparent;
+  border-left: 1px solid var(--nn-line);
+}
+
+.nn-root .nn-connect-col:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.nn-root .nn-col-head {
+  margin-bottom: 3px;
+  color: var(--nn-muted);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.nn-root .nn-col-count {
+  color: var(--nn-dim);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  font-weight: 400;
+}
+
+.nn-root .nn-col-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+}
+
+.nn-root .nn-kv {
+  font-size: 10px;
+  color: var(--nn-dim);
+}
+
+.nn-root .nn-kv b {
+  color: var(--nn-ink-2);
+  font-size: 10px;
+  font-weight: 450;
+}
+
+.nn-root .nn-cli {
+  height: 20px;
+  gap: 7px;
+  font-size: 10px;
+}
+
+.nn-root .nn-cli-mark {
+  width: 3px;
+  height: 3px;
+  flex-basis: 3px;
+  border-radius: 50%;
+  background: var(--nn-dim);
+  box-shadow: none;
+}
+
+.nn-root .nn-cli-mark.is-on {
+  background: var(--nn-ink);
+}
+
+.nn-root .nn-cli-name {
+  color: var(--nn-ink-2);
+}
+
+.nn-root .nn-cli-meta {
+  color: var(--nn-dim);
+  font-size: 9px;
+}
+
+.nn-root .nn-connect-note,
+.nn-root .nn-connect-empty {
+  color: var(--nn-dim);
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.nn-root .nn-connect-more {
+  color: var(--nn-dim);
+  font-size: 9px;
+}
+
+.nn-root .nn-connect-btn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--nn-r-chip);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nn-line-2);
+  color: var(--nn-ink-2);
+  font-size: 10px;
+}
+
+/* One accent per pane: leaving the notch is the action. */
+.nn-root .nn-connect-col > .nn-connect-btn {
+  height: 26px;
+  padding: 0 11px;
+  margin-top: auto;
+  background: var(--nn-ink);
+  box-shadow: none;
+  color: #0b0b0a;
+  font-weight: 550;
+}
+
+.nn-root .nn-connect-col > .nn-connect-btn:hover {
+  background: #fffdf6;
+  color: #0b0b0a;
+}
+
+.nn-root .nn-connect-actions {
+  gap: 12px;
+}
+
+.nn-root .nn-connect-actions .nn-connect-btn {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--nn-muted);
+  font-size: 9.5px;
+}
+
+.nn-root .nn-connect-actions .nn-connect-btn:hover {
+  background: transparent;
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-connect-btn:hover {
+  background: var(--nn-fill);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-connect-link {
+  color: var(--nn-muted);
+  font-size: 9.5px;
+}
+
+.nn-root .nn-connect-foot {
+  flex-basis: 26px;
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--nn-line);
+  color: var(--nn-dim);
+  font-size: 9.5px;
+}
+
+.nn-root .nn-connect-shortcut kbd {
+  height: 17px;
+  border-radius: 4px;
+  border-color: var(--nn-line);
+  background: transparent;
+  color: var(--nn-ink-2);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 8.5px;
+}
+
+/* ── Chat pane ────────────────────────────────────────────────────────── */
+
+/* No model yet: one notice centred in the pane, not a void above it. */
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-panel:has(.notch-chat-connect) .notch-chat-scroll {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-panel:has(.notch-chat-connect) .notch-chat-connect {
+  margin-top: auto;
+  margin-bottom: auto;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-head {
+  height: 30px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--nn-line);
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-head::before {
+  content: "Ask Lantas";
+  color: var(--nn-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-model {
+  color: var(--nn-dim);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--nn-r-chip);
+  color: var(--nn-muted);
+  transition:
+    background var(--nn-t-hover) var(--nn-ease),
+    color var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-icon:hover {
+  background: var(--nn-fill);
+  color: var(--nn-ink);
+}
+
+/* The bar already offers close; the head keeps only new chat. */
+.nn-root
+  .nn-chat
+  .notch-chat.is-pane
+  .notch-chat-icon[aria-label="Close chat"] {
+  display: none;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-empty {
+  min-height: 100%;
+  padding: 10px 14px;
+  gap: 6px 8px;
+  align-content: center;
+}
+
+/* One suggestion fits an 81px empty area; the rest wait for the full app. */
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-suggestion:nth-child(n + 2) {
+  display: none;
+}
+
+/* Nothing to suggest until a model is connected: the notice says it all. */
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-panel:has(.notch-chat-connect) .notch-chat-empty {
+  display: none;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-suggestions {
+  gap: 4px;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-suggestion {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--nn-r-chip);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nn-line);
+  color: var(--nn-ink-2);
+  font-size: 11px;
+  transition:
+    background var(--nn-t-hover) var(--nn-ease),
+    color var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-suggestion:hover {
+  background: var(--nn-fill);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-thread {
+  gap: 12px;
+  padding: 12px 14px 8px;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-bubble {
+  color: var(--nn-ink-2);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .is-user .notch-chat-bubble {
+  padding: 6px 9px;
+  border-radius: var(--nn-r-chip);
+  background: var(--nn-fill);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-connect {
+  margin: 0 14px 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--nn-line);
+  border-radius: var(--nn-r-control);
+  background: var(--nn-fill);
+  color: var(--nn-muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-connect strong {
+  color: var(--nn-ink-2);
+  font-weight: 500;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-connect-btn {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--nn-line-2);
+  border-radius: var(--nn-r-chip);
+  background: transparent;
+  color: var(--nn-ink);
+  font-size: 10px;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-connect-btn:hover {
+  background: var(--nn-fill-2);
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-composer {
+  padding: 6px 14px 9px;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-input {
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--nn-line);
+  border-radius: var(--nn-r-control);
+  background: var(--nn-fill);
+  transition:
+    border-color var(--nn-t-hover) var(--nn-ease),
+    background var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-input:focus-within {
+  border-color: var(--nn-line-2);
+  background: var(--nn-fill-2);
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-input textarea {
+  color: var(--nn-ink);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-input textarea::placeholder {
+  color: var(--nn-dim);
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-send {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--nn-r-chip);
+  background: var(--nn-ink);
+  color: #0b0b0a;
+  transition:
+    transform var(--nn-t-press) var(--nn-ease),
+    opacity var(--nn-t-hover) var(--nn-ease),
+    background var(--nn-t-hover) var(--nn-ease);
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-send:hover {
+  background: #fffdf6;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-send:disabled {
+  background: var(--nn-fill-2);
+  color: var(--nn-dim);
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-send.is-stop {
+  background: var(--nn-fill-2);
+  color: var(--nn-ink);
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-hint {
+  padding: 6px 2px 0;
+  color: var(--nn-dim);
+  font-size: 9px;
+}
+
+.nn-root .nn-chat .notch-chat.is-pane .notch-chat-hint kbd {
+  height: 14px;
+  font-size: 8px;
+}
+
+.nn-root .nn-toast {
+  top: 42px;
+  padding: 7px 10px;
+  border: 1px solid var(--nn-line-2);
+  border-radius: var(--nn-r-chip);
+  background: #141413;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  color: var(--nn-ink-2);
+  font-size: 10.5px;
+}
+
+/* ── Settings: the notch preview and the recorders ────────────────────── */
+
+/* The preview is a desktop strip: the notch hangs from its top edge. */
+.nn-settings-preview {
+  margin: 6px 0 20px;
+  padding: 0 0 14px;
+  border: 1px solid var(--line, rgba(244, 242, 235, 0.08));
+  border-radius: 12px;
+  background: #121211;
+  overflow: hidden;
+}
+
+.nn-settings-preview[data-appearance="warm"] {
+  background: #141210;
+}
+
+.nn-settings-preview[data-appearance="frost"] {
+  background: #101316;
+}
+
+.nn-settings-preview[data-appearance="terminal"] {
+  background: #101311;
+}
+
+.nn-settings-stage {
+  justify-content: flex-start;
+}
+
+/* One shape: the bar is the notch, the deck is the same piece opened wider. */
+.nn-settings-notch {
+  width: 248px;
+  height: 30px;
+  border-radius: 0;
+  background: #000;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.nn-settings-deck {
+  width: 340px;
+  margin-top: 0;
+  padding: 14px 18px 13px;
+  border-radius: 0 0 16px 16px;
+  background: #000;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.nn-settings-kicker {
+  color: rgba(243, 241, 234, 0.46);
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.nn-settings-deck strong {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.nn-settings-artist {
+  color: rgba(243, 241, 234, 0.5);
+  font-size: 9.5px;
+}
+
+.nn-settings-progress {
+  height: 2px;
+  margin: 8px 0 9px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.nn-settings-progress span {
+  background: rgba(243, 241, 234, 0.9);
+}
+
+.nn-settings-pills {
+  gap: 4px;
+}
+
+.nn-settings-pills span {
+  padding: 5px 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  color: rgba(243, 241, 234, 0.44);
+  font-size: 7.5px;
+}
+
+.nn-settings-pills span:first-child {
+  background: rgba(243, 241, 234, 0.1);
+  box-shadow: none;
+  color: #f3f1ea;
+}
+
+.nn-settings-caption {
+  justify-content: center;
+  gap: 20px;
+  margin-top: 16px;
+  padding: 0 14px;
+  color: var(--text-3, rgba(244, 242, 235, 0.42));
+  font-size: 0;
+}
+
+.nn-settings-caption span {
+  gap: 0;
+  color: var(--text-3, rgba(244, 242, 235, 0.42));
+  font-size: 9.5px;
+}
+
+.nn-settings-caption span::before {
+  display: none;
+}
+
+/* Four equal tiles, each a swatch over its name: a picker, not a row of pills. */
+.nn-appearance-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.nn-appearance {
+  width: 100%;
+  align-items: stretch;
+  gap: 7px;
+  padding: 7px 8px 8px;
+  border: 1px solid var(--line, rgba(244, 242, 235, 0.08));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-3, rgba(244, 242, 235, 0.52));
+  font-size: 10.5px;
+  text-align: left;
+  transition:
+    border-color 170ms var(--ease, ease),
+    color 170ms var(--ease, ease);
+}
+
+.nn-appearance:hover {
+  border-color: var(--line-strong, rgba(244, 242, 235, 0.14));
+  color: var(--text-2, rgba(244, 242, 235, 0.74));
+}
+
+.nn-appearance.is-active {
+  border-color: var(--text-3, rgba(244, 242, 235, 0.4));
+  color: var(--text, #f2f0e9);
+}
+
+.nn-appearance-row .nn-appearance > span {
+  display: block;
+  width: 100%;
+  height: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 0 0 6px 6px;
+}
+
+.notch-shortcut-grid {
+  gap: 8px;
+}
+
+.notch-shortcut-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border-bottom: 1px solid var(--line, rgba(244, 242, 235, 0.08));
+}
+
+.notch-shortcut-name {
+  flex: 1;
+  color: var(--text-2, #a9a69d);
+  font-size: 11.5px;
+}
+
+.notch-shortcut-record {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line, rgba(244, 242, 235, 0.08));
+  border-radius: 6px;
+  background: transparent;
+  transition:
+    border-color 170ms var(--ease, ease),
+    background 170ms var(--ease, ease);
+}
+
+.notch-shortcut-record:hover {
+  border-color: var(--line-strong, rgba(244, 242, 235, 0.14));
+  background: var(--raised, #131312);
+}
+
+.notch-shortcut-record.is-recording {
+  border-color: var(--text-3, rgba(244, 242, 235, 0.4));
+  background: var(--raised, #131312);
+}
+
+.notch-shortcut-record kbd {
+  border: 0;
+  background: transparent;
+  color: var(--text, #f2f0e9);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10px;
+}
+
+.notch-shortcut-listening {
+  gap: 6px;
+  color: var(--text-2, #a9a69d);
+  font-size: 10.5px;
+}
+
+.notch-shortcut-listening .notch-dot {
+  width: 4px;
+  height: 4px;
+  background: var(--text-2, #a9a69d);
+}
+
+.notch-shortcut-reset {
+  align-self: flex-start;
+  margin-top: 2px;
+  color: var(--text-3, rgba(244, 242, 235, 0.52));
+  font-size: 11px;
+}
+
+.notch-try-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.notch-try-row .button-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line, rgba(244, 242, 235, 0.08));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2, #a9a69d);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  transition:
+    background 170ms var(--ease, ease),
+    border-color 170ms var(--ease, ease),
+    color 170ms var(--ease, ease);
+}
+
+.notch-try-row .button-secondary:hover {
+  border-color: var(--line-strong, rgba(244, 242, 235, 0.14));
+  background: var(--raised, #131312);
+  color: var(--text, #f2f0e9);
+}
+
+.notch-try-row .button-secondary:active {
+  transform: scale(0.98);
+}
+
+.notch-path {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--line, rgba(244, 242, 235, 0.08));
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3, rgba(244, 242, 235, 0.52));
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+}
+
+.notch-settings-note {
+  display: flex;
+  gap: 10px;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line, rgba(244, 242, 235, 0.08));
+  color: var(--text-3, rgba(244, 242, 235, 0.52));
+}
+
+.notch-settings-note > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--text-4, rgba(244, 242, 235, 0.33));
+}
+
+.notch-settings-note strong {
+  color: var(--text-2, #a9a69d);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.notch-settings-note p {
+  margin: 3px 0 0;
+  max-width: 66ch;
+  color: var(--text-3, rgba(244, 242, 235, 0.52));
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+/* ── Motion ───────────────────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .nn-root *,
+  .nn-root *::before,
+  .nn-root *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+
+  .nn-surface,
+  .nn-tab,
+  .nn-round,
+  .nn-art-wrap,
+  .nn-hover-btn,
+  .nn-widget-card {
+    transition: none !important;
+  }
+
+  .nn-art-wrap:hover,
+  .nn-widget-card:active {
+    transform: none;
   }
 }

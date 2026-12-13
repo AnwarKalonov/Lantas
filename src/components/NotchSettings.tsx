@@ -131,8 +131,8 @@ export function NotchSettings() {
         </div>
         <div className="nn-settings-caption">
           <span>Opens on hover</span>
-          <span>Spring on every move</span>
           <span>Chat inside the notch</span>
+          <span>Off means no window</span>
         </div>
       </div>
 

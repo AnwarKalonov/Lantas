@@ -989,10 +989,10 @@ export function IdeView({
                       type="button"
                       className="ide-icon-button small"
                       onClick={onAddFolder}
-                      title="Add folder"
-                      aria-label="Add folder"
+                      title="Add another folder to this workspace"
+                      aria-label="Add folder to workspace"
                     >
-                      <Icon name="folderPlus" size={13} />
+                      <Icon name="plus" size={13} />
                     </button>
                     <button
                       type="button"
@@ -1172,7 +1172,7 @@ export function IdeView({
         )}
 
         <main className="ide-main">
-          <div className="ide-tabs" role="tablist">
+          <div className={cx("ide-tabs", tabs.length === 0 && "is-empty")} role="tablist">
             {tabs.map((path) => {
               const file = files.find((item) => item.path === path);
               return (
@@ -1318,7 +1318,6 @@ export function IdeView({
           ) : (
             <div className="ide-welcome">
               <div className="ide-welcome-card">
-                <p className="ide-welcome-kicker">Code workspace</p>
                 <h1>
                   {state.workspaceRoot
                     ? `${state.workspaceName || "This folder"} is open`
@@ -1423,12 +1422,7 @@ export function IdeView({
               onOpenFile={(path, line) => open(path, line)}
               empty={
                 <div className="trust-empty">
-                  <div className="trust-fade">
-                    <span>This folder</span>
-                    <span>⌄</span>
-                  </div>
-                  <p>It reads this folder, edits real files, runs commands and links every file it touches.</p>
-                  <p>Click a path to open it here.</p>
+                  <p>It reads this folder, edits real files and runs commands. Click a path to open it here.</p>
                   <div className="trust-chips">
                     <span className="trust-chip">
                       <Icon name="folder" size={12} />
@@ -1528,7 +1522,7 @@ export function IdeView({
               )}
               <textarea
                 ref={askRef}
-                rows={3}
+                rows={2}
                 value={askDraft}
                 onChange={(event) => setAskDraft(event.target.value)}
                 onPaste={(event) => {
@@ -1544,7 +1538,7 @@ export function IdeView({
                     sendAsk();
                   }
                 }}
-                placeholder="Ask AI anything"
+                placeholder="Ask about this folder"
                 spellCheck={false}
               />
               <div className="trust-comp-bar">

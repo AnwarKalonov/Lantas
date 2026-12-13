@@ -57,7 +57,7 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
   { id: "general", label: "General", icon: "settings" },
   { id: "providers", label: "Providers", icon: "key" },
   { id: "models", label: "Models", icon: "cpu" },
-  { id: "agents", label: "Agents", icon: "sparkle" },
+  { id: "agents", label: "Agents", icon: "bot" },
   { id: "permissions", label: "Permissions", icon: "shield" },
   { id: "skills", label: "Skills", icon: "book" },
   { id: "commands", label: "Commands", icon: "terminal" },

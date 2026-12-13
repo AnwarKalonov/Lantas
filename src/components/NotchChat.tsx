@@ -382,8 +382,8 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
             <span>
               <strong>{configuredAny ? "That model isn't ready." : "No model connected."}</strong>{" "}
               {configuredAny
-                ? `Pick a provider you've connected, or add a key for ${meta.name}.`
-                : "Add a provider key in Lantas, then come back here."}
+                ? ` Pick a provider you've connected, or add a key for ${meta.name}.`
+                : " Add a provider key in Lantas, then come back here."}
             </span>
             <button
               type="button"
@@ -444,7 +444,7 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
           </div>
           <p className="notch-chat-hint">
             <span>
-              <kbd>↵</kbd> send · <kbd>⇧↵</kbd> new line
+              <kbd>↵</kbd> sends, <kbd>⇧↵</kbd> adds a line
             </span>
             <span>{streaming ? "Lantas is replying…" : "esc to close"}</span>
           </p>

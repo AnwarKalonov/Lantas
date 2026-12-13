@@ -26,6 +26,10 @@ import "./styles-compare.css";
 import "./styles-mascot.css";
 import "./styles-notch.css";
 import "./styles-notch2.css";
+// Last: the system owns the tokens and the primitives. See docs/DESIGN.md.
+import "./styles-system.css";
+// Code mode reads the system through its own scoped layer, loaded after it.
+import "./styles-ide-system.css";
 
 const params = new URLSearchParams(window.location.search);
 

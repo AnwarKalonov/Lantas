@@ -4,7 +4,7 @@
       "version": "1.15.0",
       "label": "Lantas 1.15.0 development build",
       "dev": true,
-      "builtAt": "2026-12-13T16:00:00Z",
+      "builtAt": "2026-12-13T18:58:23Z",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-arm64.dmg",
       "arch": "arm64",
       "sections": [
@@ -38,7 +38,9 @@
             "The sidebar gets 28px thread rows, an accent tick on the selected row, rotating group carets and a quiet footer."
           ]
         }
-      ]
+      ],
+      "size": 10847634,
+      "sha256": "23cc9072db0f62a51af5206470dd6d0fbbe79c0ff57d563ece053b2a3eaa8366"
     },
     {
       "version": "1.14.0",

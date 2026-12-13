@@ -14,7 +14,8 @@
 </head>
 <body class="v2-page">
 
-<div class="spot" aria-hidden="true"><pre class="spot-text"></pre></div>
+<canvas class="medusae" aria-hidden="true"></canvas>
+
 
 <div class="skyfield" aria-hidden="true">
   <div class="sky sky-blob" data-depth="0.05" style="--x:-8%;--y:6%;--s:640px;--o:.55"></div>
@@ -116,158 +117,33 @@
     <header class="v2-head">
       <p class="v2-kicker" data-reveal><span class="dot"></span>Live demos</p>
       <h2 data-reveal style="--d:60ms">Watch it work.<br><em>No cuts.</em></h2>
-      <p class="v2-dek" data-reveal style="--d:120ms">Four short loops, running in the page. Each one is the real shape of a task: what you type, what Lantas reads, what it does, and what it checks before it stops.</p>
+      <p class="v2-dek" data-reveal style="--d:120ms">These are captures from the app, not drawings. Switch the tab to see the chat, the code workspace and the browser as they open on your computer.</p>
     </header>
 
-    <div class="v2-player" data-demo-root data-reveal>
+    <div class="v2-player" data-shots data-reveal>
       <div class="v2-player-top">
-        <div class="v2-demo-tabs" role="tablist" aria-label="Product demos">
-          <button type="button" role="tab" class="is-on" data-demo-tab="chat" aria-selected="true">Chat</button>
-          <button type="button" role="tab" data-demo-tab="code" aria-selected="false">Code</button>
-          <button type="button" role="tab" data-demo-tab="browser" aria-selected="false">Browser</button>
-          <button type="button" role="tab" data-demo-tab="screen" aria-selected="false">Computer</button>
+        <div class="v2-demo-tabs" role="tablist" aria-label="Screens from the app">
+          <button type="button" role="tab" class="is-on" data-shot-tab="chat" aria-selected="true">Chat</button>
+          <button type="button" role="tab" data-shot-tab="code" aria-selected="false">Code</button>
+          <button type="button" role="tab" data-shot-tab="browser" aria-selected="false">Browser</button>
         </div>
-        <span class="v2-player-status">playing</span>
+        <span class="v2-player-status">Captured from <span data-version>1.15.0</span></span>
       </div>
 
       <div class="v2-player-stage">
-
-        <!-- chat -->
-        <section class="v2-panel is-on" data-demo-panel="chat" role="tabpanel" aria-label="Chat demo">
-          <aside class="v2-mock-side">
-            <div class="v2-mock-brand"><span class="v2-mock-mark"></span>Lantas</div>
-            <div class="v2-mock-new">New thread</div>
-            <p class="v2-mock-label">Threads</p>
-            <div class="v2-mock-thread is-active"><b>Persist the favorites</b><small>now</small></div>
-            <div class="v2-mock-thread"><b>Read the failing run</b><small>2h</small></div>
-            <div class="v2-mock-thread"><b>Draft the release</b><small>1d</small></div>
-            <div class="v2-mock-thread"><b>Inbox triage</b><small>2d</small></div>
-            <div class="v2-mock-foot"><span class="v2-mock-avatar">A</span>Local workspace</div>
-          </aside>
-          <div class="v2-mock-main">
-            <div class="v2-mock-head"><span>Persist the favorites</span><small>Opus 4.5, Build</small></div>
-            <div class="v2-mock-chat">
-              <p class="v2-bubble">Add a favorites filter to the track list, keep the empty state honest, and run the tests.</p>
-              <div class="v2-steps">
-                <div class="v2-step" style="--i:0"><span class="v2-step-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 3.5 3.5"/></svg></span><span>Read <b>App.tsx</b> and <b>data/tracks.ts</b></span><small>2 files</small></div>
-                <div class="v2-step" style="--i:1"><span class="v2-step-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></span><span>Edit the filter and the empty state</span><small>+24 −6</small></div>
-                <div class="v2-step" style="--i:2"><span class="v2-step-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 3.5 4L5 16M12 16h7"/></svg></span><span>Run typecheck and tests</span><small>passing</small></div>
-              </div>
-              <div class="v2-answer" style="--i:3">
-                <p>The filter now lives in <code>localStorage</code>, and the empty state names the active view. Typecheck and all 12 tests pass.</p>
-                <span class="v2-answer-chip"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg> finished in 48 s</span>
-              </div>
-            </div>
-            <div class="v2-mock-composer"><span>Ask a follow-up…</span><i><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></i></div>
-          </div>
-        </section>
-
-        <!-- code -->
-        <section class="v2-panel" data-demo-panel="code" role="tabpanel" aria-label="Code demo" hidden>
-          <aside class="v2-mock-side is-narrow">
-            <p class="v2-mock-label">Explorer</p>
-            <div class="v2-tree"><span>▾ src</span><span>▾ components</span><span class="file">TrackList.tsx</span><span class="file on">App.tsx</span><span class="file">Player.tsx</span><span>▸ data</span><span>package.json</span></div>
-            <div class="v2-mock-foot"><span class="v2-dot-green"></span>main</div>
-          </aside>
-          <div class="v2-code-main">
-            <div class="v2-code-tabs"><span class="on">App.tsx</span><span>track-list.css</span><i></i></div>
-            <div class="v2-code-body">
-              <div class="v2-code-lines" aria-hidden="true">
-                <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span>
-              </div>
-              <pre class="v2-code"><code><i>const</i> [view, setView] = <b>useState</b>&lt;View&gt;(<em>"all"</em>);
-<i>const</i> [current, setCurrent] = <b>useState</b>(0);
-
-<i>const</i> visible = <b>useMemo</b>(() =&gt; {
-  <i>return</i> view === <em>"favorites"</em>
-    ? tracks.<u>filter</u>((t) =&gt; t.saved)
-    : tracks;
-}, [view, tracks]);
-
-<mark>// the filter survives a reload</mark>
-<b>useEffect</b>(() =&gt; saveView(view), [view]);</code></pre>
-              <div class="v2-cursor-line" aria-hidden="true"></div>
-            </div>
-            <div class="v2-code-alert" style="--i:2">
-              <span class="v2-done"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>
-              <div><b>12 tests passed</b><small>typecheck · vitest · 2.4 s</small></div>
-              <span class="v2-ai-tag">Lantas</span>
-            </div>
-            <div class="v2-code-terminal"><span>$</span> npm test <small>›</small> 12 passed <small>›</small> done</div>
-          </div>
-        </section>
-
-        <!-- browser -->
-        <section class="v2-panel v2-panel-browser" data-demo-panel="browser" role="tabpanel" aria-label="Browser demo" hidden>
-          <div class="v2-browser">
-            <div class="v2-browser-bar">
-              <span class="v2-lights" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="v2-browser-url"><i aria-hidden="true"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 3.5 3.5"/></svg></i>soundgoods.co/store</span>
-              <span class="v2-browser-ai">Ask AI</span>
-            </div>
-            <div class="v2-store">
-              <div class="v2-store-nav"><b>SOUNDGOODS</b><span>Shop</span><span>Journal</span><span>Cart (1)</span></div>
-              <p class="v2-store-kicker">Field recordings, 2026</p>
-              <h3>Rain on a tin roof,<br>recorded in one take.</h3>
-              <div class="v2-store-row">
-                <div class="v2-store-art"><i></i><i></i><i></i></div>
-                <div class="v2-store-info"><b>Rain, 04:12</b><span>24-bit, 48 kHz</span><strong>$18</strong></div>
-              </div>
-              <div class="v2-store-foot"><span class="v2-stock">In stock</span><button class="v2-buy" type="button" tabindex="-1">Add to cart</button></div>
-            </div>
-            <div class="v2-browser-cursor" aria-hidden="true">
-              <svg viewBox="0 0 18 24" fill="currentColor"><path d="M2 1.5 15.2 11l-5.8 1.2L7 18.5 2 1.5Z"/></svg>
-              <span class="v2-browser-ripple"></span>
-            </div>
-            <div class="v2-browser-side">
-              <div class="v2-mock-head"><span>Lantas</span><small>Act on</small></div>
-              <p class="v2-bubble small">Add the rain recording to the cart, then check that the cart count changed.</p>
-              <div class="v2-mini-steps">
-                <div class="v2-mini-step" style="--i:0"><span class="v2-tick"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>Read the page <small>41 controls</small></div>
-                <div class="v2-mini-step" style="--i:1"><span class="v2-tick"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>Clicked <b>Add to cart</b><small>button</small></div>
-                <div class="v2-mini-step" style="--i:2"><span class="v2-tick"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>Cart now says <b>2</b><small>verified</small></div>
-              </div>
-              <div class="v2-browser-composer">Keep going…<i></i></div>
-            </div>
-          </div>
-        </section>
-
-        <!-- computer control -->
-        <section class="v2-panel v2-panel-screen" data-demo-panel="screen" role="tabpanel" aria-label="Computer control demo" hidden>
-          <div class="v2-desktop">
-            <div class="v2-menubar"><b>Lantas</b><span>File</span><span>Edit</span><span>View</span><i></i><span>Mon 09:41</span></div>
-            <div class="v2-desktop-window">
-              <div class="v2-desktop-bar"><span class="v2-lights"><i></i><i></i><i></i></span><b>New client</b><small>Preview</small></div>
-              <div class="v2-form">
-                <p class="v2-form-title">New client</p>
-                <label>Full name</label>
-                <div class="v2-field"><span class="v2-typed">Maya Chen</span><i></i></div>
-                <label>Email</label>
-                <div class="v2-field is-active"><span class="v2-typed two">maya@field.co</span><i></i></div>
-                <label>Plan</label>
-                <div class="v2-field is-select"><span>Studio</span><b>⌄</b></div>
-                <div class="v2-form-actions"><button type="button" tabindex="-1">Cancel</button><button class="v2-save" type="button" tabindex="-1">Create client</button></div>
-              </div>
-            </div>
-            <div class="v2-screen-cursor" aria-hidden="true">
-              <svg viewBox="0 0 18 24" fill="currentColor"><path d="M2 1.5 15.2 11l-5.8 1.2L7 18.5 2 1.5Z"/></svg>
-              <span class="v2-screen-ring"></span>
-              <b>Lantas</b>
-            </div>
-            <div class="v2-screen-toast" style="--i:3"><span class="v2-toast-ic"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>Client created, 3 fields filled</div>
-            <div class="v2-screen-card">
-              <span class="v2-card-dot"></span>
-              <div><b>Computer control</b><small>Blue pointer is on your screen</small></div>
-              <span class="v2-card-switch"><i></i></span>
-            </div>
-          </div>
-        </section>
-
+        <figure class="v2-shot is-on" data-shot-panel="chat" data-caption="Chat · a request becomes steps you can read, a file you can open, and a build that passed.">
+          <img src="assets/img/app-chat.png" alt="Lantas Chat: a real thread with its tool steps, an edited file, a passing build and the context panel" width="1440" height="900" loading="lazy">
+        </figure>
+        <figure class="v2-shot" data-shot-panel="code" data-caption="Code · the file tree, a real file in the editor, and the assistant beside it." hidden>
+          <img src="assets/img/app-code.png" alt="Lantas Code: the file tree, an editor with a real file open, and the assistant panel" width="1440" height="900" loading="lazy">
+        </figure>
+        <figure class="v2-shot" data-shot-panel="browser" data-caption="Browser · a real tab, the pages you had open, and the assistant ready to read it." hidden>
+          <img src="assets/img/app-browser.png" alt="Lantas Browser: a new tab with recent sites, and the assistant beside it ready to read the page" width="1440" height="900" loading="lazy">
+        </figure>
       </div>
 
       <div class="v2-player-bottom">
-        <p data-demo-caption>Chat · a question becomes work you can read back.</p>
-        <span class="v2-progress"><i data-demo-progress></i></span>
+        <p data-shot-caption>Chat · a request becomes steps you can read, a file you can open, and a build that passed.</p>
       </div>
     </div>
 
@@ -546,20 +422,15 @@
 
     <div class="v2-control-card" data-reveal style="--d:100ms">
       <div class="v2-control-head"><span class="v2-card-dot"></span><b>Lantas screen</b><small>beta</small></div>
-      <div class="v2-control-preview">
-        <div class="v2-control-window">
-          <div class="v2-control-bar"><i></i><i></i><i></i><span>Invoice</span></div>
-          <div class="v2-control-rows"><span></span><span></span><span></span><span></span></div>
-          <div class="v2-control-button">Send invoice</div>
-          <div class="v2-control-cursor" aria-hidden="true"><svg viewBox="0 0 18 24" fill="currentColor"><path d="M2 1.5 15.2 11l-5.8 1.2L7 18.5 2 1.5Z"/></svg><b>Lantas</b></div>
-        </div>
-      </div>
+      <figure class="v2-control-shot">
+        <img src="assets/img/app-chat.png" alt="The app's context panel, where Screen, Control and Approvals live, cropped from a real capture of Lantas 1.15.0" width="1440" height="900" loading="lazy">
+      </figure>
       <div class="v2-control-foot">
         <span><span class="v2-card-dot"></span>Control on</span>
-        <span class="v2-control-step">Step 4 of 6, verified</span>
+        <span class="v2-control-step">A real crop, 1.15.0</span>
       </div>
-      <p class="v2-control-note">This is the one surface where a mistake is expensive, so every click is preceded by a read and followed by a fresh one.</p>
-    </div>
+      <p class="v2-control-note">Screen, Control and the step log, as the app draws them. Every click is preceded by a read and followed by a fresh one.</p>
+    </div>    </div>
   </div>
 </section>
 
@@ -593,6 +464,7 @@
         <a href="docs.html">Docs</a>
         <a href="download.html">Download</a>
         <a href="versions.html">Versions</a>
+      <a href="avatars.html">Avatars</a>
         <a href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
         <a href="docs.html#extension">Chrome extension</a>
         <a href="privacy.html">Privacy</a>
@@ -650,6 +522,7 @@
     );
   })();
 </script>
+<script src="assets/particles.js" defer></script>
 <script src="assets/site.js"></script>
 <script src="assets/v2.js"></script>
 <script src="assets/notch.js" defer></script>

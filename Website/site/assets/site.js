@@ -1170,6 +1170,35 @@ function initAgentLoop() {
   setInterval(step, 2400);
 }
 
+/* ---------- real screens: one tab, one capture ---------- */
+
+function initShots() {
+  const root = $("[data-shots]");
+  if (!root) return;
+  const tabs = $$("[data-shot-tab]", root);
+  const panels = $$("[data-shot-panel]", root);
+  const caption = $("[data-shot-caption]", root);
+  if (!tabs.length || !panels.length) return;
+
+  const pick = (key) => {
+    tabs.forEach((tab) => {
+      const on = tab.dataset.shotTab === key;
+      tab.classList.toggle("is-on", on);
+      tab.setAttribute("aria-selected", String(on));
+    });
+    panels.forEach((panel) => {
+      const on = panel.dataset.shotPanel === key;
+      panel.hidden = !on;
+      panel.classList.toggle("is-on", on);
+    });
+    const active = panels.find((panel) => panel.dataset.shotPanel === key);
+    if (caption && active) caption.textContent = active.dataset.caption || "";
+  };
+
+  tabs.forEach((tab) => tab.addEventListener("click", () => pick(tab.dataset.shotTab)));
+  pick(tabs[0].dataset.shotTab);
+}
+
 /* ---------- release: one source of truth for every download link ---------- */
 
 // The site links to the development build, so the labels must describe it.
@@ -1362,6 +1391,7 @@ function boot() {
   initSky();
   initFilm();
   initDemo();
+  initShots();
   initParallax();
   initAgentLoop();
   $$("[data-trace]").forEach((host) => {

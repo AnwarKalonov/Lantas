@@ -1,0 +1,360 @@
+/* ==========================================================================
+   Avatars — the mascot page.
+   Loaded after site.css, v2.css and system.css. It adds no new colour: the
+   mascots use the app's own body / ink / shadow trio, and the page uses the
+   site tokens unchanged.
+   ========================================================================== */
+
+:root,
+html[data-theme="light"] {
+  --mascot-body: #d9d3c3;
+  --mascot-ink: #33312b;
+  --mascot-shadow: #b1ab9b;
+}
+
+html[data-theme="dark"] {
+  --mascot-body: #2b2a24;
+  --mascot-ink: #f0eee6;
+  --mascot-shadow: #6f6b61;
+}
+
+/* ── The mascot itself ─────────────────────────────────────────────────── */
+
+.mascot {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  line-height: 0;
+  vertical-align: middle;
+}
+
+.mascot-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  shape-rendering: crispEdges;
+  user-select: none;
+}
+
+.mascot-body {
+  fill: var(--mascot-body);
+}
+
+.mascot-ink {
+  fill: var(--mascot-ink);
+}
+
+.mascot-shadow {
+  fill: var(--mascot-shadow);
+}
+
+/* ── The page ──────────────────────────────────────────────────────────── */
+
+.av-hero {
+  padding: 132px 0 30px;
+}
+
+.av-title {
+  margin: 18px 0 0;
+  font-family: var(--serif);
+  font-size: clamp(44px, 7vw, 76px);
+  font-weight: 400;
+  line-height: 1.02;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+
+.av-title em {
+  display: block;
+  font-style: italic;
+  color: var(--ink-3);
+}
+
+.av-lede {
+  max-width: 52ch;
+  margin: 20px 0 0;
+  color: var(--ink-2);
+  font-size: 15.5px;
+  line-height: 1.65;
+}
+
+/* ── The stage ─────────────────────────────────────────────────────────── */
+
+.av-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  margin-top: 34px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  background: var(--card);
+  box-shadow: var(--sh-sm);
+  overflow: hidden;
+}
+
+.av-stage-figure {
+  display: grid;
+  place-items: center;
+  min-height: 440px;
+  padding: 44px;
+  border-right: 1px solid var(--line);
+  background: var(--paper-2);
+}
+
+.av-stage-mascot {
+  width: 264px;
+  height: 264px;
+  border-radius: 50%;
+  cursor: pointer;
+  outline: none;
+  transition: transform var(--t-mid) var(--ease);
+}
+
+.av-stage-mascot:hover {
+  transform: translateY(-2px);
+}
+
+.av-stage-mascot:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 12px;
+}
+
+.av-side {
+  display: flex;
+  flex-direction: column;
+  padding: 32px 32px 28px;
+}
+
+.av-label {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+
+.av-name {
+  margin: 10px 0 0;
+  font-family: var(--serif);
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.av-blurb {
+  margin: 7px 0 0;
+  color: var(--ink-3);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.av-hint {
+  margin: 16px 0 0;
+  color: var(--ink-4);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.av-hint + .av-label {
+  margin-top: 26px;
+}
+
+.nav-links a[aria-current="page"] {
+  color: var(--ink);
+}
+
+.av-hint [data-avatar-mood] {
+  color: var(--ink-2);
+}
+
+.av-moods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.av-mood {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background var(--t-mid) var(--ease),
+    border-color var(--t-mid) var(--ease),
+    color var(--t-mid) var(--ease);
+}
+
+.av-mood:hover {
+  background: var(--paper-3);
+  color: var(--ink);
+}
+
+.av-mood[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.av-tip {
+  margin: 24px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+/* ── The gallery ───────────────────────────────────────────────────────── */
+
+.av-gallery-sec {
+  padding: 84px 0 10px;
+}
+
+.av-gallery-sec h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: clamp(30px, 4.4vw, 46px);
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.av-gallery-sec h2 em {
+  font-style: italic;
+  color: var(--ink-3);
+}
+
+.av-gallery-dek {
+  max-width: 54ch;
+  margin: 16px 0 0;
+  color: var(--ink-2);
+  font-size: 14.5px;
+  line-height: 1.65;
+}
+
+.av-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+  gap: 10px;
+  margin-top: 32px;
+}
+
+.av-card {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 22px 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: transparent;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color var(--t-mid) var(--ease),
+    background var(--t-mid) var(--ease);
+}
+
+.av-card:hover {
+  border-color: var(--line-2);
+  background: var(--paper-2);
+}
+
+.av-card[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--card);
+}
+
+.av-card-figure {
+  width: 72px;
+  height: 72px;
+}
+
+.av-card-text b {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.av-card-text small {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+/* ── The note ──────────────────────────────────────────────────────────── */
+
+.av-note-sec {
+  padding: 56px 0 96px;
+}
+
+.av-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 40px;
+  justify-content: space-between;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.av-note a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+/* ── Small screens ─────────────────────────────────────────────────────── */
+
+@media (max-width: 900px) {
+  .av-hero {
+    padding-top: 112px;
+  }
+
+  .av-stage {
+    grid-template-columns: 1fr;
+  }
+
+  .av-stage-figure {
+    min-height: 320px;
+    padding: 32px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .av-stage-mascot {
+    width: 200px;
+    height: 200px;
+  }
+
+  .av-side {
+    padding: 26px 24px 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .av-stage-mascot,
+  .av-mood,
+  .av-card {
+    transition: none;
+  }
+}

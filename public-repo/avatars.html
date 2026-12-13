@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Avatars — the face of Lantas</title>
+<meta name="description" content="Meet the Lantas mascot: cloud, face and the pixel library that ships in the app. Pick one, give it a mood, or poke it.">
+
+<link rel="stylesheet" href="assets/site.css">
+<link rel="stylesheet" href="assets/v2.css">
+<script>try{var t=localStorage.getItem("lantas-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(e){}</script>
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/avatars.css">
+</head>
+<body class="v2-page">
+
+<canvas class="medusae" aria-hidden="true"></canvas>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="index.html" aria-label="Lantas home">Lantas</a>
+
+    <nav class="nav-links" aria-label="Sections">
+      <a href="index.html#demos">Demos</a>
+      <a href="index.html#surfaces">The app</a>
+      <a href="index.html#control">Computer control</a>
+      <a href="versions.html">Versions</a>
+      <a href="avatars.html" aria-current="page">Avatars</a>
+      <a class="mob" href="docs.html">Docs</a>
+    </nav>
+
+    <div class="nav-right">
+      <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch to dark mode" title="Switch theme">
+        <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="17" height="17" aria-hidden="true"><path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1Z"/></svg>
+        <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="4.1"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"/></svg>
+      </button>
+      <a class="txt" href="docs.html">Docs</a>
+      <a class="txt" href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
+      <a class="btn btn-primary btn-sm" href="download.html">Download</a>
+      <button class="menu-btn" aria-label="Menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<section class="av-hero">
+  <div class="wrap">
+    <p class="v2-kicker" data-reveal>The mascot</p>
+    <h1 class="av-title" data-reveal style="--d:60ms">Meet the<br><em>avatars.</em></h1>
+    <p class="av-lede" data-reveal style="--d:120ms">This is the little face that lives in Lantas. It sits in the chat corner and on the notch, and it reacts to what the agent is doing. Pick a different one, hand it a mood, or poke it.</p>
+  </div>
+</section>
+
+<section class="av-stage-sec">
+  <div class="wrap">
+    <div class="av-stage" data-reveal style="--d:60ms">
+      <div class="av-stage-figure">
+        <span class="mascot av-stage-mascot" data-avatar-stage></span>
+      </div>
+
+      <div class="av-side">
+        <p class="av-label">Now showing</p>
+        <h2 class="av-name" data-avatar-name>Cloud</h2>
+        <p class="av-blurb" data-avatar-blurb>The stepped cumulus</p>
+        <p class="av-hint">Mood <span data-avatar-mood aria-live="polite">Idle</span></p>
+
+        <p class="av-label">Give it a mood</p>
+        <div class="av-moods" data-avatar-moods role="group" aria-label="Give the avatar a mood"></div>
+
+        <p class="av-tip">This is the same avatar that lives in Lantas. Poke it. Poke it four times and it snaps; rub it side to side and it melts.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="av-gallery-sec" id="library">
+  <div class="wrap">
+    <h2 data-reveal>Seventeen faces.<br><em>One personality.</em></h2>
+    <p class="av-gallery-dek" data-reveal style="--d:60ms">Two hand-drawn originals and the library that ships with the app. Each one keeps its own quiet palette and the same 8px pixel grammar. Click a card to put it on the stage.</p>
+    <div class="av-gallery" data-avatar-gallery data-reveal style="--d:120ms"></div>
+  </div>
+</section>
+
+<section class="av-note-sec">
+  <div class="wrap">
+    <div class="av-note">
+      <span>Dragged, dropped and recoloured in Settings. The app draws this same rig, frame by frame.</span>
+      <span><a href="index.html">Back to Lantas</a> &nbsp; <a href="download.html">Download</a> &nbsp; <a href="docs.html">Docs</a></span>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <div class="foot-top">
+      <div class="foot-mark">
+        <img class="lockup lockup-ink" src="assets/img/lockup-ink.png" alt="Lantas" width="284" height="140">
+        <img class="lockup lockup-light" src="assets/img/lockup-light.png" alt="" aria-hidden="true" width="284" height="140">
+      </div>
+      <div class="foot-links">
+        <a href="docs.html">Docs</a>
+        <a href="download.html">Download</a>
+        <a href="versions.html">Versions</a>
+        <a href="avatars.html">Avatars</a>
+        <a href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
+        <a href="docs.html#extension">Chrome extension</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
+        <a href="https://github.com/AnwarKalonov">Contact</a>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span class="line">Chat, code, browser and your Mac. Free.</span>
+      <span class="mono">© 2026 Lantas</span>
+    </div>
+  </div>
+</footer>
+
+<script src="assets/particles.js" defer></script>
+<script src="assets/site.js"></script>
+<script src="assets/avatars.js"></script>
+</body>
+</html>

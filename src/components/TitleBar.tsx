@@ -34,7 +34,7 @@ export function TitleBar({
       <div className="titlebar-left" data-tauri-drag-region>
         <Mascot
           expression={mood?.expression ?? "idle"}
-          size={20}
+          size={26}
           interactive={false}
           ambient={!mood}
           className="titlebar-mascot"

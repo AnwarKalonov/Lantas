@@ -1,5 +1,13 @@
 import { buildArtifact, stashArtifact } from "./artifacts";
-import type { AgentId, DiffLine, ProviderId, Skill, WorkspaceFile } from "./types";
+import type {
+  AgentId,
+  DiffLine,
+  McpServer,
+  ProviderId,
+  Skill,
+  WorkspaceFile,
+} from "./types";
+import { callMcpTool, listMcpTools } from "./mcp";
 import { languageFor } from "./workspace";
 import { semanticSearch } from "./semantic";
 import {
@@ -84,6 +92,8 @@ export interface ToolContext {
   vision?: boolean;
   /** The user's request for this turn, used to resolve ambiguous browser targets. */
   task?: string;
+  /** Servers the user connected, so the mcp tool can read and call their tools. */
+  mcpServers?: McpServer[];
   /** The app's own settings, for the settings tool. */
   settings?: {
     theme: string;
@@ -171,6 +181,7 @@ export const TOOL_NAMES = [
   "deliver",
   "cli",
   "screen",
+  "mcp",
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];
@@ -194,6 +205,7 @@ export const TOOL_LABELS: Record<string, string> = {
   deliver: "Deliver file",
   cli: "CLI-Anything",
   screen: "Screen",
+  mcp: "MCP server",
 };
 
 /** Display names for the apps a step can touch, used by the timeline. */
@@ -972,6 +984,135 @@ export async function runTool(
           diff: { path: file.path, added: diff.added, removed: diff.removed, lines: diff.lines },
           changed: { path: file.path, text: next },
           resource: file.path,
+        };
+      }
+
+      case "mcp": {
+        const action = String(call.args.action ?? "servers").toLowerCase();
+        const servers = (context.mcpServers ?? []).filter((server) => server.enabled);
+        const find = (name: unknown) => {
+          const wanted = String(name ?? "").trim().toLowerCase();
+          if (!wanted) return undefined;
+          return servers.find(
+            (server) =>
+              server.id.toLowerCase() === wanted ||
+              server.name.toLowerCase() === wanted ||
+              server.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") === wanted,
+          );
+        };
+        const style = "Open Settings, then Integrations, and add one from the MCP market. Skills that use a server also name it.";
+
+        if (action === "servers") {
+          if (!servers.length) {
+            return {
+              ok: false,
+              summary: "No MCP servers connected",
+              content: `The user has no enabled MCP servers, so there is nothing to call. ${style}`,
+              resource: "mcp",
+            };
+          }
+          return {
+            ok: true,
+            summary: `${servers.length} MCP server${servers.length === 1 ? "" : "s"}`,
+            content: servers
+              .map(
+                (server) =>
+                  `- ${server.name} (${server.transport}, ${server.status}) ${server.url ?? server.command ?? ""}`,
+              )
+              .join("\n"),
+            resource: "mcp",
+          };
+        }
+
+        if (action === "tools") {
+          const targets = call.args.server ? [find(call.args.server)].filter(Boolean) : servers;
+          if (!targets.length) {
+            return {
+              ok: false,
+              summary: "That MCP server is not connected",
+              content: `There is no enabled MCP server with that name. Enabled servers: ${
+                servers.map((server) => server.name).join(", ") || "none"
+              }. ${style}`,
+              resource: "mcp",
+            };
+          }
+          const lines: string[] = [];
+          for (const server of targets as McpServer[]) {
+            try {
+              const tools = await listMcpTools(server);
+              lines.push(`## ${server.name} (${tools.length} tools)`);
+              for (const tool of tools) {
+                lines.push(`- ${tool.name}: ${tool.description}`);
+                if (tool.inputSchema) {
+                  lines.push(`  schema: ${JSON.stringify(tool.inputSchema).slice(0, 1200)}`);
+                }
+              }
+            } catch (error) {
+              lines.push(
+                `## ${server.name} — could not list tools: ${
+                  error instanceof Error ? error.message : String(error)
+                }`,
+              );
+            }
+          }
+          return {
+            ok: true,
+            summary: "Read MCP tool list",
+            content: lines.join("\n"),
+            resource: "mcp",
+          };
+        }
+
+        if (action === "call") {
+          const server = find(call.args.server);
+          const tool = String(call.args.tool ?? "").trim();
+          if (!server) {
+            return {
+              ok: false,
+              summary: "That MCP server is not connected",
+              content: `No enabled server matches "${String(call.args.server ?? "")}". Call servers to list them. ${style}`,
+              resource: "mcp",
+            };
+          }
+          if (!tool) {
+            return {
+              ok: false,
+              summary: "Pick a tool",
+              content: `Say which tool to call on ${server.name}. Use {\"action\":\"tools\",\"server\":\"${server.name}\"} to read the list.`,
+              resource: `mcp:${server.name}`,
+            };
+          }
+          const args =
+            call.args.arguments && typeof call.args.arguments === "object"
+              ? (call.args.arguments as Record<string, unknown>)
+              : {};
+          try {
+            const result = await callMcpTool(server, tool, args);
+            const content = result.ok
+              ? result.text
+              : `The server reported an error for ${tool}:\n${result.text || result.error || "no detail"}`;
+            return {
+              ok: result.ok,
+              summary: `${server.name}: ${tool}`,
+              content,
+              images: result.images,
+              resource: `mcp:${server.name}`,
+            };
+          } catch (error) {
+            return {
+              ok: false,
+              summary: `${server.name} did not answer`,
+              content: `${error instanceof Error ? error.message : String(error)}\n\nCheck the server is on and its token is current in Settings → Integrations. Do not repeat the same call unchanged.`,
+              resource: `mcp:${server.name}`,
+            };
+          }
+        }
+
+        return {
+          ok: false,
+          summary: `Unknown mcp action: ${action}`,
+          content: "Actions are servers, tools and call.",
+          resource: "mcp",
         };
       }
 
@@ -2712,6 +2853,7 @@ export const TOOL_MANUAL = [
   "",
   BROWSER_GUIDE,
   '- integrations {"action",...} — apps, tools {"toolkit"}, inbox {"limit","query"}, search_email {"query","limit"}, run {"slug","arguments"}.',
+  '- mcp {"action",...} — the MCP servers the user connected. servers lists them, tools {"server?"} lists the tools a server publishes (name, description, JSON schema), call {"server","tool","arguments"} runs one and returns its real result. Read a server\'s tool list before calling it, and pass arguments exactly as its schema asks. A local (stdio) server needs the desktop app; a remote one works here. Never say an MCP server has no tools without asking for its list first.',
   "- inbox reads up to 300 messages by paging Composio's cursor, and search_email the same. When the user asks what is in their mail, ask for enough: limit 50 to 100 covers a normal day, 200 when they say everything or a whole week. Never summarize from a single page of 10 if the question is about what needs attention; read broadly, then group the results.",
   '- Finding mail from one person: call search_email with just their name or address, limit 100. The app builds from:/to: itself. If that returns nothing, call inbox with {"query":"in:anywhere <their name>","limit":200} before saying there is no mail; search only the inbox and you will miss archived threads, which is the most common false negative.',
   '- deliver {"name","format?","content?","files?"} — build a file the user can download. Built-in formats: txt, md, csv, json, html, svg, pdf, zip (pass files: [{"name","content"}] for a zip), docx, xlsx, pptx, png, jpeg. Any other extension (.gcode, .stl, .obj, .scad, .tex, .py, .ics, .srt …) is kept exactly as written and delivered as UTF-8 text. The format is inferred from the name when omitted. docx takes Markdown (a leading # is the title, ## and ### are headings, - is a bullet). xlsx takes CSV, one row per line. pptx takes slides separated by a line of ---, each starting with # Title and following lines as bullets. png and jpeg take SVG markup as content and are rasterised at the SVG\'s own size. Use it for any "make me a …", "export", "write a report" or "bundle these files" request instead of pasting the whole thing into chat.',

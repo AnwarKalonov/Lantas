@@ -1475,6 +1475,16 @@ export function App() {
               "Read pages as text with browser snapshot, extract, find or execute, which return the page text and numbered controls.",
             ].join("\n");
           }
+          const liveMcp = state.mcpServers.filter((server) => server.enabled);
+          if (liveMcp.length) {
+            system += [
+              "",
+              `MCP servers connected: ${liveMcp
+                .map((server) => `${server.name} (${server.transport})`)
+                .join(", ")}.`,
+              'Read one with {"action":"tools","server":"<name>"}, then run a tool with {"action":"call","server":"<name>","tool":"<tool>","arguments":{…}}. Read the list before you call, and pass arguments exactly as its schema asks.',
+            ].join("\n");
+          }
 
           const toolFiles: WorkspaceFile[] = [...state.workspace];
           const shellPart = { current: null as string | null };
@@ -1522,6 +1532,7 @@ export function App() {
               terminal: state.settings.terminalAccess,
               control: state.settings.computerControl,
             },
+            mcpServers: state.mcpServers,
             readFile: async (path) =>
               state.mode === "code"
                 ? null
@@ -2414,7 +2425,9 @@ export function App() {
 
           </main>
 
-          {state.panelOpen && (
+          {/* The context panel belongs to a thread. On Skills, Integrations and the
+              other library pages it would only squeeze the page it sits beside. */}
+          {state.panelOpen && state.view === "chats" && (
             <ContextPanel
               session={activeSession}
               onOpenSettings={() => openSettings("providers")}

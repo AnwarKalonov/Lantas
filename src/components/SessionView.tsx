@@ -261,7 +261,7 @@ export function SessionView({
         <div className={cx("chat-status", mascotBusy && "is-live")} role="status" aria-live="polite">
           <Mascot
             expression={mascotExpression}
-            size={22}
+            size={30}
             follow={false}
             label={`Lantas — ${mascotLabel}`}
           />

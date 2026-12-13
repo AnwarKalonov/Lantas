@@ -30,6 +30,7 @@ import "./styles-notch2.css";
 import "./styles-system.css";
 // Code mode reads the system through its own scoped layer, loaded after it.
 import "./styles-ide-system.css";
+import "./styles-market.css";
 
 const params = new URLSearchParams(window.location.search);
 

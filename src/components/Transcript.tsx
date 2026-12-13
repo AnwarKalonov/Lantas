@@ -191,7 +191,7 @@ function ThinkingRow({ part }: { part: Extract<Part, { kind: "reasoning" }> }) {
           <span className="step-mascot">
             <Mascot
               expression="think"
-              size={16}
+              size={18}
               follow={false}
               interactive={false}
               ambient={false}

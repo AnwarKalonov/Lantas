@@ -779,7 +779,26 @@ export function liveMood(message: Message | null | undefined): {
     return { expression: "think", label: "Thinking" };
   }
   if (last?.kind === "tool" && last.state === "run") {
-    return { expression: "waiting-spin", label: "Working" };
+    // The face follows the work: reading is a close look, a write is a turn of
+    // the whole body, and a connected app or MCP call is a bloom while it waits.
+    const byTool: Record<string, { expression: MascotExpression; label: string }> = {
+      read: { expression: "inspect", label: "Reading" },
+      glob: { expression: "inspect", label: "Looking" },
+      grep: { expression: "inspect", label: "Searching" },
+      semantic_search: { expression: "inspect", label: "Searching" },
+      write: { expression: "waiting-spin", label: "Writing" },
+      edit: { expression: "waiting-spin", label: "Editing" },
+      deliver: { expression: "waiting-spin", label: "Building" },
+      browser: { expression: "observe", label: "Browsing" },
+      screen: { expression: "observe", label: "Looking at your screen" },
+      mcp: { expression: "waiting-bloom", label: "Asking the server" },
+      integrations: { expression: "waiting-bloom", label: "Asking the app" },
+      git: { expression: "ponder", label: "Checking git" },
+      terminal: { expression: "waiting-wave", label: "Running" },
+      cli: { expression: "waiting-wave", label: "Running" },
+      skill: { expression: "think", label: "Reading a skill" },
+    };
+    return byTool[last.tool] ?? { expression: "waiting-spin", label: "Working" };
   }
   if (last?.kind === "shell" && last.state === "run") {
     return { expression: "waiting-wave", label: "Running" };

@@ -1,0 +1,507 @@
+/* ==========================================================================
+   MCP market and server list
+   One row per decision: what it is, who made it, what it needs, one action.
+   Loaded after the system so it only has to describe this surface.
+   ========================================================================== */
+
+.integrations-page .page-head,
+.integrations-page .page-body {
+  max-width: 960px;
+}
+
+/* ── Market ───────────────────────────────────────────────────────────── */
+
+/* A `.market` card for Composio apps already exists; this surface is plain, so
+   the cards inside are the only boxes. */
+.mcp-market {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.mcp-market-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.mcp-market-head h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  line-height: 1.25;
+}
+
+.mcp-market-lede {
+  max-width: 62ch;
+  margin: 4px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.mcp-market-count {
+  flex: 0 0 auto;
+  padding-top: 2px;
+  color: var(--text-4);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.mcp-market-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mcp-market-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 240px;
+  height: 30px;
+  padding: 0 8px 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--text-3);
+  transition:
+    border-color var(--t-hover) var(--ease),
+    background var(--t-hover) var(--ease);
+}
+
+.mcp-market-search:focus-within {
+  border-color: var(--line-strong);
+  background: var(--raised-2);
+  color: var(--text);
+}
+
+.mcp-market-search input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.mcp-market-search input::placeholder {
+  color: var(--text-4);
+}
+
+.mcp-market-search-clear {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  color: var(--text-4);
+}
+
+.mcp-market-search-clear:hover {
+  background: var(--line);
+  color: var(--text);
+}
+
+.mcp-market-chips {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mcp-market-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.mcp-market-chip {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 450;
+  white-space: nowrap;
+  transition:
+    background var(--t-hover) var(--ease),
+    border-color var(--t-hover) var(--ease),
+    color var(--t-hover) var(--ease);
+}
+
+.mcp-market-chip:hover {
+  background: var(--sel);
+  color: var(--text);
+}
+
+.mcp-market-chip.is-active {
+  border-color: var(--line);
+  background: var(--raised-2);
+  color: var(--text);
+}
+
+.mcp-market-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mcp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 138px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--surface);
+  transition:
+    transform var(--t-hover) var(--ease),
+    border-color var(--t-hover) var(--ease),
+    background var(--t-hover) var(--ease);
+}
+
+.mcp-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--line-strong);
+  background: var(--raised);
+}
+
+.mcp-card.is-added {
+  background: transparent;
+}
+
+.mcp-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mcp-card-name {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mcp-card-pub {
+  flex: 0 0 auto;
+  color: var(--text-4);
+  font-size: 10.5px;
+}
+
+.mcp-card-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.mcp-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.mcp-badge {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--text-3);
+  font-size: 9.5px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+
+.mcp-badge.is-quiet {
+  border-color: transparent;
+  color: var(--text-4);
+}
+
+.mcp-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  margin-left: auto;
+  padding: 0 11px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 500;
+  transition:
+    background var(--t-hover) var(--ease),
+    transform var(--t-press) var(--ease);
+}
+
+.mcp-add[class*="button-primary"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.mcp-add[class*="button-primary"]:hover {
+  background: var(--text);
+}
+
+.mcp-add:active {
+  transform: scale(0.98);
+}
+
+.mcp-add.is-added {
+  background: transparent;
+  color: var(--text-3);
+  cursor: default;
+}
+
+.mcp-market-empty,
+.mcp-market-note {
+  margin: 0;
+  color: var(--text-4);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.mcp-market-empty {
+  padding: 18px 0;
+  text-align: center;
+}
+
+.mcp-market-note code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--code-bg);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+/* ── Your servers ─────────────────────────────────────────────────────── */
+
+.mm-servers {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-top: 26px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.mm-servers-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 4px;
+}
+
+.mm-servers-head h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.mm-servers-meta {
+  color: var(--text-4);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.mm-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.mm-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.mm-row.is-off {
+  opacity: 0.72;
+}
+
+.mm-row-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.mm-row-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mm-row-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mm-badge {
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--text-4);
+  font-size: 9px;
+  line-height: 1.6;
+  text-transform: none;
+}
+
+.mm-state {
+  color: var(--text-4);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.mm-state.is-ok {
+  color: var(--text-2);
+}
+
+.mm-state.is-err {
+  color: var(--err);
+}
+
+.mm-state.is-off {
+  color: var(--text-4);
+}
+
+.mm-row-detail {
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--text-4);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mm-row-note {
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.mm-row-note.is-err {
+  color: var(--err);
+}
+
+.mm-row-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+}
+
+.mm-row-actions .button-quiet.small {
+  height: 26px;
+}
+
+.mm-row-actions .icon-button {
+  width: 26px;
+  height: 26px;
+  color: var(--text-4);
+}
+
+.mm-empty {
+  margin: 0;
+  padding: 14px 0;
+  color: var(--text-4);
+  font-size: 11.5px;
+}
+
+.mm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--surface);
+}
+
+.mm-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mm-add-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+}
+
+.mm-add-hint {
+  color: var(--text-4);
+  font-size: 11px;
+}
+
+/* ── Narrow windows ───────────────────────────────────────────────────── */
+
+@media (max-width: 1000px) {
+  .mcp-market-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .mcp-market-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mcp-market-search {
+    width: 100%;
+  }
+
+  .mm-row {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .mm-row-actions {
+    align-self: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mcp-card:hover {
+    transform: none;
+  }
+}

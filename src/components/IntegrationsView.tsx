@@ -10,58 +10,33 @@ export function IntegrationsView() {
   const active = state.mcpServers.filter((server) => server.enabled).length;
 
   return (
-    <div className="page">
+    <div className="page integrations-page">
       <header className="page-head">
         <div>
           <h1>Integrations</h1>
           <p className="page-lede">
-            Connect the apps you use — mail, chat, docs, code and CRM — then give the model tools
-            through MCP servers.
+            Add tools the model can call, then connect the apps you already use. Everything here
+            stays on this Mac.
           </p>
         </div>
         <span className="page-meta">
-          {active} of {state.mcpServers.length} enabled
+          {state.mcpServers.length
+            ? `${active} of ${state.mcpServers.length} on`
+            : "No servers yet"}
         </span>
       </header>
 
       <div className="page-body">
-        <ComposioPanel />
-        <GitHubPanel />
-        <GooglePanel />
+        <McpManager />
 
         <section className="page-section">
           <div className="section-head">
-            <h2>MCP servers</h2>
-            <span className="section-meta">HTTP servers can be tested here</span>
+            <h2>Your apps</h2>
+            <span className="section-meta">Mail, chat, docs and code</span>
           </div>
-          <McpManager />
-        </section>
-
-        <section className="page-section">
-          <div className="section-head">
-            <h2>How this works</h2>
-          </div>
-          <ul className="plain-list">
-            <li>
-              <span className="plain-term">HTTP</span>
-              <span>
-                Streamable HTTP servers are called through the app's HTTP bridge, which bypasses
-                browser CORS in the desktop build. Test sends a real <code>initialize</code>{" "}
-                handshake.
-              </span>
-            </li>
-            <li>
-              <span className="plain-term">Stdio</span>
-              <span>
-                Stdio servers spawn a local process. The configuration is stored now; starting
-                them needs the Tauri runtime.
-              </span>
-            </li>
-            <li>
-              <span className="plain-term">Scope</span>
-              <span>Servers are enabled per app, not per session, and never leave this device.</span>
-            </li>
-          </ul>
+          <ComposioPanel />
+          <GitHubPanel />
+          <GooglePanel />
         </section>
 
         <section className="page-section">
@@ -73,14 +48,42 @@ export function IntegrationsView() {
           </div>
           <p className="page-note">
             {state.skills.filter((skill) => skill.enabled).length} skills are attached to new runs.
-            Integrations add tools; skills change how those tools are used.
+            Tools are what the model can do. Skills are how it should do them.
           </p>
+        </section>
+
+        <section className="page-section">
+          <div className="section-head">
+            <h2>How a server connects</h2>
+          </div>
+          <ul className="plain-list">
+            <li>
+              <span className="plain-term">Remote</span>
+              <span>
+                An HTTP server is called through the app's HTTP bridge, which avoids browser CORS
+                in the desktop build. Test sends a real <code>initialize</code> handshake.
+              </span>
+            </li>
+            <li>
+              <span className="plain-term">Local</span>
+              <span>
+                A local server is a process this app starts. It needs the desktop build and its
+                runtime, such as <code>node</code> or <code>uv</code>.
+              </span>
+            </li>
+            <li>
+              <span className="plain-term">Keys</span>
+              <span>
+                A server that asks for a key reads it from its own environment. Add the key before
+                you test it.
+              </span>
+            </li>
+          </ul>
         </section>
 
         <p className="page-note with-icon">
           <Icon name="shield" size={14} />
-          Server tokens are stored in this app's local data. Treat them like any other local
-          credential.
+          Server tokens stay in this app's local data. Treat them like any other local credential.
         </p>
       </div>
     </div>

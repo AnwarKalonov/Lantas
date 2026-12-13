@@ -308,6 +308,10 @@ export interface McpServer {
   transport: McpTransport;
   url?: string;
   command?: string;
+  /** Extra HTTP headers, such as an authorization token a hosted server needs. */
+  headers?: Record<string, string>;
+  /** Environment for a local server, such as an API key its command reads. */
+  env?: Record<string, string>;
   enabled: boolean;
   status: "untested" | "connected" | "error";
   detail?: string;

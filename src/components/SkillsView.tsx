@@ -1,13 +1,13 @@
 import { useMemo, useRef, useState } from "react";
 import { PLUGIN_CATALOG, installedPlugins, pluginSkills } from "../lib/plugins";
+import { parseSkillMarkdown, parseSkillZip, type ParsedSkill } from "../lib/skills";
 import { useStore } from "../lib/store";
-import { parseSkillZip } from "../lib/skills";
 import type { Plugin, Skill, SkillCategory } from "../lib/types";
 import { cx, uid } from "../lib/util";
 import { Icon } from "./Icons";
 
 const CATEGORIES: Array<{ id: SkillCategory | "all"; label: string }> = [
-  { id: "all", label: "All" },
+  { id: "all", label: "All categories" },
   { id: "engineering", label: "Engineering" },
   { id: "security", label: "Security" },
   { id: "data", label: "Data" },
@@ -16,9 +16,24 @@ const CATEGORIES: Array<{ id: SkillCategory | "all"; label: string }> = [
   { id: "product", label: "Product" },
 ];
 
+const KNOWN_CATEGORIES = CATEGORIES.filter(
+  (item) => item.id !== "all",
+).map((item) => item.id as SkillCategory);
+
 const CATEGORY_LABEL: Record<string, string> = Object.fromEntries(
   CATEGORIES.filter((item) => item.id !== "all").map((item) => [item.id, item.label]),
 );
+
+const SKIP_SEGMENTS = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  "build",
+  ".next",
+  "target",
+  ".venv",
+  "vendor",
+]);
 
 interface Draft {
   id: string | null;
@@ -26,6 +41,12 @@ interface Draft {
   description: string;
   instructions: string;
   category: SkillCategory;
+}
+
+interface Pending {
+  file: File;
+  /** Path inside the dropped folder, so a folder name can name the skill. */
+  path: string;
 }
 
 const EMPTY_DRAFT: Draft = {
@@ -44,6 +65,67 @@ function slug(name: string) {
     .toLowerCase();
 }
 
+/** Frontmatter `category`, when it is one we know. */
+function categoryOf(raw: string): SkillCategory {
+  if (!raw.startsWith("---")) return "engineering";
+  const end = raw.indexOf("\n---", 3);
+  if (end === -1) return "engineering";
+  const meta = raw.slice(3, end);
+  const match = /^category:\s*["']?([a-z-]+)/im.exec(meta);
+  const value = (match?.[1] ?? "").toLowerCase();
+  return (KNOWN_CATEGORIES as string[]).includes(value) ? (value as SkillCategory) : "engineering";
+}
+
+function hasFrontmatter(raw: string): boolean {
+  if (!raw.startsWith("---")) return false;
+  const end = raw.indexOf("\n---", 3);
+  if (end === -1) return false;
+  const meta = raw.slice(3, end);
+  return /^(name|description):/im.test(meta);
+}
+
+function isSkipped(path: string): boolean {
+  return path
+    .split("/")
+    .some((segment) => SKIP_SEGMENTS.has(segment.toLowerCase()));
+}
+
+function readDirectory(reader: FileSystemDirectoryReader): Promise<FileSystemEntry[]> {
+  return new Promise((resolve, reject) => {
+    const all: FileSystemEntry[] = [];
+    const next = () =>
+      reader.readEntries(
+        (batch) => {
+          if (batch.length === 0) {
+            resolve(all);
+            return;
+          }
+          all.push(...batch);
+          next();
+        },
+        (error) => reject(error),
+      );
+    next();
+  });
+}
+
+/** Walk a Finder drop, keeping the folder path of each file. */
+async function collectEntry(entry: FileSystemEntry, base: string, out: Pending[]): Promise<void> {
+  const path = `${base}${entry.name}`;
+  if (entry.isFile) {
+    const file = await new Promise<File>((resolve, reject) =>
+      (entry as FileSystemFileEntry).file(resolve, reject),
+    );
+    out.push({ file, path });
+    return;
+  }
+  if (entry.isDirectory) {
+    const reader = (entry as FileSystemDirectoryEntry).createReader();
+    const children = await readDirectory(reader);
+    for (const child of children) await collectEntry(child, `${path}/`, out);
+  }
+}
+
 export function SkillsView() {
   const { state, addSkill, updateSkill, deleteSkill, notify } = useStore();
   const [tab, setTab] = useState<"library" | "plugins">("library");
@@ -52,10 +134,11 @@ export function SkillsView() {
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [importing, setImporting] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
 
   const installed = useMemo(() => installedPlugins(state.skills), [state.skills]);
-  const activeCount = state.skills.filter((skill) => skill.enabled).length;
 
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -68,8 +151,7 @@ export function SkillsView() {
     });
   }, [state.skills, query, category]);
 
-  const current =
-    state.skills.find((skill) => skill.id === selected) ?? visible[0] ?? null;
+  const current = state.skills.find((skill) => skill.id === selected) ?? visible[0] ?? null;
 
   const plugins = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -82,36 +164,108 @@ export function SkillsView() {
     });
   }, [query, category]);
 
-  const importFiles = async (list: FileList | null) => {
-    if (!list?.length) return;
+  /**
+   * One path for every source: loose .md files, a folder tree and .zip
+   * archives. Each parsed skill keeps the category its frontmatter asked for,
+   * and a name already in the library is skipped instead of duplicated.
+   */
+  const importEntries = async (entries: Pending[]) => {
+    if (!entries.length) return;
     setImporting(true);
-    let added = 0;
-    for (const file of Array.from(list)) {
+    const names = new Set(state.skills.map((skill) => skill.name));
+    const found: Array<{ skill: ParsedSkill; category: SkillCategory }> = [];
+
+    for (const entry of entries) {
+      const path = entry.path || entry.file.name;
+      if (isSkipped(path)) continue;
       try {
-        const parsed = await parseSkillZip(file);
-        parsed.forEach((item) => {
-          const name = slug(item.name);
-          if (!name || state.skills.some((existing) => existing.name === name)) return;
-          addSkill({
-            id: uid("skill"),
-            name,
-            description: item.description,
-            instructions: item.instructions,
-            enabled: true,
-            category: "engineering",
-            source: "custom",
-          });
-          added += 1;
-        });
+        if (/\.zip$/i.test(entry.file.name)) {
+          for (const skill of await parseSkillZip(entry.file)) {
+            found.push({ skill, category: "engineering" });
+          }
+          continue;
+        }
+        if (!/\.md$/i.test(path)) continue;
+        const raw = (await entry.file.text()).slice(0, 240_000);
+        const base = path.split("/").filter(Boolean).pop() ?? path;
+        // A folder full of notes should not import every README. A skill file
+        // is a SKILL.md, or any markdown that declares itself in frontmatter.
+        if (!/^skill\.md$/i.test(base) && !hasFrontmatter(raw)) continue;
+        const skill = parseSkillMarkdown(path, raw);
+        if (skill) found.push({ skill, category: categoryOf(raw) });
       } catch {
-        notify(`${file.name} could not be read`, "error");
+        /* One bad file must not stop the rest of the drop. */
       }
     }
+
+    let added = 0;
+    let skipped = 0;
+    let firstNew: string | null = null;
+    for (const item of found) {
+      const name = slug(item.skill.name);
+      if (!name || !item.skill.instructions.trim()) continue;
+      if (names.has(name)) {
+        skipped += 1;
+        continue;
+      }
+      const id = uid("skill");
+      addSkill({
+        id,
+        name,
+        description: item.skill.description,
+        instructions: item.skill.instructions,
+        enabled: true,
+        category: item.category,
+        source: "custom",
+      });
+      names.add(name);
+      firstNew = firstNew ?? id;
+      added += 1;
+    }
+
     setImporting(false);
-    notify(
-      added ? `${added} skill${added === 1 ? "" : "s"} added` : "No SKILL.md found in that file",
-      added ? "default" : "error",
+    if (firstNew) {
+      setTab("library");
+      setDraft(null);
+      setCategory("all");
+      setQuery("");
+      setSelected(firstNew);
+    }
+    if (!added && !skipped) {
+      notify("No SKILL.md found in that selection", "error");
+      return;
+    }
+    const parts = [
+      added ? `${added} skill${added === 1 ? "" : "s"} added` : "",
+      skipped ? `${skipped} already in the library` : "",
+    ].filter(Boolean);
+    notify(parts.join(", "), added ? "default" : "error");
+  };
+
+  const importFiles = async (list: FileList | null) => {
+    if (!list?.length) return;
+    await importEntries(
+      Array.from(list).map((file) => ({
+        file,
+        path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+      })),
     );
+  };
+
+  const onDrop = async (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDragging(false);
+    const items = Array.from(event.dataTransfer.items ?? []);
+    const roots = items
+      .map((item) => item.webkitGetAsEntry?.() ?? null)
+      .filter((entry): entry is FileSystemEntry => Boolean(entry));
+    if (roots.length) {
+      const out: Pending[] = [];
+      for (const root of roots) await collectEntry(root, "", out);
+      await importEntries(out);
+      return;
+    }
+    await importFiles(event.dataTransfer.files);
   };
 
   const startCreate = () => {
@@ -195,19 +349,19 @@ export function SkillsView() {
 
   return (
     <div className="page skills-page">
-      <header className="page-head">
-        <div>
+      <header className="skills-head">
+        <div className="skills-head-copy">
           <h1>Skills</h1>
-          <p className="page-lede">
-            Procedures the agent follows while they are on. Each one names what to read, the order
-            to work in, and what to verify before it answers.
+          <p className="skills-lede">
+            Procedures the agent follows. Each one names what to read, the order to work in, and
+            what to check before it answers.
           </p>
         </div>
-        <div className="page-head-actions">
+        <div className="skills-head-actions">
           <input
             ref={fileRef}
             type="file"
-            accept=".zip,.md"
+            accept=".md,.zip"
             multiple
             hidden
             onChange={(event) => {
@@ -221,8 +375,8 @@ export function SkillsView() {
             disabled={importing}
             onClick={() => fileRef.current?.click()}
           >
-            <Icon name="plus" size={14} />
-            {importing ? "Reading" : "Import .zip"}
+            <Icon name="download" size={14} />
+            {importing ? "Reading" : "Import"}
           </button>
           <button type="button" className="button-primary" onClick={startCreate}>
             <Icon name="plus" size={14} />
@@ -231,26 +385,7 @@ export function SkillsView() {
         </div>
       </header>
 
-      <div className="page-body skills-body">
-        <div className="skills-stats">
-          <div className="skills-stat">
-            <span className="skills-stat-value">{activeCount}</span>
-            <span className="skills-stat-label">Active in every run</span>
-          </div>
-          <div className="skills-stat">
-            <span className="skills-stat-value">{state.skills.length}</span>
-            <span className="skills-stat-label">In the library</span>
-          </div>
-          <div className="skills-stat">
-            <span className="skills-stat-value">{installed.size}</span>
-            <span className="skills-stat-label">Plugin packs installed</span>
-          </div>
-          <div className="skills-stats-note">
-            Enabled skills are added to the system prompt. Disabled ones stay available through the
-            <code> skill </code> tool.
-          </div>
-        </div>
-
+      <div className="skills-body">
         <div className="skills-toolbar">
           <div className="skills-tabs" role="tablist" aria-label="Skills sections">
             <button
@@ -270,7 +405,7 @@ export function SkillsView() {
               className={cx("skills-tab", tab === "plugins" && "is-active")}
               onClick={() => setTab("plugins")}
             >
-              Plugins
+              Packs
               <span className="skills-tab-count">{PLUGIN_CATALOG.length}</span>
             </button>
           </div>
@@ -280,23 +415,26 @@ export function SkillsView() {
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder={tab === "library" ? "Search skills" : "Search plugins"}
+              placeholder={tab === "library" ? "Search skills" : "Search packs"}
               spellCheck={false}
+              aria-label={tab === "library" ? "Search skills" : "Search packs"}
             />
           </label>
-        </div>
 
-        <div className="skills-filters" role="group" aria-label="Filter by category">
-          {CATEGORIES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={cx("skills-filter", category === item.id && "is-active")}
-              onClick={() => setCategory(item.id)}
+          <label className="skills-select">
+            <select
+              value={category}
+              onChange={(event) => setCategory(event.target.value as SkillCategory | "all")}
+              aria-label="Filter by category"
             >
-              {item.label}
-            </button>
-          ))}
+              {CATEGORIES.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <Icon name="chevronDown" size={12} />
+          </label>
         </div>
 
         {draft && tab === "library" && (
@@ -352,9 +490,7 @@ export function SkillsView() {
                 rows={9}
                 value={draft.instructions}
                 onChange={(event) => setDraft({ ...draft, instructions: event.target.value })}
-                placeholder={
-                  "Purpose: …\nProcedure: read …, then …\nCheck: …\nReport: …\nVerify: …"
-                }
+                placeholder={"Purpose: …\nProcedure: read …, then …\nCheck: …\nReport: …\nVerify: …"}
               />
             </label>
             <div className="form-actions">
@@ -369,169 +505,225 @@ export function SkillsView() {
         )}
 
         {tab === "library" ? (
-          <div className="skills-split">
-            <div className="skills-list">
-              {visible.map((skill) => (
-                <div
-                  key={skill.id}
-                  role="button"
-                  tabIndex={0}
-                  className={cx(
-                    "skill-row",
-                    skill.id === current?.id && "is-selected",
-                    skill.enabled && "is-on",
-                  )}
-                  onClick={() => {
-                    setSelected(skill.id);
-                    setDraft(null);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
+          <>
+            <div
+              className={cx("skills-drop", dragging && "is-dragging")}
+              onDragEnter={(event) => {
+                event.preventDefault();
+                setDragging(true);
+              }}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={(event) => {
+                if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+                setDragging(false);
+              }}
+              onDrop={(event) => void onDrop(event)}
+            >
+              <span className="skills-drop-icon">
+                <Icon name="tray" size={16} />
+              </span>
+              <span className="skills-drop-copy">
+                <span className="skills-drop-title">Drop a skill file or a folder</span>
+                <span className="skills-drop-hint">
+                  SKILL.md, a .md with frontmatter, or a .zip from GitHub. A folder keeps its
+                  subfolders.
+                </span>
+              </span>
+              <input
+                ref={folderRef}
+                type="file"
+                hidden
+                multiple
+                // Chromium-only attribute: pick a whole folder as a tree.
+                {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+                onChange={(event) => {
+                  void importFiles(event.target.files);
+                  event.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                className="button-quiet small skills-drop-button"
+                disabled={importing}
+                onClick={() => folderRef.current?.click()}
+              >
+                <Icon name="folderPlus" size={13} />
+                Choose folder
+              </button>
+            </div>
+
+            <div className="skills-split">
+              <div className="skills-list" role="list">
+                {visible.map((skill) => (
+                  <div
+                    key={skill.id}
+                    role="listitem"
+                    tabIndex={0}
+                    className={cx(
+                      "skill-row",
+                      skill.id === current?.id && "is-selected",
+                      skill.enabled && "is-on",
+                    )}
+                    onClick={() => {
                       setSelected(skill.id);
                       setDraft(null);
-                    }
-                  }}
-                >
-                  <span className="skill-row-main">
-                    <span className="skill-row-name">
-                      <code>/{skill.name}</code>
-                      {skill.builtin && <span className="tag">built-in</span>}
-                      {skill.pluginId && <span className="tag">plugin</span>}
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setSelected(skill.id);
+                        setDraft(null);
+                      }
+                    }}
+                  >
+                    <span className="skill-row-main">
+                      <span className="skill-row-name">
+                        <code>/{skill.name}</code>
+                        {skill.builtin && <span className="tag">built-in</span>}
+                        {skill.pluginId && <span className="tag">pack</span>}
+                      </span>
+                      <span className="skill-row-desc">{skill.description}</span>
                     </span>
-                    <span className="skill-row-desc">{skill.description}</span>
-                  </span>
-                  <span className="skill-row-side">
-                    <span className="skill-row-cat">{CATEGORY_LABEL[skill.category ?? "engineering"]}</span>
-                    <span
-                      role="switch"
-                      aria-checked={skill.enabled}
-                      aria-label={`${skill.enabled ? "Disable" : "Enable"} ${skill.name}`}
-                      className={cx("switch", skill.enabled && "is-on")}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        updateSkill(skill.id, { enabled: !skill.enabled });
-                      }}
-                    >
-                      <span className="switch-knob" />
-                    </span>
-                  </span>
-                </div>
-              ))}
-              {visible.length === 0 && (
-                <p className="empty-line">No skills match that filter.</p>
-              )}
-            </div>
-
-            <div className="skill-detail">
-              {current ? (
-                <>
-                  <div className="skill-detail-head">
-                    <div>
-                      <p className="skill-detail-kicker">
-                        {CATEGORY_LABEL[current.category ?? "engineering"]}
-                        {current.source === "plugin" ? " · plugin" : current.builtin ? " · built-in" : " · custom"}
-                      </p>
-                      <h2>/{current.name}</h2>
-                      <p className="skill-detail-desc">{current.description}</p>
-                    </div>
-                    <span
-                      role="switch"
-                      aria-checked={current.enabled}
-                      aria-label={`Toggle ${current.name}`}
-                      className={cx("switch", current.enabled && "is-on")}
-                      onClick={() => updateSkill(current.id, { enabled: !current.enabled })}
-                    >
-                      <span className="switch-knob" />
-                    </span>
-                  </div>
-
-                  <div className="skill-detail-meta">
-                    <span>{current.enabled ? "On — sent with every turn" : "Off — available on request"}</span>
-                    {current.tags?.length ? <span>{current.tags.join(" · ")}</span> : null}
-                  </div>
-
-                  <div className="skill-detail-actions">
-                    <button
-                      type="button"
-                      className="button-quiet"
-                      onClick={() => useSkill(current)}
-                    >
-                      <Icon name="copy" size={13} />
-                      Copy command
-                    </button>
-                    <button
-                      type="button"
-                      className="button-quiet"
-                      onClick={() => startEdit(current)}
-                    >
-                      Edit
-                    </button>
-                    {!current.builtin && (
-                      <button
-                        type="button"
-                        className="button-quiet danger"
-                        onClick={() => {
-                          deleteSkill(current.id);
-                          setSelected(null);
-                          notify(`/${current.name} deleted`);
+                    <span className="skill-row-side">
+                      <span
+                        role="switch"
+                        aria-checked={skill.enabled}
+                        aria-label={`${skill.enabled ? "Disable" : "Enable"} ${skill.name}`}
+                        className={cx("switch", skill.enabled && "is-on")}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          updateSkill(skill.id, { enabled: !skill.enabled });
                         }}
+                        onKeyDown={(event) => {
+                          if (event.key !== "Enter" && event.key !== " ") return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          updateSkill(skill.id, { enabled: !skill.enabled });
+                        }}
+                        tabIndex={0}
                       >
-                        <Icon name="trash" size={13} />
-                        Delete
-                      </button>
-                    )}
+                        <span className="switch-knob" />
+                      </span>
+                    </span>
                   </div>
-
-                  <pre className="skill-detail-code">{current.instructions}</pre>
-                </>
-              ) : (
-                <div className="skill-detail-empty">
-                  <p>Select a skill to read its procedure.</p>
-                  <button type="button" className="text-button" onClick={startCreate}>
-                    Create one
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="plugin-area">
-            <div className="plugin-feature">
-              <div className="plugin-feature-copy">
-                <p className="plugin-kicker">Curated by Lantas</p>
-                <h2>Packs, not prompts</h2>
-                <p>
-                  A pack is two to four skills that belong together, written to be read by an agent
-                  that can read files and run tools. Install one and its skills appear in the
-                  library, on by default.
-                </p>
-              </div>
-              <div className="plugin-feature-list">
-                {PLUGIN_CATALOG.filter((plugin) => plugin.featured)
-                  .slice(0, 2)
-                  .map((plugin) => (
+                ))}
+                {visible.length === 0 && (
+                  <div className="skills-empty">
+                    <p>No skill matches this view.</p>
                     <button
-                      key={plugin.id}
                       type="button"
-                      className="plugin-feature-item"
+                      className="text-button"
                       onClick={() => {
-                        setQuery(plugin.name);
+                        setQuery("");
                         setCategory("all");
                       }}
                     >
-                      <span>{plugin.name}</span>
-                      <small>{plugin.skills.length} skills</small>
+                      Clear the filter
                     </button>
-                  ))}
+                  </div>
+                )}
               </div>
+
+              <div className="skill-detail">
+                {current ? (
+                  <>
+                    <div className="skill-detail-head">
+                      <div>
+                        <p className="skill-detail-kicker">
+                          {CATEGORY_LABEL[current.category ?? "engineering"]}
+                        </p>
+                        <h2>{current.name}</h2>
+                        <code className="skill-detail-command">/{current.name}</code>
+                      </div>
+                      <span
+                        role="switch"
+                        aria-checked={current.enabled}
+                        aria-label={`Toggle ${current.name}`}
+                        className={cx("switch", current.enabled && "is-on")}
+                        onClick={() => updateSkill(current.id, { enabled: !current.enabled })}
+                        tabIndex={0}
+                        onKeyDown={(event) => {
+                          if (event.key !== "Enter" && event.key !== " ") return;
+                          event.preventDefault();
+                          updateSkill(current.id, { enabled: !current.enabled });
+                        }}
+                      >
+                        <span className="switch-knob" />
+                      </span>
+                    </div>
+
+                    <p className="skill-detail-desc">{current.description}</p>
+
+                    <div className="skill-detail-meta">
+                      <span className="skill-detail-state">
+                        {current.enabled ? "Sent with every turn" : "Available on request"}
+                      </span>
+                      <span className="skill-detail-source">
+                        {current.source === "plugin"
+                          ? "Installed pack"
+                          : current.builtin
+                            ? "Built in"
+                            : "Your file"}
+                      </span>
+                    </div>
+
+                    <div className="skill-detail-actions">
+                      <button type="button" className="button-quiet small" onClick={() => useSkill(current)}>
+                        <Icon name="copy" size={13} />
+                        Copy command
+                      </button>
+                      <button type="button" className="button-quiet small" onClick={() => startEdit(current)}>
+                        Edit
+                      </button>
+                      {!current.builtin && (
+                        <button
+                          type="button"
+                          className="button-quiet small danger"
+                          onClick={() => {
+                            deleteSkill(current.id);
+                            setSelected(null);
+                            notify(`/${current.name} deleted`);
+                          }}
+                        >
+                          <Icon name="trash" size={13} />
+                          Delete
+                        </button>
+                      )}
+                    </div>
+
+                    <pre className="skill-detail-code">{current.instructions}</pre>
+                  </>
+                ) : (
+                  <div className="skills-empty is-detail">
+                    <p>Pick a skill to read its procedure.</p>
+                    <button type="button" className="text-button" onClick={startCreate}>
+                      Write one
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="plugin-area">
+            <div className="plugin-intro">
+              <h2>Packs</h2>
+              <p>
+                Two to four skills that belong together. Install one and its skills join the
+                library, on by default.
+              </p>
             </div>
 
             <div className="plugin-grid">
               {plugins.map((plugin) => {
-                const isInstalled = installed.has(plugin.id) || plugin.skills.every((skill) =>
-                  state.skills.some((existing) => existing.name === skill.name),
-                );
+                const isInstalled =
+                  installed.has(plugin.id) ||
+                  plugin.skills.every((skill) =>
+                    state.skills.some((existing) => existing.name === skill.name),
+                  );
                 return (
                   <article className={cx("plugin-card", isInstalled && "is-installed")} key={plugin.id}>
                     <div className="plugin-card-head">
@@ -546,7 +738,11 @@ export function SkillsView() {
                           <Icon name="check" size={12} /> Installed
                         </span>
                       ) : (
-                        <button type="button" className="button-primary small" onClick={() => install(plugin)}>
+                        <button
+                          type="button"
+                          className="button-primary small"
+                          onClick={() => install(plugin)}
+                        >
                           Install
                         </button>
                       )}
@@ -571,11 +767,25 @@ export function SkillsView() {
                   </article>
                 );
               })}
-              {plugins.length === 0 && <p className="empty-line">No plugins match that search.</p>}
+              {plugins.length === 0 && (
+                <div className="skills-empty">
+                  <p>No pack matches this view.</p>
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => {
+                      setQuery("");
+                      setCategory("all");
+                    }}
+                  >
+                    Clear the filter
+                  </button>
+                </div>
+              )}
             </div>
-            <p className="page-note">
-              Plugins install skills only — never code, never a network request. The catalog ships
-              with this build and every instruction is in <code>src/lib/plugins.ts</code>.
+            <p className="skills-note">
+              Packs install skills only, never code. Every instruction is in{" "}
+              <code>src/lib/plugins.ts</code>.
             </p>
           </div>
         )}

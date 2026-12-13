@@ -35,7 +35,7 @@ export function Home({ onSend, onOpenSettings, onScreenToggle, compare }: HomePr
         <div className="home-head">
           <Mascot
             expression={typing ? "input" : "idle"}
-            size={132}
+            size={84}
             className="home-mascot"
             label="Lantas"
           />

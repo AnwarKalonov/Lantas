@@ -95,10 +95,10 @@
     <figure class="v2-hero-shot" data-reveal style="--d:260ms">
       <div class="v2-window">
         <div class="v2-window-body">
-          <img src="assets/img/app-browser.png" alt="Lantas Browser: the current app, with the mode bar, the thread list and the assistant reading the page beside the browser" width="1440" height="900" fetchpriority="high">
+          <img src="assets/img/app-chat.png" alt="Lantas Chat: a real thread with its tool steps, an edited file, a passing build, and the context panel beside it" width="1440" height="900" fetchpriority="high">
         </div>
       </div>
-      <figcaption>Chat, code and the browser in one window. Screenshot from Lantas, not a mock-up.</figcaption>
+      <figcaption>A real screenshot from Lantas: the thread, the files it touched and the build it ran.</figcaption>
     </figure>
 
     <div class="v2-model-line" data-reveal style="--d:320ms">
@@ -483,7 +483,7 @@
           <img src="assets/img/app-code.png" alt="Lantas Code: the file tree, an editor with a real file open, and the assistant panel" width="1440" height="900" loading="lazy">
         </figure>
         <figure class="v2-stack-card is-c">
-          <img src="assets/img/app-browser.png" alt="Lantas Browser: the assistant reading the current page beside the browser" width="1440" height="900" loading="lazy">
+          <img src="assets/img/app-browser.png" alt="Lantas Browser: a new tab with recent sites, and the assistant beside it ready to read the page" width="1440" height="900" loading="lazy">
         </figure>
       </div>
 
@@ -604,6 +604,31 @@
   </div>
 </footer>
 
+<div class="cursor-glow" aria-hidden="true"></div>
+<script>
+  /* A soft light that follows the pointer. Kept from the first build: the page
+     is black lacquer, and this is the only thing on it that moves with you. */
+  (() => {
+    const glow = document.querySelector(".cursor-glow");
+    if (!glow) return;
+    if (matchMedia("(pointer: coarse)").matches) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let raf = 0;
+    addEventListener(
+      "pointermove",
+      (event) => {
+        if (raf) return;
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          glow.style.setProperty("--x", event.clientX + "px");
+          glow.style.setProperty("--y", event.clientY + "px");
+          glow.style.opacity = "1";
+        });
+      },
+      { passive: true },
+    );
+  })();
+</script>
 <script src="assets/site.js"></script>
 <script src="assets/v2.js"></script>
 <script src="assets/notch.js" defer></script>

@@ -126,6 +126,35 @@ body {
   background: transparent;
 }
 
+/* The pointer light. One soft radial, no colour of its own. */
+.cursor-glow {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    560px circle at var(--x, 50%) var(--y, 30%),
+    rgba(255, 255, 255, 0.055),
+    rgba(255, 255, 255, 0) 62%
+  );
+  transition: opacity 700ms var(--ease);
+}
+
+[data-theme="light"] .cursor-glow {
+  background: radial-gradient(
+    560px circle at var(--x, 50%) var(--y, 30%),
+    rgba(26, 25, 21, 0.045),
+    rgba(26, 25, 21, 0) 62%
+  );
+}
+
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .cursor-glow {
+    display: none;
+  }
+}
+
 /* no decorative weather */
 .skyfield,
 .shore-cloud,

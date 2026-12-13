@@ -3,30 +3,59 @@ import type { McpTransport } from "./types";
 /**
  * Public MCP servers, one click to add.
  *
- * These are the same servers Claude, Cursor and VS Code connect to: a plugin
- * in those products is an MCP server plus a prompt bundle, and Lantas already
- * has prompt bundles (Skills → plugins). Every URL and command below is the
- * vendor's documented endpoint, not an inference. Remote servers authenticate
- * with OAuth on the first connection; local ones need the desktop runtime
- * because they are processes this app starts itself.
+ * These are servers other agent products connect to: a plugin in those
+ * products is an MCP server plus a prompt bundle, and Lantas has prompt
+ * bundles in Skills. Every endpoint and package below is the vendor's or the
+ * MCP project's documented one.
+ *
+ * Remote servers authenticate on the first connection (OAuth in a browser, or
+ * a key in an Authorization header). Local servers are processes the desktop
+ * app starts; a browser tab cannot spawn them.
  */
 
 export type CatalogAuth = "oauth" | "token" | "none";
+
+export type CatalogCategory =
+  | "code"
+  | "productivity"
+  | "data"
+  | "design"
+  | "observability"
+  | "web"
+  | "local";
 
 export interface CatalogEntry {
   id: string;
   name: string;
   publisher: string;
   description: string;
-  category: "code" | "productivity" | "data" | "design" | "observability" | "web" | "local";
+  category: CatalogCategory;
   transport: McpTransport;
   url?: string;
   command?: string;
   auth: CatalogAuth;
+  /** What the key is for, when auth is `token`. */
+  keyName?: string;
   docs?: string;
 }
 
+/** Filter chips. A chip covers one or more catalogue categories. */
+export const MARKET_GROUPS: Array<{
+  id: string;
+  label: string;
+  categories: CatalogCategory[];
+}> = [
+  { id: "all", label: "All", categories: [] },
+  { id: "dev", label: "Code", categories: ["code", "local"] },
+  { id: "data", label: "Data", categories: ["data"] },
+  { id: "productivity", label: "Work", categories: ["productivity"] },
+  { id: "web", label: "Web", categories: ["web"] },
+  { id: "design", label: "Design", categories: ["design"] },
+  { id: "ops", label: "Ops", categories: ["observability"] },
+];
+
 export const MCP_CATALOG: CatalogEntry[] = [
+  /* ------------------------------------------------------------- code */
   {
     id: "github",
     name: "GitHub",
@@ -39,16 +68,97 @@ export const MCP_CATALOG: CatalogEntry[] = [
     docs: "https://github.com/github/github-mcp-server",
   },
   {
-    id: "sentry",
-    name: "Sentry",
-    publisher: "Sentry",
-    description: "Errors, issues and traces, scoped to an organisation or project.",
-    category: "observability",
+    id: "gitlab",
+    name: "GitLab",
+    publisher: "GitLab",
+    description: "Projects, merge requests, issues and pipelines.",
+    category: "code",
     transport: "http",
-    url: "https://mcp.sentry.dev/mcp",
+    url: "https://mcp.gitlab.com/mcp",
     auth: "oauth",
-    docs: "https://mcp.sentry.dev/",
+    docs: "https://docs.gitlab.com/ee/user/gitlab_duo/model_context_protocol/",
   },
+  {
+    id: "vercel",
+    name: "Vercel",
+    publisher: "Vercel",
+    description: "Projects, deployments, logs and documentation search.",
+    category: "code",
+    transport: "http",
+    url: "https://mcp.vercel.com",
+    auth: "oauth",
+    docs: "https://vercel.com/docs/agent-resources/vercel-mcp",
+  },
+  {
+    id: "deepwiki",
+    name: "DeepWiki",
+    publisher: "Cognition",
+    description: "Ask about any public repository. No account needed.",
+    category: "code",
+    transport: "http",
+    url: "https://mcp.deepwiki.com/mcp",
+    auth: "none",
+  },
+  {
+    id: "context7",
+    name: "Context7",
+    publisher: "Upstash",
+    description: "Current documentation for a library instead of a remembered version.",
+    category: "code",
+    transport: "http",
+    url: "https://mcp.context7.com/mcp",
+    auth: "token",
+    keyName: "CONTEXT7_API_KEY",
+    docs: "https://context7.com",
+  },
+
+  /* ------------------------------------------------------------- data */
+  {
+    id: "supabase",
+    name: "Supabase",
+    publisher: "Supabase",
+    description: "Tables, project settings and queries; scope it with project_ref.",
+    category: "data",
+    transport: "http",
+    url: "https://mcp.supabase.com/mcp",
+    auth: "oauth",
+    docs: "https://supabase.com/docs/guides/getting-started/mcp",
+  },
+  {
+    id: "stripe",
+    name: "Stripe",
+    publisher: "Stripe",
+    description: "The Stripe API plus a search over Stripe's documentation.",
+    category: "data",
+    transport: "http",
+    url: "https://mcp.stripe.com",
+    auth: "oauth",
+    docs: "https://docs.stripe.com/mcp",
+  },
+  {
+    id: "postgres",
+    name: "Postgres",
+    publisher: "MCP project",
+    description: "Read-only SQL over a connection string, with the schema in reach.",
+    category: "data",
+    transport: "stdio",
+    command: "npx -y @modelcontextprotocol/server-postgres postgresql://localhost/mydb",
+    auth: "none",
+    docs: "https://github.com/modelcontextprotocol/servers-archived/tree/main/src/postgres",
+  },
+  {
+    id: "sqlite",
+    name: "SQLite",
+    publisher: "MCP project",
+    description: "Query and inspect a local SQLite database file.",
+    category: "data",
+    transport: "stdio",
+    command: "uvx mcp-server-sqlite --db-path ./data.db",
+    auth: "none",
+    docs: "https://github.com/modelcontextprotocol/servers/tree/main/src/sqlite",
+  },
+
+  /* ------------------------------------------------------- productivity */
   {
     id: "linear",
     name: "Linear",
@@ -72,6 +182,16 @@ export const MCP_CATALOG: CatalogEntry[] = [
     docs: "https://developers.notion.com/docs/mcp",
   },
   {
+    id: "slack",
+    name: "Slack",
+    publisher: "Slack",
+    description: "Search messages and channels the signed-in member can read.",
+    category: "productivity",
+    transport: "http",
+    url: "https://mcp.slack.com/mcp",
+    auth: "oauth",
+  },
+  {
     id: "atlassian",
     name: "Jira and Confluence",
     publisher: "Atlassian",
@@ -82,60 +202,8 @@ export const MCP_CATALOG: CatalogEntry[] = [
     auth: "oauth",
     docs: "https://support.atlassian.com/atlassian-rovo-mcp-server/",
   },
-  {
-    id: "stripe",
-    name: "Stripe",
-    publisher: "Stripe",
-    description: "The Stripe API plus a search over Stripe's documentation.",
-    category: "data",
-    transport: "http",
-    url: "https://mcp.stripe.com",
-    auth: "oauth",
-    docs: "https://docs.stripe.com/mcp",
-  },
-  {
-    id: "supabase",
-    name: "Supabase",
-    publisher: "Supabase",
-    description: "Tables, project settings and queries; scope it with project_ref.",
-    category: "data",
-    transport: "http",
-    url: "https://mcp.supabase.com/mcp",
-    auth: "oauth",
-    docs: "https://supabase.com/docs/guides/getting-started/mcp",
-  },
-  {
-    id: "vercel",
-    name: "Vercel",
-    publisher: "Vercel",
-    description: "Projects, deployments, logs and documentation search.",
-    category: "code",
-    transport: "http",
-    url: "https://mcp.vercel.com",
-    auth: "oauth",
-    docs: "https://vercel.com/docs/agent-resources/vercel-mcp",
-  },
-  {
-    id: "figma",
-    name: "Figma",
-    publisher: "Figma",
-    description: "Read frame and component context from a design file.",
-    category: "design",
-    transport: "http",
-    url: "https://mcp.figma.com/mcp",
-    auth: "oauth",
-    docs: "https://help.figma.com/hc/en-us/articles/32132100833559",
-  },
-  {
-    id: "slack",
-    name: "Slack",
-    publisher: "Slack",
-    description: "Search messages and channels the signed-in member can read.",
-    category: "productivity",
-    transport: "http",
-    url: "https://mcp.slack.com/mcp",
-    auth: "oauth",
-  },
+
+  /* -------------------------------------------------------------- web */
   {
     id: "cloudflare",
     name: "Cloudflare",
@@ -148,26 +216,68 @@ export const MCP_CATALOG: CatalogEntry[] = [
     docs: "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/",
   },
   {
-    id: "deepwiki",
-    name: "DeepWiki",
-    publisher: "Cognition",
-    description: "Ask about any public repository. No account needed.",
-    category: "code",
-    transport: "http",
-    url: "https://mcp.deepwiki.com/mcp",
-    auth: "none",
+    id: "brave-search",
+    name: "Brave Search",
+    publisher: "Brave",
+    description: "Web and local search results, without a page snapshot.",
+    category: "web",
+    transport: "stdio",
+    command: "npx -y @modelcontextprotocol/server-brave-search",
+    auth: "token",
+    keyName: "BRAVE_API_KEY",
+    docs: "https://github.com/modelcontextprotocol/servers/tree/main/src/brave-search",
   },
   {
-    id: "context7",
-    name: "Context7",
-    publisher: "Upstash",
-    description: "Current documentation for a library instead of a remembered version.",
-    category: "code",
-    transport: "http",
-    url: "https://mcp.context7.com/mcp",
+    id: "google-maps",
+    name: "Google Maps",
+    publisher: "Google",
+    description: "Places, directions and distance between real addresses.",
+    category: "web",
+    transport: "stdio",
+    command: "npx -y @modelcontextprotocol/server-google-maps",
     auth: "token",
-    docs: "https://context7.com",
+    keyName: "GOOGLE_MAPS_API_KEY",
+    docs: "https://github.com/modelcontextprotocol/servers/tree/main/src/google-maps",
   },
+  {
+    id: "fetch",
+    name: "Fetch",
+    publisher: "MCP project",
+    description: "Fetch a URL and turn the page into clean Markdown.",
+    category: "web",
+    transport: "stdio",
+    command: "uvx mcp-server-fetch",
+    auth: "none",
+    docs: "https://github.com/modelcontextprotocol/servers/tree/main/src/fetch",
+  },
+
+  /* ----------------------------------------------------------- design */
+  {
+    id: "figma",
+    name: "Figma",
+    publisher: "Figma",
+    description: "Read frame and component context from a design file.",
+    category: "design",
+    transport: "http",
+    url: "https://mcp.figma.com/mcp",
+    auth: "oauth",
+    docs: "https://help.figma.com/hc/en-us/articles/32132100833559",
+  },
+
+  /* -------------------------------------------------------------- ops */
+  {
+    id: "sentry",
+    name: "Sentry",
+    publisher: "Sentry",
+    description: "Errors, issues and traces, scoped to an organisation or project.",
+    category: "observability",
+    transport: "http",
+    url: "https://mcp.sentry.dev/mcp",
+    auth: "oauth",
+    docs: "https://mcp.sentry.dev/",
+  },
+
+  /* -------------------------------------------------------- local tools */
   {
     id: "filesystem",
     name: "Filesystem",
@@ -178,6 +288,17 @@ export const MCP_CATALOG: CatalogEntry[] = [
     command: "npx -y @modelcontextprotocol/server-filesystem .",
     auth: "none",
     docs: "https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem",
+  },
+  {
+    id: "git",
+    name: "Git",
+    publisher: "MCP project",
+    description: "Status, diff, log and commits for a local repository.",
+    category: "local",
+    transport: "stdio",
+    command: "uvx mcp-server-git",
+    auth: "none",
+    docs: "https://github.com/modelcontextprotocol/servers/tree/main/src/git",
   },
   {
     id: "memory",
@@ -201,6 +322,17 @@ export const MCP_CATALOG: CatalogEntry[] = [
     auth: "none",
   },
   {
+    id: "time",
+    name: "Time",
+    publisher: "MCP project",
+    description: "Current time and timezone conversion, without guessing.",
+    category: "local",
+    transport: "stdio",
+    command: "uvx mcp-server-time",
+    auth: "none",
+    docs: "https://github.com/modelcontextprotocol/servers/tree/main/src/time",
+  },
+  {
     id: "playwright",
     name: "Playwright",
     publisher: "Microsoft",
@@ -211,10 +343,40 @@ export const MCP_CATALOG: CatalogEntry[] = [
     auth: "none",
     docs: "https://github.com/microsoft/playwright-mcp",
   },
+  {
+    id: "puppeteer",
+    name: "Puppeteer",
+    publisher: "MCP project",
+    description: "A headless Chrome for scraping and page checks.",
+    category: "local",
+    transport: "stdio",
+    command: "npx -y @modelcontextprotocol/server-puppeteer",
+    auth: "none",
+    docs: "https://github.com/modelcontextprotocol/servers-archived/tree/main/src/puppeteer",
+  },
+  {
+    id: "everything",
+    name: "Everything",
+    publisher: "MCP project",
+    description: "A test server with one of every tool shape. Good for a first run.",
+    category: "local",
+    transport: "stdio",
+    command: "npx -y @modelcontextprotocol/server-everything",
+    auth: "none",
+    docs: "https://github.com/modelcontextprotocol/servers/tree/main/src/everything",
+  },
 ];
 
 export const AUTH_LABEL: Record<CatalogAuth, string> = {
-  oauth: "OAuth",
+  oauth: "Sign in",
   token: "API key",
   none: "No account",
 };
+
+/** A short, honest note for the add toast. */
+export function installNote(entry: CatalogEntry): string {
+  if (entry.transport === "stdio") return "Starts with the desktop app. Test it there.";
+  if (entry.auth === "oauth") return "Sign in the first time it connects.";
+  if (entry.auth === "token") return `Needs ${entry.keyName ?? "an API key"}.`;
+  return "No account needed.";
+}

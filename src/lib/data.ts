@@ -233,6 +233,8 @@ export const DEFAULT_SETTINGS: Settings = {
   notch: {
     enabled: true,
     shortcut: "Alt+Space",
+    chatShortcut: "Alt+Shift+Space",
+    hoverExpand: true,
     agentAlerts: true,
     appearance: "graphite",
     liveActivity: true,

@@ -1336,17 +1336,9 @@ pub fn run() {
         // release, and every bundle is checked against the key in tauri.conf.json.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        // One system-wide shortcut opens the notch chat; the handler lives in
-        // Rust so it fires even while Lantas is behind another app.
-        .plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
-                    if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                        let _ = notch::toggle_chat(app);
-                    }
-                })
-                .build(),
-        )
+        // System-wide shortcuts open the notch and its chat. Each one carries
+        // its own handler in notch.rs, so the two never fight over the keys.
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(terminal::TerminalState::default())
         // OpenCode on this Mac: its own sign-ins, its own model catalog.
         .manage(opencode::OpenCodeState::default())
@@ -1455,6 +1447,8 @@ pub fn run() {
             bookmarks::browser_profile_paths,
             notch::notch_set_enabled,
             notch::notch_set_shortcut,
+            notch::notch_set_shortcuts,
+            notch::notch_open,
             notch::notch_set_expanded,
             notch::notch_chat_toggle,
             notch::notch_chat_show,

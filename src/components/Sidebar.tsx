@@ -4,6 +4,7 @@ import { PROVIDERS } from "../lib/data";
 import { isConfigured, prettyModel } from "../lib/providers";
 import type { Session } from "../lib/types";
 import { cx, timeAgo } from "../lib/util";
+import "../styles-sidebar.css";
 import { Icon, type IconName } from "./Icons";
 
 interface RowMenu {
@@ -395,7 +396,11 @@ export function Sidebar({
               >
                 <Icon name="close" size={12} />
               </button>
-            ) : null}
+            ) : (
+              <kbd className="nav-search-key" aria-hidden="true">
+                ⌘F
+              </kbd>
+            )}
           </label>
           <button
             type="button"

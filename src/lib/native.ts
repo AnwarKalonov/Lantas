@@ -133,6 +133,18 @@ export async function notchSetShortcut(shortcut: string): Promise<boolean> {
   return lastNativeOk;
 }
 
+/**
+ * Re-registers both global shortcuts: one opens the notch, the other opens it
+ * on the chat pane. False when macOS refuses either combination.
+ */
+export async function notchSetShortcuts(
+  shortcut: string,
+  chatShortcut: string,
+): Promise<boolean> {
+  await command("notch_set_shortcuts", { shortcut, chatShortcut });
+  return lastNativeOk;
+}
+
 export interface NotchCliAgent {
   id: string;
   name: string;
@@ -161,6 +173,12 @@ export async function notchOpenView(
 
 export async function notchSetExpanded(expanded: boolean): Promise<void> {
   await command("notch_set_expanded", { expanded });
+}
+
+/** Opens the notch window, or opens it straight into the chat pane. */
+export async function notchOpen(mode: "notch" | "chat"): Promise<boolean> {
+  await command("notch_open", { mode });
+  return lastNativeOk;
 }
 
 /** Shows the right-side chat and focuses it. Off unless the desktop app is running. */

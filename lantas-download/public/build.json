@@ -1,31 +1,39 @@
 {
-  "version": "1.14.0",
-  "label": "Lantas 1.14.0 development build",
+  "version": "1.15.0",
+  "label": "Lantas 1.15.0 development build",
   "dev": true,
-  "builtAt": "2026-12-05T19:55:53Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.14.0-arm64.dmg",
-  "size": 10542598,
-  "sha256": "fa7ef7805803b93f8f5bdec1807a5223f296738aeb48a22ca118d68eab0700cd",
+  "builtAt": "2026-12-13T16:00:00Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-arm64.dmg",
   "arch": "arm64",
   "sections": [
     {
-      "title": "A mascot that follows the turn",
+      "title": "The notch is part of Lantas",
       "items": [
-        "The cloud and the stepped face from avatar/ are drawn in the app: the home hero, the title bar, the chat composer, reasoning rows, the screen panel and About.",
-        "The pose is the status. It thinks while the model thinks, spins while a tool runs, talks while text streams, turns its eyes into text cursors while you type, and grins or frowns when a turn settles."
+        "It is not a second app and it has no separate download. Settings \u2192 Notch turns it on or off; off means the window is never built.",
+        "The same window holds the whole panel: music, calendar, agents, shelf, system data, widgets, mirror, connections and the chat.",
+        "Two global shortcuts: one opens the notch, one opens it straight into the chat. Both are set in Settings \u2192 Notch."
       ]
     },
     {
-      "title": "Alive, not a logo",
+      "title": "Smoother, closer to Boring Notch",
       "items": [
-        "Eyes and body follow your pointer. Four quick pokes make it angry, rubbing it back and forth makes it melt, and left alone it drifts from bored to asleep and wakes when you return.",
-        "Every pose is drawn from the same pixel masks, so it stays crisp from the 16px thinking row to the 132px home hero. Reduce motion freezes the rig."
+        "One black surface hangs from the screen edge with a single spring. The bar and the panel grow as one piece instead of two cards sliding together.",
+        "Hover opens after 70ms and closes after 400ms, so the panel never drops out from under the pointer.",
+        "Tabs share one travelling pill, panes cross-fade in place, and the deck keeps its size while you switch, so nothing re-flows mid-animation."
       ]
     },
     {
-      "title": "Pick your mascot",
+      "title": "Ask from the notch",
       "items": [
-        "Settings → Appearance shows both avatars live and switches every instance between Cloud and Face. The choice is saved with the rest of your settings."
+        "The chat is a pane inside the notch, not a panel at the right edge. \u2318K toggles it, Escape closes the chat first and the notch second.",
+        "The chat keeps its own thread and the same model picker as Lantas, and reads the Lantas threads that are running."
+      ]
+    },
+    {
+      "title": "Settings and sidebar",
+      "items": [
+        "Settings has a grouped rail with a sliding selected row, a sticky header and a soft section transition.",
+        "The sidebar gets 28px thread rows, an accent tick on the selected row, rotating group carets and a quiet footer."
       ]
     }
   ]

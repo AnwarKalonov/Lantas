@@ -1,24 +1,27 @@
 import { useEffect, useState } from "react";
 import {
   isMacDesktop,
-  notchChatShow,
-  notchSetShortcut,
+  notchOpen,
+  notchSetShortcuts,
   notchWidgetsOpenFolder,
 } from "../lib/native";
-import {
-  acceleratorFromEvent,
-  formatClock,
-  shortcutLabel,
-} from "../lib/notch";
+import { acceleratorFromEvent, formatClock, shortcutLabel } from "../lib/notch";
 import { useStore } from "../lib/store";
 import { cx } from "../lib/util";
 import { Icon } from "./Icons";
 import { NotchCharacter } from "./NotchCharacter";
 
+type Target = "notch" | "chat";
+
+/**
+ * The notch is not a second app: it is a window Lantas opens. This pane is the
+ * only place that turns it on, so the toggle here is the single source of
+ * truth and the native side remembers it before the window is built.
+ */
 export function NotchSettings() {
   const { state, setSettings, notify } = useStore();
   const notch = state.settings.notch;
-  const [recording, setRecording] = useState(false);
+  const [recording, setRecording] = useState<Target | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const native = isMacDesktop();
@@ -35,7 +38,7 @@ export function NotchSettings() {
       event.preventDefault();
       event.stopPropagation();
       if (event.key === "Escape") {
-        setRecording(false);
+        setRecording(null);
         setError(null);
         return;
       }
@@ -44,41 +47,49 @@ export function NotchSettings() {
         setError("Use a modifier (⌘, ⌥ or ⌃) plus a key.");
         return;
       }
-      void applyShortcut(accelerator);
+      void applyShortcut(recording, accelerator);
     };
     window.addEventListener("keydown", capture, true);
     return () => window.removeEventListener("keydown", capture, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recording]);
 
-  const applyShortcut = async (next: string) => {
-    const previous = notch.shortcut;
-    if (next === previous) {
-      setRecording(false);
+  const applyShortcut = async (target: Target, next: string) => {
+    const previous = { notch: notch.shortcut, chat: notch.chatShortcut };
+    const other = target === "notch" ? notch.chatShortcut : notch.shortcut;
+    setRecording(null);
+    setError(null);
+    if (next === other) {
+      setError("The notch and the chat need different combinations.");
       return;
     }
-    setSettings({ notch: { ...notch, shortcut: next } });
-    setRecording(false);
-    setError(null);
+    const draft =
+      target === "notch"
+        ? { ...notch, shortcut: next }
+        : { ...notch, chatShortcut: next };
+    setSettings({ notch: draft });
     setSaved(true);
     if (!native) return;
-    const ok = await notchSetShortcut(next);
+    const ok = await notchSetShortcuts(draft.shortcut, draft.chatShortcut);
     if (!ok) {
-      setSettings({ notch: { ...notch, shortcut: previous } });
-      void notchSetShortcut(previous);
+      setSettings({ notch: { ...notch, ...previous } });
+      void notchSetShortcuts(previous.notch, previous.chat);
       setSaved(false);
-      setError(
-        "macOS would not register that combination — another app may own it. Try another.",
-      );
+      setError("macOS would not register that combination — another app may own it.");
     }
+  };
+
+  const reset = () => {
+    void applyShortcut("notch", "Alt+Space");
+    void applyShortcut("chat", "Alt+Shift+Space");
   };
 
   return (
     <section className="settings-section notch-settings">
       <h2>Notch</h2>
       <p className="settings-lede">
-        A native black notch with live music, timers, agents, calendar, shelf, mirror and
-        widgets. It opens on hover with a spring, and the chat drops in from the right.
+        Part of Lantas, not a separate app. Turn it on here and it lives at the top of the
+        screen; turn it off and the window is not built at all.
       </p>
 
       <div
@@ -111,16 +122,16 @@ export function NotchSettings() {
             </div>
             <div className="nn-settings-pills">
               <span>Home</span>
+              <span>Chat</span>
               <span>Today</span>
               <span>Agents</span>
-              <span>Widgets</span>
             </div>
           </div>
         </div>
         <div className="nn-settings-caption">
-          <span>NotchShape geometry</span>
-          <span>Spring on hover</span>
-          <span>Live activity wings</span>
+          <span>Opens on hover</span>
+          <span>Spring on every move</span>
+          <span>Chat inside the notch</span>
         </div>
       </div>
 
@@ -132,11 +143,28 @@ export function NotchSettings() {
         <span className="toggle-text">
           <span className="toggle-label">Show the notch</span>
           <span className="toggle-desc">
-            A second, borderless window at the top of the Mac screen. It never takes focus
-            until you click it.
+            A borderless window at the top of the Mac screen. It never takes focus until you
+            click it. Off means no window and no shortcuts.
           </span>
         </span>
         <span className={cx("switch", notch.enabled && "is-on")} aria-hidden="true">
+          <span className="switch-knob" />
+        </span>
+      </button>
+
+      <button
+        type="button"
+        className="toggle-row"
+        onClick={() => setSettings({ notch: { ...notch, hoverExpand: !notch.hoverExpand } })}
+      >
+        <span className="toggle-text">
+          <span className="toggle-label">Open on hover</span>
+          <span className="toggle-desc">
+            Rest the pointer on the bar and the panel springs open. Move away and it tucks
+            back unless you pinned it.
+          </span>
+        </span>
+        <span className={cx("switch", notch.hoverExpand && "is-on")} aria-hidden="true">
           <span className="switch-knob" />
         </span>
       </button>
@@ -224,58 +252,57 @@ export function NotchSettings() {
       </div>
 
       <div className="settings-field">
-        <span className="field-label">Chat shortcut</span>
+        <span className="field-label">Keyboard shortcuts</span>
         <p className="settings-lede compact">
-          Works while any app is in front. The chat opens at the right edge; press it again to
-          tuck it away.
+          Both work while any app is in front. One opens the notch, the other opens it
+          straight into the chat.
         </p>
-        <div className="notch-shortcut-row">
-          <button
-            type="button"
-            className={cx("notch-shortcut-record", recording && "is-recording")}
-            onClick={() => {
-              setRecording(true);
-              setError(null);
-              setSaved(false);
-            }}
-            aria-label="Record a new chat shortcut"
-          >
-            {recording ? (
-              <span className="notch-shortcut-listening">
-                <span className="notch-dot" /> Press keys…
-              </span>
-            ) : (
-              <kbd>{shortcutLabel(notch.shortcut)}</kbd>
-            )}
-          </button>
-          <button
-            type="button"
-            className="button-primary notch-shortcut-save"
-            onClick={() => {
-              setRecording((value) => !value);
-              setError(null);
-            }}
-          >
-            {recording ? "Cancel" : "Change"}
-          </button>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => void applyShortcut("Alt+Space")}
-          >
-            Reset
+        <div className="notch-shortcut-grid">
+          {(
+            [
+              { id: "notch" as Target, label: "Open the notch", value: notch.shortcut },
+              { id: "chat" as Target, label: "Open the chat", value: notch.chatShortcut },
+            ]
+          ).map((entry) => (
+            <div className="notch-shortcut-card" key={entry.id}>
+              <span className="notch-shortcut-name">{entry.label}</span>
+              <button
+                type="button"
+                className={cx(
+                  "notch-shortcut-record",
+                  recording === entry.id && "is-recording",
+                )}
+                onClick={() => {
+                  setRecording(recording === entry.id ? null : entry.id);
+                  setError(null);
+                  setSaved(false);
+                }}
+                aria-label={`Record a new shortcut for ${entry.label.toLowerCase()}`}
+              >
+                {recording === entry.id ? (
+                  <span className="notch-shortcut-listening">
+                    <span className="notch-dot" /> Press keys…
+                  </span>
+                ) : (
+                  <kbd>{shortcutLabel(entry.value)}</kbd>
+                )}
+              </button>
+            </div>
+          ))}
+          <button type="button" className="text-button notch-shortcut-reset" onClick={reset}>
+            Reset both
           </button>
         </div>
         {error && <p className="notch-setting-error">{error}</p>}
         {saved && !error && (
           <p className="notch-setting-saved">
-            <Icon name="check" size={12} /> Shortcut saved
+            <Icon name="check" size={12} /> Shortcuts saved
           </p>
         )}
         {!native && (
           <p className="settings-lede compact">
-            The shortcut is registered by the macOS app. In this browser preview it is stored,
-            but macOS cannot claim the keys.
+            macOS claims the keys in the desktop app. In this browser preview the values are
+            stored only.
           </p>
         )}
       </div>
@@ -288,19 +315,31 @@ export function NotchSettings() {
             className="button-secondary"
             onClick={() => {
               if (!native) {
-                notify("The notch chat opens in the desktop build");
+                window.open("/?notch=1&open=1", "_blank", "noopener");
                 return;
               }
-              void notchChatShow().then((ok) => {
+              void notchOpen("notch").then((ok) => {
+                if (!ok) notify("Could not open the notch", "error");
+              });
+            }}
+          >
+            <Icon name="monitor" size={13} /> Open the notch
+          </button>
+          <button
+            type="button"
+            className="button-secondary"
+            onClick={() => {
+              if (!native) {
+                window.open("/?notch=1&open=1&chat=1", "_blank", "noopener");
+                return;
+              }
+              void notchOpen("chat").then((ok) => {
                 if (!ok) notify("Could not open the notch chat", "error");
               });
             }}
           >
-            <Icon name="message" size={13} /> Open the side chat
+            <Icon name="message" size={13} /> Open the chat in it
           </button>
-          <span className="settings-note">
-            {native ? "Uses the shortcut above, not this button." : "Desktop only"}
-          </span>
         </div>
       </div>
 

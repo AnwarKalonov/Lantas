@@ -29,6 +29,7 @@ import { Mascot } from "./Mascot";
 import { NotchSettings } from "./NotchSettings";
 import { shortcutLabel } from "../lib/notch";
 import { McpManager } from "./McpManager";
+import "../styles-settings.css";
 
 export type SettingsTab =
   | "general"
@@ -44,6 +45,13 @@ export type SettingsTab =
   | "notch"
   | "keybinds"
   | "about";
+
+const NAV_GROUPS: Array<{ label: string; tabs: SettingsTab[] }> = [
+  { label: "App", tabs: ["general", "appearance", "studio", "notch", "keybinds"] },
+  { label: "Model", tabs: ["providers", "models", "agents"] },
+  { label: "Workspace", tabs: ["permissions", "skills", "commands", "integrations"] },
+  { label: "", tabs: ["about"] },
+];
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
   { id: "general", label: "General", icon: "settings" },
@@ -136,7 +144,7 @@ function ProviderCard({ meta }: { meta: ProviderMeta }) {
   };
 
   return (
-    <article className="provider-card">
+    <article className={cx("provider-card", ready && "is-connected")}>
       <header className="provider-head">
         <div className="provider-title">
           <span className="provider-name">{meta.name}</span>
@@ -429,22 +437,48 @@ export function SettingsModal({
       >
         <aside className="settings-nav">
           <div className="settings-brand">
+            <span className="settings-brand-mark" aria-hidden="true">
+              <Icon name="settings" size={13} />
+            </span>
             <span>Settings</span>
-          </div>
-          {TABS.map((item) => (
             <button
-              key={item.id}
               type="button"
-              className={cx("settings-tab", tab === item.id && "is-active")}
-              onClick={() => setTab(item.id)}
+              className="settings-close"
+              onClick={onClose}
+              aria-label="Close settings"
             >
-              <Icon name={item.icon} size={14} />
-              {item.label}
+              <Icon name="close" size={13} />
             </button>
-          ))}
-          <button type="button" className="settings-close" onClick={onClose} aria-label="Close settings">
-            <Icon name="close" size={14} />
-          </button>
+          </div>
+
+          <nav className="settings-nav-list" aria-label="Settings sections">
+            {NAV_GROUPS.map((group) => (
+              <div className="settings-group" key={group.label || "about"}>
+                {group.label && <span className="settings-group-label">{group.label}</span>}
+                {group.tabs.map((id) => {
+                  const item = TABS.find((entry) => entry.id === id);
+                  if (!item) return null;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={cx("settings-tab", tab === item.id && "is-active")}
+                      onClick={() => setTab(item.id)}
+                      aria-current={tab === item.id ? "page" : undefined}
+                    >
+                      <Icon name={item.icon} size={14} />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+
+          <div className="settings-rail-foot">
+            <kbd>esc</kbd>
+            <span>Closes settings</span>
+          </div>
         </aside>
 
         <div className="settings-body">

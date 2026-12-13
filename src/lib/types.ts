@@ -66,8 +66,12 @@ export type NotchAppearance = "graphite" | "warm" | "frost" | "terminal";
 export interface NotchSettings {
   /** Show the bar at the top of the screen (desktop build, macOS). */
   enabled: boolean;
-  /** Tauri accelerator that opens the side chat, e.g. "Alt+Space". */
+  /** Tauri accelerator that opens the notch, e.g. "Alt+Space". */
   shortcut: string;
+  /** Tauri accelerator that opens the notch on the chat pane. */
+  chatShortcut: string;
+  /** The closed bar opens by itself when the pointer rests on it. */
+  hoverExpand: boolean;
   /** Drop the bar open when an agent starts or finishes. */
   agentAlerts: boolean;
   /** A restrained set of looks; the shape stays native in all of them. */

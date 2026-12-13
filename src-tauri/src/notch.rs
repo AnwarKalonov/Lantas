@@ -8,7 +8,7 @@
 //! commands exist but return empty data, and the desktop app never starts
 //! either window.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -28,12 +28,63 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 const COLLAPSED_W: f64 = 300.0;
 const COLLAPSED_H: f64 = 44.0;
 const EXPANDED_W: f64 = 660.0;
-const EXPANDED_H: f64 = 270.0;
+const EXPANDED_H: f64 = 304.0;
 const CHAT_W: f64 = 392.0;
 const CHAT_INSET: f64 = 14.0;
 const CHAT_TOP: f64 = 44.0;
 
 pub const DEFAULT_SHORTCUT: &str = "Alt+Space";
+pub const DEFAULT_CHAT_SHORTCUT: &str = "Alt+Shift+Space";
+
+/// What the notch remembers between launches. The webview keeps the same
+/// values in its settings store; this copy is what lets the app decide
+/// whether to build the window at all, before any JavaScript has run.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NotchState {
+    enabled: bool,
+    shortcut: String,
+    chat_shortcut: String,
+}
+
+impl Default for NotchState {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            shortcut: DEFAULT_SHORTCUT.to_string(),
+            chat_shortcut: DEFAULT_CHAT_SHORTCUT.to_string(),
+        }
+    }
+}
+
+fn state_path() -> PathBuf {
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    PathBuf::from(home).join(".lantas").join("notch.json")
+}
+
+pub fn read_state() -> NotchState {
+    let mut state = fs::read_to_string(state_path())
+        .ok()
+        .and_then(|text| serde_json::from_str::<NotchState>(&text).ok())
+        .unwrap_or_default();
+    if state.shortcut.trim().is_empty() {
+        state.shortcut = DEFAULT_SHORTCUT.to_string();
+    }
+    if state.chat_shortcut.trim().is_empty() {
+        state.chat_shortcut = DEFAULT_CHAT_SHORTCUT.to_string();
+    }
+    state
+}
+
+fn write_state(state: &NotchState) {
+    let path = state_path();
+    if let Some(dir) = path.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(state) {
+        let _ = fs::write(path, text);
+    }
+}
 
 fn display(app: &AppHandle) -> Result<(f64, f64, f64, f64), String> {
     let monitor = app
@@ -93,34 +144,68 @@ pub fn ensure_notch(app: &AppHandle) -> Result<WebviewWindow, String> {
 }
 
 pub fn startup(app: &AppHandle) -> Result<(), String> {
-    ensure_notch(app)?;
+    let state = read_state();
+    if state.enabled {
+        ensure_notch(app)?;
+    }
     #[cfg(target_os = "macos")]
     {
-        let _ = apply_shortcut(app, DEFAULT_SHORTCUT);
+        let _ = apply_shortcuts(app, &state.shortcut, &state.chat_shortcut);
     }
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
-fn apply_shortcut(app: &AppHandle, shortcut: &str) -> Result<(), String> {
-    let manager = app.global_shortcut();
-    let _ = manager.unregister_all();
-    if let Err(error) = manager.register(shortcut) {
-        // Never leave the user with no way in because a stored combination
-        // stopped being available. Put the default back and report why.
-        let _ = manager.register(DEFAULT_SHORTCUT);
-        return Err(format!("{error}"));
-    }
-    Ok(())
+/// Shows the bar and tells its webview how it was opened.
+fn summon(app: &AppHandle, mode: &str) -> Result<(), String> {
+    let window = ensure_notch(app)?;
+    place(&window, app, true)?;
+    window.show().map_err(|error| error.to_string())?;
+    let _ = window.set_focus();
+    app.emit_to("notch", "lantas:notch-open", mode)
+        .map_err(|error| error.to_string())
 }
 
-#[cfg(not(target_os = "macos"))]
-fn apply_shortcut(_app: &AppHandle, _shortcut: &str) -> Result<(), String> {
-    Ok(())
+fn apply_shortcuts(app: &AppHandle, notch: &str, chat: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+        let manager = app.global_shortcut();
+        let _ = manager.unregister_all();
+
+        manager
+            .on_shortcut(notch, move |app, _shortcut, event| {
+                if event.state == ShortcutState::Pressed {
+                    let _ = summon(app, "notch");
+                }
+            })
+            .map_err(|error| format!("notch shortcut: {error}"))?;
+
+        if !chat.trim().is_empty() && chat != notch {
+            manager
+                .on_shortcut(chat, move |app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        let _ = summon(app, "chat");
+                    }
+                })
+                .map_err(|error| format!("chat shortcut: {error}"))?;
+        }
+        return Ok(());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, notch, chat);
+        Ok(())
+    }
 }
 
 #[tauri::command]
 pub fn notch_set_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let mut state = read_state();
+    state.enabled = enabled;
+    write_state(&state);
+
     if !enabled {
         if let Some(window) = app.get_webview_window("notch") {
             let _ = window.hide();
@@ -128,22 +213,59 @@ pub fn notch_set_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
         if let Some(window) = app.get_webview_window("notch-chat") {
             let _ = window.hide();
         }
+        #[cfg(target_os = "macos")]
+        {
+            use tauri_plugin_global_shortcut::GlobalShortcutExt;
+            let _ = app.global_shortcut().unregister_all();
+        }
         return Ok(());
     }
 
     let window = ensure_notch(&app)?;
     window.show().map_err(|error| error.to_string())?;
+    let _ = apply_shortcuts(&app, &state.shortcut, &state.chat_shortcut);
     Ok(())
 }
 
+/// One binding opens the notch, the other opens it on the chat pane.
+#[tauri::command]
+pub fn notch_set_shortcuts(
+    app: AppHandle,
+    shortcut: String,
+    chat_shortcut: String,
+) -> Result<(), String> {
+    let notch = shortcut.trim().to_string();
+    let chat = chat_shortcut.trim().to_string();
+    if notch.is_empty() {
+        return Err("Choose a combination for the notch.".into());
+    }
+    if chat == notch {
+        return Err("Give the notch and the chat different combinations.".into());
+    }
+
+    apply_shortcuts(&app, &notch, &chat)?;
+
+    let mut state = read_state();
+    state.shortcut = notch;
+    state.chat_shortcut = chat;
+    write_state(&state);
+    Ok(())
+}
+
+/// Kept for older windows that only know the single binding.
 #[tauri::command]
 pub fn notch_set_shortcut(app: AppHandle, shortcut: String) -> Result<(), String> {
-    let accelerator = shortcut.trim();
-    if accelerator.is_empty() {
-        return Err("Choose at least one modifier and a key.".into());
+    let state = read_state();
+    notch_set_shortcuts(app, shortcut, state.chat_shortcut)
+}
+
+#[tauri::command]
+pub fn notch_open(app: AppHandle, mode: String) -> Result<(), String> {
+    let state = read_state();
+    if !state.enabled {
+        return Err("The notch is off. Turn it on in Settings → Notch.".into());
     }
-    apply_shortcut(&app, accelerator)?;
-    Ok(())
+    summon(&app, if mode == "chat" { "chat" } else { "notch" })
 }
 
 #[tauri::command]

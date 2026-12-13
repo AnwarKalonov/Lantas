@@ -164,6 +164,8 @@ function normalizeSettings(raw: any): Settings {
     notch: {
       enabled: raw?.notch?.enabled ?? DEFAULT_SETTINGS.notch.enabled,
       shortcut: raw?.notch?.shortcut ?? DEFAULT_SETTINGS.notch.shortcut,
+      chatShortcut: raw?.notch?.chatShortcut ?? DEFAULT_SETTINGS.notch.chatShortcut,
+      hoverExpand: raw?.notch?.hoverExpand ?? DEFAULT_SETTINGS.notch.hoverExpand,
       agentAlerts: raw?.notch?.agentAlerts ?? DEFAULT_SETTINGS.notch.agentAlerts,
       appearance: ["graphite", "warm", "frost", "terminal"].includes(
         raw?.notch?.appearance ?? "",

@@ -5,7 +5,6 @@ import {
   inTauri,
   notchAgenda,
   notchAirDrop,
-  notchChatShow,
   notchFocusMain,
   notchMedia,
   notchMediaSeek,
@@ -53,6 +52,7 @@ import { cx } from "../lib/util";
 import { Icon, type IconName } from "./Icons";
 import { NotchAgents } from "./NotchAgents";
 import { NotchCharacter } from "./NotchCharacter";
+import { NotchChat } from "./NotchChat";
 import { NotchConnect } from "./NotchConnect";
 import { NotchData } from "./NotchData";
 import { NotchHome } from "./NotchHome";
@@ -140,6 +140,9 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const [expanded, setExpanded] = useState(initialOpen);
   const [pinned, setPinned] = useState(initialOpen);
   const [hovering, setHovering] = useState(false);
+  const [chatOpen, setChatOpen] = useState(
+    () => new URLSearchParams(window.location.search).get("chat") === "1",
+  );
   const [tab, setTab] = useState<TabId>("home");
   const [timer, setTimer] = useState<NotchTimerState>(() =>
     demo
@@ -163,6 +166,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const [flash, setFlash] = useState<string | null>(null);
 
   const enabled = settings?.notch?.enabled ?? true;
+  const hoverExpand = settings?.notch?.hoverExpand ?? true;
   const characters = settings?.notch?.characters ?? true;
   const liveActivity = settings?.notch?.liveActivity ?? true;
   const appearance = settings?.notch?.appearance ?? "graphite";
@@ -181,10 +185,12 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const volumeRef = useRef(volume);
   const flashTimer = useRef<number | null>(null);
   const tabRef = useRef(tab);
+  const chatRef = useRef(chatOpen);
 
   pinnedRef.current = pinned;
   expandedRef.current = expanded;
   tabRef.current = tab;
+  chatRef.current = chatOpen;
 
   const notice = useCallback((message: string) => {
     setFlash(message);
@@ -250,11 +256,14 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const enter = () => {
     setHovering(true);
     if (hoverClose.current) window.clearTimeout(hoverClose.current);
+    if (!hoverExpand) return;
     if (!expanded && !hoverOpen.current) {
+      // 70ms: long enough that a pointer crossing the menu bar never opens it,
+      // short enough that resting on the bar reads as instant.
       hoverOpen.current = window.setTimeout(() => {
         hoverOpen.current = null;
         setExpanded(true);
-      }, 110);
+      }, 70);
     }
   };
 
@@ -264,11 +273,16 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       window.clearTimeout(hoverOpen.current);
       hoverOpen.current = null;
     }
+    // 400ms of grace: moving the pointer from the bar onto the panel or a
+    // menu must never drop the panel out from under the cursor.
     if (!pinnedRef.current && expandedRef.current && !hoverClose.current) {
       hoverClose.current = window.setTimeout(() => {
         hoverClose.current = null;
-        if (!pinnedRef.current) setExpanded(false);
-      }, 330);
+        if (!pinnedRef.current) {
+          setChatOpen(false);
+          setExpanded(false);
+        }
+      }, 400);
     }
   };
 
@@ -284,6 +298,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     }
     setExpanded(false);
     setPinned(false);
+    setChatOpen(false);
   };
 
   const togglePin = () => {
@@ -298,7 +313,21 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      const meta = event.metaKey || event.ctrlKey;
+      if (meta && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setExpanded(true);
+        setPinned(true);
+        setChatOpen((open) => !open);
+        return;
+      }
       if (event.key !== "Escape") return;
+      // Escape closes the chat first, then the panel. One key, one step back.
+      if (chatRef.current) {
+        event.preventDefault();
+        setChatOpen(false);
+        return;
+      }
       close();
     };
     const onBlur = () => {
@@ -341,6 +370,31 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     };
     return () => bus.close();
   }, []);
+
+  useEffect(() => {
+    if (!native) return;
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    // The system shortcut lives in Rust, which shows the window and then says
+    // which face to show: the whole panel, or the chat inside it.
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<string>("lantas:notch-open", (event) => {
+          setExpanded(true);
+          setPinned(true);
+          setChatOpen(event.payload === "chat");
+        }),
+      )
+      .then((dispose) => {
+        if (cancelled) dispose();
+        else unlisten = dispose;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [native]);
 
   useEffect(() => {
     if (demo) return;
@@ -670,14 +724,15 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
 
   /* ------------------------------------------------------------- actions */
 
+  // The chat is a pane of this window now, so opening it never spawns a
+  // second app, a second window or a second place to look.
   const openChat = () => {
-    if (native) {
-      void notchChatShow();
-      close();
-    } else {
-      window.location.href = "?notch=chat";
-    }
+    open();
+    setPinned(true);
+    setChatOpen(true);
   };
+
+  const closeChat = () => setChatOpen(false);
 
   const openLantas = () => {
     if (native) void notchFocusMain();
@@ -723,9 +778,14 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
           ? "idle"
           : "curious";
 
+  // Two springs, both tuned for no visible overshoot: `morph` moves the shape,
+  // `spring` moves content. Overshoot on a 646px panel is what reads as clank.
   const spring = reduceMotion
     ? { duration: 0.001 }
-    : ({ type: "spring", stiffness: 420, damping: 34, mass: 0.9 } as const);
+    : ({ type: "spring", stiffness: 380, damping: 38, mass: 0.85 } as const);
+  const morph = reduceMotion
+    ? { duration: 0.001 }
+    : ({ type: "spring", stiffness: 300, damping: 33, mass: 0.85 } as const);
 
   const nextLive = (
     <LiveWing
@@ -763,12 +823,17 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
         </div>
       )}
 
-      <motion.div className="nn-shell" initial={false} animate={{ width: expanded ? 640 : 284 }} transition={spring}>
+      <motion.div
+        className="nn-shell"
+        initial={false}
+        animate={{ width: expanded ? 646 : 286 }}
+        transition={morph}
+      >
         <motion.div
           className={cx("nn-surface", expanded && "is-open")}
           initial={false}
-          animate={{ height: expanded ? 236 : 34 }}
-          transition={spring}
+          animate={{ height: expanded ? 268 : 34 }}
+          transition={morph}
         >
           <div
             className={cx("nn-idle-bar", expanded && "is-hidden")}
@@ -811,10 +876,10 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                     ? { duration: 0.001 }
                     : {
                         type: "spring",
-                        stiffness: 420,
-                        damping: 34,
+                        stiffness: 320,
+                        damping: 32,
                         mass: 0.9,
-                        opacity: { duration: 0.16 },
+                        opacity: { duration: 0.14 },
                       }
                 }
               >
@@ -857,12 +922,13 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                   <div className="nn-bar-actions">
                     <button
                       type="button"
-                      className="nn-round"
-                      onClick={openChat}
+                      className={cx("nn-round", chatOpen && "is-on")}
+                      onClick={chatOpen ? closeChat : openChat}
                       aria-label="Ask Lantas"
-                      title="Ask Lantas"
+                      aria-pressed={chatOpen}
+                      title={chatOpen ? "Close the chat (⌘K)" : "Ask Lantas (⌘K)"}
                     >
-                      <Icon name="sparkle" size={13} />
+                      <Icon name={chatOpen ? "close" : "sparkle"} size={13} />
                     </button>
                     <button
                       type="button"
@@ -887,7 +953,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                 </header>
 
                 <div className="nn-pane-wrap">
-                  <AnimatePresence mode="wait" initial={false}>
+                  <AnimatePresence initial={false}>
                     <motion.div
                       key={tab}
                       className="nn-pane"
@@ -985,6 +1051,24 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                     </motion.div>
                   </AnimatePresence>
                 </div>
+
+                <AnimatePresence>
+                  {chatOpen && (
+                    <motion.div
+                      className="nn-chat"
+                      initial={{ opacity: 0, y: -8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={
+                        reduceMotion
+                          ? { duration: 0.001 }
+                          : { duration: 0.2, ease: [0.32, 0.72, 0, 1] }
+                      }
+                    >
+                      <NotchChat variant="pane" onClose={closeChat} />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </motion.div>
             )}
           </AnimatePresence>

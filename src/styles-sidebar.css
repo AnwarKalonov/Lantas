@@ -1,0 +1,670 @@
+/* ==========================================================================
+   Sidebar — the left column, in the calm macOS register.
+   Two panes: a narrow rail of icons and the thread list. Density comes from
+   one 4px rhythm, one radius ladder and one accent tick. Light and dark share
+   every measurement; only the tokens change.
+
+   Rules are scoped with `#root` on purpose: this sheet is imported by
+   Sidebar.tsx, so it loads before styles.css and the polish layers. The id
+   keeps these declarations in charge without `!important`.
+   ========================================================================== */
+
+#root .shell-nav {
+  --sb-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --sb-row: 28px;
+  --sb-radius: 7px;
+  --sb-gutter: 10px;
+  --sb-fill: color-mix(in srgb, var(--text) 4%, transparent);
+  --sb-fill-2: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+/* ── rail ──────────────────────────────────────────────────────────────── */
+
+#root .shell-nav .rail {
+  flex: 0 0 54px;
+  width: 54px;
+  gap: 3px;
+  padding: 11px 0 12px;
+  border-right: 1px solid var(--line);
+}
+
+#root .shell-nav .rail-button {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: var(--text-3);
+  transition:
+    background-color 120ms var(--sb-ease),
+    color 120ms var(--sb-ease),
+    transform 160ms var(--sb-ease);
+}
+
+#root .shell-nav .rail-button:hover {
+  background: var(--sel);
+  color: var(--text-2);
+}
+
+#root .shell-nav .rail-button:active {
+  transform: scale(0.96);
+}
+
+#root .shell-nav .rail-button.is-active {
+  background: var(--raised-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text);
+}
+
+#root .shell-nav .rail-button svg {
+  display: block;
+}
+
+#root .shell-nav .rail-group {
+  width: 32px;
+  gap: 3px;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+#root .shell-nav .rail-collapse {
+  margin-bottom: 1px;
+}
+
+/* ── panel head: search and one primary action ─────────────────────────── */
+
+#root .shell-nav .nav-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px var(--sb-gutter) 8px;
+}
+
+#root .shell-nav .nav-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  padding: 0 7px 0 8px;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--sb-fill);
+  color: var(--text-4);
+  transition:
+    border-color 140ms var(--sb-ease),
+    background-color 140ms var(--sb-ease),
+    box-shadow 160ms var(--sb-ease);
+}
+
+#root .shell-nav .nav-search:hover {
+  border-color: var(--line-strong);
+}
+
+#root .shell-nav .nav-search:focus-within {
+  border-color: var(--line-strong);
+  background: var(--raised);
+  color: var(--text-3);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+#root .shell-nav .nav-search input {
+  font-size: 12.5px;
+  letter-spacing: -0.002em;
+}
+
+#root .shell-nav .nav-search input::placeholder {
+  color: var(--text-4);
+}
+
+#root .shell-nav .nav-search-key,
+#root .shell-nav .nav-search kbd {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--text-4);
+}
+
+#root .shell-nav .nav-search:focus-within .nav-search-key {
+  opacity: 0;
+}
+
+#root .shell-nav .nav-search-clear {
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  color: var(--text-4);
+  transition:
+    background-color 120ms var(--sb-ease),
+    color 120ms var(--sb-ease);
+}
+
+#root .shell-nav .nav-search-clear:hover {
+  background: var(--sb-fill-2);
+  color: var(--text);
+}
+
+#root .shell-nav .nav-new {
+  flex: none;
+  width: 27px;
+  height: 27px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text-3);
+  transition:
+    background-color 120ms var(--sb-ease),
+    border-color 120ms var(--sb-ease),
+    color 120ms var(--sb-ease);
+}
+
+#root .shell-nav .nav-new:hover {
+  border-color: var(--line-strong);
+  background: var(--raised);
+  color: var(--text);
+}
+
+/* ── scroll body ───────────────────────────────────────────────────────── */
+
+#root .shell-nav .nav-scroll {
+  padding: 4px var(--sb-gutter) 14px;
+  scrollbar-gutter: stable;
+}
+
+#root .shell-nav .project,
+#root .shell-nav .nav-part {
+  margin-bottom: 12px;
+}
+
+/* A group header is a label, a count and nothing else. */
+#root .shell-nav .nav-section-label,
+#root .shell-nav .nav-section-label.nav-part-head,
+#root .shell-nav .nav-projects .nav-projects-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--text-4);
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0.012em;
+  text-align: left;
+  transition: color 120ms var(--sb-ease);
+}
+
+#root .shell-nav .nav-section-label svg,
+#root .shell-nav .nav-projects-toggle svg {
+  flex: none;
+  opacity: 0.8;
+}
+
+#root .shell-nav button.nav-part-head:hover,
+#root .shell-nav .nav-projects .nav-projects-toggle:hover {
+  background: transparent;
+  color: var(--text-2);
+}
+
+#root .shell-nav .project-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 17px;
+  height: 16px;
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--sb-fill);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-4);
+}
+
+#root .shell-nav .nav-pinned {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* ── thread rows ───────────────────────────────────────────────────────── */
+
+#root .shell-nav .thread-rows {
+  gap: 1px;
+}
+
+#root .shell-nav .thread-row {
+  position: relative;
+  height: var(--sb-row);
+  padding: 0 4px 0 10px;
+  gap: 7px;
+  border-radius: var(--sb-radius);
+  color: var(--text-2);
+  transition:
+    background-color 120ms var(--sb-ease),
+    box-shadow 120ms var(--sb-ease);
+}
+
+#root .shell-nav .thread-row::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 2px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleY(0.3);
+  transition:
+    opacity 150ms var(--sb-ease),
+    transform 180ms var(--sb-ease);
+}
+
+#root .shell-nav .thread-row:hover {
+  background: var(--sb-fill);
+}
+
+#root .shell-nav .thread-row.is-active {
+  background: var(--thread-active);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text);
+}
+
+#root .shell-nav .thread-row.is-active::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+#root .shell-nav .thread-row.is-editing {
+  background: var(--sb-fill);
+}
+
+#root .shell-nav .thread-title {
+  font-size: 12.5px;
+  font-weight: 450;
+  letter-spacing: -0.003em;
+}
+
+#root .shell-nav .thread-row.is-active .thread-title {
+  font-weight: 550;
+  color: var(--text);
+}
+
+#root .shell-nav .thread-time {
+  font-size: 10.5px;
+  letter-spacing: 0.002em;
+  color: var(--text-4);
+}
+
+#root .shell-nav .thread-surface {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 13px;
+  color: var(--text-4);
+}
+
+#root .shell-nav .thread-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--warn);
+  opacity: 0.9;
+}
+
+/* The row menu arrives with the row, it does not pop over it. */
+#root .shell-nav .thread-menu {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  border-radius: 5px;
+  color: var(--text-3);
+  opacity: 0;
+  transform: translateX(2px);
+  pointer-events: none;
+  transition:
+    opacity 140ms var(--sb-ease),
+    transform 160ms var(--sb-ease),
+    background-color 120ms var(--sb-ease),
+    color 120ms var(--sb-ease);
+}
+
+#root .shell-nav .thread-row:hover .thread-menu,
+#root .shell-nav .thread-row.is-active .thread-menu,
+#root .shell-nav .thread-menu:focus-visible {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+#root .shell-nav .thread-menu:hover {
+  background: var(--sb-fill-2);
+  color: var(--text);
+}
+
+#root .shell-nav .thread-rename {
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--raised);
+  font-size: 12.5px;
+}
+
+#root .shell-nav .thread-row:hover .thread-time,
+#root .shell-nav .thread-row.is-active .thread-time {
+  display: none;
+}
+
+/* ── projects ──────────────────────────────────────────────────────────── */
+
+#root .shell-nav .nav-projects {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+#root .shell-nav .nav-projects-head {
+  gap: 2px;
+  padding-right: 2px;
+}
+
+#root .shell-nav .nav-projects-toggle .nav-projects-caret {
+  margin-left: auto;
+  transition: transform 160ms var(--sb-ease);
+}
+
+#root .shell-nav .nav-projects-caret.is-open {
+  transform: rotate(180deg);
+}
+
+#root .shell-nav .nav-projects-body {
+  padding: 2px 0 2px;
+  animation: sb-group-in 170ms var(--sb-ease) both;
+  transform-origin: top center;
+}
+
+@keyframes sb-group-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+#root .shell-nav .nav-project + .nav-project {
+  margin-top: 1px;
+}
+
+#root .shell-nav .nav-project .project-head,
+#root .shell-nav .nav-project .project-head-row {
+  height: 26px;
+  padding: 0 3px 0 4px;
+  border-radius: 6px;
+  gap: 1px;
+  transition: background-color 120ms var(--sb-ease);
+}
+
+#root .shell-nav .nav-project .project-head-row:hover {
+  background: var(--sb-fill);
+}
+
+#root .shell-nav .project-toggle {
+  width: 16px;
+  height: 22px;
+  border-radius: 4px;
+  color: var(--text-4);
+}
+
+#root .shell-nav .project-toggle:hover {
+  color: var(--text-2);
+}
+
+#root .shell-nav .project-caret {
+  opacity: 0.8;
+  transition: transform 160ms var(--sb-ease);
+}
+
+#root .shell-nav .project-caret.is-closed {
+  transform: rotate(-90deg);
+}
+
+#root .shell-nav .project-open {
+  gap: 6px;
+  height: 100%;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+#root .shell-nav .project-open:hover .project-name {
+  color: var(--text-2);
+}
+
+#root .shell-nav .project-name {
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.004em;
+}
+
+#root .shell-nav .nav-project-folder {
+  flex: none;
+  color: var(--text-4);
+}
+
+#root .shell-nav .project-open .project-count {
+  margin-left: auto;
+}
+
+#root .shell-nav .project-new,
+#root .shell-nav .nav-project-add {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--text-4);
+  opacity: 0;
+  transform: translateX(2px);
+  transition:
+    opacity 140ms var(--sb-ease),
+    transform 160ms var(--sb-ease),
+    background-color 120ms var(--sb-ease),
+    color 120ms var(--sb-ease);
+}
+
+#root .shell-nav .nav-project-add {
+  opacity: 0.5;
+  transform: none;
+}
+
+#root .shell-nav .project-head-row:hover .project-new,
+#root .shell-nav .project-new:focus-visible,
+#root .shell-nav .nav-projects-head:hover .nav-project-add,
+#root .shell-nav .nav-project-add:focus-visible {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+#root .shell-nav .project-new:hover,
+#root .shell-nav .nav-project-add:hover {
+  background: var(--sb-fill-2);
+  color: var(--text);
+}
+
+#root .shell-nav .project-body {
+  margin-top: 1px;
+  padding-left: 9px;
+}
+
+/* The hairline that separates one project's threads from the next. */
+#root .shell-nav .nav-project + .nav-project > .project-head-row {
+  border-top: 1px solid var(--line);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+#root .shell-nav .nav-projects-empty {
+  margin: 2px 6px 6px;
+  color: var(--text-4);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+/* ── empty state ───────────────────────────────────────────────────────── */
+
+#root .shell-nav .nav-empty {
+  padding: 16px 6px;
+  color: var(--text-4);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+#root .shell-nav .nav-empty p {
+  margin: 0 0 6px;
+}
+
+/* ── footer: who is answering ──────────────────────────────────────────── */
+
+#root .shell-nav .nav-panel-foot {
+  padding: 8px var(--sb-gutter) 10px;
+  border-top: 1px solid var(--line);
+}
+
+#root .shell-nav .nav-status {
+  gap: 8px;
+  padding: 6px 7px;
+  border-radius: 8px;
+  transition: background-color 120ms var(--sb-ease);
+}
+
+#root .shell-nav .nav-status:hover {
+  background: var(--sb-fill);
+}
+
+#root .shell-nav .nav-status .status-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-4);
+  box-shadow: 0 0 0 3px var(--sb-fill);
+}
+
+#root .shell-nav .nav-status .status-dot.is-ok {
+  background: var(--text-2);
+}
+
+#root .shell-nav .nav-status-text {
+  gap: 0;
+}
+
+#root .shell-nav .nav-status-title {
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: -0.002em;
+  color: var(--text-2);
+}
+
+#root .shell-nav .nav-status-sub {
+  font-size: 10.5px;
+  letter-spacing: 0.002em;
+  color: var(--text-4);
+}
+
+/* ── the row menu ──────────────────────────────────────────────────────── */
+
+#root .shell-nav .row-menu {
+  min-width: 176px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--overlay);
+  box-shadow: var(--shadow-float);
+  animation: sb-menu-in 150ms var(--sb-ease) both;
+}
+
+@keyframes sb-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.98);
+  }
+}
+
+#root .shell-nav .row-menu button {
+  height: 27px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  gap: 8px;
+  transition: background-color 110ms var(--sb-ease);
+}
+
+#root .shell-nav .row-menu button:hover {
+  background: var(--sb-fill-2);
+}
+
+/* ── collapse and expand ───────────────────────────────────────────────── */
+
+aside.sidebar.shell-nav {
+  overflow: hidden;
+  transition:
+    flex-basis 260ms cubic-bezier(0.32, 0.72, 0, 1),
+    width 260ms cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: flex-basis, width;
+}
+
+#root .shell-nav .nav-panel {
+  transition:
+    opacity 170ms var(--sb-ease),
+    transform 260ms var(--sb-ease);
+}
+
+aside.sidebar.shell-nav.is-collapsed .nav-panel {
+  opacity: 0;
+  transform: translateX(-10px);
+  pointer-events: none;
+}
+
+/* Text never reflows while the rail button is snapping the panel shut. */
+#root .shell-nav .nav-panel,
+#root .shell-nav .thread-title,
+#root .shell-nav .nav-status-title,
+#root .shell-nav .nav-status-sub {
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  aside.sidebar.shell-nav,
+  #root .shell-nav .nav-panel,
+  #root .shell-nav .thread-row,
+  #root .shell-nav .thread-row::before,
+  #root .shell-nav .thread-menu,
+  #root .shell-nav .rail-button,
+  #root .shell-nav .project-caret,
+  #root .shell-nav .nav-projects-caret,
+  #root .shell-nav .project-new,
+  #root .shell-nav .nav-project-add,
+  #root .shell-nav .row-menu,
+  #root .shell-nav .nav-projects-body {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  #root .shell-nav .thread-row.is-active::before {
+    transform: none;
+  }
+}

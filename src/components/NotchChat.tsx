@@ -63,8 +63,15 @@ function TextBlock({ text }: { text: string }) {
   );
 }
 
-export function NotchChat() {
+interface NotchChatProps {
+  /** "window" is its own panel; "pane" lives inside the notch deck. */
+  variant?: "window" | "pane";
+  onClose?: () => void;
+}
+
+export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) {
   const native = inTauri();
+  const pane = variant === "pane";
   const [settings, setSettings] = useState<Settings | null>(() => readSettings());
   const [messages, setMessages] = useState<NotchChatMessage[]>(loadChat);
   const [draft, setDraft] = useState("");
@@ -123,13 +130,16 @@ export function NotchChat() {
   }, []);
 
   useEffect(() => {
+    // Inside the notch the parent owns Escape, so it can close the chat first
+    // and the panel second. A separate window closes itself.
+    if (pane) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !streaming) close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [streaming]);
+  }, [streaming, pane]);
 
   useEffect(() => {
     const save = window.setTimeout(() => {
@@ -158,6 +168,10 @@ export function NotchChat() {
   }, [agents]);
 
   const close = () => {
+    if (onClose) {
+      onClose();
+      return;
+    }
     if (native) void notchChatHide();
     else window.location.href = "/";
   };
@@ -246,15 +260,15 @@ export function NotchChat() {
   ];
 
   return (
-    <div className={cx("notch-chat", !native && "is-demo")}>
+    <div className={cx("notch-chat", pane && "is-pane", !native && "is-demo")}>
       <div className="notch-chat-panel">
-        <header className="notch-chat-head" data-tauri-drag-region>
+        <header className="notch-chat-head" data-tauri-drag-region={pane ? undefined : ""}>
           <span className="notch-chat-identity">
             <span className="notch-mark" aria-hidden="true">
               <Icon name="sparkle" size={11} />
             </span>
             <span className="notch-chat-name">Lantas</span>
-            <span className="notch-chat-pill">Notch</span>
+            <span className="notch-chat-pill">{pane ? "Chat" : "Notch"}</span>
             {!native && <span className="notch-chat-pill notch-chat-preview">Preview</span>}
           </span>
           <span className="notch-chat-head-actions">

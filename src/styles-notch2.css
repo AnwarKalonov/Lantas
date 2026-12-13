@@ -3689,3 +3689,314 @@ html.is-notch body {
   height: 28px;
   border-radius: 9px;
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Notch pass: one surface, no jumps, chat inside
+   The shape is a single piece of glass hanging from the screen edge. It is
+   never two cards and it never resizes in a step: the bar and the deck grow
+   from the same spring, so hovering reads as one movement.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.nn-surface {
+  border-radius: 0 0 13px 13px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 42%),
+    var(--nn-surface);
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+    0 14px 28px rgba(0, 0, 0, 0.42);
+  transition:
+    border-radius 420ms cubic-bezier(0.32, 0.72, 0, 1),
+    box-shadow 420ms cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: height;
+}
+
+.nn-surface.is-open {
+  border-radius: 0 0 26px 26px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04),
+    0 32px 70px rgba(0, 0, 0, 0.55),
+    0 10px 24px rgba(0, 0, 0, 0.32);
+}
+
+/* The deck is a window into the surface, not a second coat of black. */
+.nn-deck {
+  background: transparent;
+}
+
+/* A pointer on the closed bar says "this opens" before it opens. */
+.nn-root:not(.is-open) .nn-surface:hover {
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 255, 255, 0.09),
+    0 16px 34px rgba(0, 0, 0, 0.5);
+}
+
+.nn-root:not(.is-open) .nn-idle-bar {
+  border-radius: 0 0 13px 13px;
+  transition:
+    background 180ms ease,
+    opacity 120ms ease;
+}
+
+.nn-root:not(.is-open) .nn-surface:hover .nn-idle-bar {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.nn-idle-bar:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.35);
+  outline-offset: -2px;
+}
+
+/* Tabs: one pill that travels, no per-tab flash. */
+.nn-tabs {
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.nn-tab {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  color: var(--nn-muted);
+  transition:
+    color 140ms ease,
+    background 140ms ease,
+    transform 160ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.nn-tab:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--nn-ink);
+}
+
+.nn-tab.is-active {
+  background: transparent;
+  box-shadow: none;
+  color: var(--nn-ink);
+}
+
+.nn-tab-pill {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.nn-tab-pill + * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Panes share one box, so switching tabs never re-lays the deck out. */
+.nn-pane-wrap {
+  padding: 0;
+}
+
+.nn-pane {
+  position: absolute;
+  inset: 0 13px 13px;
+  height: auto;
+}
+
+/* ── Chat as a pane ───────────────────────────────────────────────────── */
+
+.nn-chat {
+  --n-ink: #f4f4f2;
+  --n-ink-2: rgba(244, 244, 242, 0.78);
+  --n-muted: rgba(244, 244, 242, 0.56);
+  --n-dim: rgba(244, 244, 242, 0.34);
+  --n-line: rgba(255, 255, 255, 0.08);
+  --n-line-strong: rgba(255, 255, 255, 0.16);
+
+  position: absolute;
+  inset: 34px 0 0;
+  z-index: 8;
+  display: flex;
+  min-height: 0;
+  background: var(--nn-surface);
+}
+
+.nn-chat .notch-chat.is-pane {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  align-items: stretch;
+  justify-content: stretch;
+  color: var(--nn-ink);
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-panel {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-head {
+  height: 28px;
+  padding: 0 8px 0 12px;
+  justify-content: flex-end;
+  border-bottom: 1px solid var(--nn-line);
+}
+
+/* The notch above already says Lantas, so the pane keeps only its controls. */
+.nn-chat .notch-chat.is-pane .notch-chat-identity {
+  display: none;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-head::before {
+  content: "Ask Lantas";
+  margin-right: auto;
+  color: var(--nn-muted);
+  font-size: 10.5px;
+  letter-spacing: 0.01em;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-scroll {
+  scrollbar-width: none;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-empty p,
+.nn-chat .notch-chat.is-pane .notch-chat-empty h1 {
+  display: none;
+}
+
+/* With the connect banner showing, one suggestion is what fits. */
+.nn-chat .notch-chat.is-pane:has(.notch-chat-connect) .notch-chat-suggestion:nth-child(n + 2) {
+  display: none;
+}
+
+/* Two suggestions fit the pane; a third would sit under the composer. */
+.nn-chat .notch-chat.is-pane .notch-chat-suggestion:nth-child(n + 3) {
+  display: none;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-thread {
+  max-width: 600px;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-name {
+  font-size: 12px;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-pill,
+.nn-chat .notch-chat.is-pane .notch-chat-model {
+  font-size: 9.5px;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-empty {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  padding: 12px 13px 8px;
+  gap: 8px 10px;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-character,
+.nn-chat .notch-chat.is-pane .notch-chat-context {
+  display: none;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-empty h1 {
+  margin: 0;
+  font-size: 14px;
+  letter-spacing: -0.02em;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-empty p {
+  max-width: none;
+  margin: 0 0 2px;
+  color: var(--nn-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-suggestions {
+  gap: 4px;
+  width: 100%;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-suggestion {
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-thread {
+  gap: 10px;
+  padding: 10px 12px 8px;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-message {
+  gap: 6px;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-bubble {
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-avatar {
+  width: 16px;
+  height: 16px;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-composer {
+  padding: 6px 12px 8px;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-input {
+  padding: 5px 5px 5px 10px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-input:focus-within {
+  border-color: rgba(255, 255, 255, 0.26);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-hint {
+  padding: 5px 2px 0;
+  font-size: 9.5px;
+}
+
+.nn-chat .notch-chat.is-pane .notch-chat-connect {
+  margin: 0 12px 6px;
+  padding: 8px 10px;
+  font-size: 10.5px;
+}
+
+/* ── Motion preferences ───────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .nn-surface,
+  .nn-tab,
+  .nn-root:not(.is-open) .nn-idle-bar {
+    transition: none;
+  }
+}

@@ -60,7 +60,7 @@
     float breath = sin(t * 0.8);
     float radius = 2.4 + breath * 0.5 + shape * 0.75;
 
-    float rim = smoothstep(2.2, 0.0, abs(dist - radius));
+    float rim = smoothstep(0.75, 0.0, abs(dist - radius));
     vec2 dir = rel / max(length(rel), 0.0001);
     pos.xy += dir * ((breath * 0.5 + 0.5) * 0.5) * rim;
 
@@ -72,7 +72,7 @@
     pos.z = (aRandom - 0.5) * 1.4 + rim * 0.3 * sin(t);
 
     gl_Position = vec4(pos.xy / uHalf, 0.0, 1.0);
-    gl_PointSize = (1.2 + rim * 3.4) * uDpr * (1.0 - pos.z * 0.06);
+    gl_PointSize = (1.2 + rim * 3.2) * uDpr * (1.0 - pos.z * 0.06);
     vRim = rim;
   }`;
 
@@ -103,7 +103,7 @@
     col = mix(col, uTwo, w2 * 0.72);
     col = mix(col, uThree, smoothstep(0.55, 1.0, vRim) * 0.55);
 
-    float al = a * uAlpha * mix(0.16, 1.0, vRim);
+    float al = a * uAlpha * mix(0.26, 1.0, vRim);
     outColor = vec4(col * al, al);
   }`;
 
@@ -334,4 +334,15 @@
   }
 
   start();
+
+  // A small handle for the curious: window.__medusae.mouse is in world units.
+  window.__medusae = {
+    mouse,
+    get time() {
+      return time;
+    },
+    get points() {
+      return points;
+    },
+  };
 })();

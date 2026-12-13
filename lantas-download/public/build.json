@@ -5,6 +5,35 @@
   "builtAt": "2026-12-13T18:58:23Z",
   "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-arm64.dmg",
   "arch": "arm64",
+  "platforms": {
+    "macos": {
+      "label": "macOS",
+      "arch": "Apple silicon",
+      "format": "dmg",
+      "file": "Lantas-1.15.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-arm64.dmg",
+      "size": 10847634,
+      "sha256": "23cc9072db0f62a51af5206470dd6d0fbbe79c0ff57d563ece053b2a3eaa8366"
+    },
+    "windows": {
+      "label": "Windows",
+      "arch": "x64",
+      "format": "exe",
+      "file": "Lantas-1.15.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-x64-setup.exe",
+      "size": null,
+      "sha256": null
+    },
+    "linux": {
+      "label": "Linux",
+      "arch": "amd64",
+      "format": "AppImage",
+      "file": "Lantas-1.15.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-amd64.AppImage",
+      "size": null,
+      "sha256": null
+    }
+  },
   "sections": [
     {
       "title": "The notch is part of Lantas",
@@ -15,23 +44,17 @@
       ]
     },
     {
-      "title": "Smoother, closer to Boring Notch",
+      "title": "One app, three computers",
+      "items": [
+        "macOS, Windows and Linux now build from the same source in one workflow, so the same thread and the same files open on each of them.",
+        "The download page offers the file for the computer you are on, plus a one-line install for a terminal.",
+        "MCP servers are real clients now: the app lists a server's tools and calls them, and the chat can use them."
+      ]
+    },
+    {
+      "title": "Smoothed surfaces",
       "items": [
         "One black surface hangs from the screen edge with a single spring. The bar and the panel grow as one piece instead of two cards sliding together.",
-        "Hover opens after 70ms and closes after 400ms, so the panel never drops out from under the pointer.",
-        "Tabs share one travelling pill, panes cross-fade in place, and the deck keeps its size while you switch, so nothing re-flows mid-animation."
-      ]
-    },
-    {
-      "title": "Ask from the notch",
-      "items": [
-        "The chat is a pane inside the notch, not a panel at the right edge. \u2318K toggles it, Escape closes the chat first and the notch second.",
-        "The chat keeps its own thread and the same model picker as Lantas, and reads the Lantas threads that are running."
-      ]
-    },
-    {
-      "title": "Settings and sidebar",
-      "items": [
         "Settings has a grouped rail with a sliding selected row, a sticky header and a soft section transition.",
         "The sidebar gets 28px thread rows, an accent tick on the selected row, rotating group carets and a quiet footer."
       ]

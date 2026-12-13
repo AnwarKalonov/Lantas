@@ -70,7 +70,7 @@
   </div>
 
   <div class="wrap">
-    <p class="v2-kicker" data-reveal>Lantas <span data-version>1.3.0</span>, free for macOS</p>
+    <p class="v2-kicker" data-reveal>Lantas <span data-version>1.15.0</span>, free on macOS, Windows and Linux</p>
 
     <h1 class="v2-title" data-reveal style="--d:60ms">Your Mac,<br><em>with an agent in it.</em></h1>
 
@@ -80,8 +80,8 @@
     </p>
 
     <div class="v2-actions" data-reveal style="--d:180ms">
-      <a class="btn btn-primary v2-btn" href="download.html">
-        Download for macOS
+      <a class="btn btn-primary v2-btn" href="download.html" data-smart-download>
+        <span data-smart-label>Download Lantas</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11l4 4 4-4M5 19h14"/></svg>
       </a>
       <a class="v2-play" href="#demos">
@@ -90,7 +90,7 @@
       </a>
     </div>
 
-    <p class="v2-micro" data-reveal style="--d:220ms">Apple silicon, macOS 11+, about 10 MB. No account.</p>
+    <p class="v2-micro" data-reveal style="--d:220ms">macOS 11+, Windows 10, or any x64 Linux. About 10 MB. No account.</p>
 
     <figure class="v2-hero-shot" data-reveal style="--d:260ms">
       <div class="v2-window">
@@ -574,7 +574,7 @@
       </a>
       <a class="v2-play" href="docs.html">Read the docs <span>→</span></a>
     </div>
-    <p class="v2-micro" data-reveal style="--d:220ms">Apple silicon, macOS 11+. Version <span data-version>1.3.0</span>. Ad-hoc signed, approve it once.</p>
+    <p class="v2-micro" data-reveal style="--d:220ms">macOS 11+, Windows 10 or any x64 Linux. Version <span data-version>1.15.0</span>. Free, no account.</p>
   </div>
 </section>
 
@@ -613,6 +613,24 @@
     if (!glow) return;
     if (matchMedia("(pointer: coarse)").matches) return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const smart = document.querySelector("[data-smart-download]");
+    const smartLabel = document.querySelector("[data-smart-label]");
+    if (smart && smartLabel) {
+      const ua = (navigator.userAgent || "").toLowerCase();
+      const base =
+        "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/";
+      if (ua.includes("win")) {
+        smart.href = base + "Lantas-1.15.0-x64-setup.exe";
+        smartLabel.textContent = "Download for Windows";
+      } else if (ua.includes("linux")) {
+        smart.href = base + "Lantas-1.15.0-amd64.AppImage";
+        smartLabel.textContent = "Download for Linux";
+      } else {
+        smart.href = base + "Lantas-1.15.0-arm64.dmg";
+        smartLabel.textContent = "Download for macOS";
+      }
+    }
+
     let raf = 0;
     addEventListener(
       "pointermove",

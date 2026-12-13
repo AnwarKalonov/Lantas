@@ -1172,7 +1172,10 @@ function initAgentLoop() {
 
 /* ---------- release: one source of truth for every download link ---------- */
 
+// The site links to the development build, so the labels must describe it.
 const RELEASE_API =
+  "https://api.github.com/repos/AnwarKalonov/Lantas/releases/tags/dev-latest";
+const RELEASE_FALLBACK =
   "https://api.github.com/repos/AnwarKalonov/Lantas/releases/latest";
 const DOWNLOADS_API =
   "https://api.github.com/repos/AnwarKalonov/Lantas/releases?per_page=100";
@@ -1182,6 +1185,9 @@ const DOWNLOADS_CACHE_MS = 10 * 60 * 1000;
 const ASSET_KINDS = {
   dmg: (name) => name.endsWith(".dmg"),
   app: (name) => name.endsWith(".app.zip"),
+  win: (name) => name.endsWith("-setup.exe"),
+  appimage: (name) => name.endsWith(".AppImage"),
+  deb: (name) => name.endsWith(".deb"),
   extension: (name) => name === "chrome-extension.zip",
   updater: (name) => name === "Lantas.app.tar.gz",
   manifest: (name) => name === "latest.json",
@@ -1262,11 +1268,19 @@ let releasePromise = null;
 
 function latestRelease() {
   if (!releasePromise) {
-    releasePromise = fetch(RELEASE_API, {
-      headers: { accept: "application/vnd.github+json" },
-    })
-      .then((response) => (response.ok ? response.json() : null))
-      .catch(() => null);
+    const get = (url) =>
+      fetch(url, { headers: { accept: "application/vnd.github+json" } })
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null);
+    releasePromise = get(RELEASE_API).then(
+      (release) =>
+        (release &&
+          (release.assets || []).some((asset) =>
+            ASSET_KINDS.dmg(asset.name || "")
+          )
+          ? release
+          : get(RELEASE_FALLBACK))
+    );
   }
   return releasePromise;
 }
@@ -1285,12 +1299,29 @@ function initRelease() {
 
   latestRelease().then((release) => {
     if (!release) return;
-    const version = String(release.tag_name || "").replace(/^v/, "");
     const assets = Array.isArray(release.assets) ? release.assets : [];
-    const find = (kind) => {
+    // One tag keeps every build, so a tag name says nothing about the version.
+    // The file name does, and the newest file is the one to offer.
+    const versionOf = (name) =>
+      (String(name || "").match(/Lantas-(\d+(?:\.\d+)*)-/) || [])[1] || "";
+    // The newest upload is the build this page offers. An old file that a test
+    // left on the tag must not relabel anything.
+    const byAge = (a, b) =>
+      String(a.created_at || "").localeCompare(String(b.created_at || ""));
+    const newestOf = (kind) => {
       const matches = ASSET_KINDS[kind];
-      return matches ? assets.find((asset) => matches(asset.name)) : null;
+      if (!matches) return null;
+      return (
+        assets
+          .filter((asset) => matches(asset.name || ""))
+          .sort(byAge)
+          .pop() || null
+      );
     };
+    const version =
+      versionOf(newestOf("dmg")?.name) ||
+      String(release.tag_name || "").replace(/^v/, "");
+    const find = newestOf;
     const name = (kind) => find(kind)?.name || "";
 
     links.forEach((link) => {

@@ -126,6 +126,187 @@ body {
   background: transparent;
 }
 
+/* ── Download: one page, three computers ─────────────────────────────── */
+
+.dl-picker {
+  display: flex;
+  width: fit-content;
+  gap: 2px;
+  margin: 28px auto 20px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--paper-2);
+}
+
+.dl-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background var(--t-mid) var(--ease),
+    color var(--t-mid) var(--ease);
+}
+
+.dl-tab svg {
+  width: 15px;
+  height: 15px;
+}
+
+.dl-tab:hover {
+  color: var(--ink);
+}
+
+.dl-tab[aria-selected="true"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--sh-sm);
+}
+
+.dl-panels {
+  margin: 0 0 4px;
+}
+
+.dl-panel[hidden] {
+  display: none;
+}
+
+.dl-panel {
+  text-align: center;
+}
+
+.dl-meta {
+  margin: 10px 0 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
+.dl-meta .mono,
+.dl-meta code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+.dl-cmd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 720px;
+  margin: 14px auto 0;
+  padding: 9px 10px 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper-2);
+  text-align: left;
+}
+
+.dl-cmd code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.dl-copy {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background var(--t-mid) var(--ease),
+    color var(--t-mid) var(--ease);
+}
+
+.dl-copy:hover {
+  background: var(--paper-3);
+  color: var(--ink);
+}
+
+.dl-cmd-note {
+  margin: 8px 0 0;
+  color: var(--ink-4);
+  font-size: 11.5px;
+}
+
+.dl-cmd-note .mono {
+  font-family: var(--mono);
+}
+
+.dl-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px;
+  margin: 20px 0 0;
+}
+
+.dl-steps-col > b {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.dl-steps .v2-dl-steps {
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .dl-steps {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+
+  .dl-picker {
+    width: 100%;
+  }
+
+  .dl-tab {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 560px) {
+  .dl-cmd {
+    align-items: flex-start;
+  }
+
+  .dl-cmd code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-tab,
+  .dl-copy {
+    transition: none;
+  }
+}
+
 /* The pointer light. One soft radial, no colour of its own. */
 .cursor-glow {
   position: fixed;

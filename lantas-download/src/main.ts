@@ -21,6 +21,23 @@ interface ChangeSection {
   items: string[];
 }
 
+interface PlatformInfo {
+  /** macOS, Windows, Linux. */
+  label: string;
+  /** arm64, x64, amd64. */
+  arch?: string;
+  /** The file name, so people can see what they are getting. */
+  file?: string;
+  url: string;
+  /** Unknown until the build finishes; never guessed. */
+  size?: number | null;
+  sha256?: string | null;
+  /** dmg, exe, AppImage, deb. */
+  format?: string;
+  /** A one-line terminal install, if it differs from the default. */
+  command?: string;
+}
+
 interface BuildInfo {
   version: string;
   label?: string;
@@ -30,6 +47,8 @@ interface BuildInfo {
   size?: number;
   sha256?: string;
   arch?: string;
+  /** One entry per computer. The top-level url stays the newest macOS one. */
+  platforms?: Record<string, PlatformInfo>;
   /** Grouped changes: one heading per part of the app, with its own lines. */
   sections?: ChangeSection[];
   /** Plain list, for a build that has no grouping. */
@@ -65,6 +84,16 @@ const STORE = {
   deletedBuilds: "lantas.dev.deletedBuilds",
   deletedVideos: "lantas.dev.deletedVideos",
   videoSort: "lantas.dev.videoSort",
+};
+
+/** The order the download list uses when no platform is detected first. */
+const PLATFORM_ORDER = ["macos", "windows", "linux"] as const;
+
+/** The one-line installers, served from the public site beside this page. */
+const INSTALLERS: Record<string, string> = {
+  macos: "curl -fsSL https://lantasapp.vercel.app/install.sh | bash",
+  windows: "irm https://lantasapp.vercel.app/install.ps1 | iex",
+  linux: "curl -fsSL https://lantasapp.vercel.app/install.sh | bash",
 };
 
 const SORTS: { value: VideoSort; label: string }[] = [
@@ -178,6 +207,84 @@ const versionOf = (build: BuildInfo) => {
 
 const isPortrait = (video: VideoInfo) =>
   Number(video.height ?? 0) > Number(video.width ?? 0);
+
+/** Which computer is reading this, so its download comes first. */
+function detectedOs(): string {
+  const ua = navigator.userAgent.toLowerCase();
+  if (ua.includes("win")) return "windows";
+  if (ua.includes("linux")) return "linux";
+  return "macos";
+}
+
+/**
+ * Every platform the build lists, the reader's own first. A build.json from
+ * before the three-platform change has no `platforms`, so its single url still
+ * becomes one macOS row instead of an empty card.
+ */
+function platformEntries(build: BuildInfo): { key: string; info: PlatformInfo }[] {
+  const listed = Object.entries(build.platforms ?? {}).filter(
+    ([, info]) => info && safeHttps(info.url ?? ""),
+  );
+
+  const entries = listed.length
+    ? listed
+    : (() => {
+        const url = safeHttps(build.url);
+        if (!url) return [];
+        return [
+          [
+            "macos",
+            {
+              label: "macOS",
+              arch: build.arch,
+              url,
+              size: build.size,
+              sha256: build.sha256,
+              format: "dmg",
+            } satisfies PlatformInfo,
+          ],
+        ] as [string, PlatformInfo][];
+      })();
+
+  const rank = (key: string) => {
+    if (key === detectedOs()) return 0;
+    const index = PLATFORM_ORDER.indexOf(key as (typeof PLATFORM_ORDER)[number]);
+    return index < 0 ? 99 : index + 1;
+  };
+
+  return entries
+    .map(([key, info]) => ({ key, info }))
+    .sort((a, b) => rank(a.key) - rank(b.key));
+}
+
+const installCommand = (key: string, info: PlatformInfo) =>
+  (info.command ?? "").trim() || INSTALLERS[key] || "";
+
+function platformRow(
+  key: string,
+  info: PlatformInfo,
+  isThisComputer: boolean,
+) {
+  const url = safeHttps(info.url);
+  const label = (info.label ?? "").trim() || key;
+  const command = installCommand(key, info);
+  const details = [info.file, formatSize(info.size ?? undefined), info.arch]
+    .filter(Boolean)
+    .join(" · ");
+
+  return `<div class="platform">
+    <div class="platform-main">
+      <p class="platform-name">${escape(label)}${isThisComputer ? ` <span class="chip is-strong">this computer</span>` : ""}</p>
+      <p class="sub platform-file">${escape(details || "—")}</p>
+    </div>
+    ${url ? `<a class="btn-quiet" href="${escape(url)}" rel="noreferrer">Download</a>` : `<span class="chip">no link</span>`}
+    ${
+      command
+        ? `<div class="cmd"><code>${escape(command)}</code><button class="link-btn" type="button" data-act="copy" data-copy-command="${escape(command)}">Copy</button></div>`
+        : ""
+    }
+  </div>`;
+}
 
 const currentView = (): View => {
   const hash = location.hash.replace("#", "");
@@ -312,9 +419,11 @@ function buildPane(latest?: BuildInfo, reason = ""): Pane {
     };
   }
 
-  const url = safeHttps(latest.url);
   const groups = changeGroups(latest);
-  const meta = [formatDate(latest.builtAt), formatSize(latest.size), latest.arch]
+  const entries = platformEntries(latest);
+  const primary = entries[0];
+  const primaryUrl = primary ? safeHttps(primary.info.url) : "";
+  const meta = [formatDate(latest.builtAt), `${entries.length} platform${entries.length === 1 ? "" : "s"}`]
     .filter(Boolean)
     .join(" · ");
 
@@ -329,14 +438,15 @@ function buildPane(latest?: BuildInfo, reason = ""): Pane {
           <p class="sub">${escape(meta)}</p>
         </div>
         ${
-          url
-            ? `<a class="btn" href="${escape(url)}" rel="noreferrer">Download for macOS</a>`
+          primaryUrl && primary
+            ? `<a class="btn" href="${escape(primaryUrl)}" rel="noreferrer">Download for ${escape(primary.info.label ?? primary.key)}</a>`
             : `<p class="error">No valid https download URL.</p>`
         }
       </div>
+      ${entries.length ? `<p class="label">Every computer</p><div class="platforms">${entries.map(({ key, info }) => platformRow(key, info, key === detectedOs())).join("")}</div>` : ""}
       ${groups.length ? `<p class="label">What changed</p>${changeMarkup(groups)}` : ""}
       ${latest.sha256 ? `<p class="sha">SHA-256 <code>${escape(latest.sha256)}</code></p>` : ""}
-      <p class="hint">Ad-hoc signed — approve it once in System Settings → Privacy &amp; Security. Every build keeps its own link under <a href="#versions">Versions</a>.</p>
+      <p class="hint">These builds are not notarized yet: macOS asks once in System Settings → Privacy &amp; Security, Windows asks once under More info → Run anyway. The terminal command does it for you. Every build keeps its own link under <a href="#versions">Versions</a>.</p>
     </article>`,
   };
 }
@@ -537,6 +647,26 @@ app.addEventListener("click", (event) => {
   const node = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-act]");
   if (!node) return;
   const act = node.dataset.act;
+
+  if (act === "copy") {
+    const command = node.dataset.copyCommand ?? "";
+    if (!command) return;
+    const settle = (label: string) => {
+      node.textContent = label;
+      setTimeout(() => {
+        node.textContent = "Copy";
+      }, 1600);
+    };
+    if (!navigator.clipboard?.writeText) {
+      settle("Select it");
+      return;
+    }
+    void navigator.clipboard.writeText(command).then(
+      () => settle("Copied"),
+      () => settle("Select it"),
+    );
+    return;
+  }
 
   if (act === "video-delete") {
     const id = node.dataset.id;

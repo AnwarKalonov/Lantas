@@ -369,6 +369,66 @@ code {
   margin-bottom: 5px;
 }
 
+/* ------------------------------------------------------------ platforms -- */
+
+.platforms {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+}
+
+.platform {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.platform-main {
+  min-width: 0;
+}
+
+.platform-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.platform-file {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  word-break: break-all;
+}
+
+.platform .cmd {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.platform .cmd code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.platform .cmd .link-btn {
+  flex: none;
+  font-size: 11.5px;
+}
+
 .sha {
   margin-top: 14px;
   color: var(--muted);

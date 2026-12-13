@@ -1004,17 +1004,6 @@ html .menu-btn:hover {
   background: var(--v2-card, #0d0d0c);
 }
 
-.v2-mock-composer i {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  background: var(--ink);
-  color: var(--paper);
-  font-style: normal;
-}
-
 .v2-demo-tabs {
   gap: 2px;
   padding: 3px;
@@ -1034,15 +1023,6 @@ html .menu-btn:hover {
 .v2-demo-tabs button.is-on {
   background: var(--ink);
   color: var(--paper);
-}
-
-.v2-code-alert .v2-done {
-  color: #0c0c0a;
-}
-
-.v2-code-alert .v2-done svg {
-  width: 11px;
-  height: 11px;
 }
 
 .v2-player-status {

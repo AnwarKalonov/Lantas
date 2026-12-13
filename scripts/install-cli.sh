@@ -31,6 +31,11 @@ mkdir -p "$LIB" "$BIN"
 cp cli/lantas.mjs cli/logo.mjs "$LIB/"
 chmod +x "$LIB/lantas.mjs"
 
+# The app's manifest is one level up; the installed copy needs its own so
+# `lantas --version` prints the same number as the app and the site.
+CLI_VERSION="$(node -p "require('./package.json').version" 2>/dev/null || true)"
+printf '{\n  "name": "lantas",\n  "version": "%s",\n  "private": true\n}\n' "${CLI_VERSION:-1.0.0}" > "$LIB/package.json"
+
 # The command is a launcher, not the script itself: `lantas` should open a
 # terminal window of its own the way a coding agent is normally started, and
 # `lantas --here` should stay in the shell for scripts and pipelines.

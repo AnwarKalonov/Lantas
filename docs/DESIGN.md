@@ -17,18 +17,23 @@ interface. Every other choice is quiet so that pair reads.
 
 | Token | Dark | Light | Use |
 | --- | --- | --- | --- |
-| `--bg` | `#080807` | `#F4F2EC` | window |
-| `--surface` | `#0D0D0C` | `#FBFAF6` | sidebar, panels |
-| `--raised` | `#131312` | `#FFFFFF` | inputs, cards |
-| `--raised-2` | `#1A1A18` | `#EFEDE6` | hover, active pill |
-| `--line` | `rgba(244,242,235,.075)` | `rgba(26,25,21,.09)` | hairline |
-| `--line-strong` | `rgba(244,242,235,.14)` | `rgba(26,25,21,.18)` | focus border |
-| `--text` | `#F2F0E9` | `#17160F` | ink |
-| `--text-2` | `#A9A69D` | `#514F47` | secondary |
-| `--text-3` | `#78756D` | `#7A776E` | tertiary |
-| `--text-4` | `#55534C` | `#A5A298` | disabled |
-| `--accent` | `#EDEAE1` | `#1A1915` | primary action |
-| `--accent-ink` | `#0C0C0A` | `#FAF8F2` | text on accent |
+| `--bg` | `#191816` | `#F1ECE1` | window |
+| `--surface` | `#1E1C1A` | `#F7F2E8` | sidebar, panels |
+| `--raised` | `#252320` | `#FBF7EE` | inputs, cards |
+| `--raised-2` | `#2E2C28` | `#E9E3D6` | hover, active pill |
+| `--line` | `rgba(245,241,231,.09)` | `rgba(38,33,25,.10)` | hairline |
+| `--line-strong` | `rgba(245,241,231,.17)` | `rgba(38,33,25,.19)` | focus border |
+| `--text` | `#F3F0E7` | `#221F19` | ink |
+| `--text-2` | `#B7B2A6` | `#575247` | secondary |
+| `--text-3` | `#8D887C` | `#7D786C` | tertiary |
+| `--text-4` | `#666157` | `#A29C8E` | disabled |
+| `--accent` | `#ECE8DD` | `#26231D` | primary action |
+| `--accent-ink` | `#191816` | `#FAF8F2` | text on accent |
+| `--brand` | `#D97757` | `#BF5B3D` | the one warm action: send |
+| `--brand-ink` | `#2B1209` | `#FFF9F5` | text on brand |
+
+No pure white surface exists in either theme. The lightest light surface is
+`--raised`, a warm off-white.
 
 No green. No gradients as decoration. One warm amber `--warn`, one muted red `--err`.
 

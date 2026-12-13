@@ -7,24 +7,27 @@
 
 :root,
 [data-theme="dark"] {
-  --bg: #080807;
-  --surface: #0d0d0c;
-  --raised: #131312;
-  --raised-2: #1a1a18;
-  --overlay: #141413;
+  /* Claude's charcoal, warmed: paper ink on soft black, never a cold #000. */
+  --bg: #191816;
+  --surface: #1e1c1a;
+  --raised: #252320;
+  --raised-2: #2e2c28;
+  --overlay: #242220;
 
-  --line: rgba(244, 242, 235, 0.075);
-  --line-strong: rgba(244, 242, 235, 0.14);
+  --line: rgba(245, 241, 231, 0.09);
+  --line-strong: rgba(245, 241, 231, 0.17);
 
-  --text: #f2f0e9;
-  --text-2: #a9a69d;
-  --text-3: #78756d;
-  --text-4: #55534c;
+  --text: #f3f0e7;
+  --text-2: #b7b2a6;
+  --text-3: #8d887c;
+  --text-4: #666157;
 
-  --accent: #edeae1;
-  --accent-ink: #0c0c0a;
-  --accent-soft: rgba(237, 234, 225, 0.12);
-  --sel: rgba(244, 242, 235, 0.055);
+  --accent: #ece8dd;
+  --accent-ink: #191816;
+  --brand: #d97757;
+  --brand-ink: #2b1209;
+  --accent-soft: rgba(236, 232, 221, 0.12);
+  --sel: rgba(245, 241, 231, 0.06);
 
   --ok: #a9a69d;
   --warn: #d8a25e;
@@ -36,14 +39,14 @@
   --del-fg: #d9b3ae;
   --code-bg: rgba(244, 242, 235, 0.055);
   --code-fg: #d8d5cb;
-  --term-bg: #0b0b0a;
+  --term-bg: #141311;
   --mono-ink: #bfbcb1;
 
   --logo-ink: #f2f0e9;
   --logo-shadow: #3a3933;
   --logo-line: #8f8d84;
 
-  --shadow-float: 0 24px 60px -18px rgba(0, 0, 0, 0.85), 0 2px 10px rgba(0, 0, 0, 0.35);
+  --shadow-float: 0 24px 60px -18px rgba(0, 0, 0, 0.7), 0 2px 10px rgba(0, 0, 0, 0.28);
   --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
 
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
@@ -78,24 +81,27 @@
 }
 
 [data-theme="light"] {
-  --bg: #f4f2ec;
-  --surface: #fbfaf6;
-  --raised: #ffffff;
-  --raised-2: #efede6;
-  --overlay: #ffffff;
+  /* Warm paper throughout. No #fff field anywhere: the lightest surface is cream. */
+  --bg: #f1ece1;
+  --surface: #f7f2e8;
+  --raised: #fbf7ee;
+  --raised-2: #e9e3d6;
+  --overlay: #fbf7ee;
 
-  --line: rgba(26, 25, 21, 0.09);
-  --line-strong: rgba(26, 25, 21, 0.18);
+  --line: rgba(38, 33, 25, 0.1);
+  --line-strong: rgba(38, 33, 25, 0.19);
 
-  --text: #17160f;
-  --text-2: #514f47;
-  --text-3: #7a776e;
-  --text-4: #a5a298;
+  --text: #221f19;
+  --text-2: #575247;
+  --text-3: #7d786c;
+  --text-4: #a29c8e;
 
-  --accent: #1a1915;
+  --accent: #26231d;
   --accent-ink: #faf8f2;
-  --accent-soft: rgba(26, 25, 21, 0.1);
-  --sel: rgba(26, 25, 21, 0.045);
+  --brand: #bf5b3d;
+  --brand-ink: #fff9f5;
+  --accent-soft: rgba(38, 33, 25, 0.1);
+  --sel: rgba(38, 33, 25, 0.05);
 
   --ok: #514f47;
   --warn: #8a5f21;
@@ -103,7 +109,7 @@
 
   --code-bg: rgba(26, 25, 21, 0.055);
   --code-fg: #2b2924;
-  --term-bg: #fbfaf6;
+  --term-bg: #faf7f0;
   --mono-ink: #4a483f;
 
   --logo-ink: #17160f;
@@ -810,7 +816,9 @@ kbd {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: var(--accent);
+  /* Claude's one warm action: the send arrow is terracotta, nothing else is. */
+  background: var(--brand);
+  color: var(--brand-ink);
   color: var(--accent-ink);
   transition:
     transform var(--t-press) var(--ease),
@@ -819,7 +827,7 @@ kbd {
 }
 
 .send-button:hover {
-  background: var(--text);
+  background: color-mix(in srgb, var(--brand) 86%, var(--text));
 }
 
 .send-button:active {
@@ -1359,4 +1367,16 @@ textarea::placeholder {
   .suggestion:hover {
     transform: none;
   }
+}
+
+/* One field, not two: the composer card is the surface and the text sits on it. */
+.composer textarea.composer-input,
+.composer .composer-input {
+  background: transparent;
+  padding: 2px 2px 4px;
+}
+
+.composer textarea.composer-input:hover,
+.composer textarea.composer-input:focus {
+  background: transparent;
 }

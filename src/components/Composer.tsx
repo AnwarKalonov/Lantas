@@ -9,6 +9,7 @@ import type { AgentId, Attachment, ProviderId } from "../lib/types";
 import { cx, uid } from "../lib/util";
 import { CompareSetup, type CompareSetupProps } from "./CompareSetup";
 import { Icon } from "./Icons";
+import ClickSpark from "./bits/ClickSpark";
 
 const IMAGE_LIMIT = 4_000_000;
 const TEXT_LIMIT = 400_000;
@@ -475,6 +476,7 @@ export function Composer({
           </div>
 
           <div className="composer-end">
+            {/* One small spark on send. It sits on the button, not the field. */}
             {variant === "session" && (
               <span className={cx("context-pct", percent > 80 && "is-high")} title="Context used">
                 {percent}%
@@ -491,16 +493,26 @@ export function Composer({
                 <Icon name="stop" size={12} />
               </button>
             ) : (
-              <button
-                type="button"
-                className="send-button"
-                onClick={submit}
-                disabled={!text.trim() && attachments.length === 0}
-                aria-label="Send"
-                title="Send"
+              <ClickSpark
+                className="send-spark"
+                sparkColor="var(--brand)"
+                sparkCount={9}
+                sparkRadius={17}
+                sparkSize={5}
+                duration={380}
+                layer="front"
               >
-                <Icon name="arrowUp" size={15} strokeWidth={1.8} />
-              </button>
+                <button
+                  type="button"
+                  className="send-button"
+                  onClick={submit}
+                  disabled={!text.trim() && attachments.length === 0}
+                  aria-label="Send"
+                  title="Send"
+                >
+                  <Icon name="arrowUp" size={15} strokeWidth={1.8} />
+                </button>
+              </ClickSpark>
             )}
           </div>
 

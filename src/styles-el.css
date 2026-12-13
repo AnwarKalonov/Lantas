@@ -1246,7 +1246,7 @@
 
 .el-shortcut-logo,
 .el-recent-logo {
-  background: #fff;
+  background: var(--raised);
   border: 1px solid rgba(0, 0, 0, 0.1);
 }
 
@@ -1578,7 +1578,7 @@
   display: grid;
   place-items: center;
   border-radius: 11px;
-  background: #fff;
+  background: var(--raised);
   border: 1px solid rgba(0, 0, 0, 0.1);
 }
 

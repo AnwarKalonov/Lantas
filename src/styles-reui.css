@@ -3323,7 +3323,7 @@
 [data-theme="light"] .trust-question-fields select,
 [data-theme="light"] .trust-question-fields textarea {
   border-color: rgba(30, 29, 25, 0.16);
-  background: #ffffff;
+  background: var(--raised);
   color: var(--text-2);
 }
 
@@ -3334,7 +3334,7 @@
 }
 
 [data-theme="light"] .trust-question-fields select option {
-  background: #ffffff;
+  background: var(--raised);
   color: var(--text);
 }
 

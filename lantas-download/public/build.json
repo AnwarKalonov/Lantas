@@ -32,15 +32,24 @@
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-amd64.AppImage",
       "size": 88771064,
       "sha256": "3947f6f6b606d3bb8ded6264845240380b2720f225fec2e7bdd524aa4b72d3ad"
+    },
+    "linux-deb": {
+      "label": "Linux (Debian)",
+      "arch": "amd64",
+      "format": "deb",
+      "file": "Lantas-1.15.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-amd64.deb",
+      "size": 10934686,
+      "sha256": "19d32cc953253293e6a0999a0c6c2a11274597171c2d12e6cbc054142817093d"
     }
   },
   "sections": [
     {
       "title": "The notch is part of Lantas",
       "items": [
-        "It is not a second app and it has no separate download. Settings \u2192 Notch turns it on or off; off means the window is never built.",
+        "It is not a second app and it has no separate download. Settings → Notch turns it on or off; off means the window is never built.",
         "The same window holds the whole panel: music, calendar, agents, shelf, system data, widgets, mirror, connections and the chat.",
-        "Two global shortcuts: one opens the notch, one opens it straight into the chat. Both are set in Settings \u2192 Notch."
+        "Two global shortcuts: one opens the notch, one opens it straight into the chat. Both are set in Settings → Notch."
       ]
     },
     {

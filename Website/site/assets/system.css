@@ -1212,3 +1212,101 @@ html .menu-btn:hover {
     height: 56px;
   }
 }
+
+/* ==========================================================================
+   Paper polish
+   Appended last so it speaks over the legacy layers without rewriting them:
+   one focus ring, two pixels of hover lift, one easing, and a calm theme fade.
+   ========================================================================== */
+
+:is(.v2-page, .doc-page) :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--ink) 42%, transparent);
+  outline-offset: 2px;
+}
+
+.v2-page .btn {
+  border-radius: var(--r-sm);
+}
+
+/* Download rows answer the pointer with a lift and a warmer hairline. */
+.v2-dl-card,
+.v2-dl-steps li {
+  transition:
+    transform var(--t-mid) var(--ease),
+    box-shadow var(--t-mid) var(--ease),
+    border-color var(--t-mid) var(--ease),
+    background-color var(--t-mid) var(--ease);
+}
+
+.v2-dl-card:hover,
+.v2-dl-steps li:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--ink) 22%, transparent);
+  box-shadow: 0 16px 32px -26px rgba(26, 25, 21, 0.4);
+}
+
+.v2-page .btn:active,
+.v2-dl-card:active,
+.v2-dl-steps li:active {
+  transform: translateY(1px) scale(0.995);
+  transition-duration: 80ms;
+}
+
+/* Nav: a hairline under the word, nothing more. */
+:is(.v2-page, .doc-page) .nav-links a {
+  position: relative;
+  transition: color var(--t-mid) var(--ease);
+}
+
+:is(.v2-page, .doc-page) .nav-links a::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 3px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.35;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform var(--t-mid) var(--ease);
+}
+
+:is(.v2-page, .doc-page) .nav-links a:hover::after,
+:is(.v2-page, .doc-page) .nav-links a.active::after,
+:is(.v2-page, .doc-page) .nav-links a[aria-current="page"]::after {
+  transform: scaleX(1);
+}
+
+/* The theme switch fades paper and ink; nothing on the page moves. */
+body {
+  transition: background-color 220ms var(--ease), color 220ms var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  body {
+    transition: none;
+  }
+
+  .v2-dl-card:hover,
+  .v2-dl-steps li:hover,
+  .v2-page .btn:active,
+  .v2-dl-card:active,
+  .v2-dl-steps li:active {
+    transform: none;
+  }
+
+  :is(.v2-page, .doc-page) .nav-links a::after {
+    transition: none;
+  }
+
+  .js [data-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}

@@ -1,0 +1,282 @@
+/* The React Bits bench. Scoped to .bits-lab so none of it leaks into the app. */
+
+.bits-lab {
+  min-height: 100%;
+  padding: 40px 48px 64px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  overflow: auto;
+}
+
+.bits-lab__bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 28px;
+}
+
+.bits-lab__eyebrow {
+  margin: 0 0 6px;
+  font-size: 11px;
+  letter-spacing: 0.01em;
+  color: var(--text-3);
+}
+
+.bits-lab__bar h1 {
+  margin: 0;
+  font-family: var(--font-display, ui-serif, Georgia, serif);
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.bits-lab__tools {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.bits-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background 170ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    transform 110ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.bits-btn:hover {
+  background: var(--raised-2);
+}
+
+.bits-btn:active {
+  transform: scale(0.98);
+}
+
+.bits-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 16px;
+}
+
+.bits-cell {
+  display: flex;
+  flex-direction: column;
+  min-height: 200px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.bits-cell--wide {
+  grid-column: 1 / -1;
+}
+
+.bits-cell__head h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.bits-cell__head p {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+.bits-cell__stage {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 22px 4px 6px;
+  text-align: center;
+}
+
+.bits-cell__stage .animated-list,
+.bits-cell__stage .animated-list * {
+  text-align: left;
+}
+
+/* Pieces that need a size of their own inside the bench. */
+
+.bits-focus .focus-word {
+  font-family: var(--font-display, ui-serif, Georgia, serif);
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.bits-focus {
+  gap: 0.5em;
+}
+
+.bits-blur {
+  font-family: var(--font-display, ui-serif, Georgia, serif);
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  margin: 0;
+  color: var(--text);
+}
+
+.bits-gradient {
+  font-family: var(--font-display, ui-serif, Georgia, serif);
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+
+.bits-shiny {
+  font-size: 13px;
+}
+
+.bits-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.bits-number {
+  margin: 0;
+  font-family: var(--font-display, ui-serif, Georgia, serif);
+  font-size: 30px;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.bits-pill {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bits-pill--ghost {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.bits-spot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 300px;
+  padding: 20px;
+  text-align: left;
+  border-radius: 12px;
+}
+
+.bits-spot strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bits-spot span {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.bits-card {
+  width: 100%;
+  max-width: 300px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bits-btn {
+    transition: none;
+  }
+}
+
+/* ── Bits in place ─────────────────────────────────────────────────────
+   Home lockup, suggestions and the send spark. Everything reads the app
+   tokens, so both themes keep one surface. */
+
+.home-magnet {
+  display: inline-flex;
+  justify-self: center;
+}
+
+.home-title-text {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  justify-content: center;
+}
+
+.home-composer {
+  display: block;
+  width: 100%;
+}
+
+.suggestion-cell {
+  display: block;
+  min-width: 0;
+}
+
+.suggestion-spot.spotlight-card {
+  height: 100%;
+  padding: 0;
+  border-radius: var(--r-3);
+  background-color: transparent;
+  box-shadow: none;
+  --spotlight-card-border: transparent;
+}
+
+.suggestion-spot .suggestion {
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  border-radius: inherit;
+  border: 1px solid var(--line);
+  background: var(--raised);
+}
+
+.suggestion-spot .suggestion:hover {
+  background: var(--raised-2);
+}
+
+.send-spark {
+  display: inline-flex;
+  border-radius: 8px;
+}
+
+.home-foot-model {
+  color: inherit;
+}
+
+/* The lockup is the one serif moment on Home. Wins over the interface type. */
+.home-title .home-title-text {
+  font-family: var(--font-display) !important;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}

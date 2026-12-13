@@ -238,8 +238,11 @@ Then ask it for work from any folder:
 lantas "find the failing test and fix it"
 lantas --plan "explain how src/lib/agentRuntime.ts runs a turn"
 lantas --model claude-sonnet-4-5 --provider anthropic
+lantas --base-url http://127.0.0.1:1234/v1 "tidy this file"   # a local gateway
 lantas compare "should this be a map or a list?"
 ```
+
+`--base-url` and `LANTAS_BASE_URL` point any provider at a local gateway such as LM Studio, Ollama's OpenAI shim or a proxy. They outrank the address saved in `~/.lantas/config.json`, so one command can use a different host without changing the setup.
 
 Inside a session, `/compare <question>` prints both answers with time and token count, `/compare-model <name>` picks the second model, `/web <url>` reads a page as text, and `/auto` stops asking before writes and commands. Plan mode is read-only. Build mode asks before each write or command, and `--yes` approves them up front. The CLI keeps its config in `~/.lantas/config.json` with mode `0600`, or reads the provider's usual environment variable. Running it from the repository without installing also works: `node cli/lantas.mjs` or `npm run cli`.
 
@@ -374,7 +377,7 @@ Check the Actions run. The publish step uses the workflow's built-in `GITHUB_TOK
 ## Credits
 
 - Chromium, Chrome and their marks belong to their respective owners. Lantas is not affiliated with Google.
-- The interface is built on React, Vite, Monaco and Tauri, with the model providers listed in `package.json`.
+- The interface is built on React, Vite, Monaco and Tauri, with the model providers listed in `package.json`. A few small animated components come from [React Bits](https://github.com/DavidHDev/react-bits) by David Haz, under MIT + Commons Clause; the notice is in [`src/components/bits/LICENSE.md`](src/components/bits/LICENSE.md).
 
 ## Licence and credit
 

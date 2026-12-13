@@ -149,7 +149,7 @@
 }
 
 [data-theme="light"] .ide-menu {
-  background: #ffffff;
+  background: var(--raised);
   box-shadow: 0 8px 26px rgba(30, 30, 30, 0.2);
 }
 

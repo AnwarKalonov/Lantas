@@ -4,16 +4,16 @@
       "version": "1.15.0",
       "label": "Lantas 1.15.0 development build",
       "dev": true,
-      "builtAt": "2026-12-13T18:58:23Z",
+      "builtAt": "2026-12-13T21:12:00Z",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-arm64.dmg",
       "arch": "arm64",
       "sections": [
         {
           "title": "The notch is part of Lantas",
           "items": [
-            "It is not a second app and it has no separate download. Settings \u2192 Notch turns it on or off; off means the window is never built.",
+            "It is not a second app and it has no separate download. Settings → Notch turns it on or off; off means the window is never built.",
             "The same window holds the whole panel: music, calendar, agents, shelf, system data, widgets, mirror, connections and the chat.",
-            "Two global shortcuts: one opens the notch, one opens it straight into the chat. Both are set in Settings \u2192 Notch."
+            "Two global shortcuts: one opens the notch, one opens it straight into the chat. Both are set in Settings → Notch."
           ]
         },
         {
@@ -27,7 +27,7 @@
         {
           "title": "Ask from the notch",
           "items": [
-            "The chat is a pane inside the notch, not a panel at the right edge. \u2318K toggles it, Escape closes the chat first and the notch second.",
+            "The chat is a pane inside the notch, not a panel at the right edge. ⌘K toggles it, Escape closes the chat first and the notch second.",
             "The chat keeps its own thread and the same model picker as Lantas, and reads the Lantas threads that are running."
           ]
         },
@@ -40,7 +40,45 @@
         }
       ],
       "size": 10847634,
-      "sha256": "23cc9072db0f62a51af5206470dd6d0fbbe79c0ff57d563ece053b2a3eaa8366"
+      "sha256": "23cc9072db0f62a51af5206470dd6d0fbbe79c0ff57d563ece053b2a3eaa8366",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.15.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-arm64.dmg",
+          "size": 10848047,
+          "sha256": "13eac91207e76643cc668d273d349fce1b64e6a729012dd9b23099b755b44cf7"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.15.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-x64-setup.exe",
+          "size": 7956184,
+          "sha256": "ce458d1fe8ff5ea875abaf2035dda4d4181aacbbb3003a1d47a9d3a78717e2f5"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.15.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-amd64.AppImage",
+          "size": 88771064,
+          "sha256": "3947f6f6b606d3bb8ded6264845240380b2720f225fec2e7bdd524aa4b72d3ad"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.15.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-amd64.deb",
+          "size": 10934686,
+          "sha256": "19d32cc953253293e6a0999a0c6c2a11274597171c2d12e6cbc054142817093d"
+        }
+      }
     },
     {
       "version": "1.14.0",
@@ -69,7 +107,7 @@
         {
           "title": "Pick your mascot",
           "items": [
-            "Settings \u2192 Appearance shows both avatars live and switches every instance between Cloud and Face. The choice is saved with the rest of your settings."
+            "Settings → Appearance shows both avatars live and switches every instance between Cloud and Face. The choice is saved with the rest of your settings."
           ]
         }
       ]
@@ -122,7 +160,7 @@
           "title": "Your own OpenCode models",
           "items": [
             "A new provider runs on the OpenCode install you already have. It reads `opencode models`, starts OpenCode's own local server and reuses the sign-ins from `opencode auth login`, so the models you use in OpenCode appear here without a key or a second copy.",
-            "Settings \u2192 Providers \u2192 OpenCode on this Mac has one Connect button: it finds the CLI, lists your models, and shows the exact reason if the install or server cannot be reached.",
+            "Settings → Providers → OpenCode on this Mac has one Connect button: it finds the CLI, lists your models, and shows the exact reason if the install or server cannot be reached.",
             "The OpenCode Zen catalog now asks the real models endpoint and keeps the free models it used to hide. Its test sends one tiny turn, so a key that lists models but cannot chat is reported as such."
           ]
         },
@@ -253,8 +291,8 @@
         {
           "title": "Files and apps",
           "items": [
-            "Open, reveal, copy, move, duplicate and mkdir use a native open call and the real home folder instead of a literal \u201c~\u201d, which is why opening a Desktop folder used to fail.",
-            "Bare names are found in the usual folders without Spotlight, and loose app names resolve to the installed app (\u201clogi options\u201d \u2192 Logi Options+)."
+            "Open, reveal, copy, move, duplicate and mkdir use a native open call and the real home folder instead of a literal “~”, which is why opening a Desktop folder used to fail.",
+            "Bare names are found in the usual folders without Spotlight, and loose app names resolve to the installed app (“logi options” → Logi Options+)."
           ]
         },
         {
@@ -482,7 +520,7 @@
           "title": "Approvals",
           "items": [
             "The approval sheet shows the action, its fields and three clear choices.",
-            "Always allow saves a literal rule that can be removed later in Settings \u2192 Permissions."
+            "Always allow saves a literal rule that can be removed later in Settings → Permissions."
           ]
         },
         {
@@ -610,7 +648,7 @@
           "title": "Design",
           "items": [
             "Light theme is finished: the same neutral palette in both themes, one primary action colour, green reserved for live status.",
-            "Every click has a little weight: press in quickly, release on a spring, menus grow from their anchor \u2014 all of it respecting Reduce motion."
+            "Every click has a little weight: press in quickly, release on a spring, menus grow from their anchor — all of it respecting Reduce motion."
           ]
         },
         {
@@ -706,8 +744,8 @@
         {
           "title": "CLI",
           "items": [
-            "Boxed input with the LANTAS mark above it, Build \u00b7 provider model and tab agents ctrl+p commands under it.",
-            "History with \u2191/\u2193, Tab to switch Plan/Build, Ctrl+P for the command list, Ctrl+C to stop a turn, and questions in the same box."
+            "Boxed input with the LANTAS mark above it, Build · provider model and tab agents ctrl+p commands under it.",
+            "History with ↑/↓, Tab to switch Plan/Build, Ctrl+P for the command list, Ctrl+C to stop a turn, and questions in the same box."
           ]
         },
         {
@@ -766,7 +804,7 @@
         {
           "title": "Browser",
           "items": [
-            "The browser never acts on its own: the local command layer that guessed addresses and ran \"open \u2026\" itself is gone, and every sentence goes to the model.",
+            "The browser never acts on its own: the local command layer that guessed addresses and ran \"open …\" itself is gone, and every sentence goes to the model.",
             "A search-results address is refused unless you actually asked to search.",
             "Element refs now come from the element's own identity, so a stale ref fails instead of clicking whatever moved into that slot.",
             "Batched steps run up to twelve actions in one call and return one fresh snapshot."
@@ -782,7 +820,7 @@
         {
           "title": "Sidebar",
           "items": [
-            "Threads are searchable with \u2318F, pinned threads sit in their own section, and project groups show counts and collapse.",
+            "Threads are searchable with ⌘F, pinned threads sit in their own section, and project groups show counts and collapse.",
             "Rename on double-click, a row menu with pin, copy ID and delete, and a footer that shows the folder, provider and model."
           ]
         },
@@ -869,7 +907,7 @@
         {
           "title": "Browser",
           "items": [
-            "\"Open X\" resolves through an explicit site table \u2014 GitHub, YouTube, Gmail, Drive, Notion, Reddit, Figma, ChatGPT, Claude, Spotify, Stack Overflow and the rest \u2014 with the command word stripped.",
+            "\"Open X\" resolves through an explicit site table — GitHub, YouTube, Gmail, Drive, Notion, Reddit, Figma, ChatGPT, Claude, Spotify, Stack Overflow and the rest — with the command word stripped.",
             "An unknown destination comes back as a question for the model, never as a Google query.",
             "A blue pointer is drawn inside the page for every click, field and scroll, with a ripple on a click."
           ]
@@ -915,7 +953,7 @@
           "items": [
             "A consent sheet on first launch lists files, commands, screen and computer control, each a separate grant.",
             "Every tool checks the grant before it runs, so a denied capability cannot reach the disk, a shell or the pointer.",
-            "Settings \u2192 Permissions reopens the sheet, and macOS keeps its own switches for Screen Recording and Accessibility with a button to the right pane."
+            "Settings → Permissions reopens the sheet, and macOS keeps its own switches for Screen Recording and Accessibility with a button to the right pane."
           ]
         },
         {

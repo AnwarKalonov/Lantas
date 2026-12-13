@@ -12,10 +12,12 @@ Every public version of Lantas, and the changes a person using it will notice. N
 - **The original lockup on Home.** The full Lantas cloud-and-wordmark artwork sits above the greeting again, at a size that belongs on the first screen.
 - **Download totals on the website and GitHub.** The download page, home page, versions page and README all read the public GitHub release assets, so the number is the same everywhere and needs no manual update.
 - **A public changelog.** This file records each version and the changes in it, with a short entry added as work lands.
+- **Small motion from React Bits.** The Home line resolves word by word, the mascot leans a few pixels toward the pointer, a suggestion card carries a soft warm spotlight, the send button throws one short spark, and the model name shines when you hover it. Each component is local source in `src/components/bits/`, reads the app tokens in both themes, and holds still when Reduce motion is on.
 - **A living sky on the website.** The home page draws a slow field of cloud particles in one canvas, and the pointer carries a breathing halo: a noisy ring that swells, pushes what it passes and sends an outer wave through the field. The behaviour is ported from [BreathDearMedusae](https://github.com/ewohlken2/BreathDearMedusae) and recoloured to the Lantas palette, with a lifted palette for dark mode.
 
 ### Changed
 
+- **The app wears Claude’s palette.** Dark is soft warm charcoal instead of near-black, light is cream paper, and no field is pure white: the lightest surface is a warm off-white. The send button is the single terracotta accent; everything else stays ink.
 - **A calmer app shell.** The sidebar, title bar, composer, transcript, approval card, question card and permissions sheet share one quiet surface treatment. Provider and workspace status live in the footer, thread rows show the title first, and the IDE assistant is narrower so the editor stays the main surface.
 - **Compare starts inside the composer.** Clicking Compare turns the text box into the compare box: the question takes the draft's place, both model pickers sit in the bottom bar, and Compare takes the send button's spot. No card floats over the thread, and closing it brings the draft back.
 - **Chat reads like a conversation.** Reasoning stays out of the reply, a long run collapses into one line that opens on demand, and assistant edits appear as a single review card with Keep and Discard instead of scattering diffs through the transcript.
@@ -26,7 +28,7 @@ Every public version of Lantas, and the changes a person using it will notice. N
 - **GitHub lives in the workspace.** Connect a personal access token, pick an existing repository or create one, set the origin, stage files, commit, pull and push without leaving the Code surface. The token is kept in local app storage and sent only to GitHub.
 - **Screen control is part of the assistant.** The floating screen card can read the front window through Accessibility, click or type the control it names, draw the pointer where it acts, and fall back to a labelled grid when a control has no accessible name. Screen Recording and Accessibility remain macOS permissions the user grants.
 - **Browser and extension stay in step.** Native and Chrome tabs share the same tab strip, agent actions return a fresh page read, and the extension keeps the page in the user's own profile.
-- **Documentation is plain white.** The docs page, its nav and its code blocks moved off the warm paper ramp to a neutral white page, in light mode; dark mode is unchanged.
+- **Documentation is paper again.** The docs page and its nav use the same warm paper as the rest of the site, in both themes; the separate white branch is gone.
 - **The website is cheaper to draw.** The full-screen blur filters on the sky wash and cloud blobs are gone (the gradients already read as soft), the particle canvas renders at 1× and caps at 30fps, and the field pauses when the tab is hidden.
 
 ### Fixed
@@ -34,7 +36,9 @@ Every public version of Lantas, and the changes a person using it will notice. N
 - **The bottom cloud stays at the bottom of the screen.** The low cloud bank is now its own fixed layer pinned to the viewport edge at every scroll position, instead of sitting at the foot of the page, and the footer keeps clear of it.
 - **The particle field is visible again.** The frosted-tile grid that covered the whole viewport — and hid the sky behind it — was removed.
 - Version metadata now agrees across the app, CLI, Tauri bundle and website at **1.3.0**.
-- The send button no longer turns green in light mode; the primary action is neutral in both themes.
+- The send button no longer turns green in light mode; it is the one terracotta accent in both themes.
+- **The terminal CLI works on its own.** The installed command reports the same version as the app, `--cwd` and other value flags refuse a missing value instead of crashing, `edit` treats `$&` and `$1` as literal text, `setup` refuses a custom endpoint with no address, Plan mode says that it skipped a write, and Ctrl-C exits 130.
+- **The developer page lists the real Debian build**, and every download link on it was checked against the public release assets.
 - The public README now links the changelog, release notes and download total, and the credits list only the technologies the app uses.
 
 ## 1.2.0

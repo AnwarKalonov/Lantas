@@ -17,11 +17,18 @@ import readline from "node:readline";
 import { LOGO_ROWS } from "./logo.mjs";
 
 let VERSION = "1.3.0";
-try {
-  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  VERSION = pkg.version || VERSION;
-} catch {
-  // Installed as two standalone files; the build version is enough.
+// The repo has package.json one level up; an installed copy gets its own small
+// manifest beside the script so `lantas --version` agrees with the app.
+for (const candidate of ["./package.json", "../package.json"]) {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL(candidate, import.meta.url), "utf8"));
+    if (pkg.version) {
+      VERSION = pkg.version;
+      break;
+    }
+  } catch {
+    // Try the next location.
+  }
 }
 const CONFIG_DIR = path.join(os.homedir(), ".lantas");
 const CONFIG_PATH = path.join(CONFIG_DIR, "config.json");
@@ -312,8 +319,11 @@ function apiKey(config, provider) {
 
 function baseUrl(config, provider) {
   const meta = PROVIDERS[provider];
+  // LANTAS_BASE_URL points any provider at a local gateway, a proxy or a mock.
+  // It is the only override that outranks the saved config.
+  const override = (process.env.LANTAS_BASE_URL || "").trim();
   const configured = (config.providers?.[provider]?.baseUrl || "").trim();
-  return (configured || meta.baseUrl).replace(/\/+$/, "");
+  return (override || configured || meta.baseUrl).replace(/\/+$/, "");
 }
 
 function isConfigured(config, provider) {
@@ -1053,6 +1063,7 @@ async function executeTool(call, ctx) {
   const readOnly = ["read", "glob", "grep"].includes(name);
 
   if (ctx.mode === "plan" && !readOnly) {
+    console.log(`  ${paint(`· ${name} skipped (plan mode)`, C.faint)}`);
     return {
       ok: false,
       summary: "read-only",
@@ -1194,9 +1205,11 @@ async function executeTool(call, ctx) {
             content: `${oldString.slice(0, 60)} appears ${occurrences} times. Include more context or pass replaceAll.`,
           };
         }
+        // A function replacer keeps `$&`, `$1` and `$'` literal in the new text;
+        // model-written code uses those characters for real.
         const next = args.replaceAll
           ? before.split(oldString).join(newString)
-          : before.replace(oldString, newString);
+          : before.replace(oldString, () => newString);
         console.log(`\n  ${paint("edit", C.text)} ${paint(target.relative, C.soft)}`);
         printDiff(before, next);
         const allowed = await confirm(ctx, `Apply edit to ${target.relative}?`);
@@ -1712,7 +1725,7 @@ async function setup(config) {
   const selected = ids[Number(choice) - 1] || (PROVIDERS[choice.trim()] ? choice.trim() : null);
   if (!selected) {
     console.log(`  ${paint("That is not one of the listed providers.", C.red)}`);
-    return;
+    return false;
   }
   const meta = PROVIDERS[selected];
   const entry = { ...(config.providers?.[selected] || {}) };
@@ -1727,7 +1740,7 @@ async function setup(config) {
       entry.apiKey = (await readSecret(`  ${paint(`${meta.name} API key`, C.soft)} ${paint("(hidden)", C.faint)} `)).trim();
       if (!entry.apiKey) {
         console.log(`  ${paint("No key saved. Nothing was changed.", C.faint)}`);
-        return;
+        return false;
       }
     }
   }
@@ -1735,6 +1748,12 @@ async function setup(config) {
   if (meta.kind === "openai" && (selected === "custom" || selected === "lmstudio")) {
     const base = (await promptLine(`  ${paint("Base URL", C.soft)} ${paint(`[${entry.baseUrl || meta.baseUrl}]`, C.faint)} `)) || "";
     if (base.trim()) entry.baseUrl = base.trim();
+  }
+  if (selected === "custom" && !entry.baseUrl) {
+    // A custom endpoint with no URL cannot be reached; saving it would look
+    // connected and fail on the first message.
+    console.log(`  ${paint("A custom endpoint needs a base URL. Nothing was changed.", C.yellow)}`);
+    return false;
   }
 
   config.providers = { ...(config.providers || {}), [selected]: entry };
@@ -1759,6 +1778,7 @@ async function setup(config) {
   console.log(`  ${paint(`✓ ${PROVIDERS[config.provider].name} · ${prettyModel(config.model)}`, C.green)}`);
   console.log(`  ${paint("Start with", C.faint)} ${paint("lantas", C.text)}`);
   console.log();
+  return true;
 }
 
 async function listModels(config) {
@@ -1784,9 +1804,9 @@ async function listModels(config) {
 function help() {
   printBrand({ compact: true });
   console.log(`  ${paint("Usage", C.text)}`);
-      console.log(`    lantas                      start a session in this folder`);
-    console.log(`    lantas --here               stay in this terminal (default opens a new one)`);
-    console.log(`    lantas "fix the failed test"  one task, then exit`);
+  console.log(`    lantas                      start a session in this folder`);
+  console.log(`    lantas --here               stay in this terminal (default opens a new one)`);
+  console.log(`    lantas "fix the failed test"  one task, then exit`);
   console.log(`    lantas compare "question"    ask two models, side by side`);
   console.log(`    lantas setup                connect a provider`);
   console.log(`    lantas models               list providers and models`);
@@ -1798,6 +1818,7 @@ function help() {
   console.log(`    ${paint("--model <name>", C.soft)}      use a model for this run`);
   console.log(`    ${paint("--provider <id>", C.soft)}     use a provider for this run`);
   console.log(`    ${paint("--cwd <folder>", C.soft)}      work in another folder`);
+  console.log(`    ${paint("--base-url <url>", C.soft)}    send requests to another endpoint`);
   console.log(`    ${paint("--light / --dark", C.soft)}    override the terminal palette`);
   console.log(`    ${paint("--version", C.soft)}           print the version`);
   console.log();
@@ -1818,7 +1839,19 @@ function help() {
 function parseArgs(argv) {
   const options = { cwd: process.cwd(), mode: null, yes: false, light: null };
   const rest = [];
-  for (let index = 0; index < argv.length; index += 1) {
+  let index = 0;
+  // A flag that takes a value must get one; without this, `--cwd` with nothing
+  // after it reached path.resolve as undefined and printed an internal error.
+  const valueFor = (name) => {
+    const value = argv[index + 1];
+    if (!value || value.startsWith("--")) {
+      console.error(`Option ${name} needs a value. Try lantas --help.`);
+      process.exit(2);
+    }
+    index += 1;
+    return value;
+  };
+  for (index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--plan") options.mode = "plan";
     else if (arg === "--build") options.mode = "build";
@@ -1828,10 +1861,11 @@ function parseArgs(argv) {
     else if (arg === "--dark") options.light = false;
     else if (arg === "--help" || arg === "-h") options.help = true;
     else if (arg === "--version" || arg === "-v") options.version = true;
-    else if (arg === "--model") options.model = argv[++index];
-    else if (arg === "--model2") options.model2 = argv[++index];
-    else if (arg === "--provider") options.provider = argv[++index];
-    else if (arg === "--cwd") options.cwd = argv[++index];
+    else if (arg === "--model") options.model = valueFor(arg);
+    else if (arg === "--model2") options.model2 = valueFor(arg);
+    else if (arg === "--provider") options.provider = valueFor(arg);
+    else if (arg === "--cwd") options.cwd = valueFor(arg);
+    else if (arg === "--base-url") options.baseUrl = valueFor(arg);
     else if (arg.startsWith("--")) {
       console.error(`Unknown option ${arg}. Try lantas --help.`);
       process.exit(2);
@@ -2043,6 +2077,7 @@ async function oneShot(config, options, prompt) {
   } catch (error) {
     if (error?.name === "AbortError") {
       console.log(`\n  ${paint("stopped", C.faint)}`);
+      process.exitCode = 130;
     } else {
       console.log(`  ${paint(error instanceof Error ? error.message : String(error), C.red)}`);
       process.exitCode = 1;
@@ -2075,6 +2110,7 @@ async function main() {
   options.cwd = cwd;
 
   const config = await loadConfig();
+  if (options.baseUrl) process.env.LANTAS_BASE_URL = options.baseUrl;
   if (options.provider) {
     if (!PROVIDERS[options.provider]) {
       console.error(`Unknown provider ${options.provider}. Try lantas models.`);
@@ -2089,8 +2125,9 @@ async function main() {
 
   const command = options.rest[0];
   if (command === "setup") {
-    await setup(config);
+    const saved = await setup(config);
     if (rl) rl.close();
+    if (!saved) process.exitCode = 1;
     return;
   }
   if (command === "models") {
@@ -2117,8 +2154,20 @@ async function main() {
       Object.assign(config, fresh);
     } else {
       printBrand({ compact: true });
-      console.log(`  ${paint(`No ${PROVIDERS[config.provider].name} credential yet.`, C.yellow)}`);
-      console.log(`  ${paint("Run", C.faint)} ${paint("lantas setup", C.text)} ${paint("to connect a provider.", C.faint)}`);
+      const missingUrl = config.provider === "custom";
+      console.log(
+        `  ${paint(
+          missingUrl
+            ? "The custom endpoint has no base URL yet."
+            : `No ${PROVIDERS[config.provider].name} credential yet.`,
+          C.yellow,
+        )}`,
+      );
+      console.log(
+        missingUrl
+          ? `  ${paint("Run", C.faint)} ${paint("lantas setup", C.text)} ${paint("and enter its URL.", C.faint)}`
+          : `  ${paint("Run", C.faint)} ${paint("lantas setup", C.text)} ${paint("to connect a provider.", C.faint)}`,
+      );
       console.log(`  ${paint("Local models work too: Ollama or LM Studio need no key.", C.faint)}`);
       console.log();
       process.exitCode = 1;

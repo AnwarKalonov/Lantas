@@ -137,7 +137,7 @@
   --code-fg: #333333;
   --mono-ink: #333333;
   --term-bg: #ffffff;
-  background: #ffffff;
+  background: var(--bg);
   color: #333333;
 }
 
@@ -265,7 +265,7 @@
 }
 
 [data-theme="light"] .ide-menu {
-  background: #ffffff;
+  background: var(--raised);
   box-shadow: 0 8px 26px rgba(30, 30, 30, 0.18);
 }
 
@@ -561,7 +561,7 @@
 }
 
 .ide-status .ide-dirty {
-  background: #ffffff;
+  background: var(--text-2);
 }
 
 [data-theme="light"] .ide-status {
@@ -703,7 +703,7 @@
 }
 
 [data-theme="light"] .ide-assistant .user-card {
-  background: #ffffff;
+  background: var(--raised);
 }
 
 .ide-assistant .user-card p {
@@ -739,7 +739,7 @@
 }
 
 [data-theme="light"] .ide-assistant .assistant-compact-mark {
-  background: #ffffff;
+  background: var(--raised);
   color: #005fb8;
 }
 
@@ -837,7 +837,7 @@
 }
 
 [data-theme="light"] .ide-assistant-empty-mark {
-  background: #ffffff;
+  background: var(--raised);
   color: #005fb8;
 }
 
@@ -887,7 +887,7 @@
 }
 
 [data-theme="light"] .ide-mention-menu {
-  background: #ffffff;
+  background: var(--raised);
 }
 
 .ide-mention-menu button {
@@ -932,7 +932,7 @@
 }
 
 [data-theme="light"] .ide-assistant-composer textarea {
-  background: #ffffff;
+  background: var(--raised);
 }
 
 .ide-assistant-composer textarea:focus {
@@ -1203,7 +1203,7 @@
 }
 
 [data-theme="light"] .ide-entry-dialog {
-  background: #ffffff;
+  background: var(--raised);
   box-shadow: 0 20px 60px rgba(30, 30, 30, 0.2);
 }
 
@@ -1238,7 +1238,7 @@
 }
 
 [data-theme="light"] .ide-entry-field input {
-  background: #ffffff;
+  background: var(--raised);
 }
 
 .ide-entry-field input:focus {

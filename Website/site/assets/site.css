@@ -77,24 +77,18 @@ body {
   overflow-x: clip;
 }
 
-/* the docs keep a plain white page instead of the warm paper */
+/* docs sits on the same paper as every other page; the difference is the
+   measure and the quiet, not a whiter field */
 body.doc-page {
-  background: #fff;
-}
-
-html[data-theme="light"] body.doc-page {
-  --paper: #ffffff;
-  --paper-2: #f4f6f6;
-  --paper-3: #eaeeee;
-  --card: #ffffff;
+  background: var(--paper);
 }
 
 html[data-theme="light"] body.doc-page .nav {
-  background: rgba(255, 255, 255, 0.84);
+  background: color-mix(in srgb, var(--paper) 86%, transparent);
 }
 
 html[data-theme="light"] body.doc-page .nav.stuck {
-  background: rgba(255, 255, 255, 0.94);
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
 }
 
 ::selection {
@@ -451,7 +445,7 @@ h3 {
 
 .btn-secondary:hover {
   border-color: var(--ink-4);
-  background: #fff;
+  background: #fdfbf5;
 }
 
 .btn-ghost {
@@ -1939,7 +1933,7 @@ td {
 th {
   font-size: 11.5px;
   font-weight: 500;
-  color: var(--ink-3);
+  color: var(--ink-2);
   background: var(--paper-2);
 }
 
@@ -6925,7 +6919,7 @@ img.mark {
   height: 28px;
   border-radius: 999px;
   border: 1px solid rgba(29, 42, 35, 0.18);
-  background: #fffdf7;
+  background: #fbfaf6;
   color: #2c3a31;
   display: grid;
   place-items: center;
@@ -6936,7 +6930,7 @@ img.mark {
 }
 
 .player-toggle:hover {
-  background: #ffffff;
+  background: #fdfbf5;
 }
 
 .player-toggle:active {

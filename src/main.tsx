@@ -5,6 +5,7 @@ import { NotchApp } from "./components/NotchApp";
 import { NotchChat } from "./components/NotchChat";
 import { ScreenOverlay } from "./components/ScreenOverlay";
 import { ScreenShare } from "./components/ScreenShare";
+import { BitsLab } from "./components/BitsLab";
 import { LantasProvider } from "./lib/store";
 import { inTauri } from "./lib/native";
 import "./styles.css";
@@ -80,6 +81,8 @@ createRoot(document.getElementById("root")!).render(
       </LantasProvider>
     ) : overlay ? (
       <ScreenOverlay />
+    ) : params.get("lab") === "bits" ? (
+      <BitsLab />
     ) : (
       <LantasProvider>
         <App />

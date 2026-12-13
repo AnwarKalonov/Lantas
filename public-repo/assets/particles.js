@@ -58,11 +58,11 @@
     float angle = atan(rel.y, rel.x);
     float shape = 0.5 + 0.5 * sin(angle * 3.0 + sin(angle * 5.0 + t * 0.4) * 1.2 + t * 0.25);
     float breath = sin(t * 0.8);
-    float radius = 2.4 + breath * 0.5 + shape * 0.75;
+    float radius = 1.9 + breath * 0.35 + shape * 0.55;
 
-    float rim = smoothstep(0.75, 0.0, abs(dist - radius));
+    float rim = smoothstep(1.0, 0.0, abs(dist - radius));
     vec2 dir = rel / max(length(rel), 0.0001);
-    pos.xy += dir * ((breath * 0.5 + 0.5) * 0.5) * rim;
+    pos.xy += dir * ((breath * 0.5 + 0.5) * 0.3) * rim;
 
     // Beyond the ring, a faster ripple.
     float outer = smoothstep(radius + 0.4, radius + 2.2, dist);
@@ -72,7 +72,7 @@
     pos.z = (aRandom - 0.5) * 1.4 + rim * 0.3 * sin(t);
 
     gl_Position = vec4(pos.xy / uHalf, 0.0, 1.0);
-    gl_PointSize = (1.2 + rim * 3.2) * uDpr * (1.0 - pos.z * 0.06);
+    gl_PointSize = (1.35 + rim * 2.8) * uDpr * (1.0 - pos.z * 0.06);
     vRim = rim;
   }`;
 
@@ -105,7 +105,7 @@
     col = mix(col, uTwo, lit * w2 * 0.8);
     col = mix(col, uThree, lit * lit * 0.5);
 
-    float al = a * uAlpha * mix(0.26, 1.0, vRim);
+    float al = a * uAlpha * mix(0.4, 1.0, vRim);
     outColor = vec4(col * al, al);
   }`;
 
@@ -157,14 +157,14 @@
       one: [0.66, 0.27, 0.23],
       two: [0.75, 0.54, 0.24],
       three: [0.49, 0.23, 0.2],
-      alpha: 0.6,
+      alpha: 0.8,
     },
     dark: {
       base: [0.58, 0.56, 0.51],
       one: [0.9, 0.73, 0.55],
       two: [0.76, 0.39, 0.34],
       three: [0.95, 0.94, 0.91],
-      alpha: 0.55,
+      alpha: 0.72,
     },
   };
 

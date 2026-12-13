@@ -9,7 +9,13 @@
 $ErrorActionPreference = "Stop"
 
 $Repo = if ($env:LANTAS_REPO) { $env:LANTAS_REPO } else { "AnwarKalonov/Lantas" }
-$Api = "https://api.github.com/repos/$Repo/releases"
+# The development tag holds the current builds; the stable release is the
+# fallback. The full list is kept for older tags that still carry an installer.
+$Apis = @(
+  "https://api.github.com/repos/$Repo/releases/tags/dev-latest",
+  "https://api.github.com/repos/$Repo/releases/latest",
+  "https://api.github.com/repos/$Repo/releases?per_page=30"
+)
 
 function Say($text) { Write-Host ""; Write-Host $text -ForegroundColor White }
 function Fail($text) { Write-Host ""; Write-Host $text -ForegroundColor Red; exit 1 }
@@ -20,16 +26,51 @@ if (-not [Environment]::Is64BitOperatingSystem) {
 
 Say "Finding the newest Lantas build"
 $headers = @{ "Accept" = "application/vnd.github+json"; "User-Agent" = "lantas-install" }
+
+$Conf = "https://raw.githubusercontent.com/$Repo/main/package.json"
+
+# The version the source says it is. An old test build can sit on the same tag
+# with a higher number, so the newest file name is not a safe guide.
+$Version = $null
 try {
-  $releases = Invoke-RestMethod -Uri $Api -Headers $headers
-} catch {
-  Fail "Could not read the release feed: $($_.Exception.Message)"
-}
+  $conf = Invoke-RestMethod -Uri $Conf -Headers $headers
+  if ($conf.version) { $Version = [string]$conf.version }
+} catch { }
 
 $asset = $null
-foreach ($release in $releases) {
-  $found = $release.assets | Where-Object { $_.name -like "Lantas-*-x64-setup.exe" } | Select-Object -First 1
-  if ($found) { $asset = $found; break }
+if ($Version) {
+  $file = "Lantas-$Version-x64-setup.exe"
+  $url = "https://github.com/$Repo/releases/download/dev-latest/$file"
+  try {
+    $head = Invoke-WebRequest -Uri $url -Method Head -UseBasicParsing
+    if ($head.StatusCode -eq 200) {
+      $size = 0
+      $length = $head.Headers["Content-Length"]
+      if ($length) { $size = [long]($length | Select-Object -Last 1) }
+      $asset = [pscustomobject]@{
+        name = $file
+        size = $size
+        browser_download_url = $url
+      }
+    }
+  } catch { }
+}
+
+foreach ($api in $Apis) {
+  if ($asset) { break }
+  try {
+    $answer = Invoke-RestMethod -Uri $api -Headers $headers
+  } catch {
+    continue
+  }
+  foreach ($release in @($answer)) {
+    $found = $release.assets |
+      Where-Object { $_.name -like "Lantas-*-x64-setup.exe" } |
+      Sort-Object { [version]([regex]::Match($_.name, 'Lantas-(\d+\.\d+\.\d+)').Groups[1].Value) } |
+      Select-Object -Last 1
+    if ($found) { $asset = $found; break }
+  }
+  if ($asset) { break }
 }
 
 if (-not $asset) {
@@ -38,7 +79,11 @@ if (-not $asset) {
 
 $temp = Join-Path $env:TEMP ("Lantas-" + [guid]::NewGuid().ToString("N").Substring(0, 8) + ".exe")
 
-Say "Downloading $($asset.name) ($([math]::Round($asset.size / 1MB, 1)) MB)"
+if ($asset.size -gt 0) {
+  Say "Downloading $($asset.name) ($([math]::Round($asset.size / 1MB, 1)) MB)"
+} else {
+  Say "Downloading $($asset.name)"
+}
 try {
   Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $temp -UseBasicParsing
 } catch {

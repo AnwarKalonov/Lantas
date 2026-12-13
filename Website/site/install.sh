@@ -13,8 +13,14 @@
 set -euo pipefail
 
 REPO="${LANTAS_REPO:-AnwarKalonov/Lantas}"
-RELEASES="https://api.github.com/repos/$REPO/releases?per_page=10"
+# The development tag holds the builds the site links to; the stable release is
+# the fallback. Both are single-release endpoints, so the answer is exact.
+RELEASES=(
+  "https://api.github.com/repos/$REPO/releases/tags/dev-latest"
+  "https://api.github.com/repos/$REPO/releases/latest"
+)
 SITE="${LANTAS_SITE:-https://lantasapp.vercel.app}"
+CONF="https://raw.githubusercontent.com/$REPO/main/package.json"
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 note() { printf '  %s\n' "$*"; }
@@ -27,11 +33,38 @@ command -v curl >/dev/null || fail "curl is required."
 
 # Newest release that actually carries the file this machine needs. Releases
 # come newest first, so the first match is the right one.
+# The version the source says it is. An old test build can sit on the same tag
+# with a higher number, so age and number are both poor guides.
+pinned_version() {
+  curl -fsSL "$CONF" 2>/dev/null \
+    | grep -oE '"version"[[:space:]]*:[[:space:]]*"[0-9]+\.[0-9]+\.[0-9]+"' \
+    | head -1 \
+    | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true
+}
+
+# A file name that exists on the development tag, or nothing.
+asset_named() {
+  local url="https://github.com/$REPO/releases/download/dev-latest/$1"
+  local code
+  code="$(curl -sIL -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
+  [ "$code" = "200" ] && printf '%s\n' "$url"
+  return 0
+}
+
 asset_url() {
-  local pattern="$1"
-  local json
-  json="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$RELEASES")" || return 1
-  printf '%s' "$json" | grep -o "https://[^\"]*${pattern}" | head -1
+  local pattern="$1" api json urls best
+  for api in "${RELEASES[@]}"; do
+    json="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$api" 2>/dev/null)" || continue
+    urls="$(printf '%s' "$json" | grep -o "https://[^\"]*${pattern}" || true)"
+    [ -n "$urls" ] || continue
+    # More than one version can sit on a tag; take the highest, not the first.
+    best="$(printf '%s\n' "$urls" \
+      | sed -E 's#.*/Lantas-([0-9]+\.[0-9]+\.[0-9]+)-.*#\1#' \
+      | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
+    printf '%s\n' "$urls" | grep "Lantas-${best}-" | head -1
+    return 0
+  done
+  return 1
 }
 
 case "$OS" in
@@ -43,7 +76,10 @@ case "$OS" in
     command -v hdiutil >/dev/null || fail "hdiutil is required."
 
     say "Finding the newest Lantas build for macOS"
-    URL="$(asset_url 'Lantas-[0-9.]*-arm64\.dmg')" || true
+    URL=""
+    V="$(pinned_version)"
+    if [ -n "$V" ]; then URL="$(asset_named "Lantas-$V-arm64.dmg")"; fi
+    [ -n "$URL" ] || URL="$(asset_url 'Lantas-[0-9.]*-arm64\.dmg')" || true
     [ -n "${URL:-}" ] || fail "No macOS build found at https://github.com/$REPO/releases"
 
     TMP="$(mktemp -d)"
@@ -91,9 +127,13 @@ case "$OS" in
     esac
 
     say "Finding the newest Lantas build for Linux"
-    URL="$(asset_url 'Lantas-[0-9.]*-amd64\.AppImage')" || true
+    URL=""
+    V="$(pinned_version)"
+    if [ -n "$V" ]; then URL="$(asset_named "Lantas-$V-amd64.AppImage")"; fi
+    [ -n "$URL" ] || URL="$(asset_url 'Lantas-[0-9.]*-amd64\.AppImage')" || true
     if [ -z "${URL:-}" ]; then
-      URL="$(asset_url 'Lantas-[0-9.]*-amd64\.deb')" || true
+      if [ -n "$V" ]; then URL="$(asset_named "Lantas-$V-amd64.deb")"; fi
+      [ -n "$URL" ] || URL="$(asset_url 'Lantas-[0-9.]*-amd64\.deb')" || true
     fi
     [ -n "${URL:-}" ] || fail "No Linux build found at https://github.com/$REPO/releases"
 

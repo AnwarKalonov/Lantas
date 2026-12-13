@@ -126,6 +126,14 @@ body {
   background: transparent;
 }
 
+.v2-note {
+  margin: 14px 0 0;
+  max-width: 46ch;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
 /* ── Download: one page, three computers ─────────────────────────────── */
 
 .dl-picker {

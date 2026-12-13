@@ -2,7 +2,7 @@
   "version": "1.15.0",
   "label": "Lantas 1.15.0 development build",
   "dev": true,
-  "builtAt": "2026-12-13T18:58:23Z",
+  "builtAt": "2026-12-13T21:12:00Z",
   "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
@@ -12,8 +12,8 @@
       "format": "dmg",
       "file": "Lantas-1.15.0-arm64.dmg",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-arm64.dmg",
-      "size": 10847634,
-      "sha256": "23cc9072db0f62a51af5206470dd6d0fbbe79c0ff57d563ece053b2a3eaa8366"
+      "size": 10848047,
+      "sha256": "13eac91207e76643cc668d273d349fce1b64e6a729012dd9b23099b755b44cf7"
     },
     "windows": {
       "label": "Windows",
@@ -21,8 +21,8 @@
       "format": "exe",
       "file": "Lantas-1.15.0-x64-setup.exe",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-x64-setup.exe",
-      "size": null,
-      "sha256": null
+      "size": 7956184,
+      "sha256": "ce458d1fe8ff5ea875abaf2035dda4d4181aacbbb3003a1d47a9d3a78717e2f5"
     },
     "linux": {
       "label": "Linux",
@@ -30,8 +30,8 @@
       "format": "AppImage",
       "file": "Lantas-1.15.0-amd64.AppImage",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.15.0-amd64.AppImage",
-      "size": null,
-      "sha256": null
+      "size": 88771064,
+      "sha256": "3947f6f6b606d3bb8ded6264845240380b2720f225fec2e7bdd524aa4b72d3ad"
     }
   },
   "sections": [
@@ -60,6 +60,6 @@
       ]
     }
   ],
-  "size": 10847634,
-  "sha256": "23cc9072db0f62a51af5206470dd6d0fbbe79c0ff57d563ece053b2a3eaa8366"
+  "size": 10848047,
+  "sha256": "13eac91207e76643cc668d273d349fce1b64e6a729012dd9b23099b755b44cf7"
 }

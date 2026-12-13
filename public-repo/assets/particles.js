@@ -97,11 +97,13 @@
     float a = 1.0 - smoothstep(0.6, 1.0, d);
     if (a < 0.02) discard;
 
+    // Only the ring carries colour. A resting dot stays the base tone.
+    float lit = smoothstep(0.12, 1.0, vRim);
     float w1 = 0.5 + 0.5 * sin(vRim * 3.4 + uTime * 0.9);
     float w2 = 0.5 + 0.5 * cos(vRim * 4.2 + uTime * 0.7 + 1.4);
-    vec3 col = mix(uBase, uOne, w1);
-    col = mix(col, uTwo, w2 * 0.72);
-    col = mix(col, uThree, smoothstep(0.55, 1.0, vRim) * 0.55);
+    vec3 col = mix(uBase, uOne, lit * w1);
+    col = mix(col, uTwo, lit * w2 * 0.8);
+    col = mix(col, uThree, lit * lit * 0.5);
 
     float al = a * uAlpha * mix(0.26, 1.0, vRim);
     outColor = vec4(col * al, al);

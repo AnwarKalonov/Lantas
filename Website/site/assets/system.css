@@ -415,6 +415,12 @@ body.v2-page {
   background-color: var(--paper);
 }
 
+/* One section painted its own white, which hid the field and broke the paper
+   tone by one step. The body already holds the paper. */
+body.v2-page .v2-control {
+  background-color: transparent;
+}
+
 /* ── Real screens in the demo frame ──────────────────────────────────── */
 
 [data-shots] .v2-player-stage {

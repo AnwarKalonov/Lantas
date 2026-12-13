@@ -72,7 +72,7 @@
     pos.z = (aRandom - 0.5) * 1.4 + rim * 0.3 * sin(t);
 
     gl_Position = vec4(pos.xy / uHalf, 0.0, 1.0);
-    gl_PointSize = (1.7 + rim * 3.2) * uDpr * (1.0 - pos.z * 0.06);
+    gl_PointSize = (1.2 + rim * 2.6) * uDpr * (1.0 - pos.z * 0.06);
     vRim = rim;
   }`;
 
@@ -103,7 +103,7 @@
     col = mix(col, uTwo, w2 * 0.72);
     col = mix(col, uThree, smoothstep(0.55, 1.0, vRim) * 0.55);
 
-    float al = a * uAlpha * mix(0.42, 1.0, vRim);
+    float al = a * uAlpha * mix(0.2, 1.0, vRim);
     outColor = vec4(col * al, al);
   }`;
 
@@ -151,16 +151,16 @@
 
   const PALETTES = {
     light: {
-      base: [0.29, 0.27, 0.23],
+      base: [0.33, 0.31, 0.27],
       one: [0.66, 0.27, 0.23],
-      two: [0.72, 0.53, 0.25],
-      three: [0.1, 0.098, 0.082],
-      alpha: 0.62,
+      two: [0.75, 0.54, 0.24],
+      three: [0.49, 0.23, 0.2],
+      alpha: 0.6,
     },
     dark: {
-      base: [0.55, 0.53, 0.48],
-      one: [0.89, 0.71, 0.53],
-      two: [0.75, 0.41, 0.35],
+      base: [0.58, 0.56, 0.51],
+      one: [0.9, 0.73, 0.55],
+      two: [0.76, 0.39, 0.34],
       three: [0.95, 0.94, 0.91],
       alpha: 0.55,
     },
@@ -197,8 +197,8 @@
     halfW = 7;
     halfH = (h / w) * 7;
 
-    cols = small.matches ? 72 : 116;
-    rows = small.matches ? 42 : 66;
+    cols = small.matches ? 56 : 88;
+    rows = small.matches ? 34 : 50;
     points = cols * rows;
 
     const seeds = new Float32Array(points * 2);
@@ -240,7 +240,7 @@
     gl.uniform3fv(loc.two, p.two);
     gl.uniform3fv(loc.three, p.three);
     gl.uniform1f(loc.alpha, p.alpha);
-    canvas.style.opacity = theme === "dark" ? "0.85" : "0.8";
+    canvas.style.opacity = theme === "dark" ? "0.9" : "0.85";
   }
 
   function pointerAt(x, y) {

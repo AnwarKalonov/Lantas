@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   isMacDesktop,
   notchOpen,
+  notchSetEnabled,
   notchSetShortcuts,
   notchWidgetsOpenFolder,
 } from "../lib/native";
@@ -138,7 +139,11 @@ export function NotchSettings() {
       <button
         type="button"
         className="toggle-row"
-        onClick={() => setSettings({ notch: { ...notch, enabled: !notch.enabled } })}
+        onClick={() => {
+          const next = !notch.enabled;
+          setSettings({ notch: { ...notch, enabled: next } });
+          if (native) void notchSetEnabled(next);
+        }}
       >
         <span className="toggle-text">
           <span className="toggle-label">Show the notch</span>

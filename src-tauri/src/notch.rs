@@ -145,9 +145,11 @@ pub fn ensure_notch(app: &AppHandle) -> Result<WebviewWindow, String> {
 
 pub fn startup(app: &AppHandle) -> Result<(), String> {
     let state = read_state();
-    if state.enabled {
-        ensure_notch(app)?;
+    if !state.enabled {
+        // The switch in Settings means what it says: no window, no keys held.
+        return Ok(());
     }
+    ensure_notch(app)?;
     #[cfg(target_os = "macos")]
     {
         let _ = apply_shortcuts(app, &state.shortcut, &state.chat_shortcut);

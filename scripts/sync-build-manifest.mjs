@@ -80,6 +80,8 @@ try {
 
 function apply(entry) {
   entry.version = version;
+  // The same manifest is reused for every cut; the title has to move with it.
+  entry.label = `Lantas ${version} development build`;
   entry.builtAt = builtAt;
   for (const [key, info] of Object.entries(details)) {
     const platform = entry.platforms?.[key];

@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   useCallback,
@@ -248,7 +249,8 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       return;
     }
     if (windowClose.current) window.clearTimeout(windowClose.current);
-    // Let the shell finish its spring before the native window is clipped.
+    // Let the shell finish its spring before the native hover area shrinks back
+    // to the bar. The window itself never changes size.
     windowClose.current = window.setTimeout(() => void notchSetExpanded(false), 280);
     return () => {
       if (windowClose.current) {
@@ -298,6 +300,31 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       }, 400);
     }
   };
+
+  // The native canvas is click-through outside the visible shape. Rust sends
+  // this event because a click-through webview never gets pointerenter.
+  const enterRef = useRef(enter);
+  const leaveRef = useRef(leave);
+  enterRef.current = enter;
+  leaveRef.current = leave;
+
+  useEffect(() => {
+    if (!native) return;
+    let alive = true;
+    let stop: (() => void) | undefined;
+    void listen<boolean>("lantas:notch-pointer", (event) => {
+      if (!alive) return;
+      if (event.payload) enterRef.current();
+      else leaveRef.current();
+    }).then((unlisten) => {
+      if (alive) stop = unlisten;
+      else unlisten();
+    });
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, [native]);
 
   const pinOpen = () => {
     open();

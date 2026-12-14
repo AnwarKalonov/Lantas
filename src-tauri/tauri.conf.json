@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Lantas",
-  "version": "1.17.0",
+  "version": "1.17.1",
   "identifier": "app.lantas.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "bash scripts/before-build.sh",
     "frontendDist": "../dist"
   },
   "app": {

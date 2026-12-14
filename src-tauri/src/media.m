@@ -6,6 +6,7 @@
 // it simply gets an empty answer instead of a failed launch.
 
 #import <AppKit/AppKit.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
 #import <dlfcn.h>
@@ -179,6 +180,22 @@ int lantas_media_seek(double seconds) {
  * notch width. A display without a notch reports 0, and the app keeps its
  * standard bar.
  */
+/**
+ * Cursor in screen points, origin at the top left of the primary display.
+ * The notch's fixed canvas is transparent almost everywhere, so Rust polls
+ * this to let clicks through except over the visible shape.
+ */
+void lantas_cursor_position(double *x, double *y) {
+    if (x != NULL) *x = 0;
+    if (y != NULL) *y = 0;
+    CGEventRef event = CGEventCreate(NULL);
+    if (event == NULL) return;
+    CGPoint point = CGEventGetLocation(event);
+    CFRelease(event);
+    if (x != NULL) *x = point.x;
+    if (y != NULL) *y = point.y;
+}
+
 void lantas_notch_metrics(double *notch_width, double *top_inset) {
     if (notch_width != NULL) *notch_width = 0;
     if (top_inset != NULL) *top_inset = 0;

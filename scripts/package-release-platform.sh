@@ -35,6 +35,22 @@ copy_first() {
 case "$(uname -s)" in
   Darwin)
     copy_first "$BUNDLE/dmg/*.dmg" "Lantas-$VERSION-arm64.dmg" || true
+    # Rebuild the image with a real icon layout. Tauri's DMG script needs Finder
+    # automation, which is unavailable on the runner, so the drag window came
+    # out blank. dmgbuild writes the same background and positions directly.
+    if python3 -c "import dmgbuild" >/dev/null 2>&1; then
+      STYLED="$OUT/Lantas-$VERSION-arm64-styled.dmg"
+      rm -f "$STYLED"
+      if python3 -m dmgbuild -s scripts/dmg-settings.py "Lantas" "$STYLED"; then
+        mv "$STYLED" "$OUT/Lantas-$VERSION-arm64.dmg"
+        echo "styled DMG -> Lantas-$VERSION-arm64.dmg"
+      else
+        rm -f "$STYLED"
+        echo "::warning::dmgbuild failed; keeping the Tauri DMG"
+      fi
+    else
+      echo "::warning::dmgbuild is not installed; the DMG may have a plain window"
+    fi
     if [ -d chrome-extension ]; then
       (cd chrome-extension && zip -qr "../$OUT/chrome-extension.zip" . -x '.*' -x '*/.*')
       echo "chrome-extension.zip"

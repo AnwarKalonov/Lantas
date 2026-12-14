@@ -2,6 +2,17 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.17.1 — 14 December 2026
+
+### Fixed
+
+- **The notch holds still and the shape moves.** The window is now one fixed transparent canvas, the same approach Boring Notch uses. The old code resized the native window on every hover, which jumped, clipped and felt rough. Only the drawing inside the canvas animates now.
+- **The empty canvas passes clicks through.** A native cursor watcher gives the mouse to the notch only over the visible bar or panel. The larger transparent window no longer sits over the app behind it.
+- **Music works on macOS 15.4 and newer.** Apple stopped giving normal apps the MediaRemote read API. Lantas now bundles the open-source mediaremote-adapter and reads its stream from inside Apple's own `perl`, with artwork and transport controls. The direct feed and AppleScript remain as fallbacks.
+- **Light is white and dark is warm charcoal.** The last stylesheet no longer paints light as cream, and the legacy component sheet no longer paints every chat thread with a hard-coded `#0a0a0a`. The dark transcript is the same warm `#191816` as the rest of the app.
+- **The DMG shows the drag-to-Applications window again.** The layout is written with `dmgbuild` instead of Finder scripting, which gave up on the build runner.
+- **A browser login stays in Lantas.** The playbook no longer sends login walls to Chrome unless the user asks for Chrome.
+
 ## 1.17.0 — 14 December 2026
 
 ### Fixed

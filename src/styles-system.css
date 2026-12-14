@@ -49,6 +49,15 @@
   --shadow-float: 0 24px 60px -18px rgba(0, 0, 0, 0.7), 0 2px 10px rgba(0, 0, 0, 0.28);
   --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
 
+  --rail-bg: #171614;
+  --nav-bg: #1b1a18;
+  --chat-bg: #191816;
+  --card-bg: #1e1c1a;
+  --card-line: rgba(245, 241, 231, 0.11);
+  --pill-bg: #252320;
+  --pill-line: rgba(245, 241, 231, 0.12);
+  --thread-active: #252320;
+
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
     system-ui, sans-serif;
   --font-display: "New York", "Iowan Old Style", ui-serif, Georgia, serif;
@@ -81,15 +90,15 @@
 }
 
 [data-theme="light"] {
-  /* Warm paper throughout. No #fff field anywhere: the lightest surface is cream. */
-  --bg: #f1ece1;
-  --surface: #f7f2e8;
-  --raised: #fbf7ee;
-  --raised-2: #e9e3d6;
-  --overlay: #fbf7ee;
+  /* Plain white. The warmth lives in the ink and hairlines, not the field. */
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --raised: #ffffff;
+  --raised-2: #f5f5f3;
+  --overlay: #ffffff;
 
-  --line: rgba(38, 33, 25, 0.1);
-  --line-strong: rgba(38, 33, 25, 0.19);
+  --line: rgba(24, 23, 20, 0.1);
+  --line-strong: rgba(24, 23, 20, 0.18);
 
   --text: #221f19;
   --text-2: #575247;
@@ -97,7 +106,7 @@
   --text-4: #a29c8e;
 
   --accent: #26231d;
-  --accent-ink: #faf8f2;
+  --accent-ink: #ffffff;
   --brand: #bf5b3d;
   --brand-ink: #fff9f5;
   --accent-soft: rgba(38, 33, 25, 0.1);
@@ -109,8 +118,19 @@
 
   --code-bg: rgba(26, 25, 21, 0.055);
   --code-fg: #2b2924;
-  --term-bg: #faf7f0;
+  --term-bg: #ffffff;
   --mono-ink: #4a483f;
+
+  --rail-bg: #ffffff;
+  --nav-bg: #ffffff;
+  --chat-bg: #ffffff;
+  --card-bg: #ffffff;
+  --card-line: rgba(24, 23, 20, 0.12);
+  --pill-bg: #ffffff;
+  --pill-line: rgba(24, 23, 20, 0.14);
+  --thread-active: #f2f1ed;
+  --ide-bg: #ffffff;
+  --ide-editor: #ffffff;
 
   --logo-ink: #17160f;
   --logo-shadow: #cfccc1;

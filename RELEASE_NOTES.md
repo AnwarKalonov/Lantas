@@ -1,4 +1,14 @@
-Lantas 1.17.0
+Lantas 1.17.1
+
+The notch moves like Boring Notch
+- One fixed transparent canvas holds the whole notch. The native window never resizes during hover; the shape springs inside it. The old window resize was the jump.
+- The empty part of the canvas passes clicks through. A native cursor watcher captures the mouse only over the visible bar or panel.
+- Music works on macOS 15.4 and newer through the bundled mediaremote-adapter, with artwork and working controls. The direct feed and AppleScript stay as fallbacks.
+- Light is plain white. Dark is warm charcoal, not pure black, and a chat thread no longer turns black.
+- The DMG has its drag-to-Applications window again.
+- A browser login stays in Lantas' own browser instead of opening Chrome.
+
+Lantas 1.17.0 (previous)
 
 The notch is a real menu bar app
 - Lantas runs as a macOS accessory with a menu bar item, so closing the main window no longer quits the notch. A native watcher keeps the bar above every Space, including another app's full-screen Space. The closed bar is sized from the real camera housing, so its gap lines up with the physical notch.

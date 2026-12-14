@@ -13,6 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -27,11 +28,17 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 // shadow has room to render. The extra strip is transparent and only a few
 // pixels wide.
 const COLLAPSED_W: f64 = 300.0;
-const COLLAPSED_H: f64 = 44.0;
+const COLLAPSED_H: f64 = 34.0;
 /// Room for one live signal on each side of the camera housing.
 const SHOULDER_W: f64 = 112.0;
-const EXPANDED_W: f64 = 660.0;
-const EXPANDED_H: f64 = 304.0;
+/// The open panel, matching the Motion values in NotchApp.
+const EXPANDED_W: f64 = 646.0;
+const EXPANDED_H: f64 = 268.0;
+/// The window is one fixed canvas, like Boring Notch: the shape animates
+/// inside it and the native frame never moves. Resizing an NSWindow on every
+/// hover was what made the old bar jump and clip.
+const CANVAS_W: f64 = 700.0;
+const CANVAS_H: f64 = 340.0;
 const CHAT_W: f64 = 392.0;
 const CHAT_INSET: f64 = 14.0;
 const CHAT_TOP: f64 = 44.0;
@@ -136,17 +143,31 @@ fn display(app: &AppHandle) -> Result<(f64, f64, f64, f64), String> {
 }
 
 static NOTCH_WATCH: AtomicBool = AtomicBool::new(false);
+static POINTER_WATCH: AtomicBool = AtomicBool::new(false);
 
-fn place(window: &WebviewWindow, app: &AppHandle, expanded: bool) -> Result<(), String> {
+/// The part of the transparent canvas that is allowed to take a click. The
+/// webview reports the current open/closed size; the native side polls the
+/// cursor and turns mouse capture off everywhere else.
+static ZONE: Mutex<(f64, f64)> = Mutex::new((COLLAPSED_W, COLLAPSED_H));
+
+fn set_zone(width: f64, height: f64) {
+    if let Ok(mut zone) = ZONE.lock() {
+        *zone = (width, height);
+    }
+}
+
+/// Places the fixed canvas at the top centre of the primary display. Called
+/// when the window is built, when the display changes, and when a shortcut
+/// summons the bar. The size never changes after this.
+fn place_canvas(window: &WebviewWindow, app: &AppHandle) -> Result<(), String> {
     let (x, y, width, _height) = display(app)?;
-    let target_w = if expanded { EXPANDED_W } else { collapsed_width() };
-    let target_h = if expanded { EXPANDED_H } else { COLLAPSED_H };
     window
-        .set_size(LogicalSize::new(target_w, target_h))
+        .set_size(LogicalSize::new(CANVAS_W, CANVAS_H))
         .map_err(|error| error.to_string())?;
     window
-        .set_position(LogicalPosition::new(x + (width - target_w) / 2.0, y))
+        .set_position(LogicalPosition::new(x + (width - CANVAS_W) / 2.0, y))
         .map_err(|error| error.to_string())?;
+    set_zone(collapsed_width(), COLLAPSED_H);
     Ok(())
 }
 
@@ -158,7 +179,6 @@ pub fn ensure_notch(app: &AppHandle) -> Result<WebviewWindow, String> {
     }
 
     let (x, y, width, _height) = display(app)?;
-    let collapsed = collapsed_width();
     let window = WebviewWindowBuilder::new(app, "notch", WebviewUrl::App("index.html".into()))
         .initialization_script("window.__lantasNotch = true;")
         .title("Lantas Notch")
@@ -171,8 +191,8 @@ pub fn ensure_notch(app: &AppHandle) -> Result<WebviewWindow, String> {
         .resizable(false)
         .focused(false)
         .visible(true)
-        .inner_size(collapsed, COLLAPSED_H)
-        .position(x + (width - collapsed) / 2.0, y)
+        .inner_size(CANVAS_W, CANVAS_H)
+        .position(x + (width - CANVAS_W) / 2.0, y)
         .build()
         .map_err(|error| format!("notch: {error}"))?;
 
@@ -180,9 +200,103 @@ pub fn ensure_notch(app: &AppHandle) -> Result<WebviewWindow, String> {
     {
         let _ = window.set_visible_on_all_workspaces(true);
         crate::float_above_everything(&window);
+        // The canvas is mostly empty air. Start by passing every click through;
+        // the cursor watcher turns capture on only over the visible shape.
+        let _ = window.set_ignore_cursor_events(true);
+        start_pointer_watch(app);
     }
     start_top_watch(app);
     Ok(window)
+}
+
+#[cfg(target_os = "macos")]
+mod cursor {
+    use std::os::raw::c_double;
+
+    extern "C" {
+        fn lantas_cursor_position(x: *mut c_double, y: *mut c_double);
+    }
+
+    /// Cursor in screen points, with the origin at the top left of the primary
+    /// display. Matches the window position reported by Tauri.
+    pub fn position() -> Option<(f64, f64)> {
+        let mut x = 0.0_f64;
+        let mut y = 0.0_f64;
+        unsafe { lantas_cursor_position(&mut x, &mut y) };
+        if x.is_finite() && y.is_finite() {
+            Some((x, y))
+        } else {
+            None
+        }
+    }
+}
+
+/// Toggles mouse capture between the visible notch shape and the transparent
+/// canvas around it. Without this, the fixed canvas would sit above every app
+/// and eat clicks across a 700 × 340 rectangle.
+#[cfg(target_os = "macos")]
+fn start_pointer_watch(app: &AppHandle) {
+    if POINTER_WATCH.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut inside = false;
+        loop {
+            let Some(window) = app.get_webview_window("notch") else {
+                POINTER_WATCH.store(false, Ordering::SeqCst);
+                return;
+            };
+            if !window.is_visible().unwrap_or(false) {
+                if inside {
+                    inside = false;
+                    let _ = window.set_ignore_cursor_events(true);
+                    let _ = app.emit_to("notch", "lantas:notch-pointer", false);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(240));
+                continue;
+            }
+
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let pos = window
+                .outer_position()
+                .map(|point| point.to_logical::<f64>(scale))
+                .ok();
+            let size = window
+                .outer_size()
+                .map(|size| size.to_logical::<f64>(scale))
+                .ok();
+            let cursor = cursor::position();
+            let zone = ZONE.lock().map(|zone| *zone).unwrap_or((COLLAPSED_W, COLLAPSED_H));
+
+            let (now_inside, near) = match (cursor, pos, size) {
+                (Some((cx, cy)), Some(pos), Some(size)) => {
+                    let local_x = cx - pos.x;
+                    let local_y = cy - pos.y;
+                    let left = (size.width - zone.0) / 2.0 - 5.0;
+                    let right = left + zone.0 + 10.0;
+                    let hit = local_y >= -2.0
+                        && local_y <= zone.1 + 5.0
+                        && local_x >= left
+                        && local_x <= right;
+                    let near = local_x >= -80.0
+                        && local_x <= size.width + 80.0
+                        && local_y >= -40.0
+                        && local_y <= size.height + 80.0;
+                    (hit, near)
+                }
+                _ => (false, true),
+            };
+
+            if now_inside != inside {
+                inside = now_inside;
+                let _ = window.set_ignore_cursor_events(!inside);
+                let _ = app.emit_to("notch", "lantas:notch-pointer", inside);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(if near { 40 } else { 180 }));
+        }
+    });
+}
 }
 
 /// Re-asserts the bar above every Space from the native side.
@@ -215,6 +329,8 @@ fn start_top_watch(app: &AppHandle) {
 }
 
 pub fn startup(app: &AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    media_adapter::start(app);
     let state = read_state();
     if !state.enabled {
         // The switch in Settings means what it says: no window, no keys held.
@@ -231,7 +347,8 @@ pub fn startup(app: &AppHandle) -> Result<(), String> {
 /// Shows the bar and tells its webview how it was opened.
 fn summon(app: &AppHandle, mode: &str) -> Result<(), String> {
     let window = ensure_notch(app)?;
-    place(&window, app, true)?;
+    place_canvas(&window, app)?;
+    set_zone(EXPANDED_W, EXPANDED_H);
     window.show().map_err(|error| error.to_string())?;
     let _ = window.set_focus();
     app.emit_to("notch", "lantas:notch-open", mode)
@@ -343,12 +460,14 @@ pub fn notch_open(app: AppHandle, mode: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn notch_set_expanded(app: AppHandle, expanded: bool) -> Result<(), String> {
-    let window = ensure_notch(&app)?;
-    place(&window, &app, expanded)?;
-    window.show().map_err(|error| error.to_string())?;
-    // Deliberately not focused. The bar opens on hover, and taking key focus
-    // there would pull the caret out of whatever app the user was typing in.
-    // A click still focuses the webview on its own.
+    let _window = ensure_notch(&app)?;
+    // The window stays exactly where it is. Only the area that may take a
+    // click changes, so the spring is pure page animation with no frame jump.
+    if expanded {
+        set_zone(EXPANDED_W, EXPANDED_H);
+    } else {
+        set_zone(collapsed_width(), COLLAPSED_H);
+    }
     Ok(())
 }
 
@@ -542,6 +661,188 @@ mod media_remote {
     }
 }
 
+/// macOS 15.4 stopped giving ordinary apps the MediaRemote read API. Boring
+/// Notch solved it with ungive/mediaremote-adapter: Apple's own `/usr/bin/perl`
+/// loads a small framework and streams the system now-playing record as JSON.
+/// The framework is built into the app on macOS; see scripts/prepare-mediaremote.sh.
+#[cfg(target_os = "macos")]
+mod media_adapter {
+    use super::NotchMedia;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    use std::sync::{Mutex, OnceLock};
+    use tauri::path::BaseDirectory;
+    use tauri::{AppHandle, Manager};
+
+    static STATE: OnceLock<Mutex<Option<NotchMedia>>> = OnceLock::new();
+    static STARTED: OnceLock<()> = OnceLock::new();
+
+    fn state() -> &'static Mutex<Option<NotchMedia>> {
+        STATE.get_or_init(|| Mutex::new(None))
+    }
+
+    fn friendly_app(bundle: &str) -> String {
+        match bundle {
+            "com.apple.Music" => "Music".into(),
+            "com.spotify.client" => "Spotify".into(),
+            "com.apple.Safari" => "Safari".into(),
+            "com.google.Chrome" => "Chrome".into(),
+            "com.apple.Podcasts" => "Podcasts".into(),
+            "com.apple.TV" => "TV".into(),
+            "com.apple.QuickTimePlayerX" => "QuickTime".into(),
+            "" => "Now playing".into(),
+            other => other
+                .rsplit('.')
+                .next()
+                .filter(|part| !part.is_empty())
+                .unwrap_or("Now playing")
+                .to_string(),
+        }
+    }
+
+    fn artwork(payload: &serde_json::Value) -> Option<String> {
+        let data = payload.get("artworkData")?.as_str()?.trim();
+        if data.is_empty() {
+            return None;
+        }
+        let mime = payload
+            .get("artworkMimeType")
+            .and_then(|entry| entry.as_str())
+            .filter(|value| value.starts_with("image/"))
+            .unwrap_or("image/jpeg");
+        let url = format!("data:{mime};base64,{data}");
+        // The live wing only needs a thumbnail. A giant cover would copy
+        // hundreds of kilobytes to the webview on every update.
+        if url.len() <= 400_000 {
+            Some(url)
+        } else {
+            None
+        }
+    }
+
+    fn apply(payload: &serde_json::Value, diff: bool) {
+        let Ok(mut guard) = state().lock() else {
+            return;
+        };
+        if diff
+            && payload
+                .get("title")
+                .is_some_and(|value| value.is_null())
+        {
+            *guard = None;
+            return;
+        }
+        if !diff {
+            *guard = Some(NotchMedia {
+                app: "Now playing".into(),
+                playing: false,
+                title: String::new(),
+                artist: String::new(),
+                position: 0.0,
+                duration: 0.0,
+                artwork: String::new(),
+            });
+        }
+        let Some(media) = guard.as_mut() else {
+            return;
+        };
+
+        if let Some(text) = payload.get("title").and_then(|value| value.as_str()) {
+            media.title = text.trim().to_string();
+        }
+        if let Some(text) = payload.get("artist").and_then(|value| value.as_str()) {
+            media.artist = text.trim().to_string();
+        }
+        if let Some(value) = payload.get("duration").and_then(|value| value.as_f64()) {
+            if value.is_finite() && value >= 0.0 {
+                media.duration = value;
+            }
+        }
+        if let Some(value) = payload.get("elapsedTime").and_then(|value| value.as_f64()) {
+            if value.is_finite() && value >= 0.0 {
+                media.position = value;
+            }
+        }
+        if let Some(value) = payload.get("playing").and_then(|value| value.as_bool()) {
+            media.playing = value;
+        }
+        if let Some(value) = artwork(payload) {
+            media.artwork = value;
+        } else if !diff {
+            media.artwork.clear();
+        }
+        let bundle = payload
+            .get("parentApplicationBundleIdentifier")
+            .and_then(|value| value.as_str())
+            .or_else(|| payload.get("bundleIdentifier").and_then(|value| value.as_str()))
+            .unwrap_or("");
+        if !bundle.is_empty() {
+            media.app = friendly_app(bundle);
+        }
+
+        let empty = media.title.trim().is_empty();
+        if empty {
+            *guard = None;
+        }
+    }
+
+    pub fn start(app: &AppHandle) {
+        if STARTED.set(()).is_err() {
+            return;
+        }
+        let Ok(dir) = app.path().resolve("mediaremote", BaseDirectory::Resource) else {
+            return;
+        };
+        let script = dir.join("mediaremote-adapter.pl");
+        let framework = dir.join("MediaRemoteAdapter.framework");
+        if !script.exists() || !framework.exists() {
+            return;
+        }
+        let child = Command::new("/usr/bin/perl")
+            .arg(&script)
+            .arg(&framework)
+            .args(["stream", "--debounce=120"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn();
+        let Ok(mut child) = child else {
+            return;
+        };
+        let Some(stdout) = child.stdout.take() else {
+            return;
+        };
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().flatten() {
+                let trimmed = line.trim();
+                if !trimmed.starts_with('{') {
+                    continue;
+                }
+                let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+                    continue;
+                };
+                if value.get("type").and_then(|entry| entry.as_str()) != Some("data") {
+                    continue;
+                }
+                let Some(payload) = value.get("payload") else {
+                    continue;
+                };
+                let diff = value.get("diff").and_then(|entry| entry.as_bool()).unwrap_or(false);
+                apply(payload, diff);
+            }
+            if let Ok(mut guard) = state().lock() {
+                *guard = None;
+            }
+        });
+        // Dropping a Child leaves it running, but keep the handle on purpose so
+        // nothing closes the stream while the app is alive.
+        std::mem::forget(child);
+    }
+
+    pub fn current() -> Option<NotchMedia> {
+        state().lock().ok().and_then(|guard| guard.clone())
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn now_playing_mac() -> Option<NotchMedia> {
     // Read whichever player is open, preferring Spotify. Both are asked only
@@ -595,10 +896,12 @@ pub fn notch_now_playing() -> Option<NotchMedia> {
     }
     #[cfg(target_os = "macos")]
     {
-        // The system feed first, then the readable fallback for Music and
-        // Spotify. The call blocks briefly on a semaphore, so it runs off the
-        // UI thread (`async`).
-        media_remote::now_playing().or_else(now_playing_mac)
+        // The adapter stream first (it works on macOS 15.4+), then the direct
+        // system feed, then the readable AppleScript fallback. The call blocks
+        // briefly, so it runs off the UI thread (`async`).
+        media_adapter::current()
+            .or_else(media_remote::now_playing)
+            .or_else(now_playing_mac)
     }
 }
 

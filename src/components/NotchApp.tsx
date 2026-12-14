@@ -544,8 +544,21 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   useEffect(() => {
     if (!native) return;
     void loadMedia();
-    const poll = window.setInterval(() => void loadMedia(), 5000);
-    return () => window.clearInterval(poll);
+    const poll = window.setInterval(() => void loadMedia(), 4000);
+    let alive = true;
+    let stop: (() => void) | undefined;
+    // The native reader pushes on every change, so a track appears at once.
+    void listen("lantas:notch-media", () => {
+      if (alive) void loadMedia();
+    }).then((unlisten) => {
+      if (alive) stop = unlisten;
+      else unlisten();
+    });
+    return () => {
+      alive = false;
+      stop?.();
+      window.clearInterval(poll);
+    };
   }, [native, loadMedia]);
 
   const control = async (action: "playpause" | "next" | "previous") => {

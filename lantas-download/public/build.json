@@ -45,26 +45,39 @@
   },
   "sections": [
     {
-      "title": "Claude's paper, in both themes",
+      "title": "The notch moves like Boring Notch",
       "items": [
-        "Dark is soft warm charcoal instead of near-black, and light is cream paper. No field is pure white: the lightest surface is a warm off-white.",
-        "The send button is the single terracotta accent. Everything else stays ink, in both themes.",
-        "The first screen is the lockup, one sentence, the composer and three example actions, and the app shell shares one quiet surface treatment."
+        "The bar and the panel live in one fixed, transparent window. Opening and closing is a single spring on the shape, so the native window never resizes and never jumps.",
+        "The empty part of that window is click-through, and the whole open panel stays a drop target while you drag a file in.",
+        "Closed corners are 14 pt and open corners are 24 pt. The shadow stays still during the spring, which is what keeps the motion smooth."
       ]
     },
     {
-      "title": "Small motion from React Bits",
+      "title": "Music works on current macOS",
       "items": [
-        "The Home line resolves word by word, the mascot leans toward the pointer, a suggestion card carries a soft warm spotlight, the send button throws one short spark, and the model name shines on hover.",
-        "Twelve components live in the app as local source, read the app tokens in both themes, and hold still when Reduce motion is on."
+        "Lantas now bundles the MediaRemote adapter and reads now playing through Apple's own perl, so Music, Spotify and browser players appear in the notch again.",
+        "The adapter pushes each change as it happens instead of making the panel wait for a poll.",
+        "Play, pause, next, previous and seek all go through the same adapter."
       ]
     },
     {
-      "title": "The terminal CLI, on its own",
+      "title": "White light, warm charcoal dark",
       "items": [
-        "The installed command reports the same version as the app, value flags refuse a missing value, and Ctrl-C exits 130.",
-        "`--base-url` and `LANTAS_BASE_URL` point any provider at another endpoint, and a smoke test runs a full turn against a mock server with no key.",
-        "Enter inside an input method now confirms the candidate instead of sending, and a failed request reads as a sentence."
+        "Light is plain white: background, chat, cards and rail. No cream and no warm off-white.",
+        "Dark is warm charcoal instead of pure black, including the chat and the transcript.",
+        "The notch keeps its black surface, because it sits in the camera housing."
+      ]
+    },
+    {
+      "title": "Drag to Applications is back",
+      "items": [
+        "The DMG is built with its background, 128 pt app and Applications icons, and an arrow between them, so the install window works the way it should."
+      ]
+    },
+    {
+      "title": "Sign-in stays in Lantas",
+      "items": [
+        "Logins open in Lantas' own browser by default. Chrome is only used when you ask for it."
       ]
     }
   ],

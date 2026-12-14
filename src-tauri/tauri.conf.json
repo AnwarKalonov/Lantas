@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "bash scripts/before-build.sh",
+    "beforeBuildCommand": "node scripts/before-build.mjs",
     "frontendDist": "../dist"
   },
   "app": {

@@ -697,7 +697,7 @@ mod media_adapter {
     use std::process::{Command, Stdio};
     use std::sync::{Mutex, OnceLock};
     use tauri::path::BaseDirectory;
-    use tauri::{AppHandle, Manager};
+    use tauri::{AppHandle, Emitter, Manager};
 
     static STATE: OnceLock<Mutex<Option<NotchMedia>>> = OnceLock::new();
     static STARTED: OnceLock<()> = OnceLock::new();
@@ -836,6 +836,7 @@ mod media_adapter {
         let Some(stdout) = child.stdout.take() else {
             return;
         };
+        let app = app.clone();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().flatten() {
                 let trimmed = line.trim();
@@ -853,6 +854,7 @@ mod media_adapter {
                 };
                 let diff = value.get("diff").and_then(|entry| entry.as_bool()).unwrap_or(false);
                 apply(payload, diff);
+                let _ = app.emit_to("notch", "lantas:notch-media", ());
             }
             if let Ok(mut guard) = state().lock() {
                 *guard = None;

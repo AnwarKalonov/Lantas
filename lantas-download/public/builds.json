@@ -1,6 +1,88 @@
 {
   "builds": [
     {
+      "version": "1.17.3",
+      "label": "Lantas 1.17.3 development build",
+      "dev": true,
+      "builtAt": "2026-12-14T07:04:14Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.3-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.17.3-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.3-arm64.dmg",
+          "size": 11179437,
+          "sha256": "d2913e57efc8627684dbcfcc004485d209ac1eccba3ad9c65ddba594f2a5a02d"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.17.3-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.3-x64-setup.exe",
+          "size": 8085657,
+          "sha256": "cca76fe6c4628f370c8b151d0766986e0f43d3af713aac85e77c385f7204a059"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.17.3-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.3-amd64.AppImage",
+          "size": 89045496,
+          "sha256": "7ea5d3655f04a021075daf821ab956019d985286dbd93f74ad847ee10dcf14b0"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.17.3-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.3-amd64.deb",
+          "size": 11131736,
+          "sha256": "644426b8ac3c2cc12da8eddee2f1203a395a3ff47e5df64723e4c35612b3040d"
+        }
+      },
+      "sections": [
+        {
+          "title": "The notch opens in one smooth move",
+          "items": [
+            "The panel keeps its open size while the shape springs around it, so the animation never reflows the contents.",
+            "The corner radius rides the same spring as the height, and the heavy drop shadow is gone.",
+            "The contents no longer scale, so text stays sharp during the move."
+          ]
+        },
+        {
+          "title": "A file dropped on the notch lands in the shelf",
+          "items": [
+            "A drag opens the shelf and keeps it open until the file is dropped or leaves.",
+            "The window accepts the drop for the whole drag, so the file no longer slides underneath."
+          ]
+        },
+        {
+          "title": "Mac control, action by action",
+          "items": [
+            "Reading a file returns the file, not a screenshot.",
+            "A screenshot needs Screen Recording, not Accessibility.",
+            "Copy and paste text do not need Computer control.",
+            "Typing goes to the app you looked at, and one-string shortcuts such as cmd+shift+s work.",
+            "Granting control asks macOS to add Lantas to Accessibility, and the permissions sheet can test it."
+          ]
+        },
+        {
+          "title": "The MCP market has a name",
+          "items": [
+            "The sidebar entry and the window title say Marketplace.",
+            "The page starts with the MCP market, then your servers, then your apps."
+          ]
+        }
+      ],
+      "size": 11179437,
+      "sha256": "d2913e57efc8627684dbcfcc004485d209ac1eccba3ad9c65ddba594f2a5a02d"
+    },
+    {
       "version": "1.17.2",
       "label": "Lantas 1.17.2 development build",
       "dev": true,

@@ -397,10 +397,7 @@ export function NotchSettings() {
         <div>
           <strong>Built for a Mac.</strong>
           <p>
-            The bar hugs the camera housing on built-in displays and falls back to the top
-            centre on an external monitor. Music reads Music or Spotify, Calendar and Reminders
-            are read through AppleScript, and battery, CPU and memory stay on this Mac. The
-            camera only turns on when you open the Mirror.
+            The bar hugs the camera housing on built-in displays and falls back to the top centre on an external monitor. Music follows the Mac's now-playing app, wherever it plays. Calendar and Reminders are read through AppleScript, and battery, CPU and memory stay on this Mac. The camera only turns on when you open the Mirror.
           </p>
         </div>
       </div>

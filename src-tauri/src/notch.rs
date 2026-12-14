@@ -1604,8 +1604,10 @@ pub fn notch_shelf_info(paths: Vec<String>) -> Vec<NotchShelfInfo> {
         .collect()
 }
 
-/// A real macOS notification, used when the opt-in timer reaches zero.
-#[tauri::command]
+/// A real macOS notification, used when the opt-in timer reaches zero. This is
+/// a plain function: `lib.rs` exposes the one `notify_user` command, and a
+/// second `#[tauri::command]` with the same name collides in the macro
+/// namespace at the crate root.
 pub fn notify_user(title: String, body: String) -> Result<(), String> {
     #[cfg(not(target_os = "macos"))]
     {

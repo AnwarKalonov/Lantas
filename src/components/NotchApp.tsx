@@ -677,11 +677,28 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     if (!native) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
+    let openedForDrop = false;
     void import("@tauri-apps/api/webview")
       .then(({ getCurrentWebview }) =>
         getCurrentWebview().onDragDropEvent((event) => {
           const payload = event.payload as { type?: string; paths?: string[] };
+          // A file dragged over the closed bar opens the shelf under the
+          // pointer, so the drop lands on a real target instead of a 44px
+          // strip. The resize runs once per drag, not once per over event.
+          if (payload.type === "enter" || payload.type === "over") {
+            if (openedForDrop) return;
+            openedForDrop = true;
+            setTab("shelf");
+            setExpanded(true);
+            setPinned(true);
+            return;
+          }
+          if (payload.type === "leave") {
+            openedForDrop = false;
+            return;
+          }
           if (payload.type !== "drop") return;
+          openedForDrop = false;
           if (!payload.paths?.length) return;
           addShelfPaths(payload.paths);
           setTab("shelf");

@@ -334,8 +334,16 @@ function LiveWidgets({
     ? Math.min(100, (stats.memoryUsed / stats.memoryTotal) * 100)
     : 0;
   const diskFree = stats?.diskTotal ? Math.max(0, stats.diskTotal - stats.diskUsed) : 0;
+  const now = Date.now();
   const nextEvent = (agenda?.items ?? [])
-    .filter((item) => item.kind === "event" && item.start)
+    .filter(
+      (item) =>
+        item.kind === "event" &&
+        item.start &&
+        // The agenda starts a day back so Today can show what just ended.
+        // "Next event" must not point at yesterday.
+        new Date(item.start).getTime() >= now - 60_000,
+    )
     .sort((left, right) => left.start.localeCompare(right.start))[0];
   const eventTime = nextEvent
     ? new Date(nextEvent.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
@@ -382,7 +390,7 @@ function LiveWidgets({
       icon: "calendar" as IconName,
       title: "Next event",
       value: nextEvent?.title || "Clear",
-      detail: nextEvent ? `${eventTime} · ${nextEvent.calendar || "Calendar"}` : "No events today",
+      detail: nextEvent ? `${eventTime} · ${nextEvent.calendar || "Calendar"}` : "Nothing upcoming",
     },
   ];
 

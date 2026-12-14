@@ -1507,28 +1507,25 @@ pub fn run() {
                 return;
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                // On macOS the menu bar item is the app's home, so close hides.
+                // Windows and Linux have no tray here; close must still quit.
+                #[cfg(target_os = "macos")]
                 if !QUIT_APP.load(Ordering::SeqCst) {
                     let _ = window.hide();
                     api.prevent_close();
                 }
+                #[cfg(not(target_os = "macos"))]
+                let _ = (api, &QUIT_APP);
             }
         })
         .build(tauri::generate_context!())
         .expect("error while building Lantas")
         .run(|app, event| {
-            match event {
-                // Keep running when the last window is hidden: the notch is a
-                // window, and its whole point is to stay available.
-                tauri::RunEvent::ExitRequested { api, .. } => {
-                    if !QUIT_APP.load(Ordering::SeqCst) {
-                        api.prevent_exit();
-                    }
-                }
-                #[cfg(target_os = "macos")]
-                tauri::RunEvent::Reopen { .. } => {
-                    let _ = notch::notch_focus_main(app.clone());
-                }
-                _ => {}
+            // Cmd+Q and the menu's Quit must keep working. The close handler is
+            // what keeps a hidden main window (and the notch) alive.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                let _ = notch::notch_focus_main(app.clone());
             }
         });
 }

@@ -117,7 +117,11 @@ jobs:
           NOTES="Development build of \`${GITHUB_SHA:0:7}\` for macOS, Windows and Linux. Not offered to installed apps."
           if gh release view dev-latest --repo "$RELEASES_REPO" >/dev/null 2>&1; then
             gh release upload dev-latest release-assets/* --repo "$RELEASES_REPO" --clobber
-            gh release edit dev-latest --repo "$RELEASES_REPO" --notes "$NOTES" --prerelease
+            # The title carries the version too: the site reads it, so a repeat
+            # build must not leave the old number on the download card.
+            gh release edit dev-latest --repo "$RELEASES_REPO" \
+              --title "Lantas ${VERSION} development build" \
+              --notes "$NOTES" --prerelease
           else
             gh release create dev-latest release-assets/* \
               --repo "$RELEASES_REPO" \

@@ -1,6 +1,92 @@
 {
   "builds": [
     {
+      "version": "1.17.1",
+      "label": "Lantas 1.17.1 development build",
+      "dev": true,
+      "builtAt": "2026-12-14T02:59:40Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.17.1-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-arm64.dmg",
+          "size": 11170943,
+          "sha256": "4d9476bfe13543bc8693b6b1d1377647f625bd70373c38ac1bbbc248a26fd918"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.17.1-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-x64-setup.exe",
+          "size": 8077028,
+          "sha256": "56de20171fcdfa7c25eac9f7834afb385d32913ed8b78456677ef925a3d261c0"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.17.1-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-amd64.AppImage",
+          "size": 89037304,
+          "sha256": "fe51bf7852f528011f136656682c7ebd2cda7774d106f3334d0482b105ca06bf"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.17.1-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-amd64.deb",
+          "size": 11134950,
+          "sha256": "511e4d7640f86e74875b7a99b399a420e4cc412de2783486e9c7fd17f52260c6"
+        }
+      },
+      "sections": [
+        {
+          "title": "The notch moves like Boring Notch",
+          "items": [
+            "The bar and the panel live in one fixed, transparent window. Opening and closing is a single spring on the shape, so the native window never resizes and never jumps.",
+            "The empty part of that window is click-through, and the whole open panel stays a drop target while you drag a file in.",
+            "Closed corners are 14 pt and open corners are 24 pt. The shadow stays still during the spring, which is what keeps the motion smooth."
+          ]
+        },
+        {
+          "title": "Music works on current macOS",
+          "items": [
+            "Lantas now bundles the MediaRemote adapter and reads now playing through Apple's own perl, so Music, Spotify and browser players appear in the notch again.",
+            "The adapter pushes each change as it happens instead of making the panel wait for a poll.",
+            "Play, pause, next, previous and seek all go through the same adapter."
+          ]
+        },
+        {
+          "title": "White light, warm charcoal dark",
+          "items": [
+            "Light is plain white: background, chat, cards and rail. No cream and no warm off-white.",
+            "Dark is warm charcoal instead of pure black, including the chat and the transcript.",
+            "The notch keeps its black surface, because it sits in the camera housing."
+          ]
+        },
+        {
+          "title": "Drag to Applications is back",
+          "items": [
+            "The DMG is built with its background, 128 pt app and Applications icons, and an arrow between them, so the install window works the way it should."
+          ]
+        },
+        {
+          "title": "Sign-in stays in Lantas",
+          "items": [
+            "Logins open in Lantas' own browser by default. Chrome is only used when you ask for it."
+          ]
+        }
+      ],
+      "size": 11170943,
+      "sha256": "4d9476bfe13543bc8693b6b1d1377647f625bd70373c38ac1bbbc248a26fd918"
+    },
+    {
       "version": "1.17.0",
       "label": "Lantas 1.17.0 development build",
       "dev": true,

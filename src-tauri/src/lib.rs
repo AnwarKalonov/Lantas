@@ -1477,6 +1477,7 @@ pub fn run() {
             notch::notch_set_shortcuts,
             notch::notch_open,
             notch::notch_pointer_state,
+            notch::notch_set_drag,
             notch::notch_set_expanded,
             notch::notch_chat_toggle,
             notch::notch_chat_show,

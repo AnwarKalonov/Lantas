@@ -27,6 +27,7 @@ import {
   notchQuickLook,
   notchRevealPath,
   notchSetEnabled,
+  notchSetDrag,
   notchSetExpanded,
   notchSetVolume,
   notchShelfInfo,
@@ -285,6 +286,14 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
 
   const leave = () => {
     setHovering(false);
+    // A drag in flight owns the panel: closing it would remove the drop target.
+    if (dragRef.current) {
+      if (hoverOpen.current) {
+        window.clearTimeout(hoverOpen.current);
+        hoverOpen.current = null;
+      }
+      return;
+    }
     if (hoverOpen.current) {
       window.clearTimeout(hoverOpen.current);
       hoverOpen.current = null;
@@ -309,14 +318,48 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   enterRef.current = enter;
   leaveRef.current = leave;
 
+  /// True while a file is being dragged over the bar. The drop area stays open
+  /// and the hover-out timer is ignored until the drag ends.
+  const dragRef = useRef(false);
+  const beginDrag = () => {
+    if (dragRef.current) return;
+    dragRef.current = true;
+    void notchSetDrag(true);
+    open();
+    setTab("shelf");
+    // Not pinned here: a drag that leaves without dropping must let the panel
+    // close again. Only a real drop keeps it.
+  };
+  const endDrag = () => {
+    if (!dragRef.current) return;
+    dragRef.current = false;
+    void notchSetDrag(false);
+    // The hover-out event already came and was ignored while the drag was on,
+    // so ask where the pointer is and close if it left.
+    void notchPointerState()
+      .then((inside) => {
+        if (!inside) leaveRef.current();
+      })
+      .catch(() => leaveRef.current());
+  };
+
   useEffect(() => {
     if (!native) return;
     let alive = true;
     let stop: (() => void) | undefined;
     void listen<boolean>("lantas:notch-pointer", (event) => {
       if (!alive) return;
-      if (event.payload) enterRef.current();
-      else leaveRef.current();
+      if (event.payload) {
+        enterRef.current();
+        return;
+      }
+      // A file drag takes the pointer out of the canvas on its way in, and
+      // that must not close the panel the file is about to land on.
+      if (dragRef.current) {
+        setHovering(false);
+        return;
+      }
+      leaveRef.current();
     }).then((unlisten) => {
       if (alive) stop = unlisten;
       else unlisten();
@@ -726,32 +769,33 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     setPinned(true);
   }, [native, notice, addShelfPaths]);
 
+  const beginDragRef = useRef(beginDrag);
+  const endDragRef = useRef(endDrag);
+  beginDragRef.current = beginDrag;
+  endDragRef.current = endDrag;
+
   useEffect(() => {
     if (!native) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
-    let openedForDrop = false;
     void import("@tauri-apps/api/webview")
       .then(({ getCurrentWebview }) =>
         getCurrentWebview().onDragDropEvent((event) => {
           const payload = event.payload as { type?: string; paths?: string[] };
           // A file dragged over the closed bar opens the shelf under the
           // pointer, so the drop lands on a real target instead of a 44px
-          // strip. The resize runs once per drag, not once per over event.
+          // strip. The native drop area opens at the same time, and the panel
+          // stays open until the drag ends.
           if (payload.type === "enter" || payload.type === "over") {
-            if (openedForDrop) return;
-            openedForDrop = true;
-            setTab("shelf");
-            setExpanded(true);
-            setPinned(true);
+            beginDragRef.current();
             return;
           }
           if (payload.type === "leave") {
-            openedForDrop = false;
+            endDragRef.current();
             return;
           }
           if (payload.type !== "drop") return;
-          openedForDrop = false;
+          endDragRef.current();
           if (!payload.paths?.length) return;
           addShelfPaths(payload.paths);
           setTab("shelf");
@@ -899,14 +943,16 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
           ? "idle"
           : "curious";
 
-  // Two springs, both tuned for no visible overshoot: `morph` moves the shape,
-  // `spring` moves content. Overshoot on a 646px panel is what reads as clank.
+  // Boring Notch uses AppKit's spring(response: 0.4, dampingFraction: 0.8) for
+  // the open and close. Those numbers, converted for Motion, are stiffness
+  // 250 and damping 26 at mass 1: a soft, slightly under-damped move that
+  // arrives without a bounce. The content follows a little quicker.
   const spring = reduceMotion
     ? { duration: 0.001 }
-    : ({ type: "spring", stiffness: 380, damping: 38, mass: 0.85 } as const);
+    : ({ type: "spring", stiffness: 380, damping: 33, mass: 0.9 } as const);
   const morph = reduceMotion
     ? { duration: 0.001 }
-    : ({ type: "spring", stiffness: 300, damping: 33, mass: 0.85 } as const);
+    : ({ type: "spring", stiffness: 250, damping: 26, mass: 1 } as const);
 
   const nextLive = (
     <LiveWing
@@ -959,7 +1005,14 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
         <motion.div
           className={cx("nn-surface", expanded && "is-open")}
           initial={false}
-          animate={{ height: expanded ? 268 : 34 }}
+          animate={{
+            height: expanded ? 268 : 34,
+            // The corner radius rides the same spring as the height, so the
+            // two cannot drift apart. A CSS transition here ran on a fixed
+            // curve while the size ran on a spring, which read as a wobble.
+            borderBottomLeftRadius: expanded ? 24 : 14,
+            borderBottomRightRadius: expanded ? 24 : 14,
+          }}
           transition={morph}
         >
           <div
@@ -995,9 +1048,12 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
               <motion.div
                 key="deck"
                 className="nn-deck"
-                initial={{ opacity: 0, scale: 0.94, y: -8 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.98, y: -4 }}
+                // No scale: scaling a panel full of 11pt text makes the text
+                // soft for the whole move. A short drop and a fade read
+                // cleaner and stay sharp.
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -3 }}
                 transition={
                   reduceMotion
                     ? { duration: 0.001 }
@@ -1139,6 +1195,8 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                           items={shelf}
                           native={native}
                           onDropFiles={addShelfFiles}
+                          onDragStart={beginDrag}
+                          onDragEnd={endDrag}
                           onAddFiles={() => void addShelfFromPicker()}
                           onAirDrop={airDropShelf}
                           onOpen={openShelf}

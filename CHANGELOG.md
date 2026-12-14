@@ -2,6 +2,16 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.17.2 — 14 December 2026
+
+### Fixed
+
+- **The notch opens in one smooth move.** The panel now keeps its final size while the shape animates around it, so the spring never reflows the contents frame by frame. The corner radius rides the same spring as the height, the big drop shadow is gone, and the contents no longer scale, which was making the text soft during the move.
+- **A file dropped on the notch reaches the shelf.** A drag now opens the shelf and holds it open, and the window widens what it accepts for the whole drag, so the file lands instead of sliding underneath.
+- **Mac control works, action by action.** Fixed: reading a file returned a screenshot instead of the file; a snapshot needed Accessibility when Screen Recording was enough; copy and paste text needed Computer control; typing could land in Lantas itself when no window had been read first; `key: "cmd+shift+s"` failed as one string; Spotlight ignored `~` in a search folder; the screen tool ignored the File access switch; and Lantas never asked macOS to add it to Accessibility. The permissions sheet can now test control.
+- **Glued screen calls run.** Models that write `screenclick {…}` or `screensnapshot {…}` instead of a `screen` call now get the action executed, not silently dropped.
+- **The MCP market is called what it is.** The sidebar entry and the window title now say **Marketplace**, and the page starts with the MCP market, then your servers, then your apps.
+
 ## 1.17.1 — 14 December 2026
 
 ### Fixed

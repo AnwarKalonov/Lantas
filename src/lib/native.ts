@@ -201,6 +201,12 @@ export async function notchSetExpanded(expanded: boolean): Promise<void> {
   await command("notch_set_expanded", { expanded });
 }
 
+/** Tells the notch that a file drag is on, so it keeps the drop area open. */
+export async function notchSetDrag(active: boolean): Promise<void> {
+  if (!inTauri()) return;
+  await command("notch_set_drag", { active });
+}
+
 /** True when the pointer is over the visible notch right now. */
 export async function notchPointerState(): Promise<boolean> {
   if (!inTauri()) return false;

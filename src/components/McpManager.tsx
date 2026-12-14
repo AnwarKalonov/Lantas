@@ -181,7 +181,9 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
               </p>
             </div>
             <span className="mcp-market-count">
-              {MCP_CATALOG.length} servers
+              {visible.length === MCP_CATALOG.length
+                ? `${MCP_CATALOG.length} servers`
+                : `${visible.length} of ${MCP_CATALOG.length}`}
             </span>
           </div>
 
@@ -258,7 +260,9 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
 
           {visible.length === 0 && (
             <p className="mcp-market-empty">
-              No server matches “{query.trim()}”. Clear the search or pick another kind.
+              {MCP_CATALOG.length === 0
+                ? "No servers ship with this build. Add one by hand below."
+                : `No server matches “${query.trim()}”. Clear the search or pick another kind.`}
             </p>
           )}
 

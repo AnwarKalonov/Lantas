@@ -106,6 +106,8 @@ let latestFrame: ScreenRect | null = null;
 let latestPoint: { x: number; y: number } | null = null;
 let latestShot: ScreenShot | null = null;
 let hideTimer: number | undefined;
+/** One pending hide for a point mark, so a new mark can cancel the old one. */
+let pointTimer: number | undefined;
 
 async function invoke<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
@@ -228,6 +230,9 @@ export async function raiseScreenAssistant(): Promise<void> {
 export async function naturalPath(raw: string): Promise<string> {
   const value = raw.trim();
   if (!value) return "";
+  // A URL is opened as written. Searching Spotlight for “https://…” costs a
+  // second and can return a bookmark file with the same text.
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return value;
   const { homeDir } = await import("@tauri-apps/api/path");
   const home = (await homeDir()).replace(/\/$/, "");
   const folders: Record<string, string> = {
@@ -505,7 +510,8 @@ export async function pointOnScreen(
     y: frame.y + clamp(y) * frame.height,
   };
   await showScreenCursor(point, { label });
-  window.setTimeout(() => void hideScreenCursor(), 4_600);
+  if (pointTimer) window.clearTimeout(pointTimer);
+  pointTimer = window.setTimeout(() => void hideScreenCursor(), 4_600);
   return true;
 }
 
@@ -1046,7 +1052,9 @@ async function resolvePoint(args: Record<string, unknown>): Promise<{
   }
 
   const ref = String(args.ref ?? "").trim();
-  const target = String(args.target ?? "").trim().toLowerCase();
+  const target = String(args.target ?? args.element ?? "")
+    .trim()
+    .toLowerCase();
   let element: ScreenElement | undefined;
   if (ref) element = latestElements.find((item) => item.ref === ref || item.ref === `s${ref}`);
   else if (target) {
@@ -1143,6 +1151,16 @@ async function pressElement(element: ScreenElement | undefined): Promise<boolean
  * without a target does not.
  */
 async function activateTargetApp(): Promise<void> {
+  // With no earlier look there is no app to raise, and synthetic keys would
+  // land in whatever is in front — often Lantas itself. Read the front window
+  // once so the keystrokes go to the app the user means.
+  if (!latestApp) {
+    try {
+      await readScreenTree();
+    } catch {
+      /* no tree: fall back to the current app */
+    }
+  }
   if (!latestApp) return;
   try {
     await focusScreenApp(latestApp);
@@ -1187,6 +1205,11 @@ export async function runScreenAction(
     "highlight",
     "show",
     "point",
+    // The clipboard is text, not the display: copying and reading it works
+    // with Screen access or Control off.
+    "clipboard",
+    "copy_text",
+    "paste_text",
     // Opening a document or an app is not driving the window that is already
     // in front, so it stays available when Control is off.
     "open",
@@ -1224,6 +1247,9 @@ export async function runScreenAction(
     "files",
     "find_files",
     "search_files",
+    "clipboard",
+    "copy_text",
+    "paste_text",
     "copy",
     "move",
     "duplicate",
@@ -1307,7 +1333,10 @@ export async function runScreenAction(
       action === "open_path" ||
       action === "reveal"
     ) {
-      const target = String(args.path ?? args.file ?? args.url ?? args.target ?? "").trim();
+      // `name` is how a model usually opens an app: {"action":"open","name":"Notes"}.
+      const target = String(
+        args.path ?? args.file ?? args.url ?? args.target ?? args.name ?? "",
+      ).trim();
       const app = String(args.app ?? args.application ?? "").trim();
       if (!target && !app) {
         throw new Error(
@@ -1549,7 +1578,12 @@ export async function runScreenAction(
       };
     }
 
-    if (action === "snapshot" || action === "read" || action === "see") {
+    // "read" means two things: read the screen, or read a file. A path makes
+    // it the file action below; without one it is a snapshot. The old order
+    // took every "read" here, so reading a file returned the screen instead.
+    const readingFile =
+      action === "read" && Boolean(args.path ?? args.file ?? args.from);
+    if (action === "snapshot" || action === "see" || (action === "read" && !readingFile)) {
       // A snapshot is the moment a model asks to see the whole desk, so it
       // carries the full-display picture as well as the front window.
       const seen = await observe(options.vision, undefined, true);
@@ -1811,7 +1845,10 @@ export async function runScreenAction(
       const label = String(args.label ?? point.label ?? "").slice(0, 80);
       const ms = Math.min(10_000, Math.max(600, num(args.ms) ?? 2_600));
       await showScreenCursor(point, { label });
-      window.setTimeout(() => void hideScreenCursor(), ms);
+      // One timer: a second point must not be hidden early by the first one's
+      // pending timer.
+      if (pointTimer) window.clearTimeout(pointTimer);
+      pointTimer = window.setTimeout(() => void hideScreenCursor(), ms);
       return {
         ok: true,
         summary: label ? `Pointed at ${label}` : "Pointed at the screen",
@@ -1823,6 +1860,17 @@ export async function runScreenAction(
     }
 
     if (action === "move") {
+      // A pointer move is screen driving. "move" is allowed without Control
+      // only for files, which the earlier branch already handled.
+      if (options.mode !== "control") {
+        return {
+          ok: false,
+          summary: "Screen control is off",
+          content:
+            "Moving the pointer needs Computer control. Ask the user to turn it on, or use highlight to point at something without moving the pointer.",
+          resource,
+        };
+      }
       const point = await resolvePoint(args);
       await moveScreenPointer(point.x, point.y);
       await showScreenCursor(point, { label: point.label });

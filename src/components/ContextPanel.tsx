@@ -261,7 +261,7 @@ export function ContextPanel({
 
         <section className="panel-section">
           <h3>
-            Integrations
+            MCP and apps
             <button type="button" className="section-link" onClick={() => setView("integrations")}>
               Manage
             </button>

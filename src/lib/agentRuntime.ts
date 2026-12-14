@@ -264,6 +264,34 @@ export function parseToolCalls(
     }
   }
 
+  // The same glued shape for the screen tool: `screenclick {"ref":"r3"}` or
+  // `screensnapshot {}`. Small models build these names constantly, and an
+  // unrecognised call is silently no call at all.
+  {
+    const gluedScreen = /(scre[a-z0-9_.]{0,26})[ \t]*(\{)/gi;
+    let hit: RegExpExecArray | null;
+    while ((hit = gluedScreen.exec(raw))) {
+      const nameStart = hit.index;
+      const before = raw[nameStart - 1] ?? "";
+      if (before && /[A-Za-z0-9_.]/.test(before)) continue;
+      const taken = blocks.some(([start, end]) => nameStart >= start && nameStart < end);
+      if (taken) continue;
+      const action = asScreenCall(hit[1]);
+      if (!action) continue;
+      const braceAt = hit.index + hit[0].length - 1;
+      const read = readJson(raw, braceAt);
+      if (!read || !read.value || typeof read.value !== "object" || Array.isArray(read.value)) {
+        continue;
+      }
+      calls.push({
+        name: "screen",
+        args: { ...(read.value as Record<string, unknown>), action },
+      });
+      blocks.push([nameStart, read.end]);
+      gluedScreen.lastIndex = Math.max(hit.index + hit[0].length, read.end);
+    }
+  }
+
   // Remove every accepted block, tag and all, so raw JSON never reaches the
   // transcript even when the model wrote prose around it.
   let text = raw;
@@ -309,6 +337,65 @@ function asBrowserCall(name: string): string | null {
   }
   return best || null;
 }
+
+/**
+ * `screenclick`, `screen_snapshot`, `screentype`: the action glued to the
+ * screen tool. `screenshot` belongs to the browser tool and is refused here.
+ */
+function asScreenCall(name: string): string | null {
+  const squash = name.toLowerCase().replace(/[^a-z]/g, "");
+  if (squash.startsWith("screenshot")) return null;
+  const head = /^scre(?:en)?(.*)$/.exec(squash);
+  if (!head) return null;
+  const tail = head[1];
+  if (!tail) return null;
+  if (SCREEN_ACTIONS.has(tail)) return tail;
+  let best = "";
+  for (const action of SCREEN_ACTIONS) {
+    const flat = action.replace(/[^a-z]/g, "");
+    if (flat.length > best.length && tail.includes(flat)) best = action;
+  }
+  return best || null;
+}
+
+/** The actions the screen tool understands. */
+const SCREEN_ACTIONS = new Set([
+  "info",
+  "open",
+  "reveal",
+  "create",
+  "rename",
+  "list",
+  "desktop",
+  "windows",
+  "focus",
+  "wait",
+  "snapshot",
+  "zoom",
+  "mkdir",
+  "copy",
+  "move",
+  "duplicate",
+  "read",
+  "delete",
+  "trash",
+  "shell",
+  "clipboard",
+  "files",
+  "find_files",
+  "search_files",
+  "highlight",
+  "show",
+  "point",
+  "click",
+  "double_click",
+  "right_click",
+  "type",
+  "fill",
+  "key",
+  "scroll",
+  "drag",
+]);
 
 /** The actions the browser tool understands, used to recognise a bare call. */
 const BROWSER_ACTIONS = new Set([

@@ -13,16 +13,16 @@ export function IntegrationsView() {
     <div className="page integrations-page">
       <header className="page-head">
         <div>
-          <h1>Integrations</h1>
+          <h1>Marketplace</h1>
           <p className="page-lede">
-            Add tools the model can call, then connect the apps you already use. Everything here
-            stays on this Mac.
+            Add a tool the model can call. The MCP market is first; the apps you already use are
+            below it. Everything here stays on this Mac.
           </p>
         </div>
         <span className="page-meta">
           {state.mcpServers.length
-            ? `${active} of ${state.mcpServers.length} on`
-            : "No servers yet"}
+            ? `${active} of ${state.mcpServers.length} MCP on`
+            : "No MCP servers yet"}
         </span>
       </header>
 

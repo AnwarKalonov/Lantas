@@ -1,4 +1,13 @@
-Lantas 1.17.1
+Lantas 1.17.2
+
+Smoother notch, working Mac control
+- The notch panel keeps its open size while the shape springs around it. The spring no longer reflows the panel, the corner radius rides the same spring, the heavy shadow is gone, and the contents no longer scale, so text stays sharp during the move.
+- A file dragged onto the notch opens the shelf, keeps it open, and lands in it. The window accepts the drop for the whole drag.
+- Mac control fixed: reading a file returns the file; a screenshot needs only Screen Recording; copy and paste text do not need Computer control; typing goes to the app you looked at; one-string shortcuts like cmd+shift+s work; Spotlight expands ~; the File access switch covers screen file actions; and granting control asks macOS to add Lantas to Accessibility. The permissions sheet has a Test control button.
+- Models that glue a tool name to its action (screenclick, screensnapshot) now run the call instead of dropping it.
+- The sidebar entry and window title now say Marketplace, and the page starts with the MCP market.
+
+Lantas 1.17.1 (previous)
 
 The notch moves like Boring Notch
 - One fixed transparent canvas holds the whole notch. The native window never resizes during hover; the shape springs inside it. The old window resize was the jump.

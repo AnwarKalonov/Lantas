@@ -577,9 +577,15 @@ pub fn file_search(query: String, root: Option<String>, limit: Option<u32>) -> R
             return Ok("[]".into());
         }
         let limit = limit.unwrap_or(12).clamp(1, 50) as usize;
+        // Expanded once: mdfind does not expand `~`, and the same folder is
+        // used by the fallback walk when Spotlight returns nothing.
+        let root_path = root
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(expand_home);
         let mut command = std::process::Command::new("mdfind");
-        // Borrowed, so the same root is still available for the fallback walk.
-        if let Some(value) = root.as_deref().filter(|value| !value.trim().is_empty()) {
+        if let Some(value) = &root_path {
             command.arg("-onlyin").arg(value);
         }
         let escaped = query.replace('\\', "\\\\").replace('"', "\\\"");
@@ -613,9 +619,9 @@ pub fn file_search(query: String, root: Option<String>, limit: Option<u32>) -> R
             let needle = query.to_lowercase();
             let mut budget = 24_000_usize;
             let deadline = Instant::now() + std::time::Duration::from_millis(700);
-            if let Some(root) = root.filter(|value| !value.trim().is_empty()) {
+            if let Some(root) = root_path {
                 walk_for_names(
-                    &expand_home(&root),
+                    &root,
                     &needle,
                     6,
                     &mut budget,
@@ -1941,9 +1947,25 @@ mod imp {
 
     pub fn key(name: &str, modifiers: Vec<String>) -> Result<(), String> {
         need_trust()?;
-        let code = key_code(name).ok_or_else(|| {
+        // Models write a shortcut as one value ("cmd+shift+s") as often as
+        // they use the modifiers list. Accept both instead of failing on the
+        // whole chord.
+        let mut parts: Vec<String> = name
+            .split('+')
+            .map(|part| part.trim().to_string())
+            .filter(|part| !part.is_empty())
+            .collect();
+        let mut modifiers = modifiers;
+        let key_name = if parts.len() > 1 {
+            let last = parts.pop().unwrap_or_default();
+            modifiers.extend(parts);
+            last
+        } else {
+            name.trim().to_string()
+        };
+        let code = key_code(&key_name).ok_or_else(|| {
             format!(
-                "Unknown key “{name}”. Use Return, Tab, Escape, Space, Delete, arrows, F1–F12, or a letter or digit."
+                "Unknown key “{key_name}”. Use Return, Tab, Escape, Space, Delete, arrows, F1–F12, or a letter or digit."
             )
         })?;
         let mut flags: u64 = 0;
@@ -2038,19 +2060,44 @@ mod imp {
     /// A fresh picture of the target window, plus the frame it occupies.
     pub fn snapshot() -> Result<String, String> {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
-        need_trust()?;
         unsafe {
-            let (root, pid, title, name) = target_root()?;
-            let point = point_attr(root, "AXPosition").unwrap_or_default();
-            let size = size_attr(root, "AXSize").unwrap_or_default();
+            // A picture needs Screen Recording, not Accessibility. When the
+            // accessibility tree is unavailable (Control off, or the switch
+            // not granted yet) the model still gets the whole display, so
+            // reading the screen never fails only because Control is off.
+            let target = target_root().ok();
+            let display = CGDisplayBounds(CGMainDisplayID());
+            let (pid, title, name, point, size) = match target {
+                Some((root, pid, title, name)) => {
+                    let point = point_attr(root, "AXPosition").unwrap_or_default();
+                    let size = size_attr(root, "AXSize").unwrap_or_default();
+                    CFRelease(root as CFRef);
+                    (pid, title, name, point, size)
+                }
+                None => (
+                    0,
+                    String::new(),
+                    "the screen".to_string(),
+                    CGPoint {
+                        x: display.origin.x,
+                        y: display.origin.y,
+                    },
+                    CGSize {
+                        width: display.size.width,
+                        height: display.size.height,
+                    },
+                ),
+            };
             let frame = CGRect {
                 origin: point,
                 size,
             };
-            let number = window_number(pid, &title, frame);
-            CFRelease(root as CFRef);
+            let number = if pid > 0 {
+                window_number(pid, &title, frame)
+            } else {
+                None
+            };
 
-            let display = CGDisplayBounds(CGMainDisplayID());
             let x = if size.width > 1.0 { point.x } else { display.origin.x };
             let y = if size.height > 1.0 { point.y } else { display.origin.y };
             let width = if size.width > 1.0 { size.width } else { display.size.width };

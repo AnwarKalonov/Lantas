@@ -33,9 +33,9 @@
 .mcp-market-head h2 {
   margin: 0;
   color: var(--text);
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 500;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.01em;
   line-height: 1.25;
 }
 
@@ -162,9 +162,9 @@
 .mcp-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-height: 138px;
-  padding: 12px;
+  gap: 7px;
+  min-height: 124px;
+  padding: 13px;
   border: 1px solid var(--line);
   border-radius: var(--r-3);
   background: var(--surface);
@@ -178,6 +178,12 @@
   transform: translateY(-1px);
   border-color: var(--line-strong);
   background: var(--raised);
+}
+
+.mcp-add:focus-visible,
+.mcp-market-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .mcp-card.is-added {
@@ -306,8 +312,8 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  margin-top: 26px;
-  padding-top: 18px;
+  margin-top: 22px;
+  padding-top: 16px;
   border-top: 1px solid var(--line);
 }
 

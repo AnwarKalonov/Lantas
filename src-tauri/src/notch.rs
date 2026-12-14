@@ -145,10 +145,17 @@ fn display(app: &AppHandle) -> Result<(f64, f64, f64, f64), String> {
 static NOTCH_WATCH: AtomicBool = AtomicBool::new(false);
 static POINTER_WATCH: AtomicBool = AtomicBool::new(false);
 static POINTER_INSIDE: AtomicBool = AtomicBool::new(false);
+/// Set while a file is being dragged towards the bar. macOS keeps the button
+/// down across two windows, so the button alone cannot tell a local click from
+/// a Finder drag and the bar must not close under it. The webview sets this
+/// when a drag enters and clears it on leave or drop.
+static DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// The part of the transparent canvas that is allowed to take a click. The
 /// webview reports the current open/closed size; the native side polls the
-/// cursor and turns mouse capture off everywhere else.
+/// cursor and turns mouse capture off everywhere else. A drag in flight
+/// widens the zone to the whole open shape, so the panel cannot close under a
+/// file that is on its way in.
 static ZONE: Mutex<(f64, f64)> = Mutex::new((COLLAPSED_W, COLLAPSED_H));
 
 fn set_zone(width: f64, height: f64) {
@@ -279,7 +286,7 @@ fn start_pointer_watch(app: &AppHandle) {
             // While a button is held, a Finder drag may be crossing the bar on
             // its way into the panel. Keep the whole open shape available so
             // the drop target cannot vanish halfway through the drag.
-            if cursor::mouse_down() {
+            if cursor::mouse_down() || DRAG_ACTIVE.load(Ordering::SeqCst) {
                 zone = (EXPANDED_W, EXPANDED_H);
             }
 
@@ -289,8 +296,12 @@ fn start_pointer_watch(app: &AppHandle) {
                     let local_y = cy - pos.y;
                     let left = (size.width - zone.0) / 2.0 - 5.0;
                     let right = left + zone.0 + 10.0;
+                    // Only the visible shape takes the pointer. The drop
+                    // zone below the bar is not part of it: a strip that
+                    // always swallows clicks is worse than a drag that opens
+                    // the panel on its way in (which it does).
                     let hit = local_y >= -2.0
-                        && local_y <= zone.1 + 5.0
+                        && local_y <= zone.1 + 8.0
                         && local_x >= left
                         && local_x <= right;
                     let near = local_x >= -80.0
@@ -481,6 +492,14 @@ pub fn notch_open(app: AppHandle, mode: String) -> Result<(), String> {
 #[tauri::command]
 pub fn notch_pointer_state() -> bool {
     POINTER_INSIDE.load(Ordering::SeqCst)
+}
+
+/// Marks a file drag in or out. While it is on, the whole open shape takes
+/// drops and the bar does not close.
+#[tauri::command]
+pub fn notch_set_drag(active: bool) -> Result<(), String> {
+    DRAG_ACTIVE.store(active, Ordering::SeqCst);
+    Ok(())
 }
 
 #[tauri::command]

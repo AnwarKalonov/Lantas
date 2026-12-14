@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { inTauri, openPrivacySettings } from "../lib/native";
 import { captureNativeScreen } from "../lib/screen";
+import { requestScreenControl, screenControlAllowed } from "../lib/screenControl";
 import { useStore } from "../lib/store";
 import { cx } from "../lib/util";
 import { Icon, type IconName } from "./Icons";
@@ -118,10 +119,34 @@ export function PermissionsSheet({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const testControl = async () => {
+    setScreenTest({ busy: true, message: "Checking Accessibility…" });
+    const allowedControl = await screenControlAllowed();
+    if (allowedControl) {
+      setScreenTest({
+        busy: false,
+        message: "Accessibility is allowed — Lantas can click and type in other apps.",
+      });
+      return;
+    }
+    // Asking makes macOS add Lantas to the Accessibility list, so the switch
+    // the pane opens for is actually there to turn on.
+    const asked = await requestScreenControl();
+    setScreenTest({
+      busy: false,
+      message: asked
+        ? "Accessibility is on."
+        : "Accessibility is off. Turn Lantas on in the Accessibility list, then press Test control again.",
+    });
+  };
+
   const allowThese = () => {
     setSettings({ ...granted, permissionsReviewed: true });
     const newlyScreen = granted.screenAccess && !state.settings.screenAccess;
     const newlyControl = granted.computerControl && !state.settings.computerControl;
+    // Without this request macOS never lists Lantas under Accessibility, so
+    // the pane would open with nothing to switch on.
+    if (newlyControl) void requestScreenControl();
     // Hand over to macOS for the switch only the user can flip — one pane, so
     // System Settings does not open twice.
     if (desktop && (newlyScreen || newlyControl)) {
@@ -226,6 +251,11 @@ export function PermissionsSheet({ onClose }: { onClose: () => void }) {
               {granted.screenAccess && desktop && (
                 <button type="button" className="button-quiet small" onClick={() => void testScreen()} disabled={screenTest.busy}>
                   {screenTest.busy ? "Testing…" : "Test capture"}
+                </button>
+              )}
+              {granted.computerControl && desktop && (
+                <button type="button" className="button-quiet small" onClick={() => void testControl()} disabled={screenTest.busy}>
+                  Test control
                 </button>
               )}
             </div>

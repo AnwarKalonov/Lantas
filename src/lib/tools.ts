@@ -140,6 +140,29 @@ export interface ToolCall {
   args: Record<string, unknown>;
 }
 
+/** Screen actions that read or change files, so they need the File grant. */
+const SCREEN_FILE_ACTIONS = new Set([
+  "create",
+  "new_file",
+  "write_file",
+  "rename",
+  "copy",
+  "move",
+  "duplicate",
+  "mkdir",
+  "folder",
+  "delete",
+  "trash",
+  "read",
+  "read_file",
+  "cat",
+  "list",
+  "ls",
+  "files",
+  "find_files",
+  "search_files",
+]);
+
 export interface ToolOutcome {
   ok: boolean;
   /** One line for the transcript. */
@@ -1181,6 +1204,23 @@ export async function runTool(
             summary: "Screen control is not available here",
             content:
               "Screen access is off. Turn on Screen access in Settings › Permissions (and Computer control to act), or open the Lantas Screen card from the Screen button.",
+            resource: "screen",
+          };
+        }
+        // The File access grant is what the user gave. Reading or changing a
+        // file through the screen tool must respect it, or turning the grant
+        // off would still leave every file reachable.
+        const screenAction = String(call.args.action ?? "snapshot").toLowerCase();
+        const readsOrWritesFile =
+          SCREEN_FILE_ACTIONS.has(screenAction) &&
+          (screenAction !== "read" ||
+            Boolean(call.args.path ?? call.args.file ?? call.args.from));
+        if (readsOrWritesFile && context.grants?.files === false) {
+          return {
+            ok: false,
+            summary: "File access is off",
+            content:
+              "File access is off in Settings › Permissions, so Lantas cannot read, create, move or delete files. Ask the user to turn File access on; opening an app still works.",
             resource: "screen",
           };
         }
@@ -2849,7 +2889,7 @@ export const TOOL_MANUAL = [
   "- browser screenshot returns the page as an image you can see. Take one for layout, canvas or overlay questions, or when the DOM says something happened but the page looks wrong. Add {\"grid\":true} for a labelled 16×10 grid when a control has no usable ref (canvas, shadow DOM, an image map): read the cell, then use click_at or type_at with that cell. Never invent coordinates without a fresh grid picture.",
   '- browser steps batches up to 12 actions into one call and returns one fresh snapshot at the end: {"action":"steps","steps":[{"action":"click","ref":12},{"action":"type","text":"2x + 4"},{"action":"press","key":"Enter"}]}. Use it when you already know the sequence, so a task does not lose the thread between round trips. Element refs come from a fresh snapshot and stay tied to their element; a ref that is gone fails instead of clicking whatever took its place.',
   "- browser task hands the whole job to the local browser-use engine in its own Chromium (trusted input, real downloads, saved logins). Prefer it for \"open X and do Y\" requests that span pages; use the single actions when you need to stay in the embedded tab. If it reports that no engine is running, tell the user to run bash engine/run.sh once and keep going with single actions.",
-  '- screen {"action",...} — the user\'s actual Mac. snapshot takes a fresh screenshot of the front window and returns its controls, its visible text and every open window; desktop lists everything on screen; click/type/fill/key/scroll/drag act when Computer control is on. File work is not gated on Control: list {"path"} reads a folder without Finder, files {"query","root?"} finds a file by name (Spotlight, then a bounded folder walk), open {"path"} opens a file, folder or URL and open {"app":"logi options"} launches an installed app (names can be loose), reveal {"path"} shows it in Finder, create {"path","text","append?"} writes a text file anywhere and makes its folders, a read action returns a text file\'s contents, rename {"from","to"} renames or moves, and copy/duplicate/move plus mkdir {"path"} handle real files; delete moves an item to the Trash only after a native confirmation, and clipboard copies or reads text. If macOS blocks a folder, the error names Full Disk Access. highlight {"ref"|"cell"|"x","y","label?"} points at something on the display without clicking; this is how you answer “where is X”, so never only describe the spot. A reply may also end with <point x="0.4" y="0.2" label="…"/> in front-window fractions. There is no live feed: a picture comes with snapshot or the first look of a turn, so call snapshot when you need pixels and do not repeat it to check. Never guess a coordinate or an element ref. When the user says “open X for me”, search with files and pass the real path, or use open {"app":"X"} for an app instead of clicking through Finder by hand.',
+  '- screen {"action",...} — the user\'s actual Mac. snapshot takes a fresh screenshot of the front window and returns its controls, its visible text and every open window; desktop lists everything on screen; click/type/fill/key/scroll/drag act when Computer control is on. File work is not gated on Control: list {"path"} reads a folder without Finder, files {"query","root?"} finds a file by name (Spotlight, then a bounded folder walk), open {"path"} opens a file, folder or URL and open {"app":"logi options"} launches an installed app (names can be loose), focus with an app name (and an optional window title) to bring a running app back to the front, reveal {"path"} shows it in Finder, create {"path","text","append?"} writes a text file anywhere and makes its folders, a read action returns a text file\'s contents, rename {"from","to"} renames or moves, and copy/duplicate/move plus mkdir {"path"} handle real files; delete moves an item to the Trash only after a native confirmation, and clipboard copies or reads text. If macOS blocks a folder, the error names Full Disk Access. highlight {"ref"|"cell"|"x","y","label?"} points at something on the display without clicking; this is how you answer “where is X”, so never only describe the spot. A reply may also end with <point x="0.4" y="0.2" label="…"/> in front-window fractions. There is no live feed: a picture comes with snapshot or the first look of a turn, so call snapshot when you need pixels and do not repeat it to check. Never guess a coordinate or an element ref. When the user says “open X for me”, search with files and pass the real path, or use open {"app":"X"} for an app instead of clicking through Finder by hand.',
   '- cli {"action","name?","query?","args?"} — CLI-Anything gives the assistant real command-line control of installed applications through agent-native CLIs: LibreOffice (documents to PDF/DOCX/XLSX/PPTX), Blender, GIMP, Inkscape, Krita, Audacity, OBS, Godot, FreeCAD, QGIS, laser cutters, subtitle and video pipelines, and hundreds more in the CLI-Hub registry. Actions: status, list, search {"query"}, info {"name"}, install {"name"}, run {"name","args":["--json", …]}, source {"repo":"owner/name"} (clones a repository with gh when it is installed, otherwise git, into ~/Library/Application Support/Lantas/tools/src so its code can be read). The first install creates a private Python environment with CLI-Hub under ~/Library/Application Support/Lantas/tools, so nothing is installed globally. Use it when the task means driving a real application, converting between office formats, rendering 3D or vector work, or automating a desktop tool; read the run output before saying the job is done. Install only what the task needs.',
   "- CLI-Anything harnesses print JSON when given --json: prefer that over scraping their human tables, and check the exit status before reporting success.",
   "",

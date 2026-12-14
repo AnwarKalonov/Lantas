@@ -8,6 +8,10 @@ interface NotchShelfProps {
   items: NotchShelfItem[];
   native: boolean;
   onDropFiles: (files: File[]) => void;
+  /** A file drag entered the shelf: keep the panel and the drop area open. */
+  onDragStart: () => void;
+  /** The drag left or landed: the panel may close again. */
+  onDragEnd: () => void;
   /** Native file picker: a 34px bar is a hard drag target. */
   onAddFiles: () => void;
   onAirDrop: () => void;
@@ -22,6 +26,8 @@ export function NotchShelf({
   items,
   native,
   onDropFiles,
+  onDragStart,
+  onDragEnd,
   onAddFiles,
   onAirDrop,
   onOpen,
@@ -38,8 +44,16 @@ export function NotchShelf({
     event.stopPropagation();
     depth.current = 0;
     setDragging(false);
+    onDragEnd();
     const files = Array.from(event.dataTransfer.files ?? []);
     if (files.length > 0) onDropFiles(files);
+  };
+
+  // The panel never closes while a file is in flight, so a drag that crosses
+  // the shell cannot leave the file with nothing to land on.
+  const enter = () => {
+    onDragStart();
+    setDragging(true);
   };
 
   return (
@@ -69,16 +83,21 @@ export function NotchShelf({
         onDragEnter={(event) => {
           event.preventDefault();
           depth.current += 1;
-          setDragging(true);
+          enter();
         }}
         onDragOver={(event) => {
           event.preventDefault();
           event.dataTransfer.dropEffect = "copy";
+          // A native drop area that lost its first enter still recovers here.
+          if (!dragging) enter();
         }}
         onDragLeave={(event) => {
           event.preventDefault();
           depth.current = Math.max(0, depth.current - 1);
-          if (depth.current === 0) setDragging(false);
+          if (depth.current === 0) {
+            setDragging(false);
+            onDragEnd();
+          }
         }}
         onDrop={drop}
       >

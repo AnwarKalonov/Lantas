@@ -970,7 +970,7 @@ export function App() {
     const onGmail = () => {
       setMode("chat");
       setView("integrations");
-      notify("Connect Gmail or Composio in Integrations");
+      notify("Connect Gmail or Composio in Marketplace");
     };
     const onSettings = (event: Event) => {
       const detail = (event as CustomEvent<{ tab?: SettingsTab }>).detail;
@@ -2197,7 +2197,7 @@ export function App() {
     if (state.mode === "browser") return "Lantas Browser";
     if (state.mode === "code") return state.workspaceName || "Code";
     if (state.view === "skills") return "Skills";
-    if (state.view === "integrations") return "Integrations";
+    if (state.view === "integrations") return "Marketplace";
     return activeSession?.title ?? "Home";
   }, [state.mode, state.view, activeSession, state.workspaceName]);
 

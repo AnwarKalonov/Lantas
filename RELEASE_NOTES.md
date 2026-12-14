@@ -1,4 +1,21 @@
-Lantas 1.16.0
+Lantas 1.17.0
+
+The notch is a real menu bar app
+- Lantas runs as a macOS accessory with a menu bar item, so closing the main window no longer quits the notch. A native watcher keeps the bar above every Space, including another app's full-screen Space. The closed bar is sized from the real camera housing, so its gap lines up with the physical notch.
+- Music now comes from macOS's own now-playing feed, so Safari, Chrome, Podcasts and native players show up beside Music and Spotify, with artwork and working controls.
+- The screen card floats with the notch, without pulling you out of a full-screen app.
+
+This Mac, real files, live widgets
+- Data shows the real computer name, model, chip, macOS version and uptime.
+- The shelf reads real file names, sizes, kinds and dates; Add files opens the native picker.
+- Widgets open on live battery, memory, storage, CPU, now-playing and next-event cards. Custom JSON widgets stay as an extra.
+- The timer is off by default. Settings → Notch → Timer turns it on, and a finished timer posts a macOS notification.
+
+Fixed
+- A chat thread keeps the theme's real background instead of turning near-black.
+- A model that only reasons and stops now gets one prompt for the next real action instead of ending the turn silently.
+
+Lantas 1.16.0 (previous)
 
 The app wears Claude's palette
 - Dark is soft warm charcoal, light is cream paper, and no field is pure white: the lightest surface is a warm off-white. The send button is the single terracotta accent.

@@ -122,6 +122,32 @@ export interface NotchStats {
   cores: number;
 }
 
+/** The physical camera housing, in points. Zero when the display has none. */
+export interface NotchMetrics {
+  notchWidth: number;
+  topInset: number;
+}
+
+/** The real Mac behind the notch: name, model, chip, OS and uptime. */
+export interface NotchSystemInfo {
+  name: string;
+  model: string;
+  chip: string;
+  os: string;
+  /** Seconds since boot. */
+  uptime: number;
+}
+
+/** One dropped or picked file, read from the real file system. */
+export interface NotchShelfInfo {
+  path: string;
+  name: string;
+  size: number;
+  dir: boolean;
+  /** Epoch milliseconds, 0 when the system does not report it. */
+  added: number;
+}
+
 /** Hides or shows the top bar. No-op outside the desktop build. */
 export async function notchSetEnabled(enabled: boolean): Promise<void> {
   await command("notch_set_enabled", { enabled });
@@ -281,6 +307,44 @@ export async function notchWidgetsOpenFolder(): Promise<boolean> {
 export async function notchStats(): Promise<NotchStats | null> {
   if (!inTauri()) return null;
   return command<NotchStats>("notch_stats", {});
+}
+
+export async function notchMetrics(): Promise<NotchMetrics | null> {
+  if (!inTauri()) return null;
+  return command<NotchMetrics>("notch_metrics", {});
+}
+
+export async function notchSystemInfo(): Promise<NotchSystemInfo | null> {
+  if (!inTauri()) return null;
+  return command<NotchSystemInfo>("notch_system_info", {});
+}
+
+/** Reads name, size and kind for real paths the user dropped or picked. */
+export async function notchShelfInfo(paths: string[]): Promise<NotchShelfInfo[]> {
+  if (!inTauri()) return [];
+  return (await command<NotchShelfInfo[]>("notch_shelf_info", { paths })) ?? [];
+}
+
+/** The native file picker, for when dragging is awkward on a 34px bar. */
+export async function notchPickFiles(): Promise<string[]> {
+  if (!inTauri()) return [];
+  try {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const picked = await open({
+      multiple: true,
+      directory: false,
+      title: "Add files to the shelf",
+    });
+    if (Array.isArray(picked)) return picked;
+    return picked ? [picked] : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A real macOS notification, used when a timer ends. */
+export async function notifyUser(title: string, body: string): Promise<void> {
+  await command("notify_user", { title, body });
 }
 
 export async function elNavigate(url: string): Promise<void> {

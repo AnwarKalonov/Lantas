@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -27,6 +28,8 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 // pixels wide.
 const COLLAPSED_W: f64 = 300.0;
 const COLLAPSED_H: f64 = 44.0;
+/// Room for one live signal on each side of the camera housing.
+const SHOULDER_W: f64 = 112.0;
 const EXPANDED_W: f64 = 660.0;
 const EXPANDED_H: f64 = 304.0;
 const CHAT_W: f64 = 392.0;
@@ -86,6 +89,41 @@ fn write_state(state: &NotchState) {
     }
 }
 
+#[cfg(target_os = "macos")]
+mod screen_metrics {
+    use std::os::raw::c_double;
+
+    extern "C" {
+        fn lantas_notch_metrics(notch_width: *mut c_double, top_inset: *mut c_double);
+    }
+
+    /// Width of the camera housing and the menu bar height, or (0, 0) on a
+    /// display without a notch. Uses the same Objective-C bridge as the media
+    /// reader, so there is no second helper to build.
+    pub fn notch() -> (f64, f64) {
+        let mut width = 0.0_f64;
+        let mut top = 0.0_f64;
+        unsafe {
+            lantas_notch_metrics(&mut width, &mut top);
+        }
+        (width, top)
+    }
+}
+
+/// The bar is the camera housing plus one shoulder on each side, so it reads
+/// as part of the notch instead of a floating rectangle. External displays
+/// keep the standard width.
+fn collapsed_width() -> f64 {
+    #[cfg(target_os = "macos")]
+    {
+        let (notch, _) = screen_metrics::notch();
+        if notch > 0.0 {
+            return (notch + SHOULDER_W).clamp(260.0, 380.0);
+        }
+    }
+    COLLAPSED_W
+}
+
 fn display(app: &AppHandle) -> Result<(f64, f64, f64, f64), String> {
     let monitor = app
         .primary_monitor()
@@ -97,9 +135,11 @@ fn display(app: &AppHandle) -> Result<(f64, f64, f64, f64), String> {
     Ok((position.x, position.y, size.width, size.height))
 }
 
+static NOTCH_WATCH: AtomicBool = AtomicBool::new(false);
+
 fn place(window: &WebviewWindow, app: &AppHandle, expanded: bool) -> Result<(), String> {
     let (x, y, width, _height) = display(app)?;
-    let target_w = if expanded { EXPANDED_W } else { COLLAPSED_W };
+    let target_w = if expanded { EXPANDED_W } else { collapsed_width() };
     let target_h = if expanded { EXPANDED_H } else { COLLAPSED_H };
     window
         .set_size(LogicalSize::new(target_w, target_h))
@@ -118,6 +158,7 @@ pub fn ensure_notch(app: &AppHandle) -> Result<WebviewWindow, String> {
     }
 
     let (x, y, width, _height) = display(app)?;
+    let collapsed = collapsed_width();
     let window = WebviewWindowBuilder::new(app, "notch", WebviewUrl::App("index.html".into()))
         .initialization_script("window.__lantasNotch = true;")
         .title("Lantas Notch")
@@ -130,8 +171,8 @@ pub fn ensure_notch(app: &AppHandle) -> Result<WebviewWindow, String> {
         .resizable(false)
         .focused(false)
         .visible(true)
-        .inner_size(COLLAPSED_W, COLLAPSED_H)
-        .position(x + (width - COLLAPSED_W) / 2.0, y)
+        .inner_size(collapsed, COLLAPSED_H)
+        .position(x + (width - collapsed) / 2.0, y)
         .build()
         .map_err(|error| format!("notch: {error}"))?;
 
@@ -140,7 +181,37 @@ pub fn ensure_notch(app: &AppHandle) -> Result<WebviewWindow, String> {
         let _ = window.set_visible_on_all_workspaces(true);
         crate::float_above_everything(&window);
     }
+    start_top_watch(app);
     Ok(window)
+}
+
+/// Re-asserts the bar above every Space from the native side.
+///
+/// macOS lowers a floating window when another app owns a full-screen Space,
+/// and the webview cannot fix that from JavaScript: its timers are throttled
+/// while it is behind. This thread touches only the NSWindow level and the
+/// collection behaviour, never the page, so the bar comes back on its own.
+fn start_top_watch(app: &AppHandle) {
+    if NOTCH_WATCH.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(1600));
+        let Some(window) = app.get_webview_window("notch") else {
+            NOTCH_WATCH.store(false, Ordering::SeqCst);
+            return;
+        };
+        if !window.is_visible().unwrap_or(false) {
+            continue;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = window.set_visible_on_all_workspaces(true);
+            let _ = window.set_always_on_top(true);
+            crate::float_above_everything(&window);
+        }
+    });
 }
 
 pub fn startup(app: &AppHandle) -> Result<(), String> {
@@ -378,8 +449,97 @@ pub struct NotchMedia {
     artist: String,
     position: f64,
     duration: f64,
-    /// Spotify's artwork URL. Music players that do not expose one send "".
+    /// A URL or an inline data URL for the current artwork.
     artwork: String,
+}
+
+/// macOS's own now-playing feed, through the private MediaRemote framework.
+///
+/// AppleScript only sees Music and Spotify. MediaRemote sees whatever is
+/// playing — Safari, Chrome, Podcasts, a native player — which is what a notch
+/// is expected to show. The Objective-C side is loaded at run time, so this
+/// module is a best-effort path with the AppleScript reader as its fallback.
+#[cfg(target_os = "macos")]
+mod media_remote {
+    use super::NotchMedia;
+    use std::ffi::CStr;
+    use std::os::raw::{c_char, c_double, c_int};
+
+    extern "C" {
+        fn lantas_now_playing_json() -> *mut c_char;
+        fn lantas_media_free(value: *mut c_char);
+        fn lantas_media_command(command: c_int) -> c_int;
+        fn lantas_media_seek(seconds: c_double) -> c_int;
+    }
+
+    pub fn now_playing() -> Option<NotchMedia> {
+        unsafe {
+            let raw = lantas_now_playing_json();
+            if raw.is_null() {
+                return None;
+            }
+            let text = CStr::from_ptr(raw).to_string_lossy().to_string();
+            lantas_media_free(raw);
+            let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+            let title = value
+                .get("title")
+                .and_then(|entry| entry.as_str())
+                .unwrap_or("")
+                .to_string();
+            if title.trim().is_empty() {
+                return None;
+            }
+            let app = value
+                .get("app")
+                .and_then(|entry| entry.as_str())
+                .unwrap_or("")
+                .to_string();
+            Some(NotchMedia {
+                app: if app.is_empty() {
+                    "Now playing".to_string()
+                } else {
+                    app
+                },
+                playing: value
+                    .get("playing")
+                    .and_then(|entry| entry.as_bool())
+                    .unwrap_or(false),
+                title,
+                artist: value
+                    .get("artist")
+                    .and_then(|entry| entry.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                position: value
+                    .get("position")
+                    .and_then(|entry| entry.as_f64())
+                    .unwrap_or(0.0),
+                duration: value
+                    .get("duration")
+                    .and_then(|entry| entry.as_f64())
+                    .unwrap_or(0.0),
+                artwork: value
+                    .get("artwork")
+                    .and_then(|entry| entry.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+            })
+        }
+    }
+
+    pub fn command(action: &str) -> bool {
+        let code = match action {
+            "playpause" => 2,
+            "next" => 4,
+            "previous" => 5,
+            _ => return false,
+        };
+        unsafe { lantas_media_command(code) == 1 }
+    }
+
+    pub fn seek(seconds: f64) -> bool {
+        unsafe { lantas_media_seek(seconds) == 1 }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -427,7 +587,7 @@ return output
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn notch_now_playing() -> Option<NotchMedia> {
     #[cfg(not(target_os = "macos"))]
     {
@@ -435,7 +595,10 @@ pub fn notch_now_playing() -> Option<NotchMedia> {
     }
     #[cfg(target_os = "macos")]
     {
-        now_playing_mac()
+        // The system feed first, then the readable fallback for Music and
+        // Spotify. The call blocks briefly on a semaphore, so it runs off the
+        // UI thread (`async`).
+        media_remote::now_playing().or_else(now_playing_mac)
     }
 }
 
@@ -454,6 +617,9 @@ pub fn notch_media_seek(position: f64) -> Result<(), String> {
 
     #[cfg(target_os = "macos")]
     {
+        if media_remote::seek(seconds) {
+            return Ok(());
+        }
         let script = format!(
             r#"
 if application "Spotify" is running then
@@ -493,6 +659,9 @@ pub fn notch_media(action: String) -> Result<(), String> {
             "previous" => "previous track",
             _ => return Err("Unknown media action.".into()),
         };
+        if media_remote::command(&action) {
+            return Ok(());
+        }
         let script = format!(
             r#"
 if application "Spotify" is running then
@@ -1302,4 +1471,227 @@ pub fn notch_open_view(app: AppHandle, view: String) -> Result<(), String> {
     bring_main_forward(&app)?;
     app.emit_to("main", "lantas:open-view", view)
         .map_err(|error| error.to_string())
+}
+
+/* ------------------------------------------------------------------ *
+ * The real Mac
+ * ------------------------------------------------------------------ */
+
+/// The camera housing in points, used by the page to line its gap up with the
+/// physical notch. Zero on a display without one.
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NotchMetrics {
+    notch_width: f64,
+    top_inset: f64,
+}
+
+#[tauri::command]
+pub fn notch_metrics() -> NotchMetrics {
+    #[cfg(not(target_os = "macos"))]
+    {
+        NotchMetrics::default()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let (notch_width, top_inset) = screen_metrics::notch();
+        NotchMetrics {
+            notch_width,
+            top_inset,
+        }
+    }
+}
+
+/// The machine behind the notch, read from the machine itself.
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NotchSystemInfo {
+    name: String,
+    model: String,
+    chip: String,
+    os: String,
+    /// Seconds since boot.
+    uptime: u64,
+}
+
+#[tauri::command(async)]
+pub fn notch_system_info() -> NotchSystemInfo {
+    #[cfg(not(target_os = "macos"))]
+    {
+        NotchSystemInfo::default()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let name = run_text("scutil", &["--get", "ComputerName"])
+            .trim()
+            .to_string();
+        let model = run_text("sysctl", &["-n", "hw.model"]).trim().to_string();
+        // Apple silicon reports its marketing name here; Intel reports the CPU.
+        let chip = run_text("sysctl", &["-n", "machdep.cpu.brand_string"])
+            .trim()
+            .to_string();
+        let version = run_text("sw_vers", &["-productVersion"])
+            .trim()
+            .to_string();
+        let os = if version.is_empty() {
+            "macOS".to_string()
+        } else {
+            format!("macOS {version}")
+        };
+        let boot = run_text("sysctl", &["-n", "kern.boottime"]);
+        let uptime = boot
+            .split("sec = ")
+            .nth(1)
+            .and_then(|value| value.split(',').next())
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .and_then(|seconds| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+                    .map(|now| now.as_secs().saturating_sub(seconds))
+            })
+            .unwrap_or(0);
+        NotchSystemInfo {
+            name,
+            model,
+            chip,
+            os,
+            uptime,
+        }
+    }
+}
+
+/// One real file or folder on the shelf.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct NotchShelfInfo {
+    path: String,
+    name: String,
+    size: u64,
+    dir: bool,
+    added: u64,
+}
+
+#[tauri::command]
+pub fn notch_shelf_info(paths: Vec<String>) -> Vec<NotchShelfInfo> {
+    paths
+        .into_iter()
+        .take(48)
+        .filter_map(|path| {
+            let candidate = PathBuf::from(&path);
+            if !candidate.is_absolute() {
+                return None;
+            }
+            let metadata = fs::metadata(&candidate).ok()?;
+            let added = metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|age| age.as_millis() as u64)
+                .unwrap_or(0);
+            let name = candidate
+                .file_name()
+                .map(|value| value.to_string_lossy().to_string())
+                .unwrap_or_else(|| path.clone());
+            Some(NotchShelfInfo {
+                path,
+                name,
+                size: metadata.len(),
+                dir: metadata.is_dir(),
+                added,
+            })
+        })
+        .collect()
+}
+
+/// A real macOS notification, used when the opt-in timer reaches zero.
+#[tauri::command]
+pub fn notify_user(title: String, body: String) -> Result<(), String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (title, body);
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        fn escape(value: &str) -> String {
+            value.replace('\\', "\\\\").replace('"', "\\\"")
+        }
+        let script = format!(
+            "display notification \"{}\" with title \"{}\"",
+            escape(&body),
+            escape(&title)
+        );
+        let status = Command::new("osascript")
+            .arg("-e")
+            .arg(script)
+            .status()
+            .map_err(|error| error.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err("macOS did not show the notification.".to_string())
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ *
+ * Menu bar app
+ * ------------------------------------------------------------------ */
+
+/// A status item, so closing the main window leaves Lantas (and the notch)
+/// running instead of ending the process. It also brings the window back and
+/// is the only quit path when the Dock icon is hidden.
+#[cfg(target_os = "macos")]
+pub fn install_tray(app: &AppHandle) -> Result<(), String> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+    let show = MenuItem::with_id(app, "lantas.show", "Open Lantas", true, None::<&str>)
+        .map_err(|error| error.to_string())?;
+    let notch = MenuItem::with_id(app, "lantas.notch", "Show Notch", true, None::<&str>)
+        .map_err(|error| error.to_string())?;
+    let chat = MenuItem::with_id(app, "lantas.chat", "Notch Chat", true, None::<&str>)
+        .map_err(|error| error.to_string())?;
+    let quit = MenuItem::with_id(app, "lantas.quit", "Quit Lantas", true, None::<&str>)
+        .map_err(|error| error.to_string())?;
+    let separator = PredefinedMenuItem::separator(app).map_err(|error| error.to_string())?;
+    let menu = Menu::with_items(app, &[&show, &notch, &chat, &separator, &quit])
+        .map_err(|error| error.to_string())?;
+
+    let mut builder = TrayIconBuilder::with_id("lantas-tray")
+        .tooltip("Lantas")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "lantas.show" => {
+                let _ = notch_focus_main(app.clone());
+            }
+            "lantas.notch" => {
+                let _ = notch_open(app.clone(), "notch".to_string());
+            }
+            "lantas.chat" => {
+                let _ = notch_open(app.clone(), "chat".to_string());
+            }
+            "lantas.quit" => crate::quit_app(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let _ = notch_focus_main(tray.app_handle().clone());
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder
+        .build(app)
+        .map_err(|error| format!("menu bar item: {error}"))?;
+    Ok(())
 }

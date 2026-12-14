@@ -8,6 +8,8 @@ interface NotchShelfProps {
   items: NotchShelfItem[];
   native: boolean;
   onDropFiles: (files: File[]) => void;
+  /** Native file picker: a 34px bar is a hard drag target. */
+  onAddFiles: () => void;
   onAirDrop: () => void;
   onOpen: (item: NotchShelfItem) => void;
   onReveal: (item: NotchShelfItem) => void;
@@ -20,6 +22,7 @@ export function NotchShelf({
   items,
   native,
   onDropFiles,
+  onAddFiles,
   onAirDrop,
   onOpen,
   onReveal,
@@ -47,6 +50,9 @@ export function NotchShelf({
           {items.length > 0 && <span className="nn-count">{items.length}</span>}
         </span>
         <div className="nn-shelf-head-actions">
+          <button type="button" className="nn-text-btn" onClick={onAddFiles}>
+            <Icon name="plus" size={10} /> Add files
+          </button>
           <button type="button" className="nn-text-btn" onClick={onAirDrop}>
             <Icon name="airdrop" size={10} /> AirDrop
           </button>
@@ -83,6 +89,9 @@ export function NotchShelf({
             </span>
             <strong>{dragging ? "Let go" : "Drop files here"}</strong>
             <p>A temporary landing pad. File paths stay on this Mac.</p>
+            <button type="button" className="nn-btn is-primary" onClick={onAddFiles}>
+              <Icon name="plus" size={11} /> Add files
+            </button>
             {!native && (
               <span className="nn-preview-hint">
                 In the browser preview, dropping a file only fills the shelf.

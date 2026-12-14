@@ -1,16 +1,17 @@
 import type { CSSProperties, ReactNode } from "react";
-import type { NotchStats } from "../lib/native";
+import type { NotchStats, NotchSystemInfo } from "../lib/native";
 import { cx } from "../lib/util";
 import { Icon } from "./Icons";
 
 interface NotchDataProps {
   stats: NotchStats | null;
+  system: NotchSystemInfo | null;
   cpuHistory: number[];
   volume: number | null;
   onVolume: (value: number) => void;
 }
 
-export function NotchData({ stats, cpuHistory, volume, onVolume }: NotchDataProps) {
+export function NotchData({ stats, system, cpuHistory, volume, onVolume }: NotchDataProps) {
   const memoryPercent =
     stats?.memoryTotal ? Math.min(100, (stats.memoryUsed / stats.memoryTotal) * 100) : 0;
   const diskPercent =
@@ -23,8 +24,23 @@ export function NotchData({ stats, cpuHistory, volume, onVolume }: NotchDataProp
         <span className="nn-pane-title">
           <Icon name="chart" size={12} /> This Mac
         </span>
-        <span className="nn-pane-badge">On device</span>
+        <span className="nn-pane-badge">Live</span>
       </header>
+
+      <div className="nn-machine">
+        <strong>{system?.name || system?.model || "This Mac"}</strong>
+        <span>
+          {[system?.model, system?.chip, system?.os].filter(Boolean).join(" · ") ||
+            "Reading this Mac…"}
+        </span>
+        {system && system.uptime > 0 && (
+          <span className="nn-machine-uptime">
+            Up {Math.floor(system.uptime / 86400)}d{" "}
+            {Math.floor((system.uptime % 86400) / 3600)}h{" "}
+            {Math.floor((system.uptime % 3600) / 60)}m
+          </span>
+        )}
+      </div>
 
       <div className="nn-stat-grid">
         <StatCard

@@ -193,7 +193,7 @@ html.is-notch body {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: 1fr 176px 1fr;
+  grid-template-columns: 1fr var(--nn-notch-width, 176px) 1fr;
   align-items: center;
   height: 34px;
   padding: 0 12px;
@@ -344,7 +344,7 @@ html.is-notch body {
 
 .nn-bar {
   display: grid;
-  grid-template-columns: 1fr 176px 1fr;
+  grid-template-columns: 1fr var(--nn-notch-width, 176px) 1fr;
   align-items: center;
   flex: 0 0 32px;
   height: 32px;
@@ -4722,6 +4722,11 @@ html.is-notch body {
   border-top: 1px solid var(--nn-line);
 }
 
+/* With the opt-in timer off, the agent chip is the only dock item. */
+.nn-root .nn-dock.is-timerless {
+  justify-content: flex-end;
+}
+
 .nn-root .nn-chip {
   gap: 0;
   height: 26px;
@@ -6430,4 +6435,74 @@ html.is-notch body {
   .nn-widget-card:active {
     transform: none;
   }
+}
+
+/* ── This Mac: the real machine strip ─────────────────────────────────── */
+
+.nn-root .nn-machine {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0 0 8px;
+  min-width: 0;
+}
+
+.nn-root .nn-machine strong {
+  color: var(--nn-ink);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.nn-root .nn-machine span {
+  color: var(--nn-muted);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nn-root .nn-machine .nn-machine-uptime {
+  color: var(--nn-dim);
+  font-size: 9.5px;
+}
+
+/* ── Widgets: the live row, above the custom cards ────────────────────── */
+
+.nn-widget-live {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 0 0 11px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--nn-line);
+}
+
+.nn-widget-live-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--nn-ink-2);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.nn-widget-live-head span:last-child {
+  color: var(--nn-dim);
+  font-size: 9.5px;
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nn-root .nn-widget-card.is-live {
+  cursor: default;
+}
+
+.nn-widget-card.is-live:hover {
+  transform: none;
+  border-color: var(--nn-line);
 }

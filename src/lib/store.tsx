@@ -174,6 +174,7 @@ function normalizeSettings(raw: any): Settings {
         : DEFAULT_SETTINGS.notch.appearance,
       liveActivity: raw?.notch?.liveActivity ?? DEFAULT_SETTINGS.notch.liveActivity,
       characters: raw?.notch?.characters ?? DEFAULT_SETTINGS.notch.characters,
+      showTimer: raw?.notch?.showTimer ?? DEFAULT_SETTINGS.notch.showTimer,
     },
   } as Settings;
   // The Liquid Glass theme was removed; stored state falls back to dark.

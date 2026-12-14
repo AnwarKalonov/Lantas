@@ -80,6 +80,11 @@ export interface NotchSettings {
   liveActivity: boolean;
   /** Show the Lantas mascot and let it react to agent state. */
   characters: boolean;
+  /**
+   * The countdown chip is opt-in. A timer nobody asked for is clutter, so the
+   * Home pane and the closed wings hide it until this is on.
+   */
+  showTimer: boolean;
 }
 
 /** One file change from the assistant, held for Keep or Decline. */

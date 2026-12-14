@@ -14,6 +14,7 @@ import {
   type NotchWidgetKind,
   type NotchWidgetTint,
 } from "../lib/notchWidgets";
+import type { NotchAgenda, NotchMedia, NotchStats, NotchSystemInfo } from "../lib/native";
 import { cx } from "../lib/util";
 import { Icon, type IconName } from "./Icons";
 
@@ -22,6 +23,10 @@ interface NotchWidgetsProps {
   native: boolean;
   loading: boolean;
   error: string | null;
+  stats: NotchStats | null;
+  system: NotchSystemInfo | null;
+  media: NotchMedia | null;
+  agenda: NotchAgenda | null;
   onRefresh: () => void | Promise<void>;
   onOpenFolder: () => void;
 }
@@ -31,6 +36,10 @@ export function NotchWidgets({
   native,
   loading,
   error,
+  stats,
+  system,
+  media,
+  agenda,
   onRefresh,
   onOpenFolder,
 }: NotchWidgetsProps) {
@@ -175,9 +184,11 @@ export function NotchWidgets({
         </div>
       </header>
 
+      <LiveWidgets stats={stats} system={system} media={media} agenda={agenda} />
+
       <div className="nn-widget-toolbar">
         <span>
-          {widgets.length} {widgets.length === 1 ? "widget" : "widgets"}
+          {widgets.length} custom {widgets.length === 1 ? "widget" : "widgets"}
           {native ? " · file-backed" : " · saved in this preview"}
         </span>
         <div className="nn-widget-tools">
@@ -243,8 +254,8 @@ export function NotchWidgets({
           <span className="nn-widgets-glyph">
             <Icon name="grid" size={24} />
           </span>
-          <strong>No widgets yet</strong>
-          <p>One idea per widget: a deploy count, a CI status, a line from a script.</p>
+          <strong>No custom widgets yet</strong>
+          <p>The live cards above are real. Add a custom card for a note or your own number.</p>
           <div className="nn-widget-templates">
             {WIDGET_TEMPLATES.slice(0, 4).map((template) => (
               <button
@@ -293,6 +304,112 @@ export function NotchWidgets({
       )}
 
     </div>
+  );
+}
+
+function formatBytes(value: number): string {
+  if (!value) return "—";
+  if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(0)} MB`;
+  return `${(value / 1024 ** 3).toFixed(1)} GB`;
+}
+
+/**
+ * The default row of widgets is the Mac itself, not sample numbers. Every
+ * value here comes from a live command, so the tab is useful before the user
+ * writes a single JSON file.
+ */
+function LiveWidgets({
+  stats,
+  system,
+  media,
+  agenda,
+}: {
+  stats: NotchStats | null;
+  system: NotchSystemInfo | null;
+  media: NotchMedia | null;
+  agenda: NotchAgenda | null;
+}) {
+  const battery = stats?.battery ?? null;
+  const memoryPercent = stats?.memoryTotal
+    ? Math.min(100, (stats.memoryUsed / stats.memoryTotal) * 100)
+    : 0;
+  const diskFree = stats?.diskTotal ? Math.max(0, stats.diskTotal - stats.diskUsed) : 0;
+  const nextEvent = (agenda?.items ?? [])
+    .filter((item) => item.kind === "event" && item.start)
+    .sort((left, right) => left.start.localeCompare(right.start))[0];
+  const eventTime = nextEvent
+    ? new Date(nextEvent.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : "";
+
+  const cards = [
+    {
+      id: "live-battery",
+      icon: "battery" as IconName,
+      title: "Battery",
+      value: battery == null ? "—" : `${battery}%`,
+      detail: battery == null ? "Desktop Mac" : stats?.charging ? "Charging" : "On battery",
+    },
+    {
+      id: "live-memory",
+      icon: "cpu" as IconName,
+      title: "Memory",
+      value: stats ? `${Math.round(memoryPercent)}%` : "—",
+      detail: stats ? `${formatBytes(stats.memoryUsed)} of ${formatBytes(stats.memoryTotal)}` : "Reading…",
+    },
+    {
+      id: "live-disk",
+      icon: "archive" as IconName,
+      title: "Storage free",
+      value: diskFree ? formatBytes(diskFree) : "—",
+      detail: stats?.diskTotal ? `of ${formatBytes(stats.diskTotal)}` : "Reading…",
+    },
+    {
+      id: "live-cpu",
+      icon: "chart" as IconName,
+      title: "CPU",
+      value: stats ? `${stats.cpu.toFixed(0)}%` : "—",
+      detail: stats ? `${stats.cores} cores` : "Reading…",
+    },
+    {
+      id: "live-media",
+      icon: "music" as IconName,
+      title: "Now playing",
+      value: media?.title || "Nothing",
+      detail: media ? `${media.artist || media.app}${media.playing ? " · playing" : " · paused"}` : "Start a track anywhere",
+    },
+    {
+      id: "live-event",
+      icon: "calendar" as IconName,
+      title: "Next event",
+      value: nextEvent?.title || "Clear",
+      detail: nextEvent ? `${eventTime} · ${nextEvent.calendar || "Calendar"}` : "No events today",
+    },
+  ];
+
+  return (
+    <section className="nn-widget-live">
+      <div className="nn-widget-live-head">
+        <span>Live from this Mac</span>
+        <span>{system?.name || "On device"} · updates itself</span>
+      </div>
+      <div className="nn-widget-grid">
+        {cards.map((card) => (
+          <div key={card.id} className="nn-widget-card is-neutral is-live">
+            <div className="nn-widget-card-head">
+              <span className="nn-widget-icon">
+                <Icon name={card.icon} size={13} />
+              </span>
+              <span className="nn-widget-kind">Live</span>
+            </div>
+            <span className="nn-widget-title">{card.title}</span>
+            <div className="nn-widget-value">
+              <strong>{card.value}</strong>
+            </div>
+            <span className="nn-widget-detail">{card.detail}</span>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

@@ -8,6 +8,8 @@ interface NotchHomeProps {
   mediaAt: number;
   now: Date;
   timer: NotchTimerState;
+  /** Off until the user turns the countdown on in Settings → Notch. */
+  showTimer: boolean;
   running: number;
   agendaItems: { title: string; start: string; calendar: string; kind: string }[];
   onStartTimer: (minutes?: number) => void;
@@ -24,6 +26,7 @@ export function NotchHome({
   mediaAt,
   now,
   timer,
+  showTimer,
   running,
   agendaItems,
   onStartTimer,
@@ -196,32 +199,37 @@ export function NotchHome({
         )}
       </section>
 
-      <div className="nn-dock">
-        <div className={cx("nn-chip", timer.endsAt !== null && "is-live")}>
-          <button
-            type="button"
-            className="nn-chip-btn"
-            onClick={() => onStartTimer()}
-            onDoubleClick={onResetTimer}
-            aria-label={timer.endsAt ? "Pause the timer" : "Start the timer"}
-            title={timer.endsAt ? "Pause" : "Start"}
-          >
-            <Icon name="clock" size={12} />
-            <span>{formatDuration(remaining)}</span>
-          </button>
-          <span className="nn-chip-sep" />
-          {[5, 15, 25, 50].map((minutes) => (
+      <div className={cx("nn-dock", !showTimer && "is-timerless")}>
+        {showTimer && (
+          <div className={cx("nn-chip", timer.endsAt !== null && "is-live")}>
             <button
-              key={minutes}
               type="button"
-              className={cx("nn-chip-preset", timer.duration === minutes * 60 && "is-active")}
-              onClick={() => onStartTimer(minutes)}
-              aria-label={`Start a ${minutes} minute timer`}
+              className="nn-chip-btn"
+              onClick={() => onStartTimer()}
+              onDoubleClick={onResetTimer}
+              aria-label={timer.endsAt ? "Pause the timer" : "Start the timer"}
+              title={timer.endsAt ? "Pause" : "Start"}
             >
-              {minutes}m
+              <Icon name="clock" size={12} />
+              <span>{formatDuration(remaining)}</span>
             </button>
-          ))}
-        </div>
+            <span className="nn-chip-sep" />
+            {[5, 15, 25, 50].map((minutes) => (
+              <button
+                key={minutes}
+                type="button"
+                className={cx(
+                  "nn-chip-preset",
+                  timer.duration === minutes * 60 && "is-active",
+                )}
+                onClick={() => onStartTimer(minutes)}
+                aria-label={`Start a ${minutes} minute timer`}
+              >
+                {minutes}m
+              </button>
+            ))}
+          </div>
+        )}
 
         <button type="button" className="nn-chip-btn is-agent" onClick={onOpenAgents}>
           <span className={cx("nn-dot", running === 0 && "is-idle")} />

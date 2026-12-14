@@ -2,6 +2,23 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.17.0 — 14 December 2026
+
+### Fixed
+
+- **The notch is a real menu bar app.** Lantas now runs as a macOS accessory with a menu bar item, so closing the main window no longer quits the notch. A native watcher re-asserts the window above every Space, including another app's full-screen Space, instead of trusting a webview timer that macOS slows down while it is behind. The closed bar is sized from the real camera housing, so its gap lines up with the physical notch.
+- **Music from any app.** The notch reads macOS's own now-playing feed through MediaRemote, so Safari, Chrome, Podcasts and native players appear beside Music and Spotify, with artwork, position and working transport controls. The AppleScript reader stays as the fallback.
+- **A thread no longer turns black.** The legacy component stylesheet loaded after the app's own layers and painted `.session.chat` with a hard-coded near-black. It now loads as a base, so the cream and charcoal themes keep their real background in every thread.
+- **The browser agent no longer stops after thinking.** When a reasoning model spends its reply in the thinking stream and emits no answer and no tool call, the turn asks it for the next real step instead of ending silently.
+
+### Changed
+
+- **This Mac reads this Mac.** The Data pane shows the computer name, model identifier, chip, macOS version and uptime from the machine itself, with a Live badge instead of a static label.
+- **The shelf uses real files.** A drop or the new Add files button reads the real name, size, kind and modified date through the native side. Folders are recognised as folders, not files.
+- **Widgets are live on first open.** The Widgets tab starts with real battery, memory, free storage, CPU, now-playing and next-event cards that refresh with the notch. Custom JSON widgets sit below them as an optional extra.
+- **The timer is opt-in.** Home no longer shows a countdown chip by default. Settings → Notch → Timer turns it on, and a finished timer posts a real macOS notification as well as the chime.
+- **The computer card floats.** Lantas is an accessory app now, so the screen card and the notch do not pull the user out of the app that owns a full-screen Space.
+
 ## 1.16.0 — 14 December 2026
 
 ### Added

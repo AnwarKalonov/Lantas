@@ -239,6 +239,8 @@ export const DEFAULT_SETTINGS: Settings = {
     appearance: "graphite",
     liveActivity: true,
     characters: true,
+    // Off by default: the timer is something the user turns on, not furniture.
+    showTimer: false,
   },
 };
 

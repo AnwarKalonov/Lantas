@@ -16,6 +16,15 @@ use std::sync::{Mutex, OnceLock};
 /// mouse events back on in the middle of a newer action.
 static POINTER_THROUGH: AtomicU64 = AtomicU64::new(0);
 
+/// Set only by the menu bar's Quit item. Closing the main window hides it;
+/// the process (and the notch) keeps running until this is true.
+pub static QUIT_APP: AtomicBool = AtomicBool::new(false);
+
+pub fn quit_app(app: &tauri::AppHandle) {
+    QUIT_APP.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
 use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl};
 
 /// A normal macOS Safari agent string. WKWebView's default agent names the app,
@@ -1346,8 +1355,21 @@ pub fn run() {
         .setup(|app| {
             bridge::start();
             #[cfg(target_os = "macos")]
-            if let Err(error) = notch::startup(app.handle()) {
-                eprintln!("notch: {error}");
+            {
+                // A menu bar app, like the notch tools it lives beside: no Dock
+                // icon, and the process survives closing the main window.
+                if let Err(error) = app
+                    .handle()
+                    .set_activation_policy(tauri::ActivationPolicy::Accessory)
+                {
+                    eprintln!("activation policy: {error}");
+                }
+                if let Err(error) = notch::install_tray(app.handle()) {
+                    eprintln!("tray: {error}");
+                }
+                if let Err(error) = notch::startup(app.handle()) {
+                    eprintln!("notch: {error}");
+                }
             }
             Ok(())
         })
@@ -1457,7 +1479,11 @@ pub fn run() {
             notch::notch_now_playing,
             notch::notch_media,
             notch::notch_media_seek,
+            notch::notch_metrics,
             notch::notch_stats,
+            notch::notch_system_info,
+            notch::notch_shelf_info,
+            notify_user,
             notch::notch_agenda,
             notch::notch_open_app,
             notch::notch_airdrop,
@@ -1474,6 +1500,41 @@ pub fn run() {
             notch::notch_open_settings,
             notch::notch_open_view
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Lantas");
+        // Closing the main window must not take the notch with it. The menu
+        // bar item has Quit; everything else is background work.
+        .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if !QUIT_APP.load(Ordering::SeqCst) {
+                    let _ = window.hide();
+                    api.prevent_close();
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building Lantas")
+        .run(|app, event| {
+            match event {
+                // Keep running when the last window is hidden: the notch is a
+                // window, and its whole point is to stay available.
+                tauri::RunEvent::ExitRequested { api, .. } => {
+                    if !QUIT_APP.load(Ordering::SeqCst) {
+                        api.prevent_exit();
+                    }
+                }
+                #[cfg(target_os = "macos")]
+                tauri::RunEvent::Reopen { .. } => {
+                    let _ = notch::notch_focus_main(app.clone());
+                }
+                _ => {}
+            }
+        });
+}
+
+/// Shown by the timer and by any other native alert.
+#[tauri::command]
+fn notify_user(title: String, body: String) -> Result<(), String> {
+    notch::notify_user(title, body)
 }

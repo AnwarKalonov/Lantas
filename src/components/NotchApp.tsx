@@ -1,5 +1,12 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useRef, useState, type WheelEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type WheelEvent,
+} from "react";
 import { playChime } from "../lib/chime";
 import {
   inTauri,
@@ -8,21 +15,27 @@ import {
   notchFocusMain,
   notchMedia,
   notchMediaSeek,
+  notchMetrics,
   notchNowPlaying,
   notchOpenApp,
   notchOpenPath,
   notchOpenSettings,
   notchOpenView,
+  notchPickFiles,
   notchQuickLook,
   notchRevealPath,
   notchSetEnabled,
   notchSetExpanded,
   notchSetVolume,
+  notchShelfInfo,
   notchStats,
+  notchSystemInfo,
   notchVolume,
+  notifyUser,
   type NotchAgenda,
   type NotchMedia,
   type NotchStats,
+  type NotchSystemInfo,
 } from "../lib/native";
 import {
   DEMO_AGENDA,
@@ -42,11 +55,7 @@ import {
   type NotchShelfItem,
   type NotchTimerState,
 } from "../lib/notch";
-import {
-  DEMO_WIDGETS,
-  loadAllWidgets,
-  type NotchWidget,
-} from "../lib/notchWidgets";
+import { loadAllWidgets, type NotchWidget } from "../lib/notchWidgets";
 import type { Settings } from "../lib/types";
 import { cx } from "../lib/util";
 import { Icon, type IconName } from "./Icons";
@@ -153,6 +162,9 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const [media, setMedia] = useState<NotchMedia | null>(demo ? DEMO_MEDIA : null);
   const [mediaAt, setMediaAt] = useState(() => Date.now());
   const [stats, setStats] = useState<NotchStats | null>(demo ? DEMO_STATS : null);
+  const [systemInfo, setSystemInfo] = useState<NotchSystemInfo | null>(null);
+  /** Width of the physical camera housing; 0 when the display has no notch. */
+  const [notchWidth, setNotchWidth] = useState(0);
   const [cpuHistory, setCpuHistory] = useState<number[]>(demo ? DEMO_CPU_HISTORY : []);
   const [agenda, setAgenda] = useState<NotchAgenda | null>(demo ? DEMO_AGENDA : null);
   const [agendaLoading, setAgendaLoading] = useState(false);
@@ -169,6 +181,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const hoverExpand = settings?.notch?.hoverExpand ?? true;
   const characters = settings?.notch?.characters ?? true;
   const liveActivity = settings?.notch?.liveActivity ?? true;
+  const showTimer = settings?.notch?.showTimer ?? false;
   const appearance = settings?.notch?.appearance ?? "graphite";
   const running = agents.filter((agent) => agent.running).length;
 
@@ -445,6 +458,8 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     finishedRef.current = timer.endsAt;
     setTimer({ duration: timer.duration, endsAt: null, remaining: 0 });
     playChime(settings?.chimeDone ?? "chime");
+    // A WKWebView has no reliable Notification API, so the Mac shows it.
+    void notifyUser("Timer finished", `${Math.round(timer.duration / 60)} minutes are up.`);
     if ("Notification" in window && Notification.permission === "granted") {
       new Notification("Timer finished", {
         body: `${Math.round(timer.duration / 60)} minutes are up.`,
@@ -539,6 +554,20 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     setCpuHistory((current) => [...current, stats.cpu].slice(-48));
   }, [stats]);
 
+  useEffect(() => {
+    if (!native) return;
+    void notchSystemInfo().then((info) => {
+      if (info) setSystemInfo(info);
+    });
+    void notchMetrics().then((metrics) => {
+      if (metrics?.notchWidth) setNotchWidth(metrics.notchWidth);
+    });
+  }, [native]);
+
+  const collapsedWidth = notchWidth
+    ? Math.min(380, Math.max(260, notchWidth + 112))
+    : 286;
+
   /* -------------------------------------------------------------- agenda */
 
   const loadAgenda = useCallback(async () => {
@@ -581,7 +610,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const loadWidgets = useCallback(async () => {
     setWidgetsLoading(true);
     const result = await loadAllWidgets(native);
-    setWidgets(result.widgets.length === 0 && demo ? DEMO_WIDGETS : result.widgets);
+    setWidgets(result.widgets);
     setWidgetsError(result.error);
     setWidgetsLoading(false);
   }, [demo, native]);
@@ -603,24 +632,46 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     }
   }, [shelf]);
 
-  const addShelfPaths = useCallback((paths: string[]) => {
+  const addShelfPaths = useCallback(async (paths: string[]) => {
     if (paths.length === 0) return;
     const stamp = Date.now();
+    // Read the real name, size and kind from the file system. The old shelf
+    // kept only the name, so every folder looked like a file and every tile
+    // said "file".
+    const info = await notchShelfInfo(paths);
+    const byPath = new Map(info.map((entry) => [entry.path, entry]));
     setShelf((current) => {
       const base = current.filter((item) => !item.demo);
       const seen = new Set(base.map((item) => item.path));
       const added = paths
         .filter((path) => !seen.has(path))
-        .map((path, index) => ({
-          id: `shelf-${stamp}-${index}`,
-          name: baseName(path),
-          path,
-          kind: "file" as const,
-          added: stamp,
-        }));
+        .map((path, index) => {
+          const real = byPath.get(path);
+          return {
+            id: `shelf-${stamp}-${index}`,
+            name: real?.name || baseName(path),
+            path,
+            size: real?.size,
+            kind: real?.dir ? ("folder" as const) : ("file" as const),
+            added: real?.added || stamp,
+          };
+        });
       return [...added, ...base].slice(0, 24);
     });
   }, []);
+
+  const addShelfFromPicker = useCallback(async () => {
+    if (!native) {
+      notice("The file picker needs the Mac app");
+      return;
+    }
+    const paths = await notchPickFiles();
+    if (paths.length === 0) return;
+    await addShelfPaths(paths);
+    setTab("shelf");
+    setExpanded(true);
+    setPinned(true);
+  }, [native, notice, addShelfPaths]);
 
   useEffect(() => {
     if (!native) return;
@@ -792,6 +843,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       active={liveActivity}
       now={now}
       timer={timer}
+      showTimer={showTimer}
       media={media}
       charging={Boolean(stats?.charging)}
       battery={stats?.battery ?? null}
@@ -803,6 +855,11 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     <div
       className={cx("nn-root", expanded && "is-open", hovering && "is-hovering", demo && "is-demo")}
       data-appearance={appearance}
+      style={
+        notchWidth
+          ? ({ "--nn-notch-width": `${notchWidth}px` } as CSSProperties)
+          : undefined
+      }
       onPointerEnter={enter}
       onPointerLeave={leave}
       onWheel={onWheel}
@@ -826,7 +883,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       <motion.div
         className="nn-shell"
         initial={false}
-        animate={{ width: expanded ? 646 : 286 }}
+        animate={{ width: expanded ? 646 : collapsedWidth }}
         transition={morph}
       >
         <motion.div
@@ -976,6 +1033,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                           mediaAt={mediaAt}
                           now={now}
                           timer={timer}
+                          showTimer={showTimer}
                           running={running}
                           agendaItems={agenda?.items ?? []}
                           onStartTimer={startTimer}
@@ -1011,6 +1069,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                           items={shelf}
                           native={native}
                           onDropFiles={addShelfFiles}
+                          onAddFiles={() => void addShelfFromPicker()}
                           onAirDrop={airDropShelf}
                           onOpen={openShelf}
                           onReveal={revealShelf}
@@ -1024,6 +1083,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                       {tab === "data" && (
                         <NotchData
                           stats={stats}
+                          system={systemInfo}
                           cpuHistory={cpuHistory}
                           volume={volume}
                           onVolume={onVolume}
@@ -1035,6 +1095,10 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                           native={native}
                           loading={widgetsLoading}
                           error={widgetsError}
+                          stats={stats}
+                          system={systemInfo}
+                          media={media}
+                          agenda={agenda}
                           onRefresh={loadWidgets}
                           onOpenFolder={openWidgetsFolder}
                         />
@@ -1095,6 +1159,7 @@ function LiveWing({
   active,
   now,
   timer,
+  showTimer,
   media,
   charging,
   battery,
@@ -1103,13 +1168,15 @@ function LiveWing({
   active: boolean;
   now: Date;
   timer: NotchTimerState;
+  showTimer: boolean;
   media: NotchMedia | null;
   charging: boolean;
   battery: number | null;
   timerRemaining: number;
 }) {
   const timerActive =
-    timer.endsAt !== null || (timerRemaining > 0 && timerRemaining < timer.duration);
+    showTimer &&
+    (timer.endsAt !== null || (timerRemaining > 0 && timerRemaining < timer.duration));
   if (!active) return <span className="nn-clock">{formatClock(now)}</span>;
   if (timerActive) {
     return (

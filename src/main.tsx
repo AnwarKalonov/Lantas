@@ -9,6 +9,10 @@ import { BitsLab } from "./components/BitsLab";
 import { LantasProvider } from "./lib/store";
 import { inTauri } from "./lib/native";
 import "./styles.css";
+// Legacy component sheet: it is a base, so the system and the later layers
+// below can override it. Imported last, it painted the chat thread black in
+// both themes.
+import "./styles-reui.css";
 import "./styles-el.css";
 import "./styles-skills.css";
 import "./styles-ide.css";
@@ -19,7 +23,6 @@ import "./styles-chat.css";
 import "./styles-code.css";
 import "./styles-permissions.css";
 import "./styles-polish.css";
-import "./styles-reui.css";
 import "./styles-screen.css";
 import "./styles-clean.css";
 import "./styles-surface.css";

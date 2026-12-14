@@ -89,8 +89,9 @@ export function NotchSettings() {
     <section className="settings-section notch-settings">
       <h2>Notch</h2>
       <p className="settings-lede">
-        Part of Lantas, not a separate app. Turn it on here and it lives at the top of the
-        screen; turn it off and the window is not built at all.
+        A real window of the Lantas app, not a picture. It sits at the top of the screen and
+        stays above other apps, including a full-screen one. Turn it off and the window is not
+        built at all.
       </p>
 
       <div
@@ -115,9 +116,9 @@ export function NotchSettings() {
             </span>
           </div>
           <div className="nn-settings-deck">
-            <span className="nn-settings-kicker">Now playing</span>
-            <strong>Weightless</strong>
-            <span className="nn-settings-artist">Marconi Union</span>
+            <span className="nn-settings-kicker">The live window shows</span>
+            <strong>Your Mac, not a sample</strong>
+            <span className="nn-settings-artist">Music, battery and calendar, read live</span>
             <div className="nn-settings-progress">
               <span />
             </div>
@@ -130,7 +131,7 @@ export function NotchSettings() {
           </div>
         </div>
         <div className="nn-settings-caption">
-          <span>Opens on hover</span>
+          <span>Shape preview · the real one is live</span>
           <span>Chat inside the notch</span>
           <span>Off means no window</span>
         </div>
@@ -204,6 +205,23 @@ export function NotchSettings() {
           </span>
         </span>
         <span className={cx("switch", notch.liveActivity && "is-on")} aria-hidden="true">
+          <span className="switch-knob" />
+        </span>
+      </button>
+
+      <button
+        type="button"
+        className="toggle-row"
+        onClick={() => setSettings({ notch: { ...notch, showTimer: !notch.showTimer } })}
+      >
+        <span className="toggle-text">
+          <span className="toggle-label">Timer</span>
+          <span className="toggle-desc">
+            Off by default. When on, Home gets a countdown, the closed notch shows the time
+            left, and a chime and a Mac notification tell you when it ends.
+          </span>
+        </span>
+        <span className={cx("switch", notch.showTimer && "is-on")} aria-hidden="true">
           <span className="switch-knob" />
         </span>
       </button>

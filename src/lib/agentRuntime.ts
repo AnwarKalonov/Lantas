@@ -536,6 +536,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
     if (options.signal.aborted) throw new DOMException("aborted", "AbortError");
 
     let raw = "";
+    let reasoning = "";
     const stream = new ToolStream(options.onText);
     await streamChat({
       provider: options.provider,
@@ -548,7 +549,10 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         raw += chunk;
         stream.push(chunk);
       },
-      onReasoning: options.onReasoning,
+      onReasoning: (chunk) => {
+        reasoning += chunk;
+        options.onReasoning?.(chunk);
+      },
       onUsage: options.onUsage,
     });
     stream.end();
@@ -559,6 +563,32 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       defaultTool: options.only?.length === 1 ? options.only[0] : undefined,
     });
     if (parsed.calls.length === 0) {
+      // A reasoning model can spend its whole reply in the thinking stream and
+      // stop before writing an answer or a tool call. The user saw "Thought"
+      // and nothing ran, which looked like the app ignored the task. Ask for
+      // the next real step instead of ending the turn silently.
+      if (!parsed.text.trim() && !raw.trim() && completionNudges < 2) {
+        completionNudges += 1;
+        turns.push({
+          role: "assistant",
+          content: reasoning.trim() ? reasoning.slice(0, 16_000) : "(no visible output)",
+        });
+        turns.push({
+          role: "user",
+          content: [
+            "You wrote only private reasoning, then stopped. The user saw no answer and no tool ran.",
+            wantsWork
+              ? "Do the next real step now. If the task needs the page or the Mac, send one complete <tool_call> block and no prose around it. If it is already done, answer in visible text."
+              : "Answer in visible text now.",
+            options.ctx.task ? `The user asked: ${options.ctx.task.slice(0, 600)}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+        });
+        options.onNote?.("The model stopped before acting; asking it to continue.");
+        reasoning = "";
+        continue;
+      }
       // A reply that clearly tried to call a tool must not end the turn as if
       // it were an answer; that is how "open mathway" produced nothing but a
       // raw JSON line. Ask once for a clean block, then let it answer.
@@ -584,8 +614,17 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       // trailing question with no action behind it. For a request that names
       // an action, run one more round instead of ending there.
       const formSpec = /"fields"\s*:\s*\[/i.test(raw);
+      // "I'll open the page" / "Let me navigate first" is a plan, not an
+      // answer. The old loop accepted it and closed the turn with zero tool
+      // calls, which is exactly the "thinks and does nothing" report.
+      const promise =
+        actionCalls === 0 &&
+        /\b(i(?:'ll| will| am going to|'m going to)|let me|next,? i|first,? i|i need to|i should)\b/i.test(
+          raw,
+        );
       const stuck =
         formSpec ||
+        promise ||
         /(you (didn'?t|did not)|please (fill|enter|provide|complete)|fill (out|in) the form|i (can'?t|cannot|couldn'?t)|unable to|need you to)/i.test(
           raw,
         ) ||

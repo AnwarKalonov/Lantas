@@ -284,6 +284,9 @@ export function Composer({
             }
           }}
           onKeyDown={(event) => {
+            // Enter confirms an IME (Japanese, Chinese, Korean) candidate. It
+            // must never send the message on the way out of composition.
+            if (event.nativeEvent.isComposing) return;
             if (event.key === "Enter") {
               if (slashOpen) {
                 event.preventDefault();

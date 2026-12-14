@@ -1,6 +1,79 @@
 {
   "builds": [
     {
+      "version": "1.16.0",
+      "label": "Lantas 1.16.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-14T01:30:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.16.0-arm64.dmg",
+      "arch": "arm64",
+      "sections": [
+        {
+          "title": "Claude's paper, in both themes",
+          "items": [
+            "Dark is soft warm charcoal instead of near-black, and light is cream paper. No field is pure white: the lightest surface is a warm off-white.",
+            "The send button is the single terracotta accent. Everything else stays ink, in both themes.",
+            "The first screen is the lockup, one sentence, the composer and three example actions, and the app shell shares one quiet surface treatment."
+          ]
+        },
+        {
+          "title": "Small motion from React Bits",
+          "items": [
+            "The Home line resolves word by word, the mascot leans toward the pointer, a suggestion card carries a soft warm spotlight, the send button throws one short spark, and the model name shines on hover.",
+            "Twelve components live in the app as local source, read the app tokens in both themes, and hold still when Reduce motion is on."
+          ]
+        },
+        {
+          "title": "The terminal CLI, on its own",
+          "items": [
+            "The installed command reports the same version as the app, value flags refuse a missing value, and Ctrl-C exits 130.",
+            "`--base-url` and `LANTAS_BASE_URL` point any provider at another endpoint, and a smoke test runs a full turn against a mock server with no key.",
+            "Enter inside an input method now confirms the candidate instead of sending, and a failed request reads as a sentence."
+          ]
+        }
+      ],
+      "size": null,
+      "sha256": null,
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.16.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.16.0-arm64.dmg",
+          "size": null,
+          "sha256": null
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.16.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.16.0-x64-setup.exe",
+          "size": null,
+          "sha256": null
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.16.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.16.0-amd64.AppImage",
+          "size": null,
+          "sha256": null
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.16.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.16.0-amd64.deb",
+          "size": null,
+          "sha256": null
+        }
+      }
+    },
+    {
       "version": "1.15.0",
       "label": "Lantas 1.15.0 development build",
       "dev": true,

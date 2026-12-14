@@ -2,7 +2,7 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
-## 1.3.0 — unreleased
+## 1.16.0 — 14 December 2026
 
 ### Added
 
@@ -35,9 +35,12 @@ Every public version of Lantas, and the changes a person using it will notice. N
 
 - **The bottom cloud stays at the bottom of the screen.** The low cloud bank is now its own fixed layer pinned to the viewport edge at every scroll position, instead of sitting at the foot of the page, and the footer keeps clear of it.
 - **The particle field is visible again.** The frosted-tile grid that covered the whole viewport — and hid the sky behind it — was removed.
-- Version metadata now agrees across the app, CLI, Tauri bundle and website at **1.3.0**.
+- Version metadata now agrees across the app, CLI, Tauri bundle and website at **1.16.0**, and the version shown in About and used by the update check is read from one manifest, so it cannot fall behind again.
+- A smoke test for the CLI (`node scripts/cli-smoke-test.mjs`) runs a full turn against a mock server, including the file write and Plan mode, without a provider key.
 - The send button no longer turns green in light mode; it is the one terracotta accent in both themes.
 - **The terminal CLI works on its own.** The installed command reports the same version as the app, `--cwd` and other value flags refuse a missing value instead of crashing, `edit` treats `$&` and `$1` as literal text, `setup` refuses a custom endpoint with no address, Plan mode says that it skipped a write, and Ctrl-C exits 130.
+- **Enter inside an input method no longer sends.** With Japanese, Chinese or Korean input the Enter key confirms the candidate first; the composer, Compare, the browser ask box, the IDE ask box and the screen card now wait until composition ends.
+- **A failed request reads as a sentence.** When a provider sends no status text, the message names the code (“401 Unauthorized.”) instead of leaving a bare “401 .”.
 - **The developer page lists the real Debian build**, and every download link on it was checked against the public release assets.
 - The public README now links the changelog, release notes and download total, and the credits list only the technologies the app uses.
 

@@ -578,6 +578,7 @@ export function CompareView({
             placeholder="Ask both models…"
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
                 void ask(question);

@@ -748,6 +748,7 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               void send(draft);

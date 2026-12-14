@@ -1533,6 +1533,7 @@ export function IdeView({
                   }
                 }}
                 onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return;
                   if (event.key === "Enter" && (event.metaKey || !event.shiftKey)) {
                     event.preventDefault();
                     sendAsk();

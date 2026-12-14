@@ -1,6 +1,7 @@
 import { httpFetch } from "./providers";
 import type { ChatImage } from "./providers";
 import type { McpServer } from "./types";
+import { APP_VERSION } from "./updates";
 
 /**
  * A small MCP client for remote servers.
@@ -112,7 +113,7 @@ async function openSession(server: McpServer): Promise<string | undefined> {
     params: {
       protocolVersion: PROTOCOL,
       capabilities: {},
-      clientInfo: { name: "Lantas", version: "1.15.0" },
+      clientInfo: { name: "Lantas", version: APP_VERSION },
     },
   });
   if (message.error) throw new Error(message.error.message ?? "initialize failed");

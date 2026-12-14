@@ -11,6 +11,7 @@ import AnimatedList from "./bits/AnimatedList";
 import StarBorder from "./bits/StarBorder";
 import TrueFocus from "./bits/TrueFocus";
 import GradientText from "./bits/GradientText";
+import { APP_VERSION } from "../lib/updates";
 import "../styles-bits.css";
 
 type Theme = "light" | "dark";
@@ -114,7 +115,7 @@ export function BitsLab() {
             glow={0}
             className="bits-gradient"
           >
-            Lantas 1.15
+            Lantas {APP_VERSION.split(".").slice(0, 2).join(".")}
           </GradientText>
         </Cell>
 

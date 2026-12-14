@@ -672,8 +672,26 @@ async function httpError(response: Response): Promise<Error> {
   }
   const auth = response.status === 401 || response.status === 403;
   const hint = auth ? " Check the API key in Settings → Providers." : "";
-  return new Error(`${response.status} ${response.statusText}.${hint} ${detail}`.trim());
+  // Some providers send no status text. A code alone still needs a sentence,
+  // so the common ones get their name instead of “401 .”.
+  const label = (response.statusText || STATUS_TEXT[response.status] || "Request failed").trim();
+  return new Error(`${response.status} ${label}.${hint} ${detail}`.replace(/\s+/g, " ").trim());
 }
+
+const STATUS_TEXT: Record<number, string> = {
+  400: "Bad request",
+  401: "Unauthorized",
+  403: "Forbidden",
+  404: "Not found",
+  408: "Timed out",
+  413: "Request too large",
+  422: "Unreadable request",
+  429: "Rate limited",
+  500: "Provider error",
+  502: "Bad gateway",
+  503: "Provider unavailable",
+  504: "Provider timed out",
+};
 
 function retryable(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);

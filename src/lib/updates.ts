@@ -13,9 +13,12 @@
  */
 
 import { inTauri } from "./native";
+// The version comes from the one manifest every other file reads, so the About
+// panel, the update check and the CLI cannot drift apart again.
+import pkg from "../../package.json";
 
-/** The version compiled into this build. Keep in step with src-tauri/tauri.conf.json. */
-export const APP_VERSION = "1.3.0";
+/** The version compiled into this build. */
+export const APP_VERSION: string = pkg.version;
 
 export const RELEASES_REPO = "AnwarKalonov/Lantas";
 export const RELEASES_URL = `https://github.com/${RELEASES_REPO}/releases`;

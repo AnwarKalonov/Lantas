@@ -123,7 +123,7 @@ export const BROWSER_GUIDE = [
   "- `click_at`, `type_at` and `evaluate` exist for canvas apps and site APIs. Use them only for the user's task, not to read private storage or change unrelated settings.",
   "- If a page does not open, try its canonical address once (github.com, then https://www.github.com). If you need a search, navigate to the search URL yourself. Do not repeat an identical failing call.",
   "- Page snapshots pierce open shadow roots and same-origin iframes. If a control is still missing, evaluate `(() => document.querySelector('my-app')?.shadowRoot?.querySelector('button')?.outerHTML)()` to inspect it; never guess a selector.",
-  "- Login walls: keep the page in Lantas' own browser. Ask the user for the sign-in step there, let them type or approve it in the visible browser, then continue in the same session. Do not open Chrome unless the user explicitly asks for Chrome.",
+  "- Keep every page in Lantas' own browser. A search, a site, a link and a login wall all stay in the in-app browser; ask the user for the sign-in step there, let them type or approve it, then continue in the same session. `open_in_chrome` is only for a request that names Chrome.",
   "- Form snapshots include a `Forms:` line with field names. Use the numbered refs for the fields and the submit button instead of blind Enter presses.",
   "- If a tool result says it did not work, inspect the page and try one different, supported action. Never claim success from a call you have not seen succeed.",
 ].join("\n");

@@ -126,7 +126,7 @@ The action set covers reading and acting:
 | `evaluate` | Run page JavaScript for a site API or a verification read. |
 | `execute` | Run async, multi-statement page JavaScript and return its value plus console output; the session stays alive between calls. |
 | `screenshot` | Return the page as an image the model can see. Chrome captures through CDP; the native engine captures the live webview. |
-| `open_in_chrome` | Hand a login page to the user's real Chrome profile. |
+| `open_in_chrome` | Open a page in Chrome only when the user asks for Chrome. Logins stay in Lantas' own browser. |
 
 ### The model owns destinations
 

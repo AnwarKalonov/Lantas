@@ -37,8 +37,8 @@ const EXPANDED_H: f64 = 268.0;
 /// The window is one fixed canvas, like Boring Notch: the shape animates
 /// inside it and the native frame never moves. Resizing an NSWindow on every
 /// hover was what made the old bar jump and clip.
-const CANVAS_W: f64 = 700.0;
-const CANVAS_H: f64 = 340.0;
+const CANVAS_W: f64 = 760.0;
+const CANVAS_H: f64 = 360.0;
 const CHAT_W: f64 = 392.0;
 const CHAT_INSET: f64 = 14.0;
 const CHAT_TOP: f64 = 44.0;

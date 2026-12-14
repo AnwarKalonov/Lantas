@@ -1,86 +1,82 @@
 {
-  "version": "1.17.1",
-  "label": "Lantas 1.17.1 development build",
+  "version": "1.17.2",
+  "label": "Lantas 1.17.2 development build",
   "dev": true,
-  "builtAt": "2026-12-14T03:09:55Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-arm64.dmg",
+  "builtAt": "2026-12-14T06:34:57Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.2-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.17.1-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-arm64.dmg",
-      "size": 11170862,
-      "sha256": "b5a16c6a4b047a49d7fbfef98bc647a00e9bf0b625b5cb5f8472b9c2bbaf298a"
+      "file": "Lantas-1.17.2-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.2-arm64.dmg",
+      "size": 11179992,
+      "sha256": "5900f320f0cd7a39fda64d841f0e2269dd9bc4239403d10f9f282fc143b761b5"
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.17.1-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-x64-setup.exe",
-      "size": 8076257,
-      "sha256": "bf6baab477fab95fcd71835d44485cbedaa097c47b39977c71d1efca305e3b13"
+      "file": "Lantas-1.17.2-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.2-x64-setup.exe",
+      "size": 8072454,
+      "sha256": "9f2a15515572659420d3730a2bec8f4f18b5eab4e73f4fdae7e3e568c83d34c0"
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.17.1-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-amd64.AppImage",
+      "file": "Lantas-1.17.2-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.2-amd64.AppImage",
       "size": 89037304,
-      "sha256": "9fa6d6aada60344f48eb70419bfff03d3cc5460e422c00fa2f85dded4d956f22"
+      "sha256": "e9e96871ab7950b813516b7c10f55ec4e7375ae572894ebad9d05728dcec6fd7"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.17.1-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-amd64.deb",
-      "size": 11134912,
-      "sha256": "d616933ecc02418d9cbe4fddb9da170495f3a4580a2f0f108789e33d482d1dda"
+      "file": "Lantas-1.17.2-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.2-amd64.deb",
+      "size": 11133868,
+      "sha256": "205eaf50970544432310c21dcc49ac3098db1e5649dc84b39918cb6b9ad6d764"
     }
   },
   "sections": [
     {
-      "title": "The notch moves like Boring Notch",
+      "title": "The notch opens in one smooth move",
       "items": [
-        "The bar and the panel live in one fixed, transparent window. Opening and closing is a single spring on the shape, so the native window never resizes and never jumps.",
-        "The empty part of that window is click-through, and the whole open panel stays a drop target while you drag a file in.",
-        "Closed corners are 14 pt and open corners are 24 pt. The shadow stays still during the spring, which is what keeps the motion smooth."
+        "The panel keeps its open size while the shape springs around it, so the animation never reflows the contents.",
+        "The corner radius rides the same spring as the height, and the heavy drop shadow is gone.",
+        "The contents no longer scale, so text stays sharp during the move."
       ]
     },
     {
-      "title": "Music works on current macOS",
+      "title": "A file dropped on the notch lands in the shelf",
       "items": [
-        "Lantas now bundles the MediaRemote adapter and reads now playing through Apple's own perl, so Music, Spotify and browser players appear in the notch again.",
-        "The adapter pushes each change as it happens instead of making the panel wait for a poll.",
-        "Play, pause, next, previous and seek all go through the same adapter."
+        "A drag opens the shelf and keeps it open until the file is dropped or leaves.",
+        "The window accepts the drop for the whole drag, so the file no longer slides underneath."
       ]
     },
     {
-      "title": "White light, warm charcoal dark",
+      "title": "Mac control, action by action",
       "items": [
-        "Light is plain white: background, chat, cards and rail. No cream and no warm off-white.",
-        "Dark is warm charcoal instead of pure black, including the chat and the transcript.",
-        "The notch keeps its black surface, because it sits in the camera housing."
+        "Reading a file returns the file, not a screenshot.",
+        "A screenshot needs Screen Recording, not Accessibility.",
+        "Copy and paste text do not need Computer control.",
+        "Typing goes to the app you looked at, and one-string shortcuts such as cmd+shift+s work.",
+        "Granting control asks macOS to add Lantas to Accessibility, and the permissions sheet can test it."
       ]
     },
     {
-      "title": "Drag to Applications is back",
+      "title": "The MCP market has a name",
       "items": [
-        "The DMG is built with its background, 128 pt app and Applications icons, and an arrow between them, so the install window works the way it should."
-      ]
-    },
-    {
-      "title": "Sign-in stays in Lantas",
-      "items": [
-        "Logins open in Lantas' own browser by default. Chrome is only used when you ask for it."
+        "The sidebar entry and the window title say Marketplace.",
+        "The page starts with the MCP market, then your servers, then your apps."
       ]
     }
   ],
-  "size": 11170862,
-  "sha256": "b5a16c6a4b047a49d7fbfef98bc647a00e9bf0b625b5cb5f8472b9c2bbaf298a"
+  "size": 11179992,
+  "sha256": "5900f320f0cd7a39fda64d841f0e2269dd9bc4239403d10f9f282fc143b761b5"
 }

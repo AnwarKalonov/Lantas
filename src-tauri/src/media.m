@@ -134,7 +134,10 @@ char *lantas_now_playing_json(void) {
     id artwork = info[@"kMRMediaRemoteNowPlayingInfoArtworkData"];
     if ([artwork isKindOfClass:[NSData class]]) {
         NSData *data = (NSData *)artwork;
-        if (data.length > 0 && data.length < 900000) {
+        // The notch asks every five seconds. A 240 KB cover is already
+        // generous, and a 900 KB one would cross the IPC bridge as a 1.2 MB
+        // string each time.
+        if (data.length > 0 && data.length < 240000) {
             NSString *mime = text_value(info, @"kMRMediaRemoteNowPlayingInfoArtworkMIMEType");
             if (mime.length == 0) mime = @"image/jpeg";
             NSString *base64 = [data base64EncodedStringWithOptions:0];

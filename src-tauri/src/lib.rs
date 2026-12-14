@@ -1357,15 +1357,20 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             {
                 // A menu bar app, like the notch tools it lives beside: no Dock
-                // icon, and the process survives closing the main window.
-                if let Err(error) = app
-                    .handle()
-                    .set_activation_policy(tauri::ActivationPolicy::Accessory)
-                {
-                    eprintln!("activation policy: {error}");
-                }
-                if let Err(error) = notch::install_tray(app.handle()) {
+                // icon, and the process survives closing the main window. Only
+                // hide the Dock when the menu bar item exists; otherwise the
+                // hidden window would have no way back.
+                let tray = notch::install_tray(app.handle());
+                if let Err(error) = &tray {
                     eprintln!("tray: {error}");
+                }
+                if tray.is_ok() {
+                    if let Err(error) = app
+                        .handle()
+                        .set_activation_policy(tauri::ActivationPolicy::Accessory)
+                    {
+                        eprintln!("activation policy: {error}");
+                    }
                 }
                 if let Err(error) = notch::startup(app.handle()) {
                     eprintln!("notch: {error}");

@@ -38,10 +38,10 @@ case "$(uname -s)" in
     # Rebuild the image with a real icon layout. Tauri's DMG script needs Finder
     # automation, which is unavailable on the runner, so the drag window came
     # out blank. dmgbuild writes the same background and positions directly.
-    if python3 -c "import dmgbuild" >/dev/null 2>&1; then
+    if command -v dmgbuild >/dev/null 2>&1; then
       STYLED="$OUT/Lantas-$VERSION-arm64-styled.dmg"
       rm -f "$STYLED"
-      if python3 -m dmgbuild -s scripts/dmg-settings.py "Lantas" "$STYLED"; then
+      if dmgbuild -s scripts/dmg-settings.py "Lantas" "$STYLED"; then
         mv "$STYLED" "$OUT/Lantas-$VERSION-arm64.dmg"
         echo "styled DMG -> Lantas-$VERSION-arm64.dmg"
       else

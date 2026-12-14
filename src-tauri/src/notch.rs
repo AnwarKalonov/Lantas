@@ -144,6 +144,7 @@ fn display(app: &AppHandle) -> Result<(f64, f64, f64, f64), String> {
 
 static NOTCH_WATCH: AtomicBool = AtomicBool::new(false);
 static POINTER_WATCH: AtomicBool = AtomicBool::new(false);
+static POINTER_INSIDE: AtomicBool = AtomicBool::new(false);
 
 /// The part of the transparent canvas that is allowed to take a click. The
 /// webview reports the current open/closed size; the native side polls the
@@ -211,10 +212,11 @@ pub fn ensure_notch(app: &AppHandle) -> Result<WebviewWindow, String> {
 
 #[cfg(target_os = "macos")]
 mod cursor {
-    use std::os::raw::c_double;
+    use std::os::raw::{c_double, c_int};
 
     extern "C" {
         fn lantas_cursor_position(x: *mut c_double, y: *mut c_double);
+        fn lantas_mouse_down() -> c_int;
     }
 
     /// Cursor in screen points, with the origin at the top left of the primary
@@ -228,6 +230,11 @@ mod cursor {
         } else {
             None
         }
+    }
+
+    /// True while the primary mouse button is held. A file drag holds it down.
+    pub fn mouse_down() -> bool {
+        unsafe { lantas_mouse_down() & 1 == 1 }
     }
 }
 
@@ -250,6 +257,7 @@ fn start_pointer_watch(app: &AppHandle) {
             if !window.is_visible().unwrap_or(false) {
                 if inside {
                     inside = false;
+                    POINTER_INSIDE.store(false, Ordering::SeqCst);
                     let _ = window.set_ignore_cursor_events(true);
                     let _ = app.emit_to("notch", "lantas:notch-pointer", false);
                 }
@@ -267,7 +275,13 @@ fn start_pointer_watch(app: &AppHandle) {
                 .map(|size| size.to_logical::<f64>(scale))
                 .ok();
             let cursor = cursor::position();
-            let zone = ZONE.lock().map(|zone| *zone).unwrap_or((COLLAPSED_W, COLLAPSED_H));
+            let mut zone = ZONE.lock().map(|zone| *zone).unwrap_or((COLLAPSED_W, COLLAPSED_H));
+            // While a button is held, a Finder drag may be crossing the bar on
+            // its way into the panel. Keep the whole open shape available so
+            // the drop target cannot vanish halfway through the drag.
+            if cursor::mouse_down() {
+                zone = (EXPANDED_W, EXPANDED_H);
+            }
 
             let (now_inside, near) = match (cursor, pos, size) {
                 (Some((cx, cy)), Some(pos), Some(size)) => {
@@ -290,13 +304,13 @@ fn start_pointer_watch(app: &AppHandle) {
 
             if now_inside != inside {
                 inside = now_inside;
+                POINTER_INSIDE.store(inside, Ordering::SeqCst);
                 let _ = window.set_ignore_cursor_events(!inside);
                 let _ = app.emit_to("notch", "lantas:notch-pointer", inside);
             }
             std::thread::sleep(std::time::Duration::from_millis(if near { 40 } else { 180 }));
         }
     });
-}
 }
 
 /// Re-asserts the bar above every Space from the native side.
@@ -329,13 +343,14 @@ fn start_top_watch(app: &AppHandle) {
 }
 
 pub fn startup(app: &AppHandle) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    media_adapter::start(app);
     let state = read_state();
     if !state.enabled {
-        // The switch in Settings means what it says: no window, no keys held.
+        // The switch in Settings means what it says: no window, no keys held,
+        // and no now-playing helper running in the background.
         return Ok(());
     }
+    #[cfg(target_os = "macos")]
+    media_adapter::start(app);
     ensure_notch(app)?;
     #[cfg(target_os = "macos")]
     {
@@ -412,6 +427,8 @@ pub fn notch_set_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
     }
 
     let window = ensure_notch(&app)?;
+    #[cfg(target_os = "macos")]
+    media_adapter::start(&app);
     window.show().map_err(|error| error.to_string())?;
     let _ = apply_shortcuts(&app, &state.shortcut, &state.chat_shortcut);
     Ok(())
@@ -456,6 +473,14 @@ pub fn notch_open(app: AppHandle, mode: String) -> Result<(), String> {
         return Err("The notch is off. Turn it on in Settings → Notch.".into());
     }
     summon(&app, if mode == "chat" { "chat" } else { "notch" })
+}
+
+/// Whether the pointer is over the visible hand at this moment. The page asks
+/// once after it mounts, because the first native event can land before React
+/// has installed its listener.
+#[tauri::command]
+pub fn notch_pointer_state() -> bool {
+    POINTER_INSIDE.load(Ordering::SeqCst)
 }
 
 #[tauri::command]
@@ -839,7 +864,7 @@ mod media_adapter {
     }
 
     pub fn current() -> Option<NotchMedia> {
-        state().lock().ok().and_then(|guard| guard.clone())
+        state().lock().ok().and_then(|guard| (*guard).clone())
     }
 }
 

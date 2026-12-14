@@ -185,6 +185,10 @@ int lantas_media_seek(double seconds) {
  * The notch's fixed canvas is transparent almost everywhere, so Rust polls
  * this to let clicks through except over the visible shape.
  */
+int lantas_mouse_down(void) {
+    return ([NSEvent pressedMouseButtons] & 1) != 0;
+}
+
 void lantas_cursor_position(double *x, double *y) {
     if (x != NULL) *x = 0;
     if (y != NULL) *y = 0;

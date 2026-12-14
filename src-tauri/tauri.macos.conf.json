@@ -1,6 +1,8 @@
 {
   "bundle": {
     "resources": {
+      "../chrome-extension/": "chrome-extension/",
+      "../cli/": "cli/",
       "resources/mediaremote/": "mediaremote/"
     }
   }

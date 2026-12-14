@@ -20,6 +20,7 @@ import {
   notchNowPlaying,
   notchOpenApp,
   notchOpenPath,
+  notchPointerState,
   notchOpenSettings,
   notchOpenView,
   notchPickFiles,
@@ -324,6 +325,18 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       alive = false;
       stop?.();
     };
+  }, [native]);
+
+  useEffect(() => {
+    if (!native) return;
+    // The native watcher may already know the pointer is on the bar before this
+    // page installs its listener. Ask once after mount so hover still works.
+    const timer = window.setTimeout(() => {
+      void notchPointerState().then((inside) => {
+        if (inside) enterRef.current();
+      });
+    }, 450);
+    return () => window.clearTimeout(timer);
   }, [native]);
 
   const pinOpen = () => {

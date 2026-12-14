@@ -201,6 +201,12 @@ export async function notchSetExpanded(expanded: boolean): Promise<void> {
   await command("notch_set_expanded", { expanded });
 }
 
+/** True when the pointer is over the visible notch right now. */
+export async function notchPointerState(): Promise<boolean> {
+  if (!inTauri()) return false;
+  return Boolean(await command<boolean>("notch_pointer_state", {}));
+}
+
 /** Opens the notch window, or opens it straight into the chat pane. */
 export async function notchOpen(mode: "notch" | "chat"): Promise<boolean> {
   await command("notch_open", { mode });

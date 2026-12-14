@@ -11,7 +11,7 @@ Every public version of Lantas, and the changes a person using it will notice. N
 - **Music works on macOS 15.4 and newer.** Apple stopped giving normal apps the MediaRemote read API. Lantas now bundles the open-source mediaremote-adapter and reads its stream from inside Apple's own `perl`, with artwork and transport controls. The direct feed and AppleScript remain as fallbacks.
 - **Light is white and dark is warm charcoal.** The last stylesheet no longer paints light as cream, and the legacy component sheet no longer paints every chat thread with a hard-coded `#0a0a0a`. The dark transcript is the same warm `#191816` as the rest of the app.
 - **The DMG shows the drag-to-Applications window again.** The layout is written with `dmgbuild` instead of Finder scripting, which gave up on the build runner.
-- **A browser login stays in Lantas.** The playbook no longer sends login walls to Chrome unless the user asks for Chrome.
+- **Browsing stays in Lantas.** Every page, link and login opens in the in-app browser. The playbook and the tool description only use `open_in_chrome` when the user explicitly asks for Chrome.
 
 ## 1.17.0 — 14 December 2026
 

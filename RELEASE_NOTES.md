@@ -6,7 +6,7 @@ The notch moves like Boring Notch
 - Music works on macOS 15.4 and newer through the bundled mediaremote-adapter, with artwork and working controls. The direct feed and AppleScript stay as fallbacks.
 - Light is plain white. Dark is warm charcoal, not pure black, and a chat thread no longer turns black.
 - The DMG has its drag-to-Applications window again.
-- A browser login stays in Lantas' own browser instead of opening Chrome.
+- Every page, link and login stays in Lantas' own browser. Chrome is only used when you ask for it.
 
 Lantas 1.17.0 (previous)
 

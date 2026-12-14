@@ -2,7 +2,7 @@
   "version": "1.17.1",
   "label": "Lantas 1.17.1 development build",
   "dev": true,
-  "builtAt": "2026-12-14T02:59:40Z",
+  "builtAt": "2026-12-14T03:09:55Z",
   "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-arm64.dmg",
   "arch": "arm64",
   "platforms": {
@@ -12,8 +12,8 @@
       "format": "dmg",
       "file": "Lantas-1.17.1-arm64.dmg",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-arm64.dmg",
-      "size": 11170943,
-      "sha256": "4d9476bfe13543bc8693b6b1d1377647f625bd70373c38ac1bbbc248a26fd918"
+      "size": 11170862,
+      "sha256": "b5a16c6a4b047a49d7fbfef98bc647a00e9bf0b625b5cb5f8472b9c2bbaf298a"
     },
     "windows": {
       "label": "Windows",
@@ -21,8 +21,8 @@
       "format": "exe",
       "file": "Lantas-1.17.1-x64-setup.exe",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-x64-setup.exe",
-      "size": 8077028,
-      "sha256": "56de20171fcdfa7c25eac9f7834afb385d32913ed8b78456677ef925a3d261c0"
+      "size": 8076257,
+      "sha256": "bf6baab477fab95fcd71835d44485cbedaa097c47b39977c71d1efca305e3b13"
     },
     "linux": {
       "label": "Linux",
@@ -31,7 +31,7 @@
       "file": "Lantas-1.17.1-amd64.AppImage",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-amd64.AppImage",
       "size": 89037304,
-      "sha256": "fe51bf7852f528011f136656682c7ebd2cda7774d106f3334d0482b105ca06bf"
+      "sha256": "9fa6d6aada60344f48eb70419bfff03d3cc5460e422c00fa2f85dded4d956f22"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
@@ -39,8 +39,8 @@
       "format": "deb",
       "file": "Lantas-1.17.1-amd64.deb",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.1-amd64.deb",
-      "size": 11134950,
-      "sha256": "511e4d7640f86e74875b7a99b399a420e4cc412de2783486e9c7fd17f52260c6"
+      "size": 11134912,
+      "sha256": "d616933ecc02418d9cbe4fddb9da170495f3a4580a2f0f108789e33d482d1dda"
     }
   },
   "sections": [
@@ -81,6 +81,6 @@
       ]
     }
   ],
-  "size": 11170943,
-  "sha256": "4d9476bfe13543bc8693b6b1d1377647f625bd70373c38ac1bbbc248a26fd918"
+  "size": 11170862,
+  "sha256": "b5a16c6a4b047a49d7fbfef98bc647a00e9bf0b625b5cb5f8472b9c2bbaf298a"
 }

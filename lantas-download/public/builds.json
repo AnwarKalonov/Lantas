@@ -4,7 +4,7 @@
       "version": "1.16.0",
       "label": "Lantas 1.16.0 development build",
       "dev": true,
-      "builtAt": "2026-12-14T01:30:00Z",
+      "builtAt": "2026-12-14T00:39:56Z",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.16.0-arm64.dmg",
       "arch": "arm64",
       "sections": [
@@ -32,8 +32,8 @@
           ]
         }
       ],
-      "size": null,
-      "sha256": null,
+      "size": 10900463,
+      "sha256": "b642c2f0a7a211b2a63fd5732e151cf15606724c231c48dd39a3256ac7a1302a",
       "platforms": {
         "macos": {
           "label": "macOS",
@@ -41,8 +41,8 @@
           "format": "dmg",
           "file": "Lantas-1.16.0-arm64.dmg",
           "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.16.0-arm64.dmg",
-          "size": null,
-          "sha256": null
+          "size": 10900463,
+          "sha256": "b642c2f0a7a211b2a63fd5732e151cf15606724c231c48dd39a3256ac7a1302a"
         },
         "windows": {
           "label": "Windows",
@@ -50,8 +50,8 @@
           "format": "exe",
           "file": "Lantas-1.16.0-x64-setup.exe",
           "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.16.0-x64-setup.exe",
-          "size": null,
-          "sha256": null
+          "size": 7998014,
+          "sha256": "5ba5cb2eaead149c51b191a818e4406c26f970d76de66e3c715aa65274fc0129"
         },
         "linux": {
           "label": "Linux",
@@ -59,8 +59,8 @@
           "format": "AppImage",
           "file": "Lantas-1.16.0-amd64.AppImage",
           "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.16.0-amd64.AppImage",
-          "size": null,
-          "sha256": null
+          "size": 88799736,
+          "sha256": "db97e78b3e3f0de5e4e2503b5668f5ef89affef7525ae23a95f7e011bf0bdff4"
         },
         "linux-deb": {
           "label": "Linux (Debian)",
@@ -68,8 +68,8 @@
           "format": "deb",
           "file": "Lantas-1.16.0-amd64.deb",
           "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.16.0-amd64.deb",
-          "size": null,
-          "sha256": null
+          "size": 10978824,
+          "sha256": "56a5ce907e268107f2c604f83090caa645eb3533cd2719d5061cebe9a6cc41af"
         }
       }
     },

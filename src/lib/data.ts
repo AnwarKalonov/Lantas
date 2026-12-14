@@ -235,6 +235,7 @@ export const DEFAULT_SETTINGS: Settings = {
     shortcut: "Alt+Space",
     chatShortcut: "Alt+Shift+Space",
     hoverExpand: true,
+    hideWhenIdle: true,
     agentAlerts: true,
     appearance: "graphite",
     liveActivity: true,

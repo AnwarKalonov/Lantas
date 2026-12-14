@@ -1,4 +1,16 @@
-Lantas 1.17.3
+Lantas 1.17.4
+
+The notch rests, then peeks
+The notch is invisible while it is idle, like the Mac notch it hugs. Bring the pointer to the top of the screen and the character peeks out in a small capsule with the number of running agents. Click it to open, or rest on it and the panel opens by itself.
+
+The character answers the pointer
+- Its eyes follow the pointer.
+- A poke squishes it. Three quick pokes make it dizzy.
+- A finished agent makes it jump.
+
+Settings → Notch has a new switch, Hide when idle. Turn it off to keep a bar in the menu bar with the clock.
+
+Lantas 1.17.3 (previous)
 
 The terminal CLI is a real chat
 - Opening the CLI from the app now writes the provider you use into ~/.lantas/config.json (mode 0600) before Terminal starts, so the session has a key and a model instead of ending at the first screen.

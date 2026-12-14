@@ -72,6 +72,8 @@ export interface NotchSettings {
   chatShortcut: string;
   /** The closed bar opens by itself when the pointer rests on it. */
   hoverExpand: boolean;
+  /** Nothing shows while idle; the pointer brings a small peek, a click opens. */
+  hideWhenIdle: boolean;
   /** Drop the bar open when an agent starts or finishes. */
   agentAlerts: boolean;
   /** A restrained set of looks; the shape stays native in all of them. */

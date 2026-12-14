@@ -161,6 +161,23 @@ export function NotchSettings() {
       <button
         type="button"
         className="toggle-row"
+        onClick={() => setSettings({ notch: { ...notch, hideWhenIdle: !notch.hideWhenIdle } })}
+      >
+        <span className="toggle-text">
+          <span className="toggle-label">Hide when idle</span>
+          <span className="toggle-desc">
+            Nothing shows along the top of the screen until the pointer reaches the notch. Then
+            the character peeks out and waits for a click.
+          </span>
+        </span>
+        <span className={cx("switch", notch.hideWhenIdle && "is-on")} aria-hidden="true">
+          <span className="switch-knob" />
+        </span>
+      </button>
+
+      <button
+        type="button"
+        className="toggle-row"
         onClick={() => setSettings({ notch: { ...notch, hoverExpand: !notch.hoverExpand } })}
       >
         <span className="toggle-text">

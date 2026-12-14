@@ -63,7 +63,7 @@ import type { Settings } from "../lib/types";
 import { cx } from "../lib/util";
 import { Icon, type IconName } from "./Icons";
 import { NotchAgents } from "./NotchAgents";
-import { NotchCharacter } from "./NotchCharacter";
+import { NotchCharacter, type NotchReaction } from "./NotchCharacter";
 import { NotchChat } from "./NotchChat";
 import { NotchConnect } from "./NotchConnect";
 import { NotchData } from "./NotchData";
@@ -179,9 +179,13 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [celebrateUntil, setCelebrateUntil] = useState(0);
   const [flash, setFlash] = useState<string | null>(null);
+  /** Where the pointer is, so the character can follow it with its eyes. */
+  const [eye, setEye] = useState({ x: 0, y: 0 });
+  const [reaction, setReaction] = useState<NotchReaction>("none");
 
   const enabled = settings?.notch?.enabled ?? true;
   const hoverExpand = settings?.notch?.hoverExpand ?? true;
+  const hideWhenIdle = settings?.notch?.hideWhenIdle ?? true;
   const characters = settings?.notch?.characters ?? true;
   const liveActivity = settings?.notch?.liveActivity ?? true;
   const showTimer = settings?.notch?.showTimer ?? false;
@@ -212,6 +216,46 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     setFlash(message);
     if (flashTimer.current) window.clearTimeout(flashTimer.current);
     flashTimer.current = window.setTimeout(() => setFlash(null), 2600);
+  }, []);
+
+  const pokeTimes = useRef<number[]>([]);
+  const reactionTimer = useRef<number | null>(null);
+
+  /// A poke squishes the character. Three quick pokes make it dizzy: the same
+  /// two answers Coucou gives, and the only ones that need no permission.
+  const poke = useCallback(() => {
+    const stamp = Date.now();
+    pokeTimes.current = [...pokeTimes.current.filter((at) => stamp - at < 900), stamp];
+    if (reactionTimer.current) window.clearTimeout(reactionTimer.current);
+    if (pokeTimes.current.length >= 3) {
+      pokeTimes.current = [];
+      setReaction("dizzy");
+      reactionTimer.current = window.setTimeout(() => setReaction("none"), 2200);
+      return;
+    }
+    setReaction("poke");
+    reactionTimer.current = window.setTimeout(() => setReaction("none"), 420);
+  }, []);
+
+  useEffect(() => {
+    let frame = 0;
+    let next = { x: 0, y: 0 };
+    const onMove = (event: PointerEvent) => {
+      next = {
+        x: Math.max(-1, Math.min(1, (event.clientX - window.innerWidth / 2) / 220)),
+        y: Math.max(-1, Math.min(1, (event.clientY - 46) / 140)),
+      };
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        setEye(next);
+      });
+    };
+    window.addEventListener("pointermove", onMove);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
   }, []);
 
   /* --------------------------------------------------------------- clock */
@@ -275,12 +319,12 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     if (hoverClose.current) window.clearTimeout(hoverClose.current);
     if (!hoverExpand) return;
     if (!expanded && !hoverOpen.current) {
-      // 70ms: long enough that a pointer crossing the menu bar never opens it,
-      // short enough that resting on the bar reads as instant.
+      // The pointer peeks at once. A longer rest opens the panel, which keeps
+      // the old one-move way in for people who never click the bar.
       hoverOpen.current = window.setTimeout(() => {
         hoverOpen.current = null;
         setExpanded(true);
-      }, 70);
+      }, 650);
     }
   };
 
@@ -381,11 +425,6 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     }, 450);
     return () => window.clearTimeout(timer);
   }, [native]);
-
-  const pinOpen = () => {
-    open();
-    setPinned(true);
-  };
 
   const close = () => {
     if (hoverClose.current) {
@@ -934,14 +973,19 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     );
   };
 
-  const mood =
-    celebrateUntil > now.getTime()
-      ? "success"
-      : running > 0
-        ? "working"
-        : agents.length > 0
-          ? "idle"
-          : "curious";
+  const celebrating = celebrateUntil > now.getTime();
+  const mood = celebrating
+    ? "success"
+    : running > 0
+      ? "working"
+      : agents.length > 0
+        ? "idle"
+        : "curious";
+  const answer: NotchReaction = reaction !== "none" ? reaction : celebrating ? "jump" : "none";
+  /** Width of the small peek, and of the resting bar when it never hides. */
+  const closedWidth = hideWhenIdle ? 148 : collapsedWidth;
+  const closedHeight = hideWhenIdle ? (hovering ? 40 : 0) : 34;
+  const closedRadius = hideWhenIdle ? (hovering ? 18 : 0) : 14;
 
   // Boring Notch uses AppKit's spring(response: 0.4, dampingFraction: 0.8) for
   // the open and close. Those numbers, converted for Motion, are stiffness
@@ -971,15 +1015,23 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     <div
       className={cx("nn-root", expanded && "is-open", hovering && "is-hovering", demo && "is-demo")}
       data-appearance={appearance}
+      data-mode={expanded ? "home" : hovering ? "petit" : "hidden"}
       style={
-        notchWidth
-          ? ({ "--nn-notch-width": `${notchWidth}px` } as CSSProperties)
-          : undefined
+        {
+          ...(notchWidth ? { "--nn-notch-width": `${notchWidth}px` } : {}),
+          "--nn-zone-w": `${collapsedWidth}px`,
+        } as CSSProperties
       }
       onPointerEnter={enter}
       onPointerLeave={leave}
       onWheel={onWheel}
     >
+      {demo && !expanded && (
+        <div className={cx("nn-demo-hint", hovering && "is-hidden")} aria-hidden="true">
+          Hover the notch
+        </div>
+      )}
+
       {demo && (
         <div className="nn-demo-desktop" aria-hidden="true">
           <div className="nn-demo-menubar">
@@ -996,51 +1048,88 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
         </div>
       )}
 
+      {/* An empty strip at the notch keeps one hover target while the bar is
+          invisible. The native watcher covers the same area. */}
+      {!expanded && <div className="nn-hover-zone" aria-hidden="true" />}
+
       <motion.div
         className="nn-shell"
         initial={false}
-        animate={{ width: expanded ? 646 : collapsedWidth }}
+        animate={{ width: expanded ? 646 : closedWidth }}
         transition={morph}
       >
         <motion.div
           className={cx("nn-surface", expanded && "is-open")}
           initial={false}
           animate={{
-            height: expanded ? 268 : 34,
+            height: expanded ? 268 : closedHeight,
             // The corner radius rides the same spring as the height, so the
             // two cannot drift apart. A CSS transition here ran on a fixed
             // curve while the size ran on a spring, which read as a wobble.
-            borderBottomLeftRadius: expanded ? 24 : 14,
-            borderBottomRightRadius: expanded ? 24 : 14,
+            borderBottomLeftRadius: expanded ? 24 : closedRadius,
+            borderBottomRightRadius: expanded ? 24 : closedRadius,
           }}
           transition={morph}
         >
           <div
-            className={cx("nn-idle-bar", expanded && "is-hidden")}
+            className={cx("nn-idle-bar", expanded && "is-hidden", hideWhenIdle && "is-peek")}
             role="button"
-            tabIndex={expanded ? -1 : 0}
-            onClick={pinOpen}
+            tabIndex={expanded || !hovering ? -1 : 0}
+            onClick={open}
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
-                pinOpen();
+                open();
               }
             }}
           >
-            <div className="nn-wing is-left">
-              {characters ? (
-                <NotchCharacter settings={settings} mood={mood} size={21} />
-              ) : (
-                <span className="nn-wing-mark">
-                  <Icon name="sparkle" size={10} />
-                </span>
-              )}
-              {running > 0 && <span className="nn-wing-count">{running}</span>}
-            </div>
-            <div className="nn-camera-gap">
-              {demo && <span className="nn-demo-lens" />}
-            </div>
-            <div className="nn-wing is-right">{nextLive}</div>
+            {hideWhenIdle ? (
+              <div className="nn-peek">
+                {characters ? (
+                  <NotchCharacter
+                    settings={settings}
+                    mood={mood}
+                    size={34}
+                    eye={eye}
+                    reaction={answer}
+                    onPoke={poke}
+                  />
+                ) : (
+                  <span className="nn-wing-mark">
+                    <Icon name="sparkle" size={12} />
+                  </span>
+                )}
+                {running > 0 ? (
+                  <span className="nn-wing-count">{running}</span>
+                ) : (
+                  <span className="nn-peek-dot" aria-hidden="true" />
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="nn-wing is-left">
+                  {characters ? (
+                    <NotchCharacter
+                      settings={settings}
+                      mood={mood}
+                      size={21}
+                      eye={eye}
+                      reaction={answer}
+                      onPoke={poke}
+                    />
+                  ) : (
+                    <span className="nn-wing-mark">
+                      <Icon name="sparkle" size={10} />
+                    </span>
+                  )}
+                  {running > 0 && <span className="nn-wing-count">{running}</span>}
+                </div>
+                <div className="nn-camera-gap">
+                  {demo && <span className="nn-demo-lens" />}
+                </div>
+                <div className="nn-wing is-right">{nextLive}</div>
+              </>
+            )}
           </div>
 
           <AnimatePresence>
@@ -1069,7 +1158,14 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                 <header className="nn-bar">
                   <div className="nn-bar-left">
                     {characters && (
-                      <NotchCharacter settings={settings} mood={mood} size={19} />
+                      <NotchCharacter
+                        settings={settings}
+                        mood={mood}
+                        size={19}
+                        eye={eye}
+                        reaction={answer}
+                        onPoke={poke}
+                      />
                     )}
                     <nav className="nn-tabs" role="tablist" aria-label="Notch sections">
                     {TABS.map((entry) => (

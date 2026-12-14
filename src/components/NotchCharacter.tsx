@@ -9,6 +9,8 @@ import type { Settings } from "../lib/types";
 import { cx } from "../lib/util";
 
 export type NotchMood = "idle" | "working" | "success" | "curious";
+/** One of the small physical answers the character gives to a pointer. */
+export type NotchReaction = "none" | "poke" | "dizzy" | "jump";
 
 interface NotchCharacterProps {
   settings: Settings | null;
@@ -16,6 +18,10 @@ interface NotchCharacterProps {
   size?: number;
   className?: string;
   label?: string;
+  /** Where the pointer is, from -1 to 1 on each axis. */
+  eye?: { x: number; y: number };
+  reaction?: NotchReaction;
+  onPoke?: () => void;
 }
 
 /**
@@ -32,6 +38,9 @@ export function NotchCharacter({
   size = 24,
   className,
   label,
+  eye,
+  reaction = "none",
+  onPoke,
 }: NotchCharacterProps) {
   const avatarId = settings?.avatar ?? "cloud";
   const av = useMemo<AvatarSpec>(
@@ -43,6 +52,11 @@ export function NotchCharacter({
 
   const eyes = mood === "success" ? "happy" : mood === "working" ? "wide" : "open";
   const mouth = mood === "success" ? "grin" : mood === "working" ? "tiny" : "smile";
+  // The pupils sit a little off centre, as if they looked at the pointer. The
+  // offset is in the avatar's own units so it holds at every size.
+  const eyeX = Math.max(-1, Math.min(1, eye?.x ?? 0)) * 1.7;
+  const eyeY = Math.max(-1, Math.min(1, eye?.y ?? 0)) * 1.2;
+  const look = eyeX || eyeY ? `translate(${eyeX.toFixed(2)} ${eyeY.toFixed(2)})` : undefined;
   const face = (
     <>
       <path
@@ -51,9 +65,11 @@ export function NotchCharacter({
         opacity={0.55}
       />
       <path d={av.body} fill="var(--nn-mascot-body, #ece9df)" />
-      <g className="nn-character-eyes">
-        <path d={eyePath(av, eyes, "L")} fill="var(--nn-mascot-ink, #11110e)" />
-        <path d={eyePath(av, eyes, "R")} fill="var(--nn-mascot-ink, #11110e)" />
+      <g transform={look}>
+        <g className="nn-character-eyes">
+          <path d={eyePath(av, eyes, "L")} fill="var(--nn-mascot-ink, #11110e)" />
+          <path d={eyePath(av, eyes, "R")} fill="var(--nn-mascot-ink, #11110e)" />
+        </g>
       </g>
       <path d={mouthPath(av, mouth)} fill="var(--nn-mascot-ink, #11110e)" />
     </>
@@ -64,9 +80,11 @@ export function NotchCharacter({
       className={cx(
         "nn-character",
         `is-${mood}`,
+        reaction !== "none" && `is-${reaction}`,
         still && "is-still",
         className,
       )}
+      onPointerDown={onPoke ? (event) => { event.stopPropagation(); onPoke(); } : undefined}
       style={
         {
           width: size,

@@ -29,6 +29,9 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 // pixels wide.
 const COLLAPSED_W: f64 = 300.0;
 const COLLAPSED_H: f64 = 34.0;
+/// The pointer zone while the notch hides itself; a little taller than the
+/// visible peek so the bottom edge still answers.
+const PEEK_H: f64 = 44.0;
 /// Room for one live signal on each side of the camera housing.
 const SHOULDER_W: f64 = 112.0;
 /// The open panel, matching the Motion values in NotchApp.
@@ -175,7 +178,7 @@ fn place_canvas(window: &WebviewWindow, app: &AppHandle) -> Result<(), String> {
     window
         .set_position(LogicalPosition::new(x + (width - CANVAS_W) / 2.0, y))
         .map_err(|error| error.to_string())?;
-    set_zone(collapsed_width(), COLLAPSED_H);
+    set_zone(collapsed_width(), PEEK_H);
     Ok(())
 }
 
@@ -510,7 +513,7 @@ pub fn notch_set_expanded(app: AppHandle, expanded: bool) -> Result<(), String> 
     if expanded {
         set_zone(EXPANDED_W, EXPANDED_H);
     } else {
-        set_zone(collapsed_width(), COLLAPSED_H);
+        set_zone(collapsed_width(), PEEK_H);
     }
     Ok(())
 }

@@ -244,6 +244,66 @@ html.is-notch body {
     inset 0 0 2px rgba(130, 170, 230, 0.35);
 }
 
+/* ------------------------------------------------- peek, and the way in */
+
+/*
+ * The notch is invisible while it has nothing to say, like the Mac notch it
+ * hugs. This strip is the one thing still reachable, so the pointer can bring
+ * the character back. The native watcher covers the same rectangle.
+ */
+.nn-hover-zone {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 1;
+  width: var(--nn-zone-w, 300px);
+  height: 34px;
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+
+.nn-idle-bar.is-peek {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+}
+
+.nn-peek {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+}
+
+.nn-peek-dot {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.nn-demo-hint {
+  position: fixed;
+  top: 44px;
+  left: 50%;
+  z-index: 1;
+  padding: 5px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.24);
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 10px;
+  transform: translateX(-50%);
+  transition: opacity 140ms ease;
+  pointer-events: none;
+}
+
+.nn-demo-hint.is-hidden {
+  opacity: 0;
+}
+
 .nn-wing-mark {
   display: grid;
   place-items: center;
@@ -2900,6 +2960,33 @@ html.is-notch body {
   animation: nn-ring 900ms ease-out forwards;
 }
 
+/* Answers to the pointer. They sit after the mood rules on purpose: a poke
+   must win over the working bob while it plays. */
+.nn-character.is-poke {
+  animation: nn-character-poke 380ms cubic-bezier(0.3, 0.8, 0.3, 1);
+}
+
+.nn-character.is-dizzy {
+  animation: nn-character-dizzy 620ms ease-in-out infinite;
+}
+
+.nn-character.is-dizzy .nn-character-eyes {
+  animation: nn-character-dizzy-eyes 620ms linear infinite;
+}
+
+.nn-character.is-jump {
+  animation: nn-character-jump 760ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nn-character.is-poke,
+  .nn-character.is-dizzy,
+  .nn-character.is-dizzy .nn-character-eyes,
+  .nn-character.is-jump {
+    animation: none;
+  }
+}
+
 /* -------------------------------------------------------------- overhang */
 
 .nn-toast {
@@ -3216,6 +3303,55 @@ html.is-notch body {
   }
   65% {
     transform: translateY(0) scale(0.96);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes nn-character-poke {
+  0% {
+    transform: scale(1, 1);
+  }
+  30% {
+    transform: scale(1.09, 0.87) translateY(1px);
+  }
+  60% {
+    transform: scale(0.97, 1.04) translateY(-1px);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+@keyframes nn-character-dizzy {
+  0%,
+  100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+}
+
+@keyframes nn-character-dizzy-eyes {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes nn-character-jump {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  28% {
+    transform: translateY(-7px) scale(1.02, 1.06);
+  }
+  52% {
+    transform: translateY(0) scale(1.06, 0.94);
+  }
+  72% {
+    transform: translateY(-2px) scale(1);
   }
   100% {
     transform: translateY(0) scale(1);
@@ -3749,7 +3885,9 @@ html.is-notch body {
 }
 
 .nn-root:not(.is-open) .nn-surface:hover .nn-idle-bar {
-  background: rgba(255, 255, 255, 0.045);
+  /* The peek is the hover answer now; a grey wash on a 40px capsule read as
+     a second, weaker shape. */
+  background: transparent;
 }
 
 .nn-idle-bar:focus-visible {

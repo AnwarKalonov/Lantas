@@ -2,6 +2,14 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.17.4 — 14 December 2026
+
+### Changed
+
+- **The notch rests invisible, the way Coucou does.** Nothing shows along the top of the screen while the notch is idle. Move the pointer to the notch and the character peeks out in a small capsule with the number of running agents. Click it, or rest on it, and the panel opens. The pointer watcher covers the same strip, so the peek answers at the very edge of the screen.
+- **The character answers you.** Its eyes follow the pointer. A poke squishes it, three quick pokes make it dizzy, and a finished agent makes it jump. All of it is CSS and SVG, so it costs no frames while the notch is idle.
+- **A new setting, Hide when idle.** It is on by default. Turn it off in Settings → Notch to keep a bar in the menu bar with the clock and the live signals.
+
 ## 1.17.3 — 14 December 2026
 
 ### Fixed

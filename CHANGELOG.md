@@ -2,6 +2,16 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.17.3 — 14 December 2026
+
+### Fixed
+
+- **The CLI opens as a real chat.** The Terminal window wrote a launcher that could fail before the CLI started, and the CLI had no provider because the app never wrote its own key to `~/.lantas/config.json`. Lantas now writes the active provider, model, key and base URL to that file (mode 0600) before it opens Terminal, and the window runs the bundled CLI directly. If Node or the CLI file is missing, the window stays open and says what is wrong instead of flashing and closing.
+
+### Changed
+
+- **The screen pointer flies and rings the target.** A step now moves the pointer along a visible path instead of jumping, then draws a gold ring around the spot and keeps it while the pointer is there, with the label beside it. This is the "shows you where" part of the screen assistant.
+
 ## 1.17.2 — 14 December 2026
 
 ### Fixed

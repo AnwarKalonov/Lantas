@@ -317,6 +317,67 @@ pub fn open_external_terminal(cwd: String) -> Result<(), String> {
     opened
 }
 
+/// Writes the provider the app uses into the CLI's own config, so a Terminal
+/// window opened from Lantas is a working chat instead of a start-up message.
+///
+/// The file is the CLI's documented location (`~/.lantas/config.json`, mode
+/// 0600). Only the active provider, its key and its base URL are touched; any
+/// other provider already in the file is kept.
+#[tauri::command]
+pub fn sync_cli_config(
+    provider: String,
+    model: String,
+    api_key: String,
+    base_url: String,
+) -> Result<(), String> {
+    let provider = provider.trim().to_string();
+    if provider.is_empty() {
+        return Ok(());
+    }
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or("Could not find your home folder.".to_string())?;
+    let dir = home.join(".lantas");
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let path = dir.join("config.json");
+
+    let mut root: serde_json::Value = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if !root.is_object() {
+        root = serde_json::json!({});
+    }
+    root["provider"] = serde_json::Value::String(provider.clone());
+    if !model.trim().is_empty() {
+        root["model"] = serde_json::Value::String(model.trim().to_string());
+    }
+    if !root["providers"].is_object() {
+        root["providers"] = serde_json::json!({});
+    }
+    let mut entry = root["providers"]
+        .get(provider.as_str())
+        .cloned()
+        .filter(|value| value.is_object())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if !api_key.trim().is_empty() {
+        entry["apiKey"] = serde_json::Value::String(api_key.trim().to_string());
+    }
+    if !base_url.trim().is_empty() {
+        entry["baseUrl"] = serde_json::Value::String(base_url.trim().to_string());
+    }
+    root["providers"][provider.as_str()] = entry;
+
+    let text = serde_json::to_string_pretty(&root).map_err(|error| error.to_string())?;
+    std::fs::write(&path, format!("{text}\n")).map_err(|error| error.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
 /// Opens Terminal.app on the CLI, in the folder the app has open.
 ///
 /// The in-app CLI tab is a pty inside Lantas; this is the escape hatch the user
@@ -341,16 +402,35 @@ pub fn open_cli_terminal(app: AppHandle, cwd: String) -> Result<(), String> {
                 .map(|elapsed| elapsed.as_millis())
                 .unwrap_or(0)
         ));
+        // The window must never flash and close without a reason. Every step
+        // reports what failed and then waits for Return, so the user can read
+        // it. The bundled CLI is run directly: going through a `lantas` on the
+        // PATH added a second launcher that can open another window or fail on
+        // its own before the CLI even starts.
         let body = format!(
-            "#!/bin/bash\ncd {} || exit 1\n\
+            "#!/bin/bash\n\
+             cd {dir} || {{ printf 'Lantas: the folder %s cannot be opened.\\n' {dir}; read -r _; exit 1; }}\n\
              export PATH=\"/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$HOME/.local/bin:$PATH\"\n\
              export LANTAS_NO_WINDOW=1\n\
-             if command -v lantas >/dev/null 2>&1; then exec lantas --here; fi\n\
-             if command -v node >/dev/null 2>&1; then exec node {} --here; fi\n\
-             printf '%s\\n' 'The Lantas CLI needs Node.js 18 or newer.' 'Install it from https://nodejs.org, then run lantas again.'\n\
-             sleep 8\n",
-            shell_quote(&directory.to_string_lossy()),
-            shell_quote(&cli.to_string_lossy())
+             NODE=\"$(command -v node 2>/dev/null)\"\n\
+             if [ -z \"$NODE\" ]; then\n\
+               printf '%s\\n\\n' 'Lantas needs Node.js 18 or newer for the terminal CLI.' 'Install it from https://nodejs.org, then open this from Lantas again.'\n\
+               read -r _\n\
+               exit 1\n\
+             fi\n\
+             if [ ! -f {cli} ]; then\n\
+               printf 'Lantas: the CLI file is missing at %s.\\n' {cli}\n\
+               read -r _\n\
+               exit 1\n\
+             fi\n\
+             \"$NODE\" {cli} --here\n\
+             status=$?\n\
+             if [ \"$status\" -ne 0 ]; then\n\
+               printf '\\nLantas exited with code %s.\\n' \"$status\"\n\
+               read -r _\n\
+             fi\n",
+            dir = shell_quote(&directory.to_string_lossy()),
+            cli = shell_quote(&cli.to_string_lossy())
         );
         std::fs::write(&script, body).map_err(|error| error.to_string())?;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))

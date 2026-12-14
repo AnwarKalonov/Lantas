@@ -42,8 +42,58 @@ export async function openExternalTerminal(cwd: string) {
   await invoke("open_external_terminal", { cwd });
 }
 
+/** One provider the CLI can talk to, taken from the app's own settings. */
+interface CliProvider {
+  provider: string;
+  model: string;
+  apiKey: string;
+  baseUrl: string;
+}
+
+/**
+ * The provider the app is using, read from the saved app state. Without it the
+ * CLI starts with no key at all and ends instead of showing a chat, which
+ * looked like "the CLI does not open".
+ */
+function savedCliProvider(): CliProvider | null {
+  try {
+    const raw = localStorage.getItem("lantas.app.v2");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      settings?: {
+        defaultProvider?: string;
+        defaultModel?: string;
+        providers?: Record<string, { apiKey?: string; baseUrl?: string }>;
+      };
+    };
+    const settings = parsed.settings;
+    if (!settings) return null;
+    const provider = settings.defaultProvider?.trim();
+    if (!provider) return null;
+    const config = settings.providers?.[provider];
+    return {
+      provider,
+      model: settings.defaultModel ?? "",
+      apiKey: config?.apiKey ?? "",
+      baseUrl: config?.baseUrl ?? "",
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Opens Terminal.app already running the Lantas CLI in this folder. */
 export async function openCliInTerminal(cwd: string) {
+  // The CLI and the app share ~/.lantas/config.json. Writing the active
+  // provider there first is what makes the Terminal window a real chat.
+  const provider = savedCliProvider();
+  if (provider) {
+    try {
+      await invoke("sync_cli_config", { ...provider });
+    } catch {
+      /* an older build: the CLI still opens with its own saved config */
+    }
+  }
   await invoke("open_cli_terminal", { cwd });
 }
 

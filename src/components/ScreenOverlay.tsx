@@ -19,6 +19,9 @@ interface Mark {
 interface Cursor {
   x: number;
   y: number;
+  /** Where the pointer comes from, so a step reads as a move, not a jump. */
+  fromX: number;
+  fromY: number;
   label?: string;
   key?: string;
   born: number;
@@ -72,8 +75,17 @@ export function ScreenOverlay() {
       }
       const fadeOut = Math.max(0, (age - (CURSOR_LIFETIME - 520)) / 520);
       const alpha = 1 - fadeOut;
-      const x = cursor.x * width;
-      const y = cursor.y * height;
+      // The pointer flies to where it is going instead of teleporting. This is
+      // the move that makes a step readable: the user sees the spot it left
+      // and the spot it picked, in one motion.
+      const flight = Math.min(1, age / 480);
+      const eased = ease(flight);
+      const targetX = cursor.x * width;
+      const targetY = cursor.y * height;
+      const startX = cursor.fromX * width;
+      const startY = cursor.fromY * height;
+      const x = startX + (targetX - startX) * eased;
+      const y = startY + (targetY - startY) * eased;
 
       // A soft blue halo so the pointer reads on dark and light windows.
       const halo = context.createRadialGradient(x, y, 2, x, y, 54);
@@ -84,6 +96,17 @@ export function ScreenOverlay() {
       context.arc(x, y, 54, 0, Math.PI * 2);
       context.fill();
 
+      // A thin thread marks the path while it flies, so the move is followed
+      // with the eye rather than discovered at the end.
+      if (flight < 1) {
+        context.beginPath();
+        context.moveTo(startX, startY);
+        context.lineTo(x, y);
+        context.lineWidth = 1.6;
+        context.strokeStyle = `rgba(120, 178, 255, ${0.4 * alpha * (1 - flight)})`;
+        context.stroke();
+      }
+
       // A slow breathing ring says “still working” without moving the pointer.
       const breath = 1 + Math.sin(now / 340) * 0.07;
       context.beginPath();
@@ -91,6 +114,35 @@ export function ScreenOverlay() {
       context.lineWidth = 1.3;
       context.strokeStyle = `rgba(120, 178, 255, ${0.45 * alpha})`;
       context.stroke();
+
+      // The lasso. It draws itself around the spot in one sweep after the
+      // pointer lands, the way a hand circles something on a screen. One
+      // clear ring is the difference between "it clicked here" and "look
+      // here".
+      const lasso = Math.min(1, Math.max(0, (age - 380) / 760));
+      if (lasso > 0) {
+        const sweep = Math.PI * 1.85;
+        const settled = lasso >= 1;
+        context.save();
+        context.translate(targetX, targetY);
+        context.rotate(-0.42);
+        context.beginPath();
+        // It draws itself once, then stays as the mark on the target: a full
+        // soft ellipse while the pointer is there.
+        context.ellipse(
+          0,
+          0,
+          31,
+          23,
+          0,
+          -Math.PI / 2,
+          -Math.PI / 2 + (settled ? Math.PI * 2 : sweep * ease(lasso)),
+        );
+        context.lineWidth = settled ? 1.6 : 2.2;
+        context.strokeStyle = `rgba(255, 214, 102, ${(settled ? 0.4 : 0.95) * alpha})`;
+        context.stroke();
+        context.restore();
+      }
 
       // The pointer itself: the same shape as a cursor, in Lantas blue.
       context.save();
@@ -253,9 +305,20 @@ export function ScreenOverlay() {
       const y = Number(detail.y);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
       const now = performance.now();
+      const nextX = Math.min(1, Math.max(0, x));
+      const nextY = Math.min(1, Math.max(0, y));
+      const previous = cursor;
+      // A step under about 8 px on a 1000 px screen is the same spot, so it
+      // must not replay the flight.
+      const moved = Boolean(
+        previous &&
+          (Math.abs(previous.x - nextX) > 0.008 || Math.abs(previous.y - nextY) > 0.008),
+      );
       cursor = {
-        x: Math.min(1, Math.max(0, x)),
-        y: Math.min(1, Math.max(0, y)),
+        x: nextX,
+        y: nextY,
+        fromX: moved && previous ? previous.x : nextX,
+        fromY: moved && previous ? previous.y : nextY,
         label: detail.label,
         key: detail.key,
         born: now,

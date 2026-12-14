@@ -1,4 +1,13 @@
-Lantas 1.17.2
+Lantas 1.17.3
+
+The terminal CLI is a real chat
+- Opening the CLI from the app now writes the provider you use into ~/.lantas/config.json (mode 0600) before Terminal starts, so the session has a key and a model instead of ending at the first screen.
+- The Terminal window runs the bundled CLI directly. If Node or the CLI is missing it stays open and says so.
+
+The screen pointer shows the step
+- It flies from one spot to the next along a visible path, then rings the target in gold and keeps the ring while it stays there, with a label.
+
+Lantas 1.17.2 (previous)
 
 Smoother notch, working Mac control
 - The notch panel keeps its open size while the shape springs around it. The spring no longer reflows the panel, the corner radius rides the same spring, the heavy shadow is gone, and the contents no longer scale, so text stays sharp during the move.

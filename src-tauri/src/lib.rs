@@ -1463,6 +1463,7 @@ pub fn run() {
             workspace::workspace_delete,
             terminal::open_external_terminal,
             terminal::open_cli_terminal,
+            terminal::sync_cli_config,
             terminal::terminal_start,
             terminal::terminal_shell,
             terminal::terminal_cli,

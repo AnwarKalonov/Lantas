@@ -1,6 +1,79 @@
 {
   "builds": [
     {
+      "version": "1.17.4",
+      "label": "Lantas 1.17.4 development build",
+      "dev": true,
+      "builtAt": "2026-12-15T01:23:14Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.4-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.17.4-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.4-arm64.dmg",
+          "size": 11188688,
+          "sha256": "08cc5b427209cfd7ce5c844426dc002030a94bbdfdcc9598ee4800df6bcf0431"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.17.4-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.4-x64-setup.exe",
+          "size": 8083885,
+          "sha256": "c3d63db7b063604dba5555ccea7aad3047024f4ddbef3169833d0c39c4459a5f"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.17.4-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.4-amd64.AppImage",
+          "size": 89045496,
+          "sha256": "09343a8244bedcf81eedb357e685f9d885d6106ff546f16fe8ce2db2a6fbaea7"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.17.4-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.17.4-amd64.deb",
+          "size": 11135810,
+          "sha256": "0f045e8133ea78f8e89166654f9c22cbf0bcd563ccbebdc6d520c404c14e91b5"
+        }
+      },
+      "sections": [
+        {
+          "title": "The notch answers, like Coucou",
+          "items": [
+            "A tool call that waits for permission opens the notch and pins it: Deny, Allow, or Always allow for this action.",
+            "A question shows its choices and fields in the notch, with Skip. Answering in either window closes both cards.",
+            "Escape folds a waiting card down without answering it; a click brings it back."
+          ]
+        },
+        {
+          "title": "Session pills, a countdown and a hello",
+          "items": [
+            "The peek capsule shows the running session, its step ticker (2/5) and the lines it changed (+148 −22).",
+            "A one-time greeting appears at launch. The panel folds back to the peek after 20 seconds without the pointer, with a thin countdown in its last seconds.",
+            "Ctrl+P pins the panel. Settings → Notch sets the delay or turns it off."
+          ]
+        },
+        {
+          "title": "The notch speaks and swallows",
+          "items": [
+            "Short sounds mark the peek, open, close, permission answers and a dropped file, with a volume slider and a mute switch.",
+            "A file dropped on the notch makes the character gulp it, and the name flies up into the notch."
+          ]
+        }
+      ],
+      "size": 11188688,
+      "sha256": "08cc5b427209cfd7ce5c844426dc002030a94bbdfdcc9598ee4800df6bcf0431"
+    },
+    {
       "version": "1.17.3",
       "label": "Lantas 1.17.3 development build",
       "dev": true,

@@ -1145,6 +1145,7 @@ fn open_privacy_settings(pane: String) -> Result<(), String> {
             "files" => "Privacy_FilesAndFolders",
             "automation" => "Privacy_Automation",
             "microphone" => "Privacy_Microphone",
+            "speech" => "Privacy_SpeechRecognition",
             "camera" => "Privacy_Camera",
             other => return Err(format!("Unknown privacy pane: {other}")),
         };
@@ -1713,6 +1714,11 @@ pub fn run() {
             el_screenshot,
             overlay_show,
             overlay_hide,
+            live_speech_start,
+            live_speech_stop,
+            live_speech_cancel,
+            live_speech_say,
+            live_speech_stop_speaking,
             control::file_search,
             control::file_write,
             control::file_rename,
@@ -1850,4 +1856,115 @@ pub fn run() {
 #[tauri::command]
 fn notify_user(title: String, body: String) -> Result<(), String> {
     notch::notify_user(title, body)
+}
+
+/* ------------------------------------------------------------------ *
+ * Lantas Live speech
+ *
+ * The dictation bridge in src/speech.m is adapted from OpenSkydive's
+ * Voice.swift and SpeechSource.swift (MIT, Copyright (c) 2026 Nafis Faysal);
+ * see THIRD_PARTY_NOTICES.md. Spoken replies use the system voice. Events
+ * travel to the page as JSON on the `lantas:live-speech` event: starting,
+ * ready, partial, final, level, stopping, canceled and error.
+ * ------------------------------------------------------------------ */
+
+#[cfg(target_os = "macos")]
+mod live_speech {
+    use std::ffi::{c_char, CStr, CString};
+    use std::sync::OnceLock;
+
+    static SPEECH_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+
+    extern "C" {
+        fn lantas_speech_set_event(callback: Option<extern "C" fn(*const c_char)>);
+        fn lantas_speech_start(locale: *const c_char);
+        fn lantas_speech_stop();
+        fn lantas_speech_cancel();
+        fn lantas_speech_say(text: *const c_char);
+        fn lantas_speech_stop_speaking();
+    }
+
+    extern "C" fn speech_event(payload: *const c_char) {
+        if payload.is_null() {
+            return;
+        }
+        let text = unsafe { CStr::from_ptr(payload) }
+            .to_string_lossy()
+            .into_owned();
+        if let Some(app) = SPEECH_APP.get() {
+            let _ = tauri::Emitter::emit(app, "lantas:live-speech", text);
+        }
+    }
+
+    pub fn start(app: &tauri::AppHandle, locale: &str) {
+        let _ = SPEECH_APP.set(app.clone());
+        let tag = CString::new(locale).unwrap_or_default();
+        unsafe {
+            lantas_speech_set_event(Some(speech_event));
+            lantas_speech_start(tag.as_ptr());
+        }
+    }
+
+    pub fn stop() {
+        unsafe { lantas_speech_stop() }
+    }
+
+    pub fn cancel() {
+        unsafe { lantas_speech_cancel() }
+    }
+
+    pub fn say(text: &str) {
+        let line = CString::new(text.replace('\0', " ")).unwrap_or_default();
+        unsafe { lantas_speech_say(line.as_ptr()) }
+    }
+
+    pub fn stop_speaking() {
+        unsafe { lantas_speech_stop_speaking() }
+    }
+}
+
+#[tauri::command]
+fn live_speech_start(app: tauri::AppHandle, locale: Option<String>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        live_speech::start(&app, locale.as_deref().unwrap_or("en-US"));
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, locale);
+        Err("Voice input needs macOS.".to_string())
+    }
+}
+
+#[tauri::command]
+fn live_speech_stop() {
+    #[cfg(target_os = "macos")]
+    live_speech::stop();
+}
+
+#[tauri::command]
+fn live_speech_cancel() {
+    #[cfg(target_os = "macos")]
+    live_speech::cancel();
+}
+
+#[tauri::command]
+fn live_speech_say(text: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        live_speech::say(&text);
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = text;
+        Err("Spoken replies need macOS.".to_string())
+    }
+}
+
+#[tauri::command]
+fn live_speech_stop_speaking() {
+    #[cfg(target_os = "macos")]
+    live_speech::stop_speaking();
 }

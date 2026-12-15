@@ -74,6 +74,7 @@
       <a href="#start">First run</a>
       <a href="#quickstart">Quickstart</a>
       <a href="#app">The Lantas window</a>
+      <a href="#live">Live in the notch</a>
     </div>
     <div class="group">
       <p class="group-t">Everyday</p>
@@ -180,6 +181,26 @@
         <div class="k">modes</div><div class="v">Build writes, Plan drafts, Chat answers — chosen per thread</div>
       </div>
       <p>Colour has one job in the browser: the accent marks what is live or selected, red marks a failure, and everything else is grey.</p>
+    </section>
+
+    <section class="doc-sec" id="live">
+      <p class="eyebrow"><span class="dot"></span>macOS</p>
+      <h2>Live in the notch</h2>
+      <p>Open the notch and pick the <b>Live</b> tab. Lantas becomes a voice and screen agent that works one step at a time on the app in front of you, in the style of OpenAI Skydive and OpenSkydive. The first time you press the mic, macOS asks for Microphone and Speech Recognition. Speech is recognized on this Mac when its language model is available, and no audio is written to disk.</p>
+      <div class="kv">
+        <div class="k">talk</div><div class="v">Tap the mic, speak, and then stop: quiet ends the turn and sends the request. Or turn on <b>Always</b> and say “Lantas” before each request; say “stop” to stop.</div>
+        <div class="k">guide</div><div class="v">Marks the way with rings, boxes, arrows and notes. Never clicks or types.</div>
+        <div class="k">review</div><div class="v">Proposes one step at a time and asks before every click, key, drag or typed text. <b>Allow once</b> runs that step; <b>Cancel</b> stops the run.</div>
+        <div class="k">assist</div><div class="v">Scrolls, points, moves and uses view shortcuts at once. Everything else asks first.</div>
+        <div class="k">dry run</div><div class="v">Plans the steps and draws the marks without clicking or typing anything.</div>
+        <div class="k">marks</div><div class="v">Rings, boxes, arrows and callout notes float over every app and fade after a few seconds. The main <code>screen</code> tool can draw them too with <code>circle</code>, <code>box</code>, <code>arrow</code>, <code>note</code>, <code>clear_marks</code> and <code>annotate</code>.</div>
+      </div>
+      <h3>Quick orders and scripts</h3>
+      <p>Explicit orders skip the model: “click Save”, “type hello”, “circle the toolbar”, “drag File to Trash”, “press command+f”, “open Safari”, “scroll down”, or several joined with “then”. The Live box also reads Freefall command scripts, one per line: <code>click 240 180</code>, <code>drag 100 200 400 200</code>, <code>scroll 500 400 0 6</code>, <code>type "hello"</code>, <code>press command+s</code>, <code>wait 500</code>, <code>note "step two"</code>, <code>task add "email the report"</code>, <code>say "opening it"</code>, <code>done "finished"</code>. Destructive text and irreversible shortcuts are refused or need approval.</p>
+      <h3>What Live will not do</h3>
+      <p>Live pauses in terminals, password managers, System Settings, Keychain Access and Lantas itself. It never enters secrets or approves a permission prompt for you, and every step is grounded in the screen: labels come from the front window's accessibility controls. If the screen does not change after a step, Lantas reflects on the attempt instead of looping.</p>
+      <h3>Terminal harnesses</h3>
+      <p>The terminal companion picks prompt profiles with <code>lantas --harness &lt;id&gt;</code> or <code>/harness [id]</code>: <code>native</code>, <code>claude-code</code>, <code>claude-code-bare</code>, <code>zcode</code>, <code>kimi-code</code>, <code>kimi-cli</code>, <code>qwen-code</code>, <code>deepseek-tui</code>, <code>swe-agent</code> and <code>minimal</code>. The tool set is the same in every profile.</p>
     </section>
 
     <section class="doc-sec" id="chat">

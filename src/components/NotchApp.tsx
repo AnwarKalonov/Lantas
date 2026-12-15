@@ -80,6 +80,7 @@ import { NotchChat } from "./NotchChat";
 import { NotchConnect } from "./NotchConnect";
 import { NotchData } from "./NotchData";
 import { NotchHome } from "./NotchHome";
+import { NotchLive } from "./NotchLive";
 import { NotchMirror } from "./NotchMirror";
 import { NotchShelf } from "./NotchShelf";
 import { NotchToday } from "./NotchToday";
@@ -87,6 +88,7 @@ import { NotchWidgets } from "./NotchWidgets";
 
 type TabId =
   | "home"
+  | "live"
   | "today"
   | "agents"
   | "shelf"
@@ -97,6 +99,7 @@ type TabId =
 
 const TABS: { id: TabId; label: string; icon: IconName }[] = [
   { id: "home", label: "Home", icon: "home" },
+  { id: "live", label: "Live", icon: "mic" },
   { id: "today", label: "Today", icon: "calendar" },
   { id: "agents", label: "Agents", icon: "bot" },
   { id: "shelf", label: "Shelf", icon: "tray" },
@@ -1620,6 +1623,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                           onOpenMusic={openMusic}
                         />
                       )}
+                      {tab === "live" && <NotchLive />}
                       {tab === "today" && (
                         <NotchToday
                           agenda={agenda}

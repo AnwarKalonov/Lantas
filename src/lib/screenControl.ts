@@ -21,6 +21,8 @@
 import type { ChatImage } from "./providers";
 import { screenPermission } from "./native";
 import { parseSky, skySignature, skyStepLabel } from "./sky";
+import type { AnnotationKind, AnnotationTarget } from "./live/annotations";
+import { annotateOnScreen, clearAnnotations, nextMarkId } from "./live/overlay";
 
 export interface ScreenRect {
   x: number;
@@ -1286,6 +1288,14 @@ export async function runScreenAction(
     "highlight",
     "show",
     "point",
+    // Marks from OpenSkydive and Opensky: circles, boxes, arrows and notes are
+    // drawn on the pointer overlay without touching input or focus.
+    "annotate",
+    "circle",
+    "box",
+    "arrow",
+    "note",
+    "clear_marks",
     // The clipboard is text, not the display: copying and reading it works
     // with Screen access or Control off.
     "clipboard",
@@ -1958,6 +1968,116 @@ export async function runScreenAction(
         content: `A blue pointer is on the user's display at ${round(point.x)},${round(
           point.y,
         )}${label ? ` labelled “${label}”` : ""} for ${Math.round(ms / 1000)}s. Says what you mean without moving focus.`,
+        resource,
+      };
+    }
+
+    if (
+      action === "annotate" ||
+      action === "circle" ||
+      action === "box" ||
+      action === "arrow" ||
+      action === "note" ||
+      action === "clear_marks"
+    ) {
+      if (action === "clear_marks") {
+        await clearAnnotations();
+        return {
+          ok: true,
+          summary: "Cleared screen marks",
+          content:
+            "Removed every ring, box, arrow and note Lantas drew on the screen. Calls, clicks and typed text are unchanged. Use highlight or point to show one spot, or circle, box, arrow and note to draw marks.",
+          resource,
+        };
+      }
+      const kindRaw = action === "annotate" ? String(args.kind ?? "circle").trim().toLowerCase() : action;
+      const kinds: AnnotationKind[] = ["circle", "box", "arrow", "point", "note"];
+      if (!kinds.includes(kindRaw as AnnotationKind)) {
+        throw new Error('Use annotate with kind "circle", "box", "arrow", "point" or "note".');
+      }
+      const kind = kindRaw as AnnotationKind;
+      const info = await screenInfo();
+      if (!(info.width > 1) || !(info.height > 1)) {
+        throw new Error("Lantas cannot read the display size.");
+      }
+      const text = String(args.label ?? args.text ?? args.note ?? "").slice(0, 80).trim();
+      if (kind === "note" && !text) throw new Error("A note needs some text.");
+      const fractionOf = (x: number, y: number, w?: number, h?: number): AnnotationTarget => ({
+        x: (x - info.x) / info.width,
+        y: (y - info.y) / info.height,
+        ...(w && h && w > 1 && h > 1 ? { w: w / info.width, h: h / info.height } : {}),
+      });
+      const elementFor = (value: string, byRef: boolean): ScreenElement | undefined => {
+        const needle = value.trim().toLowerCase();
+        if (!needle) return undefined;
+        if (byRef) {
+          return latestElements.find((item) => item.ref === value.trim() || item.ref === `s${value.trim()}`);
+        }
+        return latestElements.find((item) => `${item.title} ${item.value}`.toLowerCase().includes(needle));
+      };
+      let start: AnnotationTarget | undefined;
+      const startRef = String(args.ref ?? "").trim();
+      const startTarget = String(args.target ?? args.element ?? "").trim();
+      const startElement = elementFor(startRef, true) ?? elementFor(startTarget, false);
+      if (startElement) {
+        start = fractionOf(
+          startElement.x + startElement.w / 2,
+          startElement.y + startElement.h / 2,
+          startElement.w,
+          startElement.h,
+        );
+      } else if (
+        args.x !== undefined ||
+        args.y !== undefined ||
+        args.cell !== undefined ||
+        args.screenX !== undefined ||
+        args.screenY !== undefined ||
+        args.previewX !== undefined
+      ) {
+        const point = await resolvePoint(args);
+        start = fractionOf(point.x, point.y, point.element?.w, point.element?.h);
+      }
+      let end: AnnotationTarget | undefined;
+      if (kind === "arrow") {
+        const endRef = String(args.endRef ?? "").trim();
+        const endTarget = String(args.endTarget ?? "").trim();
+        const endElement = elementFor(endRef, true) ?? elementFor(endTarget, false);
+        if (endElement) {
+          end = fractionOf(endElement.x + endElement.w / 2, endElement.y + endElement.h / 2);
+        } else {
+          const endX = num(args.endX ?? args.toX);
+          const endY = num(args.endY ?? args.toY);
+          if (endX !== null && endY !== null) {
+            const fx = endX > 1 ? endX / 1000 : endX;
+            const fy = endY > 1 ? endY / 1000 : endY;
+            end = { x: Math.min(1, Math.max(0, fx)), y: Math.min(1, Math.max(0, fy)) };
+          }
+        }
+        if (!end) {
+          throw new Error(
+            "An arrow needs a destination: endRef, endTarget, or endX and endY as whole-screen fractions (0–1, or the 0–1000 grid).",
+          );
+        }
+      }
+      if (kind !== "note" && !start) {
+        throw new Error(
+          'Name a target with ref, target, cell or x and y (whole-screen fractions), or use note for a text card with no target.',
+        );
+      }
+      await annotateOnScreen([
+        {
+          id: nextMarkId(),
+          kind,
+          ...(start ? { start: { ...start, ...(text ? { label: text } : {}) } } : {}),
+          ...(end ? { end } : {}),
+          ...(text ? { text } : {}),
+        },
+      ]);
+      const summary = kind === "arrow" ? "Drew an arrow" : `Drew a ${kind}`;
+      return {
+        ok: true,
+        summary,
+        content: `Lantas drew a ${kind}${text ? ` labelled “${text}”` : ""} on the user's display for a few seconds. It does not click or move focus. Screenshots hide Lantas marks, so take a fresh snapshot if you need the screen again.`,
         resource,
       };
     }

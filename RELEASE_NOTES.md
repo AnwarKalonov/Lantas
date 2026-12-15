@@ -1,4 +1,23 @@
-Lantas 1.19.1
+Lantas 1.20.0
+
+Live: a voice and screen agent in the notch
+- New Live tab: tap the mic to talk, type a request, or turn on Always and say “Lantas” first. Native macOS dictation uses the system recognizer, on-device when the Mac supports it; replies can be spoken with the system voice.
+- Three modes: Guide marks only and never clicks or types, Review asks before every input step, Assist runs safe steps and asks for the rest. Dry run plans without touching the screen.
+- Live reads the front window's controls as numbered labels, shows the blue pointer, and draws rings, boxes, arrows and notes over every app while it works. Stop and Cancel stay one click away.
+- Spoken orders like “click Save then type hello” and Freefall scripts (move, click, double, drag, scroll, type, press, wait, inspect, say, done, note, task, point) run without a model call, with the Freefall safety gate.
+
+A screen the main agent can mark too
+- The screen tool gains circle, box, arrow, note, clear_marks and annotate.
+
+Terminal harnesses
+- `lantas --harness <id>` and `/harness [id]`: native, claude-code, claude-code-bare, zcode, kimi-code, kimi-cli, qwen-code, deepseek-tui, swe-agent and minimal.
+
+Built from eight open projects
+- Ports and adaptations from OpenSkydive, Opensky, Freefall, Agent-S, UI-TARS Desktop, Open Interpreter and Fazm sit beside the earlier Coucou notch work. Licenses and notices are in THIRD_PARTY_NOTICES.md.
+- Boring Notch is GPL-3.0, so its ideas informed the notch without copying any code or assets.
+- Not yet in Live: Freefall hold/release, and the Fazm routines pane is not wired to its schedule helper.
+
+Lantas 1.19.1 (previous)
 
 Drag files into the notch
 - The notch sits at main menu + 3, like Coucou's island, so the Finder drag image floats above it. A Finder file drag lands on the native AppKit drop view: the shelf opens under the pointer and the file is added on release.

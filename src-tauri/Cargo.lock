@@ -1972,7 +1972,7 @@ dependencies = [
 
 [[package]]
 name = "lantas"
-version = "1.17.1"
+version = "1.20.0"
 dependencies = [
  "base64 0.22.1",
  "serde",

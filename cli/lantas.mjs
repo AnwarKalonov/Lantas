@@ -277,8 +277,118 @@ const PRETTY = {
 const prettyModel = (model) =>
   PRETTY[model] || String(model || "").replace(/^[a-z0-9-]+\//i, "");
 
+/* --------------------------------------------------------------- harnesses */
+
+// Prompt profiles in the spirit of Open Interpreter's harnesses: the same
+// Lantas tools and the same tool-call format, worded for different models and
+// workflows. Adapted from the harness list in openinterpreter's README and
+// docs (Apache-2.0); see THIRD_PARTY_NOTICES.md.
+const HARNESSES = {
+  native: {
+    name: "Lantas",
+    note: "balanced default prompt",
+    rules: [],
+  },
+  "claude-code": {
+    name: "Claude Code",
+    note: "careful rules, smallest change, verify before reporting",
+    rules: [
+      "Work like a careful pair programmer: understand the request, read the relevant files, then make the smallest correct change.",
+      "Match the project's existing style and conventions. Do not add comments that merely restate the code.",
+      "Never run destructive commands. Never commit or push unless the user asks.",
+      "Before you report success, run the focused test, typecheck or build that covers the change. If you cannot run one, say what you did not verify.",
+      "When done, state briefly what changed, what you checked and anything left to verify.",
+    ],
+  },
+  "claude-code-bare": {
+    name: "Claude Code Bare",
+    note: "sparse rules for models that follow a plain style",
+    rules: [
+      "Be concise. Read before you edit. Make the smallest change. Verify before reporting.",
+    ],
+  },
+  zcode: {
+    name: "Z Code",
+    note: "plan first, then small verified steps",
+    rules: [
+      "First inspect the folder and state a one-sentence plan.",
+      "Then carry out the plan in small steps, reading each tool result before the next call.",
+      "Do not claim a command ran unless you saw its output.",
+    ],
+  },
+  "kimi-code": {
+    name: "Kimi Code",
+    note: "read complete files and keep edits consistent",
+    rules: [
+      "Read the whole relevant file before editing so imports and call sites stay consistent.",
+      "Prefer exact edits over rewriting a file. Keep answers short and factual in the user's language.",
+    ],
+  },
+  "kimi-cli": {
+    name: "Kimi CLI",
+    note: "terminal-first, terse, exact paths",
+    rules: [
+      "Use paths relative to the working folder, exactly as listed by glob or grep.",
+      "One tool call at a time. Keep shell commands small and safe.",
+      "Summarize the result in at most three sentences.",
+    ],
+  },
+  "qwen-code": {
+    name: "Qwen Code",
+    note: "structured step-by-step execution",
+    rules: [
+      "Think through the change, then call one tool. After each result, check it against the goal.",
+      "If a tool call fails, adjust once instead of repeating it unchanged.",
+      "Prefer simple edits over rewrites.",
+    ],
+  },
+  "deepseek-tui": {
+    name: "DeepSeek TUI",
+    note: "direct terminal style with compact output",
+    rules: [
+      "Answer directly and use tools to confirm facts. Keep explanations compact.",
+      "Show evidence from tool output when you report a result. Never invent file contents or test results.",
+    ],
+  },
+  "swe-agent": {
+    name: "SWE Agent",
+    note: "issue-first debugging loop",
+    rules: [
+      "Reproduce or locate the cause before changing code. Read the failing code and its callers.",
+      "Make one focused change that fixes the root cause. Do not refactor unrelated code.",
+      "Re-run the failing check after the change, then report the cause, the fix and the check result.",
+    ],
+  },
+  minimal: {
+    name: "Minimal",
+    note: "shortest prompt for small or local models",
+    rules: ["Use the tools. Do not guess. Answer briefly."],
+  },
+};
+const HARNESS_IDS = Object.keys(HARNESSES);
+
+function resolveHarness(name) {
+  const raw = String(name ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[_\s]+/g, "-");
+  if (!raw) return "native";
+  if (HARNESSES[raw]) return raw;
+  const alias = {
+    default: "native",
+    lantas: "native",
+    claude: "claude-code",
+    "claude-bare": "claude-code-bare",
+    qwen: "qwen-code",
+    kimi: "kimi-code",
+    deepseek: "deepseek-tui",
+    swe: "swe-agent",
+  };
+  return alias[raw] && HARNESSES[alias[raw]] ? alias[raw] : null;
+}
+
 function defaultConfig() {
-  return { provider: "anthropic", model: "claude-opus-4-5", providers: {}, mode: "build" };
+  return { provider: "anthropic", model: "claude-opus-4-5", providers: {}, mode: "build", harness: "native" };
 }
 
 async function loadConfig() {
@@ -363,8 +473,10 @@ function printHeader(config, cwd, mode) {
   const branch = gitBranch(cwd);
   const meta = PROVIDERS[config.provider];
   const state = mode === "plan" ? paint("Plan · read-only", C.yellow) : paint("Build", C.green);
+  const harnessId = resolveHarness(config.harness) || "native";
+  const harnessNote = harnessId === "native" ? "" : `  ${paint("·", C.faint)}  ${paint(HARNESSES[harnessId].name, C.faint)}`;
   console.log(`  ${paint(displayPath(cwd), C.text)}${branch ? `  ${paint(branch, C.faint)}` : ""}`);
-  console.log(`  ${state}  ${paint("·", C.faint)}  ${paint(meta?.name || config.provider, C.soft)}  ${paint(prettyModel(config.model), C.soft)}`);
+  console.log(`  ${state}  ${paint("·", C.faint)}  ${paint(meta?.name || config.provider, C.soft)}  ${paint(prettyModel(config.model), C.soft)}${harnessNote}`);
   console.log(`  ${rule()}`);
   console.log();
 }
@@ -1450,8 +1562,10 @@ async function projectRules(cwd) {
   return "";
 }
 
-async function systemPrompt(cwd, mode) {
+async function systemPrompt(cwd, mode, harness = "native") {
   const rules = await projectRules(cwd);
+  const harnessId = resolveHarness(harness) || "native";
+  const profile = HARNESSES[harnessId];
   return [
     "You are Lantas, a coding agent running in the user's terminal.",
     `Working folder: ${cwd}`,
@@ -1466,6 +1580,8 @@ async function systemPrompt(cwd, mode) {
     "Read a file before editing it. Copy oldString exactly, including indentation.",
     "Prefer the smallest change that fixes the cause. Do not add dependencies or restructure without being asked.",
     "When the task is done, answer directly with no tool call.",
+    `Harness: ${profile.name}${harnessId === "native" ? "" : ` — ${profile.note}`}.`,
+    ...profile.rules.map((rule) => `- ${rule}`),
     "",
     "Tool call format, exactly:",
     '<tool_call>{"name":"read","args":{"path":"src/App.tsx","offset":0,"limit":300}}</tool_call>',
@@ -1491,7 +1607,7 @@ async function systemPrompt(cwd, mode) {
 
 async function runAgent(question, ctx) {
   const messages = [...ctx.history, { role: "user", content: question }];
-  const system = await systemPrompt(ctx.cwd, ctx.mode);
+  const system = await systemPrompt(ctx.cwd, ctx.mode, ctx.harness || ctx.config?.harness);
   const repeated = new Set();
 
   for (let step = 0; step < 10; step += 1) {
@@ -1644,7 +1760,7 @@ async function compareModels(question, ctx) {
     return;
   }
 
-  const system = await systemPrompt(ctx.cwd, ctx.mode);
+  const system = await systemPrompt(ctx.cwd, ctx.mode, ctx.harness || ctx.config?.harness);
   const ask = async (target) => {
     const started = Date.now();
     let text = "";
@@ -1817,6 +1933,7 @@ function help() {
   console.log(`    ${paint("--yes", C.soft)}               approve file writes and commands without asking`);
   console.log(`    ${paint("--model <name>", C.soft)}      use a model for this run`);
   console.log(`    ${paint("--provider <id>", C.soft)}     use a provider for this run`);
+  console.log(`    ${paint("--harness <id>", C.soft)}      prompt profile: ${HARNESS_IDS.join(", ")}`);
   console.log(`    ${paint("--cwd <folder>", C.soft)}      work in another folder`);
   console.log(`    ${paint("--base-url <url>", C.soft)}    send requests to another endpoint`);
   console.log(`    ${paint("--light / --dark", C.soft)}    override the terminal palette`);
@@ -1829,6 +1946,7 @@ function help() {
   console.log(`    ${paint("/auto", C.soft)}          ${paint("toggle approval prompts", C.faint)}`);
   console.log(`    ${paint("/compare <question>", C.soft)}  ${paint("ask two models, side by side", C.faint)}`);
   console.log(`    ${paint("/compare-model <name>", C.soft)} ${paint("pick the second model", C.faint)}`);
+  console.log(`    ${paint("/harness [id]", C.soft)}   ${paint("switch the prompt profile", C.faint)}`);
   console.log(`    ${paint("/web <url>", C.soft)}      ${paint("read a page as text", C.faint)}`);
   console.log(`    ${paint("/clear, /help, /exit", C.soft)}`);
   console.log();
@@ -1864,6 +1982,7 @@ function parseArgs(argv) {
     else if (arg === "--model") options.model = valueFor(arg);
     else if (arg === "--model2") options.model2 = valueFor(arg);
     else if (arg === "--provider") options.provider = valueFor(arg);
+    else if (arg === "--harness") options.harness = valueFor(arg);
     else if (arg === "--cwd") options.cwd = valueFor(arg);
     else if (arg === "--base-url") options.baseUrl = valueFor(arg);
     else if (arg.startsWith("--")) {
@@ -1897,6 +2016,7 @@ async function interactive(config, options) {
     cwd: options.cwd,
     config,
     mode: options.mode || config.mode || "build",
+    harness: resolveHarness(config.harness) || "native",
     autoApprove: options.yes,
     history: [],
     signal: null,
@@ -1971,6 +2091,27 @@ async function interactive(config, options) {
       if (command === "auto") {
         ctx.autoApprove = !ctx.autoApprove;
         console.log(`  ${paint(ctx.autoApprove ? "Approvals off for this session" : "Approvals on", ctx.autoApprove ? C.yellow : C.faint)}`);
+        continue;
+      }
+      if (command === "harness") {
+        const requested = argument.trim();
+        if (!requested) {
+          console.log(`  ${paint("Harnesses", C.faint)}  ${HARNESS_IDS.join(" · ")}`);
+          for (const id of HARNESS_IDS) {
+            console.log(`    ${paint(id.padEnd(18), C.soft)} ${paint(HARNESSES[id].note, C.faint)}`);
+          }
+          console.log(`  ${paint(`Current: ${ctx.harness || "native"}`, C.faint)}`);
+          continue;
+        }
+        const resolved = resolveHarness(requested);
+        if (!resolved) {
+          console.log(`  ${paint(`Unknown harness ${requested}. Use: ${HARNESS_IDS.join(", ")}`, C.yellow)}`);
+          continue;
+        }
+        ctx.harness = resolved;
+        config.harness = resolved;
+        await saveConfig(config);
+        console.log(`  ${paint(`Harness → ${HARNESSES[resolved].name}`, C.green)}  ${paint(HARNESSES[resolved].note, C.faint)}`);
         continue;
       }
       if (command === "model") {
@@ -2062,6 +2203,7 @@ async function oneShot(config, options, prompt) {
     cwd: options.cwd,
     config,
     mode: options.mode || config.mode || "build",
+    harness: resolveHarness(config.harness) || "native",
     autoApprove: options.yes,
     history: [],
     signal: null,
@@ -2122,6 +2264,15 @@ async function main() {
   }
   if (options.model) config.model = options.model;
   if (options.model2) config.compareModel = options.model2;
+  if (options.harness) {
+    const resolved = resolveHarness(options.harness);
+    if (!resolved) {
+      console.error(`Unknown harness ${options.harness}. Use one of: ${HARNESS_IDS.join(", ")}.`);
+      process.exitCode = 2;
+      return;
+    }
+    config.harness = resolved;
+  }
 
   const command = options.rest[0];
   if (command === "setup") {

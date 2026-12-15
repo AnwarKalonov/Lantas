@@ -446,6 +446,7 @@ export type PrivacyPane =
   | "files"
   | "automation"
   | "microphone"
+  | "speech"
   | "camera";
 
 /**
@@ -460,6 +461,37 @@ export async function openPrivacySettings(pane: PrivacyPane): Promise<boolean> {
   }
   await command("open_privacy_settings", { pane });
   return lastNativeOk;
+}
+
+/**
+ * Starts dictation for Lantas Live. The native side asks for microphone and
+ * speech access, then sends JSON events on `lantas:live-speech`. False when
+ * the app is not running on macOS.
+ */
+export async function liveSpeechStart(locale = "en-US"): Promise<boolean> {
+  await command("live_speech_start", { locale });
+  return lastNativeOk;
+}
+
+/** Ends the utterance and waits for the recognizer's final words. */
+export async function liveSpeechStop(): Promise<void> {
+  await command("live_speech_stop", {});
+}
+
+/** Drops the current utterance without waiting for a result. */
+export async function liveSpeechCancel(): Promise<void> {
+  await command("live_speech_cancel", {});
+}
+
+/** Speaks a short reply with the system voice. */
+export async function liveSpeechSay(text: string): Promise<boolean> {
+  await command("live_speech_say", { text });
+  return lastNativeOk;
+}
+
+/** Stops a spoken reply in progress. */
+export async function liveSpeechStopSpeaking(): Promise<void> {
+  await command("live_speech_stop_speaking", {});
 }
 
 /** Whether macOS currently lets Lantas capture the screen. Null outside the app. */

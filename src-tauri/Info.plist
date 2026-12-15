@@ -6,5 +6,9 @@
   <string>Lantas turns on the camera only while the notch Mirror is open, so you can check your framing before a call.</string>
   <key>NSAppleEventsUsageDescription</key>
   <string>Lantas reads the current track, output volume, Calendar events and Reminders through AppleScript when you open the notch. It never writes to your calendars or reminders.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Lantas listens only while you start Lantas Live in the notch, so you can ask it to act on your screen. Audio stays on this Mac when on-device speech recognition is available.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Lantas turns your spoken request into text for Lantas Live. Speech is recognized on this Mac when its language model is available.</string>
 </dict>
 </plist>

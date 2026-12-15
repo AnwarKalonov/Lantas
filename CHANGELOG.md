@@ -2,6 +2,26 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.20.0 — 15 December 2026
+
+### Added
+
+- **Live: a voice and screen agent in the notch.** A new Live tab runs a one-step-at-a-time Mac agent in the style of OpenAI Skydive and OpenSkydive. Tap the mic to talk (native macOS speech recognition, on-device when the Mac supports it), type a request, or turn on Always and say “Lantas” before each request. Replies can be spoken with the system voice.
+- **Guide, Review and Assist plus Dry run.** Guide marks the way and never clicks or types. Review asks before every input step. Assist runs safe steps at once and asks for the rest. Dry run records the plan without touching the screen. Stop, Cancel and “Allow once” stay in your hands.
+- **A screen it can read and draw on.** Live reads the front window's accessibility controls as numbered labels, shows the blue pointer, and draws rings, boxes, arrows and callout notes over every app. The `screen` tool gains `circle`, `box`, `arrow`, `note`, `clear_marks` and `annotate` actions for the main agent too.
+- **Quick spoken orders and Freefall scripts.** “click Save then type hello”, “circle the toolbar”, “drag File to Trash”, “open Safari” and “press command+f” run without a model call. Multi-line Freefall commands (`move`, `click`, `double`, `drag`, `scroll`, `type`, `press`, `wait`, `inspect`, `say`, `done`, `note`, `task`, `point`) work in the Live box with the same deny rules, confirm rules and risk words.
+- **Agent-S change checks and reflection.** After input steps that leave the screen unchanged, Live reflects before trying a different control. UI-TARS style replies are accepted as a fallback.
+- **Terminal harness profiles.** `lantas --harness <id>` and `/harness [id]` switch prompt profiles: `native`, `claude-code`, `claude-code-bare`, `zcode`, `kimi-code`, `kimi-cli`, `qwen-code`, `deepseek-tui`, `swe-agent` and `minimal`.
+
+### Changed
+
+- **Nine notch tabs fit the bar.** Tab buttons in the notch header are slightly narrower so Home, Live, Today, Agents, Shelf, Data, Widgets, Mirror and Connect all fit beside the camera housing.
+- **Third-party notices.** `THIRD_PARTY_NOTICES.md` carries the licenses and notices for OpenSkydive, Opensky, Freefall, Agent-S, UI-TARS Desktop, Open Interpreter, Fazm and Coucou. Boring Notch is GPL-3.0, so only its ideas were used; no code or assets were copied.
+
+### Notes
+
+- Freefall's `hold` and `release` key commands and a routines pane for the Fazm schedule helper are not available in Live yet.
+
 ## 1.19.1 — 15 December 2026
 
 ### Fixed

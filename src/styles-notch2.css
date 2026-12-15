@@ -8188,3 +8188,458 @@ html.is-notch body {
     animation: none;
   }
 }
+
+/* ----------------------------------------------------------------- live */
+
+/* Nine sections now sit in the left wing; tighten the tabs so the row still
+   clears the camera gap on every notch width. */
+.nn-root .nn-bar-left {
+  gap: 4px;
+}
+
+.nn-root .nn-bar-left .nn-tabs {
+  gap: 0;
+}
+
+.nn-root .nn-bar-left .nn-tabs .nn-tab {
+  width: 22px;
+  height: 26px;
+}
+
+.nn-live {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.nn-live-model {
+  margin-left: 4px;
+  overflow: hidden;
+  color: var(--nn-muted);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nn-live-modes {
+  display: flex;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--nn-fill);
+}
+
+.nn-live-mode {
+  height: 20px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--nn-muted);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 130ms ease,
+    color 130ms ease;
+}
+
+.nn-live-mode:hover {
+  color: var(--nn-ink);
+}
+
+.nn-live-mode.is-active {
+  background: var(--nn-fill-3);
+  color: var(--nn-ink);
+}
+
+.nn-live-toggle {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--nn-muted);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 130ms ease,
+    color 130ms ease;
+}
+
+.nn-live-toggle:hover {
+  background: var(--nn-fill);
+  color: var(--nn-ink);
+}
+
+.nn-live-toggle.is-on {
+  background: var(--nn-fill-2);
+  color: var(--nn-orange);
+}
+
+.nn-root button.nn-live-icon[aria-label] {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--nn-muted);
+  cursor: pointer;
+  transition:
+    background 130ms ease,
+    color 130ms ease;
+}
+
+.nn-root button.nn-live-icon[aria-label]:hover {
+  background: var(--nn-fill);
+  color: var(--nn-ink);
+}
+
+.nn-root button.nn-live-icon.is-on[aria-label] {
+  background: var(--nn-fill-2);
+  color: var(--nn-ink);
+}
+
+.nn-live-stage {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--nn-line);
+  border-radius: 13px;
+  background: var(--nn-panel);
+  transition:
+    border-color 160ms ease,
+    background 160ms ease;
+}
+
+.nn-live-stage.is-listening {
+  border-color: var(--nn-line-2);
+  background: var(--nn-panel-2);
+}
+
+.nn-root button.nn-live-orb[aria-label] {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--nn-fill-2);
+  color: var(--nn-ink);
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    color 150ms ease,
+    transform 120ms ease;
+}
+
+.nn-root button.nn-live-orb[aria-label]:hover:not(:disabled) {
+  background: var(--nn-fill-3);
+}
+
+.nn-root button.nn-live-orb[aria-label]:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.nn-root button.nn-live-orb[aria-label]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.nn-root button.nn-live-orb.is-listening[aria-label] {
+  background: var(--nn-ink);
+  color: var(--nn-surface);
+  box-shadow: 0 0 0 4px var(--nn-fill);
+  animation: nn-live-orb 1.6s ease-in-out infinite;
+}
+
+.nn-root button.nn-live-orb.is-busy[aria-label] {
+  background: var(--nn-fill);
+  color: var(--nn-muted);
+  cursor: default;
+}
+
+@keyframes nn-live-orb {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px var(--nn-fill);
+  }
+
+  50% {
+    box-shadow: 0 0 0 6px var(--nn-fill);
+  }
+}
+
+.nn-live-wave {
+  display: flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 26px;
+}
+
+.nn-live-wave i {
+  display: block;
+  width: 2.5px;
+  border-radius: 2px;
+  background: currentColor;
+  transition: height 90ms linear;
+}
+
+.nn-live-spin {
+  display: block;
+  width: 17px;
+  height: 17px;
+  border: 2px solid var(--nn-fill-3);
+  border-top-color: var(--nn-muted);
+  border-radius: 50%;
+  animation: nn-spin 900ms linear infinite;
+}
+
+.nn-live-read {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nn-live-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--nn-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.nn-live-elapsed {
+  color: var(--nn-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.nn-live-goal,
+.nn-live-partial,
+.nn-live-reply {
+  margin-top: 1px;
+  overflow: hidden;
+  color: var(--nn-ink);
+  font-size: 12px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nn-live-reply {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.nn-live-reply.is-error {
+  color: var(--nn-red);
+}
+
+.nn-live-latest,
+.nn-live-notice {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--nn-muted);
+  font-size: 10.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nn-live-notice {
+  color: var(--nn-orange);
+}
+
+.nn-live-side {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.nn-live-stop {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+}
+
+.nn-live-cont {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nn-muted);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 130ms ease,
+    color 130ms ease;
+}
+
+.nn-live-cont:hover {
+  background: var(--nn-fill);
+  color: var(--nn-ink);
+}
+
+.nn-live-cont.is-on {
+  background: var(--nn-fill-2);
+  color: var(--nn-ink);
+}
+
+.nn-live-cont .nn-live-dot {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--nn-dim);
+}
+
+.nn-live-cont.is-on .nn-live-dot {
+  background: var(--nn-ink);
+}
+
+.nn-live-form {
+  display: flex;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.nn-live-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--nn-line);
+  border-radius: 8px;
+  outline: none;
+  background: var(--nn-fill);
+  color: var(--nn-ink);
+  font-family: inherit;
+  font-size: 11.5px;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
+}
+
+.nn-live-input::placeholder {
+  color: var(--nn-dim);
+}
+
+.nn-live-input:focus {
+  border-color: var(--nn-line-2);
+  background: var(--nn-fill-2);
+}
+
+.nn-live-input:disabled {
+  opacity: 0.55;
+}
+
+.nn-live-form .nn-btn {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+}
+
+.nn-live-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 5px;
+  color: var(--nn-dim);
+  font-size: 9.5px;
+  line-height: 1.3;
+}
+
+.nn-live-trace,
+.nn-live-count {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nn-live-count {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.nn-live-approval {
+  padding: 10px 12px;
+  border: 1px solid var(--nn-line-2);
+  border-radius: 13px;
+  background: var(--nn-panel-2);
+}
+
+.nn-live-approval-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.nn-live-kicker {
+  color: var(--nn-muted);
+  font-size: 9.5px;
+  font-weight: 500;
+}
+
+.nn-live-approval-head strong {
+  color: var(--nn-ink);
+  font-size: 13px;
+  font-weight: 590;
+  line-height: 1.3;
+}
+
+.nn-live-approval-head code {
+  display: block;
+  overflow: hidden;
+  color: var(--nn-ink-2);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 10.5px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nn-live-approval-head p {
+  margin: 0;
+  color: var(--nn-muted);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.nn-live-approval-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nn-root button.nn-live-orb.is-listening[aria-label] {
+    animation: none;
+  }
+
+  .nn-live-stage,
+  .nn-root button.nn-live-orb[aria-label],
+  .nn-live-wave i {
+    transition: none;
+  }
+}

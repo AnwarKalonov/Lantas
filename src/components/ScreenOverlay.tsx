@@ -1,4 +1,16 @@
 import { useEffect, useRef } from "react";
+import {
+  arrowHead,
+  callout,
+  edgeOf,
+  markColor,
+  pointFor,
+  ringFor,
+  type AnnotationKind,
+  type AnnotationMark,
+  type AnnotationTarget,
+  type PixelRect,
+} from "../lib/live/annotations";
 
 /**
  * The transparent, click-through layer over the display.
@@ -33,6 +45,190 @@ const LIFETIME = 4200;
 // vanish after 3.2s, mid-task, which made a slow step look like a failure.
 const CURSOR_LIFETIME = 12_000;
 
+/* ── annotations ────────────────────────────────────────────────────── */
+
+/** A mark from the Live agent, timed on the overlay's own clock. */
+type OverlayAnnotation = AnnotationMark & { born: number };
+
+const ANNOTATION_LIFETIME = 9_000;
+const ANNOTATION_FADE = 600;
+const MAX_ANNOTATIONS = 12;
+const ANNOTATION_KINDS: AnnotationKind[] = ["circle", "box", "arrow", "point", "note"];
+const INK = "#091e24";
+const REVIEW_COLOR = "#FFD666";
+const KIND_CAPTION: Record<AnnotationKind, string> = {
+  circle: "Circle",
+  box: "Outline",
+  arrow: "Arrow",
+  point: "Point",
+  note: "Note",
+};
+const CALLOUT_FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+
+function withAlpha(hex: string, alpha: number): string {
+  const value = hex.replace("#", "");
+  const full =
+    value.length === 3
+      ? value
+          .split("")
+          .map((part) => part + part)
+          .join("")
+      : value;
+  const r = Number.parseInt(full.slice(0, 2), 16);
+  const g = Number.parseInt(full.slice(2, 4), 16);
+  const b = Number.parseInt(full.slice(4, 6), 16);
+  if (![r, g, b].every(Number.isFinite)) return hex;
+  return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha))})`;
+}
+
+function overlaps(a: PixelRect, b: PixelRect): boolean {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function roundedRectPath(
+  path: Path2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+) {
+  const r = Math.max(0, Math.min(radius, w / 2, h / 2));
+  const right = x + w;
+  const bottom = y + h;
+  path.moveTo(x + r, y);
+  path.lineTo(right - r, y);
+  path.quadraticCurveTo(right, y, right, y + r);
+  path.lineTo(right, bottom - r);
+  path.quadraticCurveTo(right, bottom, right - r, bottom);
+  path.lineTo(x + r, bottom);
+  path.quadraticCurveTo(x, bottom, x, bottom - r);
+  path.lineTo(x, y + r);
+  path.quadraticCurveTo(x, y, x + r, y);
+  path.closePath();
+}
+
+function wrapAllLines(
+  context: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let line = "";
+  for (const word of words) {
+    const test = line ? `${line} ${word}` : word;
+    if (context.measureText(test).width <= maxWidth) {
+      line = test;
+      continue;
+    }
+    if (line) {
+      lines.push(line);
+      line = "";
+    }
+    // A word wider than the box is broken by characters instead of clipped.
+    let rest = word;
+    while (rest.length) {
+      let chunk = "";
+      for (const ch of rest) {
+        if (context.measureText(chunk + ch).width <= maxWidth) chunk += ch;
+        else break;
+      }
+      if (!chunk) chunk = rest.slice(0, 1);
+      rest = rest.slice(chunk.length);
+      if (rest.length) lines.push(chunk);
+      else line = chunk;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/** At most `maxLines` lines; the last one ends with an ellipsis when cut. */
+function wrapCalloutText(
+  context: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+): string[] {
+  let lines = wrapAllLines(context, text, maxWidth);
+  if (lines.length > maxLines) {
+    lines = lines.slice(0, maxLines);
+    let last = lines[maxLines - 1];
+    while (last.length > 1 && context.measureText(`${last}…`).width > maxWidth) {
+      last = last.slice(0, -1);
+    }
+    lines[maxLines - 1] = `${last.replace(/\s+$/, "")}…`;
+  }
+  return lines.length ? lines : [""];
+}
+
+function normalizeTarget(raw: unknown): AnnotationTarget | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  const x = Number(record.x);
+  const y = Number(record.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const target: AnnotationTarget = {
+    x: Math.min(1, Math.max(0, x)),
+    y: Math.min(1, Math.max(0, y)),
+  };
+  const w = Number(record.w);
+  const h = Number(record.h);
+  if (Number.isFinite(w) && w > 0) target.w = Math.min(1, w);
+  if (Number.isFinite(h) && h > 0) target.h = Math.min(1, h);
+  if (typeof record.label === "string" && record.label.trim()) {
+    target.label = record.label.trim().slice(0, 120);
+  }
+  return target;
+}
+
+function normalizeMark(raw: unknown, fallbackId: string, now: number): OverlayAnnotation | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  const kind = String(record.kind ?? "") as AnnotationKind;
+  if (!ANNOTATION_KINDS.includes(kind)) return null;
+  const start = normalizeTarget(record.start) ?? undefined;
+  const end = normalizeTarget(record.end) ?? undefined;
+  const text =
+    typeof record.text === "string" && record.text.trim()
+      ? record.text.trim().slice(0, 400)
+      : undefined;
+  if (!start && !end && !text) return null;
+  if (!start && kind !== "note") return null;
+  const review = Boolean(record.review);
+  const color = typeof record.color === "string" ? record.color : undefined;
+  return {
+    id:
+      typeof record.id === "string" && record.id.trim()
+        ? record.id.trim().slice(0, 80)
+        : fallbackId,
+    kind,
+    ...(start ? { start } : {}),
+    ...(end ? { end } : {}),
+    ...(text ? { text } : {}),
+    ...(color ? { color: color as AnnotationMark["color"] } : {}),
+    ...(review ? { review: true } : {}),
+    born: now,
+  };
+}
+
+/** The one-line caption beside a mark, phrased like OpenSkydive's badge. */
+function annotationCaption(mark: AnnotationMark): string {
+  if (mark.review) return `${KIND_CAPTION[mark.kind]} here`;
+  const text = mark.text?.trim();
+  if (text) return text.slice(0, 200);
+  const start = mark.start?.label?.trim() ?? "";
+  const end = mark.end?.label?.trim() ?? "";
+  if (mark.end && (start || end)) {
+    const left = start.slice(0, 42);
+    const right = end.slice(0, 42);
+    return left && right ? `${left} → ${right}` : left || `→ ${right}`;
+  }
+  if (start) return start.slice(0, 84);
+  return KIND_CAPTION[mark.kind];
+}
+
 export function ScreenOverlay() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -45,6 +241,8 @@ export function ScreenOverlay() {
     if (!context) return;
 
     const marks: Mark[] = [];
+    const annotations: OverlayAnnotation[] = [];
+    let annotationSeq = 0;
     let cursor: Cursor | null = null;
     let raf = 0;
     let running = false;
@@ -198,9 +396,229 @@ export function ScreenOverlay() {
       context.fillText(text, boxX + 9, boxY + 15);
     };
 
+    /**
+     * Draws the Live agent's marks: rings, boxes, arrows and their callouts.
+     * Returns false once nothing is left on the layer.
+     */
+    const drawAnnotations = (now: number): boolean => {
+      for (let index = annotations.length - 1; index >= 0; index -= 1) {
+        if (now - annotations[index].born > ANNOTATION_LIFETIME) annotations.splice(index, 1);
+      }
+      if (!annotations.length) return false;
+
+      const compact = height < 210;
+      const strokeWidth = compact ? 2 : 3;
+      const headSize = compact ? 8 : 13;
+
+      interface Geometry {
+        mark: OverlayAnnotation;
+        alpha: number;
+        color: string;
+        ring: PixelRect | null;
+        ringVisible: boolean;
+        endPoint: { x: number; y: number } | null;
+      }
+
+      const geometry: Geometry[] = [];
+      const occupied: PixelRect[] = [];
+
+      for (const mark of annotations) {
+        const age = Math.max(0, now - mark.born);
+        const fadeIn = ease(Math.min(1, age / 220));
+        const fadeOut = Math.max(
+          0,
+          (age - (ANNOTATION_LIFETIME - ANNOTATION_FADE)) / ANNOTATION_FADE,
+        );
+        const alpha = fadeIn * (1 - Math.min(1, fadeOut));
+        const color = mark.review && !mark.color ? REVIEW_COLOR : markColor(mark.color);
+        const ring = mark.start ? ringFor(mark.start, width, height, compact) : null;
+        const ringVisible = Boolean(ring && mark.kind !== "note");
+        const endPoint = mark.end ? pointFor(mark.end, width, height) : null;
+        geometry.push({ mark, alpha, color, ring, ringVisible, endPoint });
+        // Every shape reserves its space first, so no callout covers a ring.
+        if (ring && ring.w > 0 && ring.h > 0) occupied.push(ring);
+        if (endPoint) {
+          occupied.push({ x: endPoint.x - 8, y: endPoint.y - 8, w: 16, h: 16 });
+        }
+      }
+
+      for (const entry of geometry) {
+        const { mark, alpha, color, ring, ringVisible, endPoint } = entry;
+        if (!ring || !mark.start) continue;
+        context.save();
+        if (ringVisible && (mark.kind === "circle" || mark.kind === "box" || mark.kind === "point")) {
+          // OpenSkydive's ring: a pill around a field, a circle around a
+          // point, a rounded box for an outline. A 10% fill plus a dark outer
+          // stroke keeps it readable on a light page and a dark one.
+          const radius =
+            mark.kind === "box" ? 6 : ring.w > 3 * ring.h ? 10 : Math.min(ring.w, ring.h) / 2;
+          const outline = new Path2D();
+          roundedRectPath(outline, ring.x, ring.y, ring.w, ring.h, radius);
+          context.fillStyle = withAlpha(color, 0.1 * alpha);
+          context.fill(outline);
+          context.lineJoin = "round";
+          context.lineWidth = strokeWidth + 1.75;
+          context.strokeStyle = withAlpha(INK, 0.92 * alpha);
+          context.stroke(outline);
+          context.lineWidth = strokeWidth;
+          context.strokeStyle = withAlpha(color, alpha);
+          context.stroke(outline);
+          // A coordinate-only target keeps its exact pixel dotted, because
+          // an edge-clipped ring can look asymmetric.
+          if (mark.kind === "point" || !mark.start.label) {
+            const point = pointFor(mark.start, width, height);
+            context.beginPath();
+            context.arc(point.x, point.y, 3, 0, Math.PI * 2);
+            context.fillStyle = withAlpha(color, alpha);
+            context.fill();
+            context.lineWidth = 1;
+            context.strokeStyle = withAlpha(INK, 0.92 * alpha);
+            context.stroke();
+          }
+        }
+        if (ringVisible && mark.kind === "arrow" && endPoint) {
+          const startPoint = pointFor(mark.start, width, height);
+          const inside =
+            endPoint.x >= ring.x &&
+            endPoint.x <= ring.x + ring.w &&
+            endPoint.y >= ring.y &&
+            endPoint.y <= ring.y + ring.h;
+          const from = inside ? startPoint : edgeOf(ring, endPoint);
+          const shaft = new Path2D();
+          shaft.moveTo(from.x, from.y);
+          shaft.lineTo(endPoint.x, endPoint.y);
+          const head = arrowHead(from, endPoint, headSize);
+          const triangle = new Path2D();
+          triangle.moveTo(head[0][0], head[0][1]);
+          triangle.lineTo(head[1][0], head[1][1]);
+          triangle.lineTo(head[2][0], head[2][1]);
+          triangle.closePath();
+          context.lineCap = "round";
+          context.lineWidth = strokeWidth + 1.75;
+          context.strokeStyle = withAlpha(INK, 0.92 * alpha);
+          context.stroke(shaft);
+          context.lineWidth = strokeWidth;
+          context.strokeStyle = withAlpha(color, alpha);
+          context.stroke(shaft);
+          context.fillStyle = withAlpha(color, alpha);
+          context.fill(triangle);
+          context.lineWidth = 1.75;
+          context.lineJoin = "round";
+          context.strokeStyle = withAlpha(INK, 0.92 * alpha);
+          context.stroke(triangle);
+        }
+        context.restore();
+      }
+
+      interface CalloutBox {
+        box: PixelRect;
+        lines: string[];
+        color: string;
+        alpha: number;
+        ring: PixelRect | null;
+        connector: boolean;
+        fontSize: number;
+        lineHeight: number;
+        padX: number;
+        padY: number;
+      }
+
+      const boxes: CalloutBox[] = [];
+      const maxTextWidth = compact ? 160 : 264;
+      const fontSize = compact ? 12 : 13;
+      const lineHeight = compact ? 16 : 18;
+      const padX = compact ? 10 : 13;
+      const padY = compact ? 6 : 8;
+      const dotSpace = 11;
+
+      // Newest first gets the clearest spot, as OpenSkydive does for its
+      // current approval. Each placed box becomes an obstacle for the rest.
+      for (let index = geometry.length - 1; index >= 0; index -= 1) {
+        const entry = geometry[index];
+        const caption = annotationCaption(entry.mark);
+        context.font = `600 ${fontSize}px ${CALLOUT_FONT}`;
+        const lines = wrapCalloutText(context, caption, maxTextWidth, 2);
+        const textWidth = Math.min(
+          maxTextWidth,
+          Math.max(...lines.map((line) => context.measureText(line).width), 0),
+        );
+        const size = {
+          w: Math.max(0, Math.min(width - 16, Math.ceil(padX * 2 + dotSpace + textWidth))),
+          h: Math.ceil(padY * 2 + lines.length * lineHeight),
+        };
+        const anchor = entry.ring && entry.ring.w > 0 && entry.ring.h > 0 ? entry.ring : null;
+        const box = callout(size, anchor, occupied, width, height, compact);
+        occupied.push(box);
+        boxes.push({
+          box,
+          lines,
+          color: entry.color,
+          alpha: entry.alpha,
+          ring: entry.ringVisible ? entry.ring : null,
+          connector: Boolean(
+            entry.ringVisible && entry.ring && !overlaps(entry.ring, box),
+          ),
+          fontSize,
+          lineHeight,
+          padX,
+          padY,
+        });
+      }
+
+      // Paint oldest to newest so the newest callout sits on top.
+      for (let index = boxes.length - 1; index >= 0; index -= 1) {
+        const entry = boxes[index];
+        const { box, color, alpha, ring } = entry;
+        if (entry.connector && ring) {
+          const from = edgeOf(ring, { x: box.x + box.w / 2, y: box.y + box.h / 2 });
+          const to = edgeOf(box, { x: ring.x + ring.w / 2, y: ring.y + ring.h / 2 });
+          context.save();
+          context.lineCap = "round";
+          context.beginPath();
+          context.moveTo(from.x, from.y);
+          context.lineTo(to.x, to.y);
+          context.lineWidth = 3.25;
+          context.strokeStyle = withAlpha(INK, 0.9 * alpha);
+          context.stroke();
+          context.lineWidth = 1.5;
+          context.strokeStyle = withAlpha(color, alpha);
+          context.stroke();
+          context.restore();
+        }
+        const path = new Path2D();
+        roundedRectPath(path, box.x, box.y, box.w, box.h, compact ? 10 : 12);
+        context.save();
+        context.fillStyle = withAlpha("#0b1215", 0.94 * alpha);
+        context.fill(path);
+        context.lineWidth = 1;
+        context.strokeStyle = withAlpha(color, 0.85 * alpha);
+        context.stroke(path);
+        const dotX = box.x + entry.padX + 3;
+        const dotY = box.y + entry.padY + entry.lineHeight / 2;
+        context.beginPath();
+        context.arc(dotX, dotY, 3, 0, Math.PI * 2);
+        context.fillStyle = withAlpha(color, alpha);
+        context.fill();
+        context.font = `600 ${entry.fontSize}px ${CALLOUT_FONT}`;
+        context.textAlign = "left";
+        context.textBaseline = "middle";
+        context.fillStyle = withAlpha(color, alpha);
+        entry.lines.forEach((line, lineIndex) => {
+          context.fillText(
+            line,
+            box.x + entry.padX + dotSpace,
+            box.y + entry.padY + entry.lineHeight * lineIndex + entry.lineHeight / 2,
+          );
+        });
+        context.restore();
+      }
+      return true;
+    };
+
     const frame = (now: number) => {
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
       context.clearRect(0, 0, width, height);
+      const annotationsAlive = drawAnnotations(now);
       for (let index = marks.length - 1; index >= 0; index -= 1) {
         const mark = marks[index];
         const age = now - mark.born;
@@ -257,7 +675,7 @@ export function ScreenOverlay() {
       drawCursor(now);
 
       const cursorAlive = cursor !== null;
-      if (marks.length || cursorAlive) {
+      if (marks.length || cursorAlive || annotationsAlive) {
         raf = window.requestAnimationFrame(frame);
       } else {
         running = false;
@@ -327,6 +745,36 @@ export function ScreenOverlay() {
       start();
     };
 
+    /**
+     * Accepts `{ clear?: boolean, marks?: AnnotationMark[] }`. A mark with the
+     * same id replaces the earlier one, so a repeated send after the overlay
+     * opens never draws twice.
+     */
+    const pushAnnotations = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ clear?: boolean; marks?: unknown }>
+      ).detail;
+      if (!detail || typeof detail !== "object") return;
+      if (detail.clear) {
+        annotations.length = 0;
+        start();
+        return;
+      }
+      const incoming = Array.isArray(detail.marks) ? detail.marks : [];
+      if (!incoming.length) return;
+      const now = performance.now();
+      for (const raw of incoming) {
+        annotationSeq += 1;
+        const mark = normalizeMark(raw, `ann-${annotationSeq}`, now);
+        if (!mark) continue;
+        const existing = annotations.findIndex((entry) => entry.id === mark.id);
+        if (existing >= 0) annotations.splice(existing, 1);
+        annotations.push(mark);
+      }
+      while (annotations.length > MAX_ANNOTATIONS) annotations.shift();
+      start();
+    };
+
     // The overlay is driven from the screen card, and also from this window's
     // own event bus so it works whichever side sends.
     const listeners: Array<() => void> = [];
@@ -345,18 +793,26 @@ export function ScreenOverlay() {
             window.dispatchEvent(custom);
           }),
         );
+        listeners.push(
+          await listen<Record<string, unknown>>("lantas:screen-annotation", (event) => {
+            const custom = new CustomEvent("lantas:screen-annotation", { detail: event.payload });
+            window.dispatchEvent(custom);
+          }),
+        );
       } catch {
         /* not running inside the app shell */
       }
     })();
     window.addEventListener("lantas:pointer", push);
     window.addEventListener("lantas:screen-cursor", pushCursor);
+    window.addEventListener("lantas:screen-annotation", pushAnnotations);
 
     return () => {
       window.cancelAnimationFrame(raf);
       window.removeEventListener("resize", resize);
       window.removeEventListener("lantas:pointer", push);
       window.removeEventListener("lantas:screen-cursor", pushCursor);
+      window.removeEventListener("lantas:screen-annotation", pushAnnotations);
       for (const off of listeners) off();
       document.documentElement.classList.remove("is-overlay");
       document.body.classList.remove("is-overlay");

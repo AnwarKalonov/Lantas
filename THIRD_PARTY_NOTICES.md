@@ -1,7 +1,288 @@
 # Third-party notices
 
-Lantas includes code adapted from the project below. Its license applies to
-the adapted parts.
+Lantas includes code adapted from the projects below. Their licenses apply to
+the adapted parts. Lantas itself is under the Lantas License 1.0 (see LICENSE).
+Every adapted part listed here is permissively licensed (MIT or Apache-2.0);
+no GPL code is included.
+
+Contents:
+
+- OpenSkydive (MIT)
+- Opensky (MIT)
+- Freefall (MIT)
+- Agent-S (Apache-2.0)
+- UI-TARS Desktop (Apache-2.0)
+- Open Interpreter (Apache-2.0)
+- Fazm (MIT, per its README)
+- Coucou (MIT)
+
+## A note on Boring Notch
+
+Boring Notch (https://github.com/TheBoredTeam/boring.notch) is licensed under
+GPL-3.0. No code, assets or files from Boring Notch are copied into Lantas,
+because GPL-3.0 code cannot be included in the proprietary Lantas License 1.0.
+Its ideas — a notch-shaped panel that hugs the Mac camera housing, opens on
+hover and shows live activities in its closed wings — are implemented
+independently in Lantas's own notch code, which predates this port.
+
+## OpenSkydive
+
+- Project: OpenSkydive — https://github.com/nafisfaysal/OpenSkydive
+- Copyright (c) 2026 Nafis Faysal
+- License: MIT
+
+Lantas adapts the Live agent architecture, prompts, safety policy, speech
+endpointing, annotation layout and planner loop from OpenSkydive:
+
+- `src/lib/live/safety.ts`: `Safety.validateApp`, `Safety.needsReview`,
+  `Safety.guide`, the blocked-app list and the review policy
+  (`Sources/OpenSkydive/Safety.swift`, `Domain.swift`).
+- `src/lib/live/commands.ts`: the spoken fast path `Commands.swift`
+  (`parseSpokenCommands`, stop and clear phrases, explicit command grammar).
+- `src/lib/live/labels.ts`: scene labels, search keys, label matching and the
+  0–1000 grid (`Domain.swift`: `String.searchKey`, `Scene.find`,
+  `Scene.descriptionForModel`, `Scene.resolve`).
+- `src/lib/live/speech.ts`: `SpeechBoundary`, `classifySpeech`, `speechDelay`,
+  the wake word and stop phrases (`SpeechSource.swift`, speech intent and
+  session files).
+- `src/lib/live/annotations.ts`, `src/lib/live/overlay.ts`,
+  `src/components/ScreenOverlay.tsx`: annotation kinds, colours, ring and
+  callout layout, fade (`AnnotationLayer.swift`, `AnnotationLayout`, `Theme`).
+- `src/lib/live/prompts.ts`: planner system prompt, step schema and mode
+  sentences (`Planning.swift`, `Domain.swift`, `Agent.swift`).
+- `src/lib/live/session.ts`: the one-step planner loop, direct spoken
+  commands, review gate, annotations, repetition guard and `done`/`ask`
+  handling (`Agent.swift`, `Session.swift`).
+- `src/lib/live/voice.ts`, `src-tauri/src/speech.m`, `src-tauri/src/lib.rs`,
+  `src-tauri/build.rs`: dictation events, partial and final results, audio
+  levels, on-device recognition when supported (`Voice.swift`,
+  `SpeechSource.swift`).
+- `src/components/NotchLive.tsx`, `src/styles-notch2.css`: Live pane states,
+  listening orb, review card.
+
+```text
+MIT License
+
+Copyright (c) 2026 Nafis Faysal
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Opensky
+
+- Project: Opensky — https://github.com/saadkamal/opensky
+- Copyright (c) 2026 Saad Kamal and Opensky contributors
+- License: MIT
+
+Lantas adapts Opensky's pointing and overlay ideas:
+
+- `src/lib/live/labels.ts`: `matchLabel` (`app/pointing.js`).
+- `src/lib/live/annotations.ts`, `src/lib/live/overlay.ts`,
+  `src/components/ScreenOverlay.tsx`: annotation overlay shapes and colours
+  (`app/overlay.js`, `label.css`).
+- `src/lib/live/session.ts`, `src/components/NotchLive.tsx`: planned run
+  summaries, quick commands and find-by-name pointing.
+
+```text
+MIT License
+
+Copyright (c) 2026 Saad Kamal and Opensky contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Freefall
+
+- Project: Freefall — https://github.com/walidboulanouar/freefall
+- Copyright (c) 2026 Freefall contributors
+- License: MIT
+
+Lantas adapts Freefall's command language and safety gate:
+
+- `src/lib/live/safety.ts`: `ruleCheck`, `needsRiskCheck`, risk scoring,
+  deny text, confirm combos, safe keys and combos (`src/freefall/safety/gate.py`,
+  `src/freefall/decide/local.py`).
+- `src/lib/live/commands.ts`: line-command grammar, key normalisation, combo
+  parsing, coordinate spaces, tasks, notes, wait and pointer verbs
+  (`commands.py`, `act/keys.py`).
+- `src/lib/live/session.ts`: dry run, line-command execution, notes, tasks,
+  `say` and `done` commands, hold/release rejection message.
+- `src/lib/live/prompts.ts`: safety wording and the dry-run instruction
+  (`src/freefall/brain/prompt.py`).
+- `src/components/NotchLive.tsx`, `src/styles-notch2.css`: dry-run and Stop
+  controls.
+
+```text
+MIT License
+
+Copyright (c) 2026 Freefall contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Agent-S
+
+- Project: Agent-S — https://github.com/simular-ai/agent-s
+- Copyright: Simular
+- License: Apache-2.0
+
+Lantas adapts Agent-S's reflection and worker guidance:
+
+- `src/lib/live/prompts.ts`: `REFLECTION_PROMPT`, `buildReflectionPrompt` and
+  `buildAgentSWorkerGuide` (`gui_agents/s3/memory/procedural_memory.py`).
+- `src/lib/live/session.ts`: the change check after input steps and the
+  reflection call after repeated screens with no visible change.
+- `src/lib/sky.ts` (earlier release): the screen fingerprint and step
+  batching used by Sky.
+
+Apache-2.0 full text: see "Apache License 2.0" below. Agent-S ships no NOTICE
+file in the repository.
+
+## UI-TARS Desktop
+
+- Project: UI-TARS Desktop — https://github.com/bytedance/ui-tars-desktop
+- Copyright (c) 2025 Bytedance, Inc. and its affiliates
+- License: Apache-2.0
+
+Lantas adapts UI-TARS action spaces and prompts:
+
+- `src/lib/live/prompts.ts`: `UI_TARS_ACTION_SPACES` and `buildUiTarsPrompt`
+  (`packages/ui-tars/sdk/src/constants.ts`).
+- `src/lib/live/session.ts`: fallback reader for UI-TARS style replies
+  (`click(start_box=...)`, `type`, `hotkey`, `scroll`, `drag`, `wait`,
+  `finished`, `call_user`), using Lantas's own `sky.ts` parser.
+- `src/lib/sky.ts` (earlier release): UI-TARS style action parsing and the
+  `sky` screen action; `src/lib/agentRuntime.ts`, `src/lib/tools.ts` and
+  `src/lib/screenControl.ts` carry the shared action list.
+
+Apache-2.0 full text: see "Apache License 2.0" below.
+
+## Open Interpreter
+
+- Project: Open Interpreter — https://github.com/openinterpreter/openinterpreter
+- Copyright 2025 OpenAI (Open Interpreter is a fork of OpenAI Codex; see its NOTICE below)
+- License: Apache-2.0, with the NOTICE reproduced below
+
+Lantas adapts Open Interpreter's harness switching idea for the terminal CLI:
+
+- `cli/lantas.mjs`: `/harness [id]`, `--harness <id>` and the prompt profiles
+  `native`, `claude-code`, `claude-code-bare`, `zcode`, `kimi-code`,
+  `kimi-cli`, `qwen-code`, `deepseek-tui`, `swe-agent` and `minimal`.
+  The profile names and purpose follow the Harness Emulation section of
+  Open Interpreter's README; the prompt wording is written for Lantas. The
+  wire-compatibility notes in `codex-rs/chat-wire-compat/src/client.rs`
+  (`prompt_cache_key` for Kimi harnesses, `reasoning_content` for
+  deepseek-tui) informed what each profile targets.
+- No Open Interpreter or Codex runtime code is bundled; only the harness
+  profiles and command in the CLI are adapted.
+
+Open Interpreter NOTICE:
+
+```text
+OpenAI Codex
+Copyright 2025 OpenAI
+
+This project includes code derived from [Ratatui](https://github.com/ratatui/ratatui), licensed under the MIT license.
+Copyright (c) 2016-2022 Florian Dehau
+Copyright (c) 2023-2025 The Ratatui Developers
+```
+
+Apache-2.0 full text: see "Apache License 2.0" below.
+
+## Fazm
+
+- Project: Fazm — https://github.com/m13v/fazm
+- Copyright: the repository names no copyright holder and has no LICENSE file
+- License: MIT, as stated in the repository README (`## License` → `MIT`)
+
+Lantas adapts Fazm's scheduled routines:
+
+- `src/lib/live/schedule.ts`: `computeNextRun`, `validateSchedule` and
+  `describeSchedule` for routine schedules, adapted from
+  `Desktop/Sources/Chat/RoutineScheduler.swift` and the Routines UI. The
+  helper module is included; the notch UI for routines has not been wired to
+  it yet.
+
+README license statement:
+
+```text
+## License
+
+MIT
+```
+
+MIT terms as published by the project (no copyright line is present in the
+source repository):
+
+```text
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Coucou
 
@@ -42,4 +323,213 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+## Apache License 2.0
+
+Applies to Agent-S, UI-TARS Desktop and Open Interpreter (as reproduced in
+each project's LICENSE file):
+
+```text
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+1.  Definitions.
+
+    "License" shall mean the terms and conditions for use, reproduction,
+    and distribution as defined by Sections 1 through 9 of this document.
+
+    "Licensor" shall mean the copyright owner or entity authorized by
+    the copyright owner that is granting the License.
+
+    "Legal Entity" shall mean the union of the acting entity and all
+    other entities that control, are controlled by, or are under common
+    control with that entity. For the purposes of this definition,
+    "control" means (i) the power, direct or indirect, to cause the
+    direction or management of such entity, whether by contract or
+    otherwise, or (ii) ownership of fifty percent (50%) or more of the
+    outstanding shares, or (iii) beneficial ownership of such entity.
+
+    "You" (or "Your") shall mean an individual or Legal Entity
+    exercising permissions granted by this License.
+
+    "Source" form shall mean the preferred form for making modifications,
+    including but not limited to software source code, documentation
+    source, and configuration files.
+
+    "Object" form shall mean any form resulting from mechanical
+    transformation or translation of a Source form, including but
+    not limited to compiled object code, generated documentation,
+    and conversions to other media types.
+
+    "Work" shall mean the work of authorship, whether in Source or
+    Object form, made available under the License, as indicated by a
+    copyright notice that is included in or attached to the work
+    (an example is provided in the Appendix below).
+
+    "Derivative Works" shall mean any work, whether in Source or Object
+    form, that is based on (or derived from) the Work and for which the
+    editorial revisions, annotations, elaborations, or other modifications
+    represent, as a whole, an original work of authorship. For the purposes
+    of this License, Derivative Works shall not include works that remain
+    separable from, or merely link (or bind by name) to the interfaces of,
+    the Work and Derivative Works thereof.
+
+    "Contribution" shall mean any work of authorship, including
+    the original version of the Work and any modifications or additions
+    to that Work or Derivative Works thereof, that is intentionally
+    submitted to Licensor for inclusion in the Work by the copyright owner
+    or by an individual or Legal Entity authorized to submit on behalf of
+    the copyright owner. For the purposes of this definition, "submitted"
+    means any form of electronic, verbal, or written communication sent
+    to the Licensor or its representatives, including but not limited to
+    communication on electronic mailing lists, source code control systems,
+    and issue tracking systems that are managed by, or on behalf of, the
+    Licensor for the purpose of discussing and improving the Work, but
+    excluding communication that is conspicuously marked or otherwise
+    designated in writing by the copyright owner as "Not a Contribution."
+
+    "Contributor" shall mean Licensor and any individual or Legal Entity
+    on behalf of whom a Contribution has been received by Licensor and
+    subsequently incorporated within the Work.
+
+2.  Grant of Copyright License. Subject to the terms and conditions of
+    this License, each Contributor hereby grants to You a perpetual,
+    worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+    copyright license to reproduce, prepare Derivative Works of,
+    publicly display, publicly perform, sublicense, and distribute the
+    Work and such Derivative Works in Source or Object form.
+
+3.  Grant of Patent License. Subject to the terms and conditions of
+    this License, each Contributor hereby grants to You a perpetual,
+    worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+    (except as stated in this section) patent license to make, have made,
+    use, offer to sell, sell, import, and otherwise transfer the Work,
+    where such license applies only to those patent claims licensable
+    by such Contributor that are necessarily infringed by their
+    Contribution(s) alone or by combination of their Contribution(s)
+    with the Work to which such Contribution(s) was submitted. If You
+    institute patent litigation against any entity (including a
+    cross-claim or counterclaim in a lawsuit) alleging that the Work
+    or a Contribution incorporated within the Work constitutes direct
+    or contributory patent infringement, then any patent licenses
+    granted to You under this License for that Work shall terminate
+    as of the date such litigation is filed.
+
+4.  Redistribution. You may reproduce and distribute copies of the
+    Work or Derivative Works thereof in any medium, with or without
+    modifications, and in Source or Object form, provided that You
+    meet the following conditions:
+
+    (a) You must give any other recipients of the Work or
+    Derivative Works a copy of this License; and
+
+    (b) You must cause any modified files to carry prominent notices
+    stating that You changed the files; and
+
+    (c) You must retain, in the Source form of any Derivative Works
+    that You distribute, all copyright, patent, trademark, and
+    attribution notices from the Source form of the Work,
+    excluding those notices that do not pertain to any part of
+    the Derivative Works; and
+
+    (d) If the Work includes a "NOTICE" text file as part of its
+    distribution, then any Derivative Works that You distribute must
+    include a readable copy of the attribution notices contained
+    within such NOTICE file, excluding those notices that do not
+    pertain to any part of the Derivative Works, in at least one
+    of the following places: within a NOTICE text file distributed
+    as part of the Derivative Works; within the Source form or
+    documentation, if provided along with the Derivative Works; or,
+    within a display generated by the Derivative Works, if and
+    wherever such third-party notices normally appear. The contents
+    of the NOTICE file are for informational purposes only and
+    do not modify the License. You may add Your own attribution
+    notices within Derivative Works that You distribute, alongside
+    or as an addendum to the NOTICE text from the Work, provided
+    that such additional attribution notices cannot be construed
+    as modifying the License.
+
+    You may add Your own copyright statement to Your modifications and
+    may provide additional or different license terms and conditions
+    for use, reproduction, or distribution of Your modifications, or
+    for any such Derivative Works as a whole, provided Your use,
+    reproduction, and distribution of the Work otherwise complies with
+    the conditions stated in this License.
+
+5.  Submission of Contributions. Unless You explicitly state otherwise,
+    any Contribution intentionally submitted for inclusion in the Work
+    by You to the Licensor shall be under the terms and conditions of
+    this License, without any additional terms or conditions.
+    Notwithstanding the above, nothing herein shall supersede or modify
+    the terms of any separate license agreement you may have executed
+    with Licensor regarding such Contributions.
+
+6.  Trademarks. This License does not grant permission to use the trade
+    names, trademarks, service marks, or product names of the Licensor,
+    except as required for reasonable and customary use in describing the
+    origin of the Work and reproducing the content of the NOTICE file.
+
+7.  Disclaimer of Warranty. Unless required by applicable law or
+    agreed to in writing, Licensor provides the Work (and each
+    Contributor provides its Contributions) on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+    implied, including, without limitation, any warranties or conditions
+    of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+    PARTICULAR PURPOSE. You are solely responsible for determining the
+    appropriateness of using or redistributing the Work and assume any
+    risks associated with Your exercise of permissions under this License.
+
+8.  Limitation of Liability. In no event and under no legal theory,
+    whether in tort (including negligence), contract, or otherwise,
+    unless required by applicable law (such as deliberate and grossly
+    negligent acts) or agreed to in writing, shall any Contributor be
+    liable to You for damages, including any direct, indirect, special,
+    incidental, or consequential damages of any character arising as a
+    result of this License or out of the use or inability to use the
+    Work (including but not limited to damages for loss of goodwill,
+    work stoppage, computer failure or malfunction, or any and all
+    other commercial damages or losses), even if such Contributor
+    has been advised of the possibility of such damages.
+
+9.  Accepting Warranty or Additional Liability. While redistributing
+    the Work or Derivative Works thereof, You may choose to offer,
+    and charge a fee for, acceptance of support, warranty, indemnity,
+    or other liability obligations and/or rights consistent with this
+    License. However, in accepting such obligations, You may act only
+    on Your own behalf and on Your sole responsibility, not on behalf
+    of any other Contributor, and only if You agree to indemnify,
+    defend, and hold each Contributor harmless for any liability
+    incurred by, or claims asserted against, such Contributor by reason
+    of your accepting any such warranty or additional liability.
+
+END OF TERMS AND CONDITIONS
+
+APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+Copyright 2025 OpenAI
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
 ```

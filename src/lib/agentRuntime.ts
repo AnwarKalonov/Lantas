@@ -400,6 +400,12 @@ const SCREEN_ACTIONS = new Set([
   "key",
   "scroll",
   "drag",
+  "annotate",
+  "circle",
+  "box",
+  "arrow",
+  "note",
+  "clear_marks",
   "sky",
 ]);
 

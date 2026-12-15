@@ -1,82 +1,76 @@
 {
-  "version": "1.20.0",
-  "label": "Lantas 1.20.0 development build",
+  "version": "1.21.0",
+  "label": "Lantas 1.21.0 development build",
   "dev": true,
-  "builtAt": "2026-12-15T07:12:28Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.20.0-arm64.dmg",
+  "builtAt": "2026-12-15T16:26:16Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.21.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.20.0-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.20.0-arm64.dmg",
-      "size": 11782517,
-      "sha256": "5de4fc12b6579894ad4a7fe9b9012b49bd6c1ed2ca6ec74104feb85b395bfed5"
+      "file": "Lantas-1.21.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.21.0-arm64.dmg",
+      "size": 11810648,
+      "sha256": "8a438a2cb2a0d7a94ffd4a63442371cc5ba127c6b68e181c0ea40e24b98c9851"
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.20.0-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.20.0-x64-setup.exe",
-      "size": 8159328,
-      "sha256": "05cc878bfb8eaa5c29c88b49834cf2b9d5a33f8ab68248dc0b424950cc780f5d"
+      "file": "Lantas-1.21.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.21.0-x64-setup.exe",
+      "size": 8168782,
+      "sha256": "503c7edbbe481348f5d37a8154f07e6aee821620278af9a9d5b1866dcc8f7e71"
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.20.0-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.20.0-amd64.AppImage",
-      "size": 89102840,
-      "sha256": "72a4a8c2034f5e8595c8baf6d10ace34aac0e44498802398fd2098a0fdc65c11"
+      "file": "Lantas-1.21.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.21.0-amd64.AppImage",
+      "size": 89119224,
+      "sha256": "b7328e0127a04c6ae7bb7ec2fd4738b103ec649b94890f94f15146896148891f"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.20.0-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.20.0-amd64.deb",
-      "size": 11203982,
-      "sha256": "96265fa4930731d1590ef6d87cf97313fd70d10874b65f06aab9b646ce60d291"
+      "file": "Lantas-1.21.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.21.0-amd64.deb",
+      "size": 11213642,
+      "sha256": "23ccbcf32aefe9fdd6d023f513d9e08cbe69c46cc74c913b795c2f7ffefa0b50"
     }
   },
   "sections": [
     {
-      "title": "Live: a voice and screen agent in the notch",
+      "title": "Live: hold keys, routines and a cleaner pane",
       "items": [
-        "A new Live tab in the notch runs a one-step-at-a-time Mac agent in the style of OpenAI Skydive and OpenSkydive. Tap the mic to talk, type a request, or turn on Always and say “Lantas” before each request.",
-        "Dictation uses native macOS speech recognition (on-device when the Mac supports it), and replies can be spoken with the system voice.",
-        "Guide marks the way and never clicks or types. Review asks before every input step. Assist runs safe steps at once and asks for the rest. Dry run plans without touching the screen.",
-        "Live reads the front window's controls as numbered labels, shows the blue pointer, and draws rings, boxes, arrows and notes over every app. Stop, Cancel and “Allow once” stay in your hands.",
-        "Spoken orders like “click Save then type hello” and Freefall scripts (move, click, double, drag, scroll, type, press, wait, inspect, say, done, note, task, point) run without a model call, with the Freefall safety gate."
+        "Freefall hold and release now work for keys and mouse buttons: hold cmd, click, release cmd; hold mouse left; release all. Held input is released automatically when a run ends, stops or fails.",
+        "Routines live in the Live pane beside Agent and Activity. Add one by saying or typing “every weekday at 9am, check my calendar”, or with New routine and its presets and next-run preview.",
+        "Ask before changes is a per-routine switch. On: the routine pauses when a step needs approval. Off: the routine runs its steps without asking.",
+        "Recent runs show Done, Failed, Paused or Running with their output and duration. Routines run while Lantas is open, catch up once after a restart, and run one at a time.",
+        "Activity shows steps, run time, last-step timing, the task list and the full step trace newest first. Clear marks sits in the foot; Clear empties Activity.",
+        "Idle Agent shows example chips that fill the request box, and the Live foot shows held input while keys are down."
       ]
     },
     {
-      "title": "A screen the main agent can mark too",
+      "title": "Terminal harnesses now reach the runtime",
       "items": [
-        "The screen tool gains circle, box, arrow, note, clear_marks and annotate actions. Marks float over every app and fade after a few seconds without clicking or moving focus.",
-        "Agent-S change checks trigger a reflection when input leaves the screen unchanged, and UI-TARS style replies are accepted as a fallback."
-      ]
-    },
-    {
-      "title": "Terminal harnesses",
-      "items": [
-        "lantas --harness <id> and /harness [id] switch prompt profiles: native, claude-code, claude-code-bare, zcode, kimi-code, kimi-cli, qwen-code, deepseek-tui, swe-agent and minimal.",
-        "The tool set and tool-call format stay the same in every profile."
+        "Auto is the default: Claude or Anthropic picks claude-code, Kimi picks kimi-code, Qwen picks qwen-code and DeepSeek picks claude-code-bare. Explicit choices still win, and /harness auto returns to automatic selection.",
+        "swe-agent reads fenced bash command blocks and returns command output as an observation, with a 30 second command timeout.",
+        "qwen-code starts with an environment setup exchange (date, OS, folder, file listing) and kimi-cli carries extra guidance."
       ]
     },
     {
       "title": "Licenses and credits",
       "items": [
         "Ports and adaptations from OpenSkydive, Opensky, Freefall, Agent-S, UI-TARS Desktop, Open Interpreter and Fazm sit beside the earlier Coucou notch work. Licenses and notices are in THIRD_PARTY_NOTICES.md.",
-        "Boring Notch is GPL-3.0, so its ideas informed the notch without copying any code or assets.",
-        "Not yet in Live: Freefall hold and release keys, and a routines pane for the Fazm schedule helper."
+        "Boring Notch is GPL-3.0, so its ideas informed the notch without copying any code or assets."
       ]
     }
   ],
-  "size": 11782517,
-  "sha256": "5de4fc12b6579894ad4a7fe9b9012b49bd6c1ed2ca6ec74104feb85b395bfed5"
+  "size": 11810648,
+  "sha256": "8a438a2cb2a0d7a94ffd4a63442371cc5ba127c6b68e181c0ea40e24b98c9851"
 }

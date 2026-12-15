@@ -93,10 +93,23 @@ case "$(uname -s)" in
         exit 1
       fi
       echo "$VERIFY"
+      SIGNATURE="$(codesign -dvvv "$APP" 2>&1 || true)"
+      echo "$SIGNATURE"
       REQUIREMENT="$(codesign -d -r- "$APP" 2>&1 || true)"
       echo "$REQUIREMENT"
-      if ! printf '%s' "$REQUIREMENT" | grep -q "certificate leaf"; then
-        echo "::error::Lantas.app is still ad-hoc signed; Screen Recording will not persist"
+      # Signed with a self-signed cert, codesign pins the requirement to the
+      # certificate root (or leaf) hash. Either is stable across builds; an
+      # ad-hoc signature would pin it to the cdhash, which changes every build.
+      if printf '%s' "$REQUIREMENT" | grep -q 'cdhash'; then
+        echo "::error::Lantas.app is pinned to cdhash; Screen Recording will not persist: $(printf '%s' "$REQUIREMENT" | tr '\n' ' ')"
+        exit 1
+      fi
+      if ! printf '%s' "$REQUIREMENT" | grep -qE 'certificate (leaf|root)|anchor H'; then
+        echo "::error::Lantas.app requirement is not certificate-based: $(printf '%s' "$REQUIREMENT" | tr '\n' ' ')"
+        exit 1
+      fi
+      if ! printf '%s' "$REQUIREMENT" | grep -q 'app.lantas.desktop'; then
+        echo "::error::Lantas.app requirement has no bundle identifier: $(printf '%s' "$REQUIREMENT" | tr '\n' ' ')"
         exit 1
       fi
     else

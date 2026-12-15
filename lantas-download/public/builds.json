@@ -1,6 +1,79 @@
 {
   "builds": [
     {
+      "version": "1.19.1",
+      "label": "Lantas 1.19.1 development build",
+      "dev": true,
+      "builtAt": "2026-12-15T05:37:35Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.1-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.19.1-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.1-arm64.dmg",
+          "size": 11745478,
+          "sha256": "e837ead03093c27b43e5378a70bc40f212b14fbc79f1849ee6ca63105ff5d130"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.19.1-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.1-x64-setup.exe",
+          "size": 8124298,
+          "sha256": "f8a5cb91e425bfbd32cadeb5c0b6e14d107da7d9d5e0477e7efb6d6752d40318"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.19.1-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.1-amd64.AppImage",
+          "size": 89074168,
+          "sha256": "7ae004d2904790586675ad700e6a1f7acfbe1b4af27802cd5be23cd99db891ff"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.19.1-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.1-amd64.deb",
+          "size": 11171534,
+          "sha256": "45810f127ac1c53ecb6d532cee30bd72717a68397ded50214f78d090eaca5c6d"
+        }
+      },
+      "sections": [
+        {
+          "title": "Drag files into the notch",
+          "items": [
+            "The notch now sits at main menu + 3, like Coucou's island, so the Finder drag image floats above it and the drop reaches the notch.",
+            "A Finder file drag lands on a native AppKit drop view adapted from Coucou's FileDropNSView and IslandWindowController (MIT license, Copyright (c) 2026 Louis Raillé; see THIRD_PARTY_NOTICES.md).",
+            "The whole top canvas is a drop target while a file drag is in flight; the shelf opens under the pointer, shows Quick Look previews, and still drags tiles back out."
+          ]
+        },
+        {
+          "title": "Screen Recording that stays on",
+          "items": [
+            "Mac builds are signed with a stable self-signed code-signing identity, so macOS keys Screen Recording to the app's identifier and certificate instead of one build's hash.",
+            "The Screen Recording grant and its capture helper survive updates and relaunches. Allow Screen Recording once after this update; every later build keeps it.",
+            "Reset permission is still in the sheet if a switch looks on but capture fails."
+          ]
+        },
+        {
+          "title": "The drag-to-Applications window is back",
+          "items": [
+            "The DMG is built with dmgbuild 1.6.7 from the LANTAS background: Lantas.app on the left, Applications on the right, in a 660 × 420 window.",
+            "The build checks the mounted image for .DS_Store and .background.png, so a plain Tauri window can no longer ship."
+          ]
+        }
+      ],
+      "size": 11745478,
+      "sha256": "e837ead03093c27b43e5378a70bc40f212b14fbc79f1849ee6ca63105ff5d130"
+    },
+    {
       "version": "1.19.0",
       "label": "Lantas 1.19.0 development build",
       "dev": true,

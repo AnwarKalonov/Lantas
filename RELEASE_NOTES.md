@@ -1,4 +1,18 @@
-Lantas 1.19.0
+Lantas 1.19.1
+
+Drag files into the notch
+- The notch sits at main menu + 3, like Coucou's island, so the Finder drag image floats above it. A Finder file drag lands on the native AppKit drop view: the shelf opens under the pointer and the file is added on release.
+- The drag destination is adapted from Coucou's FileDropNSView and IslandWindowController (MIT license, Copyright (c) 2026 Louis Raillé); the license is in THIRD_PARTY_NOTICES.md.
+
+Screen Recording stays allowed
+- Mac builds are signed with a stable self-signed code-signing identity. macOS keys the grant to the app's identifier and certificate instead of the build hash, so Screen Recording and its capture helper survive updates and relaunches.
+- After installing this build, allow Screen Recording once more (press Reset permission first if the switch looks on but capture fails). Every later build keeps that grant.
+
+The installer window is back
+- The DMG has the LANTAS drag window again: cream paper background, dashed arrow, Lantas.app on the left and Applications on the right in a 660 × 420 window.
+- The build uses dmgbuild 1.6.7 and checks the mounted image for .DS_Store and the background, so a plain window cannot ship.
+
+Lantas 1.19.0 (previous)
 
 A smoother notch that takes drops
 - Finder drags now land on the notch: a native macOS drop view receives the file, the shelf opens under the pointer, and the file is added on release.

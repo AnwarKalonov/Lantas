@@ -16,6 +16,7 @@ cd "$(dirname "$0")/.."
 VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
 OUT="release-assets"
 BUNDLE="src-tauri/target/release/bundle"
+APP="$BUNDLE/macos/Lantas.app"
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
@@ -34,23 +35,70 @@ copy_first() {
 
 case "$(uname -s)" in
   Darwin)
-    copy_first "$BUNDLE/dmg/*.dmg" "Lantas-$VERSION-arm64.dmg" || true
-    # Rebuild the image with a real icon layout. Tauri's DMG script needs Finder
-    # automation, which is unavailable on the runner, so the drag window came
-    # out blank. dmgbuild writes the same background and positions directly.
-    if command -v dmgbuild >/dev/null 2>&1; then
-      STYLED="$OUT/Lantas-$VERSION-arm64-styled.dmg"
-      rm -f "$STYLED"
-      if dmgbuild -s scripts/dmg-settings.py "Lantas" "$STYLED"; then
-        mv "$STYLED" "$OUT/Lantas-$VERSION-arm64.dmg"
-        echo "styled DMG -> Lantas-$VERSION-arm64.dmg"
+    if [ ! -d "$APP" ]; then
+      echo "::error::Lantas.app was not built at $APP"
+      exit 1
+    fi
+
+    # A stable identity keeps the designated requirement (identifier + leaf
+    # certificate) the same on every build, so macOS keeps the Screen
+    # Recording grant and its child screencapture sessions across updates.
+    # Ad-hoc signing ties TCC to the build's cdhash and drops the grant.
+    if [ -n "${MACOS_SIGNING_IDENTITY:-}" ]; then
+      echo "Signing Lantas.app with \"$MACOS_SIGNING_IDENTITY\""
+      if [ -n "${MACOS_SIGNING_KEYCHAIN:-}" ]; then
+        codesign --force --deep --keychain "$MACOS_SIGNING_KEYCHAIN" \
+          --sign "$MACOS_SIGNING_IDENTITY" "$APP"
       else
-        rm -f "$STYLED"
-        echo "::warning::dmgbuild failed; keeping the Tauri DMG"
+        codesign --force --deep --sign "$MACOS_SIGNING_IDENTITY" "$APP"
+      fi
+      codesign --verify --deep --strict --verbose=2 "$APP"
+      REQUIREMENT="$(codesign -d -r- "$APP" 2>&1)"
+      echo "$REQUIREMENT"
+      if ! printf '%s' "$REQUIREMENT" | grep -q "certificate leaf"; then
+        echo "::error::Lantas.app is still ad-hoc signed; Screen Recording will not persist"
+        exit 1
       fi
     else
-      echo "::warning::dmgbuild is not installed; the DMG may have a plain window"
+      echo "::warning::MACOS_SIGNING_IDENTITY is not set; Lantas.app stays ad-hoc signed and Screen Recording will not persist across updates"
     fi
+
+    # Tauri's own DMG writer depends on Finder scripting, which silently gives
+    # up on CI runners and leaves a plain window. dmgbuild writes the icon
+    # layout and background alias into the image directly. Pin it to the
+    # hdiutil-based 1.6 line in the workflow; 2.0 needs newer diskutil verbs
+    # that macOS 15 does not have. Do not fall back to the plain image.
+    if ! command -v dmgbuild >/dev/null 2>&1; then
+      echo "::error::dmgbuild is not installed; cannot build the styled DMG"
+      exit 1
+    fi
+    STYLED="$OUT/Lantas-$VERSION-arm64-styled.dmg"
+    rm -f "$STYLED"
+    dmgbuild -s scripts/dmg-settings.py "Lantas" "$STYLED"
+    mv "$STYLED" "$OUT/Lantas-$VERSION-arm64.dmg"
+    echo "styled DMG -> Lantas-$VERSION-arm64.dmg"
+
+    # Prove the image carries the Finder layout and the background, so a
+    # plain Tauri window can never ship again.
+    CHECK="$(mktemp -d)"
+    if hdiutil attach -nobrowse -readonly -mountpoint "$CHECK" \
+      "$OUT/Lantas-$VERSION-arm64.dmg" >/dev/null; then
+      if [ ! -s "$CHECK/.DS_Store" ] || [ ! -f "$CHECK/.background.png" ]; then
+        hdiutil detach "$CHECK" -quiet || true
+        rmdir "$CHECK" 2>/dev/null || true
+        echo "::error::the styled DMG is missing its Finder layout or background"
+        exit 1
+      fi
+      echo "DMG layout: $(stat -f%z "$CHECK/.DS_Store")-byte .DS_Store with .background.png"
+      find "$CHECK" -maxdepth 1 -mindepth 1 -print | sort
+      hdiutil detach "$CHECK" -quiet
+      rmdir "$CHECK" 2>/dev/null || true
+    else
+      rmdir "$CHECK" 2>/dev/null || true
+      echo "::error::could not mount the DMG to check its layout"
+      exit 1
+    fi
+
     if [ -d chrome-extension ]; then
       (cd chrome-extension && zip -qr "../$OUT/chrome-extension.zip" . -x '.*' -x '*/.*')
       echo "chrome-extension.zip"

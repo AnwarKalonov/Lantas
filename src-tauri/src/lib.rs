@@ -632,9 +632,69 @@ fn float_above_everything(window: &tauri::WebviewWindow) {
     });
 }
 
+/// Keeps the notch above normal windows, the menu bar and full-screen Spaces
+/// without rising over the Finder drag image. Coucou's IslandWindowController
+/// uses main menu + 3 for its island for the same reason: a screen-saver level
+/// panel sits on top of the dragged file and the drop never reaches the notch.
+/// Stationary keeps it on every Space; it cannot be moved.
+#[cfg(target_os = "macos")]
+pub(crate) fn float_notch_above_everything(window: &tauri::WebviewWindow) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || unsafe {
+        let Ok(native) = target.ns_window() else {
+            return;
+        };
+        let address = native as usize;
+        use std::ffi::{c_char, c_void, CString};
+
+        #[link(name = "objc")]
+        extern "C" {
+            fn objc_msgSend();
+            fn sel_registerName(name: *const c_char) -> *const c_void;
+        }
+
+        fn selector(name: &str) -> *const c_void {
+            let text = CString::new(name).unwrap_or_default();
+            unsafe { sel_registerName(text.as_ptr()) }
+        }
+
+        let object = address as *mut c_void;
+        if object.is_null() {
+            return;
+        }
+
+        unsafe fn send_level(object: *mut c_void, name: &str, value: i64) {
+            let send: unsafe extern "C" fn(*mut c_void, *const c_void, i64) =
+                std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            send(object, selector(name), value);
+        }
+        unsafe fn send_void(object: *mut c_void, name: &str) {
+            let send: unsafe extern "C" fn(*mut c_void, *const c_void) =
+                std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            send(object, selector(name));
+        }
+        unsafe fn send_flag(object: *mut c_void, name: &str, value: bool) {
+            let send: unsafe extern "C" fn(*mut c_void, *const c_void, i8) =
+                std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            send(object, selector(name), if value { 1 } else { 0 });
+        }
+
+        // CGWindowLevelForKey(kCGMainMenuWindowLevelKey) is 24; Coucou's
+        // IslandWindowController uses mainMenu + 3. That keeps the notch above
+        // windows and full-screen Spaces and below the drag image.
+        send_level(object, "setLevel:", 27);
+        // CanJoinAllSpaces | Stationary | FullScreenAuxiliary | IgnoresCycle.
+        send_level(object, "setCollectionBehavior:", 1 | 2 | 64 | 256);
+        send_flag(object, "setHidesOnDeactivate:", false);
+        send_flag(object, "setCanHide:", false);
+        send_flag(object, "setMovableByWindowBackground:", false);
+        send_void(object, "orderFrontRegardless");
+    });
+}
+
 /// Locks a window in place so it reads as part of the screen, not a card the
-/// pointer can drag. The notch uses this on top of `float_above_everything`,
-/// whose cards are allowed to be moved by their background.
+/// pointer can drag. The notch uses this on top of `float_notch_above_everything`
+/// so it stays fixed at the camera housing.
 #[cfg(target_os = "macos")]
 pub(crate) fn lock_window_in_place(window: &tauri::WebviewWindow) {
     let target = window.clone();

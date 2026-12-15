@@ -68,12 +68,53 @@ jobs:
             build-essential \
             curl wget file libxdo-dev libssl-dev
 
+      - name: Set up Python for the DMG layout
+        if: runner.os == 'macOS'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install the DMG layout tool
         if: runner.os == 'macOS'
         run: |
           python3 -m venv "$RUNNER_TEMP/dmgvenv"
-          "$RUNNER_TEMP/dmgvenv/bin/python" -m pip install --quiet dmgbuild
+          # 2.0 uses diskutil verbs missing on macOS 15; 1.6.7 uses hdiutil.
+          "$RUNNER_TEMP/dmgvenv/bin/python" -m pip install --quiet "dmgbuild==1.6.7"
+          "$RUNNER_TEMP/dmgvenv/bin/python" -c "from importlib.metadata import version; print('dmgbuild', version('dmgbuild'))"
           echo "$RUNNER_TEMP/dmgvenv/bin" >> "$GITHUB_PATH"
+
+      # Screen Recording grants stick to the designated requirement. With an
+      # ad-hoc signature that is the build's cdhash, so every update needs the
+      # switch again. A stable self-signed code-signing identity makes the
+      # requirement identifier + certificate leaf, which survives updates.
+      - name: Import the macOS signing identity
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [ -z "${MACOS_CERT_P12:-}" ]; then
+            echo "::warning::MACOS_CERT_P12 is not set; the macOS app stays ad-hoc signed and Screen Recording will not persist"
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/lantas-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          printf '%s' "$MACOS_CERT_P12" | /usr/bin/base64 -D -o "$RUNNER_TEMP/lantas-cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/lantas-cert.p12" -k "$KEYCHAIN" \
+            -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          rm -f "$RUNNER_TEMP/lantas-cert.p12"
+          if ! security find-identity -p codesigning "$KEYCHAIN" | grep -q "Lantas Dev Signing"; then
+            echo "::error::the signing identity is missing from the imported keychain"
+            security find-identity -p codesigning "$KEYCHAIN" || true
+            exit 1
+          fi
+          echo "MACOS_SIGNING_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          echo "MACOS_SIGNING_IDENTITY=Lantas Dev Signing" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: npm ci

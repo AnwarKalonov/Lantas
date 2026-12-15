@@ -2,6 +2,14 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.19.1 — 15 December 2026
+
+### Fixed
+
+- **Drag a file into the notch.** The notch window now sits at main menu + 3 instead of screen-saver level, so the Finder drag image floats above it and the drop reaches it. Finder drops are received by a native AppKit drop view adapted from Coucou's `FileDropNSView` and `IslandWindowController` (MIT license, Copyright (c) 2026 Louis Raillé; see `THIRD_PARTY_NOTICES.md`), and the whole canvas is a drop target while a file drag is in flight.
+- **Screen Recording stays allowed after updates.** Mac builds are signed with a stable self-signed code-signing identity instead of an ad-hoc signature. macOS keys the grant to the identifier and certificate leaf instead of the build's hash, so the permission and its capture helper survive updates and relaunches. After installing this build, allow Screen Recording once more; every later build keeps it.
+- **The drag-to-Applications window is back.** The DMG is built with dmgbuild 1.6.7 (hdiutil, no Finder scripting) with the LANTAS background, Lantas.app on the left and Applications on the right. The build now fails if the layout or the background is missing, so the plain fallback DMG cannot ship.
+
 ## 1.19.0 — 15 December 2026
 
 ### Fixed

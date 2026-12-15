@@ -189,6 +189,20 @@ int lantas_mouse_down(void) {
     return ([NSEvent pressedMouseButtons] & 1) != 0;
 }
 
+/** 1 while a Finder drag carrying files is in flight, 0 otherwise. */
+int lantas_drag_has_files(void) {
+    @autoreleasepool {
+        NSPasteboard *pasteboard = [NSPasteboard pasteboardWithName:NSPasteboardNameDrag];
+        NSArray *types = [pasteboard types];
+        if (types == nil) return 0;
+        if ([types containsObject:NSPasteboardTypeFileURL] ||
+            [types containsObject:NSFilenamesPboardType]) {
+            return 1;
+        }
+        return 0;
+    }
+}
+
 void lantas_cursor_position(double *x, double *y) {
     if (x != NULL) *x = 0;
     if (y != NULL) *y = 0;
@@ -222,6 +236,11 @@ void lantas_notch_metrics(double *notch_width, double *top_inset) {
 /* ------------------------------------------------------------------ *
  * Notch drag and drop
  *
+ * Adapted from Coucou's FileDropNSView
+ * (NotchBuddy/Sources/App/FileDropView.swift) and the drag destination setup
+ * in IslandWindowController.swift. Coucou is Copyright (c) 2026 Louis Raillé
+ * and is used under the MIT License; see THIRD_PARTY_NOTICES.md.
+ *
  * A native AppKit view is registered as the notch's dragging destination.
  * The webview never receives a Finder drag while the window is
  * click-through, so drops are read here and sent to the page as events.
@@ -239,12 +258,47 @@ static NSMutableArray *g_drag_sources = nil;
 @interface LantasDropView : NSView
 @end
 
+/** The file paths on a drag pasteboard, as Coucou reads them. */
+static NSArray<NSString *> *lantas_file_paths_from_pasteboard(NSPasteboard *pasteboard) {
+    NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    NSArray *urls = [pasteboard readObjectsForClasses:@[[NSURL class]]
+        options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    for (id entry in urls) {
+        if (![entry isKindOfClass:[NSURL class]]) continue;
+        NSURL *url = (NSURL *)entry;
+        if (url.isFileURL && url.path.length > 0) [paths addObject:url.path];
+    }
+    if (paths.count == 0) {
+        NSArray *legacy = [pasteboard propertyListForType:NSFilenamesPboardType];
+        if ([legacy isKindOfClass:[NSArray class]]) {
+            for (id entry in legacy) {
+                if ([entry isKindOfClass:[NSString class]] && [(NSString *)entry length] > 0) {
+                    [paths addObject:(NSString *)entry];
+                }
+            }
+        }
+    }
+    return paths;
+}
+
 @implementation LantasDropView
 
 // The view only exists to receive drags. Clicks pass straight through to the
 // webview underneath it.
 - (NSView *)hitTest:(NSPoint)point {
     return nil;
+}
+
+// AppKit's private drag destination lookup. WKWebView claims its whole frame
+// through this method even when hitTest: returns nil, so the drop view answers
+// it too and wins as the drag destination. The point is in the superview's
+// coordinates, the same as hitTest:.
+- (id)_hitTest:(NSPoint *)point dragTypes:(id)types {
+    if (point == NULL || !NSPointInRect(*point, self.frame)) return nil;
+    if (![types respondsToSelector:@selector(containsObject:)]) return nil;
+    BOOL files = [types containsObject:NSPasteboardTypeFileURL] ||
+                 [types containsObject:NSFilenamesPboardType];
+    return files ? self : nil;
 }
 
 - (BOOL)acceptsFirstMouse:(NSEvent *)event {
@@ -269,25 +323,7 @@ static NSMutableArray *g_drag_sources = nil;
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    NSPasteboard *pasteboard = [sender draggingPasteboard];
-    NSArray *paths = [pasteboard propertyListForType:NSFilenamesPboardType];
-    if (![paths isKindOfClass:[NSArray class]]) paths = @[];
-    if (paths.count == 0) {
-        NSMutableArray *found = [NSMutableArray array];
-        for (NSPasteboardItem *item in [pasteboard pasteboardItems]) {
-            NSString *urlString = [item stringForType:NSPasteboardTypeFileURL];
-            if (urlString.length == 0) continue;
-            NSURL *url = [NSURL URLWithString:urlString];
-            if (url.isFileURL && url.path.length > 0) [found addObject:url.path];
-        }
-        paths = found;
-    }
-    NSMutableArray *valid = [NSMutableArray array];
-    for (id entry in paths) {
-        if ([entry isKindOfClass:[NSString class]] && [entry length] > 0) {
-            [valid addObject:entry];
-        }
-    }
+    NSArray<NSString *> *valid = lantas_file_paths_from_pasteboard([sender draggingPasteboard]);
     NSData *json = [NSJSONSerialization dataWithJSONObject:valid options:0 error:nil];
     NSString *text = json != nil
         ? [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]

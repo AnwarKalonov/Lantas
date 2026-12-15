@@ -305,15 +305,16 @@ pub fn ensure_notch(app: &AppHandle) -> Result<WebviewWindow, String> {
     #[cfg(target_os = "macos")]
     {
         let _ = window.set_visible_on_all_workspaces(true);
-        crate::float_above_everything(&window);
+        crate::float_notch_above_everything(&window);
         // The notch belongs to the Mac, not to the pointer: it cannot be
         // dragged, and the anchor watch puts it back if the system moves it.
         crate::lock_window_in_place(&window);
         // The canvas is mostly empty air. Start by passing every click through;
         // the cursor watcher turns capture on only over the visible shape.
         let _ = window.set_ignore_cursor_events(true);
-        // Finder drags are handled by a native view registered for file URLs.
-        // AppKit still routes drags to it while the window is click-through.
+        // Finder drags are handled by Coucou's AppKit drop view: it claims the
+        // drag destination above the webview and answers AppKit's private
+        // _hitTest:dragTypes: lookup even while the canvas is click-through.
         let _ = DROP_APP.set(app.clone());
         if let Ok(native) = window.ns_window() {
             unsafe { drop_bridge::lantas_install_drop_view(native, on_notch_drop) };
@@ -332,6 +333,7 @@ mod cursor {
     extern "C" {
         fn lantas_cursor_position(x: *mut c_double, y: *mut c_double);
         fn lantas_mouse_down() -> c_int;
+        fn lantas_drag_has_files() -> c_int;
     }
 
     /// Cursor in screen points, with the origin at the top left of the primary
@@ -350,6 +352,11 @@ mod cursor {
     /// True while the primary mouse button is held. A file drag holds it down.
     pub fn mouse_down() -> bool {
         unsafe { lantas_mouse_down() & 1 == 1 }
+    }
+
+    /// True while a Finder drag that carries files is in flight.
+    pub fn dragging_files() -> bool {
+        unsafe { lantas_drag_has_files() != 0 }
     }
 }
 
@@ -390,11 +397,13 @@ fn start_pointer_watch(app: &AppHandle) {
                 .map(|size| size.to_logical::<f64>(scale))
                 .ok();
             let cursor = cursor::position();
+            let drag_files = cursor::dragging_files();
             let mut zone = ZONE.lock().map(|zone| *zone).unwrap_or((COLLAPSED_W, COLLAPSED_H));
-            // While a button is held, a Finder drag may be crossing the bar on
-            // its way into the panel. Keep the whole open shape available so
-            // the drop target cannot vanish halfway through the drag.
-            if cursor::mouse_down() || DRAG_ACTIVE.load(Ordering::SeqCst) {
+            // While a file drag is in flight the whole transparent canvas is
+            // a drop target, like Coucou's FileDropNSView. The window must stop
+            // passing mouse events through so AppKit routes the drag to the
+            // native drop view.
+            if cursor::mouse_down() || DRAG_ACTIVE.load(Ordering::SeqCst) || drag_files {
                 zone = (EXPANDED_W, EXPANDED_H);
             }
             // The page draws the shape at the size setting, so the hit area
@@ -408,19 +417,23 @@ fn start_pointer_watch(app: &AppHandle) {
                     let local_y = cy - pos.y;
                     let left = (size.width - zone.0) / 2.0 - 5.0;
                     let right = left + zone.0 + 10.0;
-                    // Only the visible shape takes the pointer. The drop
-                    // zone below the bar is not part of it: a strip that
-                    // always swallows clicks is worse than a drag that opens
-                    // the panel on its way in (which it does).
+                    // Only the visible shape takes the pointer when nothing is
+                    // dragged. During a file drag the whole canvas answers so
+                    // the file can land anywhere on the open notch.
                     let hit = local_y >= -2.0
                         && local_y <= zone.1 + 8.0
                         && local_x >= left
                         && local_x <= right;
+                    let in_canvas = local_x >= 0.0
+                        && local_x <= size.width
+                        && local_y >= 0.0
+                        && local_y <= size.height;
+                    let drag_over = drag_files && in_canvas;
                     let near = local_x >= -80.0
                         && local_x <= size.width + 80.0
                         && local_y >= -40.0
                         && local_y <= size.height + 80.0;
-                    (hit, near)
+                    (hit || drag_over, near)
                 }
                 _ => (false, true),
             };
@@ -433,8 +446,12 @@ fn start_pointer_watch(app: &AppHandle) {
             }
             // The pointer has to answer the moment it reaches the bar. 16 ms
             // near and on the notch keeps hover close to the display refresh;
-            // far away there is nothing to watch, so poll slowly.
-            std::thread::sleep(std::time::Duration::from_millis(if near || inside { 16 } else { 120 }));
+            // far away there is nothing to watch, so poll slowly. A file drag
+            // bumps the rate too, so the canvas stops passing clicks through
+            // before Finder reaches it.
+            std::thread::sleep(std::time::Duration::from_millis(
+                if near || inside || drag_files { 16 } else { 120 },
+            ));
         }
     });
 }
@@ -463,7 +480,7 @@ fn start_top_watch(app: &AppHandle) {
         {
             let _ = window.set_visible_on_all_workspaces(true);
             let _ = window.set_always_on_top(true);
-            crate::float_above_everything(&window);
+            crate::float_notch_above_everything(&window);
             crate::lock_window_in_place(&window);
         }
     });

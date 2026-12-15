@@ -1,77 +1,75 @@
 {
-  "version": "1.18.0",
-  "label": "Lantas 1.18.0 development build",
+  "version": "1.19.0",
+  "label": "Lantas 1.19.0 development build",
   "dev": true,
-  "builtAt": "2026-12-15T02:52:30Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.18.0-arm64.dmg",
+  "builtAt": "2026-12-15T03:55:24Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.18.0-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.18.0-arm64.dmg",
-      "size": 11195805,
-      "sha256": "b91884cfa83d3aae069dccd030cb29939e3e972824523f095634786173508788"
+      "file": "Lantas-1.19.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.0-arm64.dmg",
+      "size": 11236025,
+      "sha256": "b739a912a2060134dbdd4fae9370d2fa59602e410f138d3b3b6ade4fdba1e393"
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.18.0-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.18.0-x64-setup.exe",
-      "size": 8104694,
-      "sha256": "80329c5e0e22359abf0c1058b21708ca725b11d5b3a9f27dd8d21c280d6a2916"
+      "file": "Lantas-1.19.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.0-x64-setup.exe",
+      "size": 8126824,
+      "sha256": "b1ab93af209ff5820947fd37b2fd363049987f5973fdafb8ce49d51090740df2"
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.18.0-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.18.0-amd64.AppImage",
-      "size": 89057784,
-      "sha256": "bccde270c37e4cdb308c2d849cabada5d017b7f49f32877545fcd4bf18e0b58b"
+      "file": "Lantas-1.19.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.0-amd64.AppImage",
+      "size": 89074168,
+      "sha256": "b74d412234dc9631bd964931cac076257b051f3425d2031413d2913c61411ec3"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.18.0-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.18.0-amd64.deb",
-      "size": 11163440,
-      "sha256": "7dd1feef8d0722c2b74df2be4a2eb1af0bfad54c69a639cd924494ab768564e5"
+      "file": "Lantas-1.19.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.0-amd64.deb",
+      "size": 11171634,
+      "sha256": "3254259459b832436a77f8ff222f5358a4f2d71860d710df1b4fefac03249dc0"
     }
   },
   "sections": [
     {
-      "title": "A simpler notch, locked to the Mac",
+      "title": "A smoother notch that takes drops",
       "items": [
-        "The notch cannot be dragged and returns to the top centre after a display change, wake or Space switch.",
-        "Plain black surface, like Boring Notch, with the Coucou manner cards kept.",
-        "Size control from 75% to 135%: Small, Cozy and Large presets plus a fine slider. The click area scales with the shape.",
-        "Hover opens the panel. Move the pointer away and it folds back, unless pinned with Ctrl+P or a card waits."
+        "Finder drags land on a native macOS drop view: the shelf opens under the pointer and the file is added on release.",
+        "Real previews in the shelf: Quick Look thumbnails, or the file's Finder icon when Quick Look has nothing for it.",
+        "Drag a shelf tile out into Finder, Mail, the Desktop or any other app; double-click still opens it.",
+        "Hover opens faster, the pointer is polled every frame near the notch, and the corner radius follows the spring smoothly."
       ]
     },
     {
-      "title": "Time and agent progress while collapsed",
+      "title": "Screen Recording and the Dock",
       "items": [
-        "Choose what the closed notch shows: Time + agents, Time only, Agents only, or Clean.",
-        "Running work shows the step ticker (2/5) and the line diff (+148 −22) beside the camera housing.",
-        "The notch is visible by default; Hide when idle is still in Settings → Notch.",
-        "Rebuilt Notch settings page: live preview, size, look, collapsed content, manners, shortcuts and quick actions."
+        "Screen Recording is checked with a real capture instead of a cached system flag, so turning the switch on works without a relaunch.",
+        "Enabling See your screen asks macOS for the permission, and Reset permission clears a stale switch left by an older copy of the app.",
+        "Lantas is a normal Mac app again with a Dock icon and a Cmd+Tab entry; closing the window hides it and the menu bar item stays."
       ]
     },
     {
-      "title": "Sky: the faster computer-use loop",
+      "title": "A computer view of the whole Mac",
       "items": [
-        "A new screen action runs up to 16 short steps in one call, in UI-TARS style or with Lantas refs, cells and fractions.",
-        "One fresh look comes back at the end, with a change check that says when nothing moved.",
-        "Typing and keys stay in the app the earlier step focused, so a batch like Spotlight → type → Return lands in the right window.",
-        "Permissions, questions, sounds, session pills and the greeting in the notch all stay."
+        "A snapshot is one picture of the whole display with every visible window outlined and named, so stacked windows and background apps are visible too.",
+        "The front window's controls stay boxed with refs; cells, x/y and <point> are whole-screen fractions, and highlight points anywhere on screen.",
+        "A new apps action lists installed apps, loose names like chrome or vscode work, and files and folders (list, create, rename, copy, move, delete, read, shell) work even when Screen Recording or Control is off."
       ]
     }
   ],
-  "size": 11195805,
-  "sha256": "b91884cfa83d3aae069dccd030cb29939e3e972824523f095634786173508788"
+  "size": 11236025,
+  "sha256": "b739a912a2060134dbdd4fae9370d2fa59602e410f138d3b3b6ade4fdba1e393"
 }

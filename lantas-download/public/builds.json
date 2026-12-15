@@ -1,6 +1,81 @@
 {
   "builds": [
     {
+      "version": "1.19.0",
+      "label": "Lantas 1.19.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-15T03:55:24Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.19.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.0-arm64.dmg",
+          "size": 11236025,
+          "sha256": "b739a912a2060134dbdd4fae9370d2fa59602e410f138d3b3b6ade4fdba1e393"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.19.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.0-x64-setup.exe",
+          "size": 8126824,
+          "sha256": "b1ab93af209ff5820947fd37b2fd363049987f5973fdafb8ce49d51090740df2"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.19.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.0-amd64.AppImage",
+          "size": 89074168,
+          "sha256": "b74d412234dc9631bd964931cac076257b051f3425d2031413d2913c61411ec3"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.19.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.19.0-amd64.deb",
+          "size": 11171634,
+          "sha256": "3254259459b832436a77f8ff222f5358a4f2d71860d710df1b4fefac03249dc0"
+        }
+      },
+      "sections": [
+        {
+          "title": "A smoother notch that takes drops",
+          "items": [
+            "Finder drags land on a native macOS drop view: the shelf opens under the pointer and the file is added on release.",
+            "Real previews in the shelf: Quick Look thumbnails, or the file's Finder icon when Quick Look has nothing for it.",
+            "Drag a shelf tile out into Finder, Mail, the Desktop or any other app; double-click still opens it.",
+            "Hover opens faster, the pointer is polled every frame near the notch, and the corner radius follows the spring smoothly."
+          ]
+        },
+        {
+          "title": "Screen Recording and the Dock",
+          "items": [
+            "Screen Recording is checked with a real capture instead of a cached system flag, so turning the switch on works without a relaunch.",
+            "Enabling See your screen asks macOS for the permission, and Reset permission clears a stale switch left by an older copy of the app.",
+            "Lantas is a normal Mac app again with a Dock icon and a Cmd+Tab entry; closing the window hides it and the menu bar item stays."
+          ]
+        },
+        {
+          "title": "A computer view of the whole Mac",
+          "items": [
+            "A snapshot is one picture of the whole display with every visible window outlined and named, so stacked windows and background apps are visible too.",
+            "The front window's controls stay boxed with refs; cells, x/y and <point> are whole-screen fractions, and highlight points anywhere on screen.",
+            "A new apps action lists installed apps, loose names like chrome or vscode work, and files and folders (list, create, rename, copy, move, delete, read, shell) work even when Screen Recording or Control is off."
+          ]
+        }
+      ],
+      "size": 11236025,
+      "sha256": "b739a912a2060134dbdd4fae9370d2fa59602e410f138d3b3b6ade4fdba1e393"
+    },
+    {
       "version": "1.18.0",
       "label": "Lantas 1.18.0 development build",
       "dev": true,

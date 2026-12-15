@@ -29,6 +29,7 @@ import {
   notchSetEnabled,
   notchSetDrag,
   notchSetExpanded,
+  notchSetScale,
   notchSetVolume,
   notchShelfInfo,
   notchStats,
@@ -212,7 +213,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
 
   const enabled = settings?.notch?.enabled ?? true;
   const hoverExpand = settings?.notch?.hoverExpand ?? true;
-  const hideWhenIdle = settings?.notch?.hideWhenIdle ?? true;
+  const hideWhenIdle = settings?.notch?.hideWhenIdle ?? false;
   const characters = settings?.notch?.characters ?? true;
   const liveActivity = settings?.notch?.liveActivity ?? true;
   const showTimer = settings?.notch?.showTimer ?? false;
@@ -220,6 +221,10 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const soundVolume = settings?.notch?.soundVolume ?? 0.5;
   const autoCollapse = settings?.notch?.autoCollapse ?? 20;
   const appearance = settings?.notch?.appearance ?? "graphite";
+  const scale = Math.min(1.35, Math.max(0.75, Number(settings?.notch?.scale) || 1));
+  const collapsedContent = settings?.notch?.collapsedContent ?? "both";
+  const showClock = collapsedContent === "both" || collapsedContent === "time";
+  const showAgents = collapsedContent === "both" || collapsedContent === "agents";
   const running = agents.filter((agent) => agent.running).length;
 
   const pinnedRef = useRef(pinned);
@@ -344,7 +349,9 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       if (event.key === "lantas.app.v2") setSettings(readSettings());
     };
     window.addEventListener("storage", onStorage);
-    const poll = window.setInterval(() => setSettings(readSettings()), 10000);
+    // Another window owns the settings. A short poll makes a new size or look
+    // land while the notch is open instead of waiting ten seconds.
+    const poll = window.setInterval(() => setSettings(readSettings()), 1500);
     return () => {
       window.removeEventListener("storage", onStorage);
       window.clearInterval(poll);
@@ -357,6 +364,11 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     if (!native) return;
     void notchSetEnabled(enabled);
   }, [native, enabled]);
+
+  useEffect(() => {
+    if (!native) return;
+    void notchSetScale(scale);
+  }, [native, scale]);
 
   useEffect(() => {
     if (!native || !enabled) return;
@@ -378,7 +390,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
         windowClose.current = null;
       }
     };
-  }, [native, enabled, expanded]);
+  }, [native, enabled, expanded, scale]);
 
   /* -------------------------------------------------------------- motion */
 
@@ -399,12 +411,12 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     if (hoverClose.current) window.clearTimeout(hoverClose.current);
     if (!hoverExpand) return;
     if (!expanded && !hoverOpen.current) {
-      // The pointer peeks at once. A longer rest opens the panel, which keeps
-      // the old one-move way in for people who never click the bar.
+      // A short rest on the notch opens the panel. Leaving and coming back
+      // cancels the wait, so a pointer that is only passing by does not open it.
       hoverOpen.current = window.setTimeout(() => {
         hoverOpen.current = null;
         setExpanded(true);
-      }, 650);
+      }, 280);
     }
   };
 
@@ -425,9 +437,19 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       window.clearTimeout(hoverOpen.current);
       hoverOpen.current = null;
     }
-    // The panel does not snap shut when the pointer leaves. Coucou keeps it
-    // open for its auto-close delay, and the countdown bar shows that time.
-    // The effect below starts that countdown as soon as `hovering` is false.
+    if (hoverClose.current) window.clearTimeout(hoverClose.current);
+    // Moving the pointer away folds the panel. The short grace lets the pointer
+    // cross a gap without closing it; coming back cancels the timer. A pinned
+    // panel or a waiting card stays open.
+    hoverClose.current = window.setTimeout(() => {
+      hoverClose.current = null;
+      if (pinnedRef.current || dragRef.current) return;
+      const wasOpen = expandedRef.current;
+      setExpanded(false);
+      setChatOpen(false);
+      setPeek(true);
+      if (wasOpen) sound("close");
+    }, 260);
   };
 
   // The native canvas is click-through outside the visible shape. Rust sends
@@ -621,6 +643,11 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       setExpanded(true);
     }
   };
+  // The key listener below is installed once. It calls through this ref so
+  // Ctrl+P always sees the current pinned and hovering values instead of the
+  // first render's.
+  const togglePinRef = useRef(togglePin);
+  togglePinRef.current = togglePin;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -635,7 +662,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       // Coucou's Ctrl+P: keep the open island from folding, or let it fold.
       if (meta && event.key.toLowerCase() === "p") {
         event.preventDefault();
-        togglePin();
+        togglePinRef.current();
         return;
       }
       if (event.key !== "Escape") return;
@@ -1174,8 +1201,19 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
         ? "idle"
         : "curious";
   const answer: NotchReaction = reaction !== "none" ? reaction : celebrating ? "jump" : "none";
+  /** The closed bar can hold the clock, the agent progress, both or neither. */
+  const peekShowsAgent = showAgents && running > 0;
+  const quietWidth = characters ? 132 : 96;
+  const clockWidth = characters ? 150 : 132;
+  const peekWidth = peekShowsAgent
+    ? showClock
+      ? 286
+      : 228
+    : showClock
+      ? clockWidth
+      : quietWidth;
   /** Width of the small peek, and of the resting bar when it never hides. */
-  const closedWidth = greeting ? 252 : hideWhenIdle ? (running > 0 ? 236 : 148) : collapsedWidth;
+  const closedWidth = greeting ? 252 : hideWhenIdle ? peekWidth : collapsedWidth;
   const closedHeight = greeting ? 54 : hideWhenIdle ? (hovering || peek ? 40 : 0) : 34;
   const closedRadius = greeting ? 20 : hideWhenIdle ? (hovering || peek ? 18 : 0) : 14;
   const visible = expanded ? "home" : greeting || hovering || peek ? "petit" : "hidden";
@@ -1196,18 +1234,23 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     ? { duration: 0.001 }
     : ({ type: "spring", stiffness: 250, damping: 26, mass: 1 } as const);
 
-  const nextLive = (
-    <LiveWing
-      active={liveActivity}
-      now={now}
-      timer={timer}
-      showTimer={showTimer}
-      media={media}
-      charging={Boolean(stats?.charging)}
-      battery={stats?.battery ?? null}
-      timerRemaining={timerRemaining}
-    />
-  );
+  // "Time only" always shows the clock; "Clean" shows nothing in the wings.
+  // With "Time + agents" or "Agents only", live activity (music, battery,
+  // timer) can still take the right wing when it is on.
+  const nextLive =
+    collapsedContent === "clean" ? null : (
+      <LiveWing
+        active={liveActivity && collapsedContent !== "time"}
+        now={now}
+        timer={timer}
+        showTimer={showTimer}
+        media={media}
+        charging={Boolean(stats?.charging)}
+        battery={stats?.battery ?? null}
+        timerRemaining={timerRemaining}
+        showClock={showClock}
+      />
+    );
 
   return (
     <div
@@ -1223,7 +1266,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       style={
         {
           ...(notchWidth ? { "--nn-notch-width": `${notchWidth}px` } : {}),
-          "--nn-zone-w": `${collapsedWidth}px`,
+          "--nn-zone-w": `${Math.round(collapsedWidth * scale)}px`,
         } as CSSProperties
       }
       onPointerEnter={enter}
@@ -1258,6 +1301,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
           invisible. The native watcher covers the same area. */}
       {!expanded && <div className="nn-hover-zone" aria-hidden="true" />}
 
+      <div className="nn-zoom" style={{ "--nn-scale": scale } as CSSProperties}>
       <motion.div
         className="nn-shell"
         initial={false}
@@ -1326,12 +1370,12 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                     reaction={answer}
                     onPoke={poke}
                   />
-                ) : (
+                ) : showClock || (showAgents && nextAgent) ? (
                   <span className="nn-wing-mark">
                     <Icon name="sparkle" size={12} />
                   </span>
-                )}
-                {nextAgent ? (
+                ) : null}
+                {peekShowsAgent && nextAgent && (
                   <>
                     <span className="nn-peek-pill">
                       <span className="nn-peek-pill-top">
@@ -1352,9 +1396,8 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                     </span>
                     {running > 1 && <span className="nn-wing-count">+{running - 1}</span>}
                   </>
-                ) : (
-                  <span className="nn-peek-clock">{formatClock(now)}</span>
                 )}
+                {showClock && <span className="nn-peek-clock">{formatClock(now)}</span>}
               </div>
             ) : (
               <>
@@ -1368,12 +1411,18 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                       reaction={answer}
                       onPoke={poke}
                     />
-                  ) : (
+                  ) : showClock || showAgents ? (
                     <span className="nn-wing-mark">
                       <Icon name="sparkle" size={10} />
                     </span>
+                  ) : null}
+                  {showAgents && running > 0 && (
+                    <span className="nn-wing-count">
+                      {nextAgent && nextAgent.todosTotal > 0
+                        ? `${nextAgent.todosDone}/${nextAgent.todosTotal}`
+                        : running}
+                    </span>
                   )}
-                  {running > 0 && <span className="nn-wing-count">{running}</span>}
                 </div>
                 <div className="nn-camera-gap">
                   {demo && <span className="nn-demo-lens" />}
@@ -1625,6 +1674,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
           )}
         </motion.div>
       </motion.div>
+      </div>
 
       <AnimatePresence>
         {flash && (
@@ -1666,6 +1716,7 @@ function LiveWing({
   charging,
   battery,
   timerRemaining,
+  showClock,
 }: {
   active: boolean;
   now: Date;
@@ -1675,11 +1726,12 @@ function LiveWing({
   charging: boolean;
   battery: number | null;
   timerRemaining: number;
+  showClock: boolean;
 }) {
   const timerActive =
     showTimer &&
     (timer.endsAt !== null || (timerRemaining > 0 && timerRemaining < timer.duration));
-  if (!active) return <span className="nn-clock">{formatClock(now)}</span>;
+  if (!active) return showClock ? <span className="nn-clock">{formatClock(now)}</span> : null;
   if (timerActive) {
     return (
       <span className="nn-live-timer">
@@ -1717,5 +1769,5 @@ function LiveWing({
       </span>
     );
   }
-  return <span className="nn-clock">{formatClock(now)}</span>;
+  return showClock ? <span className="nn-clock">{formatClock(now)}</span> : null;
 }

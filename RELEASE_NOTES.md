@@ -1,4 +1,24 @@
-Lantas 1.17.4
+Lantas 1.18.0
+
+A simpler notch, locked to the Mac
+- The notch window cannot be dragged and returns to the top centre after a display change, wake or Space switch.
+- The surface is plain black again, like Boring Notch.
+- New size control: 75% to 135%, with Small, Cozy and Large presets and a fine slider. The click area grows and shrinks with the shape.
+- Rest the pointer on the notch and the panel opens. Move the pointer away and it folds back, unless you pinned it with Ctrl+P or a permission or question card waits.
+
+Time and agent progress while collapsed
+- Pick what the closed notch shows: Time + agents, Time only, Agents only, or Clean.
+- Agent progress in the closed notch shows the step ticker (2/5) and the line diff (+148 −22).
+- The notch is visible by default now. Hide when idle is still in Settings → Notch.
+- The Notch settings page is rebuilt: live preview, size, look, collapsed content, manners, shortcuts and quick actions.
+
+Sky: the faster computer-use loop
+- A new screen action runs up to 16 short steps in one call, in UI-TARS style or with Lantas refs, cells and fractions.
+- One fresh look comes back at the end, with a change check that tells the model when nothing moved.
+- Typing and keys stay in the app the earlier step focused.
+- Kept from Coucou: permission and question cards in the notch, session pills, sounds, the greeting, the swallow and Ctrl+P pin.
+
+Lantas 1.17.4 (previous)
 
 The notch rests, then peeks
 The notch is invisible while it is idle, like the Mac notch it hugs. Bring the pointer to the top of the screen and the character peeks out in a small capsule with the number of running agents. Click it to open, or rest on it and the panel opens by itself.

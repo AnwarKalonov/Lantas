@@ -395,6 +395,7 @@ const SCREEN_ACTIONS = new Set([
   "key",
   "scroll",
   "drag",
+  "sky",
 ]);
 
 /** The actions the browser tool understands, used to recognise a bare call. */

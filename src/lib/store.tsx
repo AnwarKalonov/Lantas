@@ -173,6 +173,15 @@ function normalizeSettings(raw: any): Settings {
       )
         ? (raw?.notch?.appearance as Settings["notch"]["appearance"])
         : DEFAULT_SETTINGS.notch.appearance,
+      scale:
+        typeof raw?.notch?.scale === "number" && Number.isFinite(raw.notch.scale)
+          ? Math.min(1.35, Math.max(0.75, raw.notch.scale))
+          : DEFAULT_SETTINGS.notch.scale,
+      collapsedContent: ["both", "time", "agents", "clean"].includes(
+        raw?.notch?.collapsedContent ?? "",
+      )
+        ? (raw?.notch?.collapsedContent as Settings["notch"]["collapsedContent"])
+        : DEFAULT_SETTINGS.notch.collapsedContent,
       liveActivity: raw?.notch?.liveActivity ?? DEFAULT_SETTINGS.notch.liveActivity,
       characters: raw?.notch?.characters ?? DEFAULT_SETTINGS.notch.characters,
       showTimer: raw?.notch?.showTimer ?? DEFAULT_SETTINGS.notch.showTimer,

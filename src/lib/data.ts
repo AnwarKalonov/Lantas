@@ -235,9 +235,13 @@ export const DEFAULT_SETTINGS: Settings = {
     shortcut: "Alt+Space",
     chatShortcut: "Alt+Shift+Space",
     hoverExpand: true,
-    hideWhenIdle: true,
+    // The closed notch shows the time and agent progress by default, like a
+    // quiet part of the Mac. Hiding it until hover stays one click away.
+    hideWhenIdle: false,
     agentAlerts: true,
     appearance: "graphite",
+    scale: 1,
+    collapsedContent: "both",
     liveActivity: true,
     characters: true,
     sound: true,

@@ -2,6 +2,20 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.18.0 — 15 December 2026
+
+### Changed
+
+- **The notch is part of the Mac again, and simpler.** The window is locked in place so it cannot be dragged, and a small anchor watcher puts it back at the top centre after a display change, wake or Space switch. The surface is plain black again, like Boring Notch.
+- **Make it smaller or bigger.** Settings → Notch has a size control from 75% to 135%: Small (85%), Cozy (100%), Large (120%) and a fine slider. The native click area scales with the shape; the window never moves.
+- **Hover opens it, moving away closes it.** Rest the pointer on the notch and the panel opens. Move the pointer off and it folds back, unless you pinned it with Ctrl+P or a permission or question card waits.
+- **The closed notch shows the clock and the work.** Pick what sits beside the camera housing: Time + agents, Time only, Agents only, or Clean. When work runs, the closed notch shows the step ticker and the line diff like the peek capsule. The notch now shows by default; Hide when idle is still one switch away.
+- **A cleaner Notch settings page.** Live preview, then cards for Size, Look, Collapsed notch, Manners, What it shows, Keyboard shortcuts and quick actions, in light and dark themes.
+
+### Added
+
+- **Sky, the fast computer-use loop.** The screen tool has a new `sky` action. Write up to 16 steps in UI-TARS style, or with Lantas cells, refs and fractions, and run them in one call. One fresh look comes back at the end with a change check; if nothing moved, the model is told to look again instead of repeating the step. Typing and keys stay in the app the earlier step focused.
+
 ## 1.17.4 — 14 December 2026
 
 ### Changed

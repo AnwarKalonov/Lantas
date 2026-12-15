@@ -201,6 +201,12 @@ export async function notchSetExpanded(expanded: boolean): Promise<void> {
   await command("notch_set_expanded", { expanded });
 }
 
+/** Sets the notch size, 0.75 to 1.35, and moves the native hit area with it. */
+export async function notchSetScale(scale: number): Promise<void> {
+  if (!inTauri()) return;
+  await command("notch_set_scale", { scale });
+}
+
 /** Tells the notch that a file drag is on, so it keeps the drop area open. */
 export async function notchSetDrag(active: boolean): Promise<void> {
   if (!inTauri()) return;

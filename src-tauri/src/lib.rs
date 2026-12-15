@@ -564,6 +564,46 @@ fn float_above_everything(window: &tauri::WebviewWindow) {
     });
 }
 
+/// Locks a window in place so it reads as part of the screen, not a card the
+/// pointer can drag. The notch uses this on top of `float_above_everything`,
+/// whose cards are allowed to be moved by their background.
+#[cfg(target_os = "macos")]
+pub(crate) fn lock_window_in_place(window: &tauri::WebviewWindow) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || unsafe {
+        let Ok(native) = target.ns_window() else {
+            return;
+        };
+        let address = native as usize;
+        use std::ffi::{c_char, c_void, CString};
+
+        #[link(name = "objc")]
+        extern "C" {
+            fn objc_msgSend();
+            fn sel_registerName(name: *const c_char) -> *const c_void;
+        }
+
+        fn selector(name: &str) -> *const c_void {
+            let text = CString::new(name).unwrap_or_default();
+            unsafe { sel_registerName(text.as_ptr()) }
+        }
+
+        let object = address as *mut c_void;
+        if object.is_null() {
+            return;
+        }
+
+        unsafe fn send_flag(object: *mut c_void, name: &str, value: bool) {
+            let send: unsafe extern "C" fn(*mut c_void, *const c_void, i8) =
+                std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            send(object, selector(name), if value { 1 } else { 0 });
+        }
+
+        send_flag(object, "setMovable:", false);
+        send_flag(object, "setMovableByWindowBackground:", false);
+    });
+}
+
 /// True while the floating card is being kept on top by the native watcher.
 static CARD_TOP_WATCH: AtomicBool = AtomicBool::new(false);
 
@@ -1479,6 +1519,7 @@ pub fn run() {
             notch::notch_open,
             notch::notch_pointer_state,
             notch::notch_set_drag,
+            notch::notch_set_scale,
             notch::notch_set_expanded,
             notch::notch_chat_toggle,
             notch::notch_chat_show,

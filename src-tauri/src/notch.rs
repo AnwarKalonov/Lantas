@@ -39,9 +39,13 @@ const EXPANDED_W: f64 = 646.0;
 const EXPANDED_H: f64 = 268.0;
 /// The window is one fixed canvas, like Boring Notch: the shape animates
 /// inside it and the native frame never moves. Resizing an NSWindow on every
-/// hover was what made the old bar jump and clip.
-const CANVAS_W: f64 = 760.0;
-const CANVAS_H: f64 = 360.0;
+/// hover was what made the old bar jump and clip. The canvas has room for the
+/// largest size setting (135%) at full open without touching the frame.
+const CANVAS_W: f64 = 1000.0;
+const CANVAS_H: f64 = 460.0;
+/// The size setting: 100% is the designed shape, 75% is small and 135% large.
+const MIN_SCALE: f64 = 0.75;
+const MAX_SCALE: f64 = 1.35;
 const CHAT_W: f64 = 392.0;
 const CHAT_INSET: f64 = 14.0;
 const CHAT_TOP: f64 = 44.0;
@@ -58,6 +62,8 @@ pub struct NotchState {
     enabled: bool,
     shortcut: String,
     chat_shortcut: String,
+    /// Visual size of the notch, 0.75 to 1.35. The native hit area follows it.
+    scale: f64,
 }
 
 impl Default for NotchState {
@@ -66,6 +72,7 @@ impl Default for NotchState {
             enabled: true,
             shortcut: DEFAULT_SHORTCUT.to_string(),
             chat_shortcut: DEFAULT_CHAT_SHORTCUT.to_string(),
+            scale: 1.0,
         }
     }
 }
@@ -86,6 +93,10 @@ pub fn read_state() -> NotchState {
     if state.chat_shortcut.trim().is_empty() {
         state.chat_shortcut = DEFAULT_CHAT_SHORTCUT.to_string();
     }
+    if !state.scale.is_finite() || state.scale <= 0.0 {
+        state.scale = 1.0;
+    }
+    state.scale = state.scale.clamp(MIN_SCALE, MAX_SCALE);
     state
 }
 
@@ -160,11 +171,27 @@ static DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// widens the zone to the whole open shape, so the panel cannot close under a
 /// file that is on its way in.
 static ZONE: Mutex<(f64, f64)> = Mutex::new((COLLAPSED_W, COLLAPSED_H));
+/// Cached copy of the size setting, so the pointer thread never reads a file.
+static SCALE: Mutex<f64> = Mutex::new(1.0);
 
 fn set_zone(width: f64, height: f64) {
     if let Ok(mut zone) = ZONE.lock() {
         *zone = (width, height);
     }
+}
+
+fn set_scale_cache(scale: f64) {
+    if let Ok(mut current) = SCALE.lock() {
+        *current = scale.clamp(MIN_SCALE, MAX_SCALE);
+    }
+}
+
+fn current_scale() -> f64 {
+    SCALE
+        .lock()
+        .map(|scale| *scale)
+        .unwrap_or(1.0)
+        .clamp(MIN_SCALE, MAX_SCALE)
 }
 
 /// Places the fixed canvas at the top centre of the primary display. Called
@@ -178,6 +205,8 @@ fn place_canvas(window: &WebviewWindow, app: &AppHandle) -> Result<(), String> {
     window
         .set_position(LogicalPosition::new(x + (width - CANVAS_W) / 2.0, y))
         .map_err(|error| error.to_string())?;
+    #[cfg(target_os = "macos")]
+    crate::lock_window_in_place(window);
     set_zone(collapsed_width(), PEEK_H);
     Ok(())
 }
@@ -185,6 +214,8 @@ fn place_canvas(window: &WebviewWindow, app: &AppHandle) -> Result<(), String> {
 /// Reuses the bar or builds it. The bar starts collapsed and above everything,
 /// with no focus, so it never takes a keystroke from the app being used.
 pub fn ensure_notch(app: &AppHandle) -> Result<WebviewWindow, String> {
+    let saved = read_state();
+    set_scale_cache(saved.scale);
     if let Some(window) = app.get_webview_window("notch") {
         return Ok(window);
     }
@@ -211,12 +242,16 @@ pub fn ensure_notch(app: &AppHandle) -> Result<WebviewWindow, String> {
     {
         let _ = window.set_visible_on_all_workspaces(true);
         crate::float_above_everything(&window);
+        // The notch belongs to the Mac, not to the pointer: it cannot be
+        // dragged, and the anchor watch puts it back if the system moves it.
+        crate::lock_window_in_place(&window);
         // The canvas is mostly empty air. Start by passing every click through;
         // the cursor watcher turns capture on only over the visible shape.
         let _ = window.set_ignore_cursor_events(true);
         start_pointer_watch(app);
     }
     start_top_watch(app);
+    start_anchor_watch(app);
     Ok(window)
 }
 
@@ -292,6 +327,10 @@ fn start_pointer_watch(app: &AppHandle) {
             if cursor::mouse_down() || DRAG_ACTIVE.load(Ordering::SeqCst) {
                 zone = (EXPANDED_W, EXPANDED_H);
             }
+            // The page draws the shape at the size setting, so the hit area
+            // grows and shrinks with it around the same top centre.
+            let scale = current_scale();
+            zone = (zone.0 * scale, zone.1 * scale);
 
             let (now_inside, near) = match (cursor, pos, size) {
                 (Some((cx, cy)), Some(pos), Some(size)) => {
@@ -352,12 +391,51 @@ fn start_top_watch(app: &AppHandle) {
             let _ = window.set_visible_on_all_workspaces(true);
             let _ = window.set_always_on_top(true);
             crate::float_above_everything(&window);
+            crate::lock_window_in_place(&window);
         }
+    });
+}
+
+static ANCHOR_WATCH: AtomicBool = AtomicBool::new(false);
+
+/// Keeps the canvas at the top centre of the primary display.
+///
+/// The window cannot be dragged, but macOS can still move it after a display
+/// change, a wake from sleep or a Space switch. This watches where it really
+/// is and puts it back on the top edge, with the camera housing in the middle.
+fn start_anchor_watch(app: &AppHandle) {
+    if ANCHOR_WATCH.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        let Some(window) = app.get_webview_window("notch") else {
+            ANCHOR_WATCH.store(false, Ordering::SeqCst);
+            return;
+        };
+        if !window.is_visible().unwrap_or(false) {
+            continue;
+        }
+        let Ok((x, y, width, _height)) = display(&app) else {
+            continue;
+        };
+        let expected_x = x + (width - CANVAS_W) / 2.0;
+        if let Ok(position) = window.outer_position() {
+            let factor = window.scale_factor().unwrap_or(1.0);
+            let logical: LogicalPosition<f64> = position.to_logical(factor);
+            if (logical.x - expected_x).abs() > 1.0 || (logical.y - y).abs() > 1.0 {
+                let _ = window.set_position(LogicalPosition::new(expected_x, y));
+            }
+        }
+        #[cfg(target_os = "macos")]
+        crate::lock_window_in_place(&window);
     });
 }
 
 pub fn startup(app: &AppHandle) -> Result<(), String> {
     let state = read_state();
+    set_scale_cache(state.scale);
     if !state.enabled {
         // The switch in Settings means what it says: no window, no keys held,
         // and no now-playing helper running in the background.
@@ -502,6 +580,22 @@ pub fn notch_pointer_state() -> bool {
 #[tauri::command]
 pub fn notch_set_drag(active: bool) -> Result<(), String> {
     DRAG_ACTIVE.store(active, Ordering::SeqCst);
+    Ok(())
+}
+
+/// Sets how large the notch draws, from 75% to 135%. The page reads the same
+/// value from its settings; the native hit area follows it at once.
+#[tauri::command]
+pub fn notch_set_scale(app: AppHandle, scale: f64) -> Result<(), String> {
+    if !scale.is_finite() {
+        return Err("The notch size must be a number.".into());
+    }
+    let next = scale.clamp(MIN_SCALE, MAX_SCALE);
+    let mut state = read_state();
+    state.scale = next;
+    write_state(&state);
+    set_scale_cache(next);
+    let _ = app.emit_to("notch", "lantas:notch-scale", next);
     Ok(())
 }
 

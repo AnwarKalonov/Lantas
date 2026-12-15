@@ -62,6 +62,9 @@ export interface EditorSettings {
 
 export type NotchAppearance = "graphite" | "warm" | "frost" | "terminal";
 
+/** What the closed notch shows beside the camera housing. */
+export type NotchCollapsedContent = "both" | "time" | "agents" | "clean";
+
 /** The Mac notch: a slim bar in the menu bar and a chat that drops in from the right. */
 export interface NotchSettings {
   /** Show the bar at the top of the screen (desktop build, macOS). */
@@ -78,6 +81,10 @@ export interface NotchSettings {
   agentAlerts: boolean;
   /** A restrained set of looks; the shape stays native in all of them. */
   appearance: NotchAppearance;
+  /** Size of the notch, 0.75 (small) to 1.35 (large). 1 is the designed shape. */
+  scale: number;
+  /** Clock and agent progress while the panel is closed. */
+  collapsedContent: NotchCollapsedContent;
   /** Show music, battery and timers in the closed wings. */
   liveActivity: boolean;
   /** Show the Lantas mascot and let it react to agent state. */

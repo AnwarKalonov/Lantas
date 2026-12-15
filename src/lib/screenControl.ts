@@ -18,6 +18,7 @@
 
 import type { ChatImage } from "./providers";
 import { screenPermission } from "./native";
+import { parseSky, skySignature, skyStepLabel } from "./sky";
 
 export interface ScreenRect {
   x: number;
@@ -2078,11 +2079,183 @@ export async function runScreenAction(
       };
     }
 
+    if (action === "sky") {
+      // One call, several steps, one fresh look at the end. The action names
+      // follow UI-TARS so a model that knows that format needs no retraining,
+      // and plain Lantas coordinates (cell, ref, x/y) work in the same list.
+      const raw = Array.isArray(args.steps)
+        ? (args.steps as unknown[]).map((step) => String(step)).join("\n")
+        : String(args.steps ?? args.command ?? args.script ?? "").trim();
+      if (!raw) {
+        throw new Error(
+          'Sky needs steps, e.g. {"action":"sky","steps":["click(cell=\\"G4\\")","type(content=\\"hello\\n\\")"]} or ["click(start_box=\'[480,120,560,150]\')"].',
+        );
+      }
+      const parsed = parseSky(raw);
+      if (!parsed.actions.length) {
+        throw new Error(`No Sky step could be read: ${parsed.errors[0] ?? "empty list"}.`);
+      }
+
+      // Agent S's expectation check: take a cheap fingerprint before the run
+      // and compare it with the one the final look brings back.
+      const before = await readScreenTree().catch(() => null);
+      const beforePrint = skySignature(before);
+      const log: string[] = [];
+      let failed: string | null = null;
+      let finished = false;
+      let calledUser = false;
+      // Once a step has turned the pointer or sent a key, the target app is
+      // already in front. Re-focusing the old app before every type would pull
+      // the screen back to where the batch started.
+      let interacted = false;
+
+      // Any click or scroll has to get past the floating card first, the same
+      // way the single actions do.
+      await passPointerThrough();
+      await new Promise((resolve) => setTimeout(resolve, 80));
+
+      for (let index = 0; index < parsed.actions.length; index += 1) {
+        const step = parsed.actions[index];
+        const label = skyStepLabel(step);
+        try {
+          if (step.kind === "finished") {
+            log.push(`${index + 1}. finished()`);
+            finished = true;
+            break;
+          }
+          if (step.kind === "call_user") {
+            log.push(`${index + 1}. call_user()`);
+            calledUser = true;
+            break;
+          }
+          if (step.kind === "wait") {
+            await new Promise((resolve) => setTimeout(resolve, step.ms));
+            log.push(`${index + 1}. ${label}`);
+            continue;
+          }
+          if (step.kind === "click") {
+            const point = await resolvePoint(step as unknown as Record<string, unknown>);
+            await showScreenCursor(point, { label: point.label ?? label, down: true });
+            await new Promise((resolve) => setTimeout(resolve, 60));
+            let how = "clicked";
+            if (step.button === "left" && step.count === 1 && point.element) {
+              if (await pressElement(point.element)) how = "pressed";
+              else await clickScreen(point.x, point.y, "left", 1);
+            } else {
+              await clickScreen(point.x, point.y, step.button, step.count);
+            }
+            interacted = true;
+            log.push(`${index + 1}. ${how === "pressed" ? "pressed" : label}${point.label && how !== "pressed" ? ` (${point.label})` : ""}`);
+            await new Promise((resolve) => setTimeout(resolve, 140));
+            continue;
+          }
+          if (step.kind === "type") {
+            if (step.ref) {
+              const point = await resolvePoint({ ref: step.ref });
+              await showScreenCursor(point, { label: point.label ?? "Type here", key: "⌨" });
+              const focused = point.element ? await focusElement(point.element) : false;
+              if (!focused && point.element) {
+                await clickScreen(point.x, point.y, "left", 1);
+                await new Promise((resolve) => setTimeout(resolve, 130));
+              }
+            } else if (!interacted) {
+              await activateTargetApp();
+            }
+            interacted = true;
+            if (step.text) await typeScreenText(step.text);
+            if (step.submit) await pressScreenKey("Return");
+            log.push(`${index + 1}. ${label}`);
+            await new Promise((resolve) => setTimeout(resolve, 140));
+            continue;
+          }
+          if (step.kind === "key") {
+            if (!interacted) await activateTargetApp();
+            interacted = true;
+            if (latestPoint) {
+              await showScreenCursor(latestPoint, {
+                label: [...step.modifiers, step.key].join("+"),
+                key: "⌨",
+              });
+            }
+            await pressScreenKey(step.key, step.modifiers);
+            log.push(`${index + 1}. ${label}`);
+            await new Promise((resolve) => setTimeout(resolve, 160));
+            continue;
+          }
+          if (step.kind === "scroll") {
+            let at: { x: number; y: number } | null = null;
+            if (step.ref || step.cell || step.x !== undefined) {
+              const point = await resolvePoint(step as unknown as Record<string, unknown>);
+              at = { x: point.x, y: point.y };
+            }
+            if (!at) {
+              const shot = latestShot ?? (await captureShot());
+              const info = shot ? null : await screenInfo().catch(() => null);
+              const frame = frameFor(shot, info);
+              at = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+            }
+            await moveScreenPointer(at.x, at.y);
+            await showScreenCursor(at, { label, key: "↕" });
+            await scrollScreen(step.dx, step.dy);
+            log.push(`${index + 1}. ${label}`);
+            await new Promise((resolve) => setTimeout(resolve, 180));
+            continue;
+          }
+          if (step.kind === "drag") {
+            const start = await resolvePoint(step.from as unknown as Record<string, unknown>);
+            const end = await resolvePoint(step.to as unknown as Record<string, unknown>);
+            await showScreenCursor(start, { label: start.label ?? "Drag", down: true });
+            await dragScreen(start.x, start.y, end.x, end.y);
+            interacted = true;
+            log.push(`${index + 1}. dragged ${round(start.x)},${round(start.y)} → ${round(end.x)},${round(end.y)}`);
+            await new Promise((resolve) => setTimeout(resolve, 220));
+            continue;
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          failed = `step ${index + 1} (${label}) failed: ${message}`;
+          log.push(`${index + 1}. ${label} — failed`);
+          break;
+        }
+      }
+
+      // Give the window a beat to repaint, then bring back the same kind of
+      // look a single action returns: controls, text and (when full) pixels.
+      await new Promise((resolve) => setTimeout(resolve, 260));
+      const seen = await observe(options.vision);
+      const changed = skySignature(seen.tree) !== beforePrint;
+      const outcome = failed
+        ? `Stopped: ${failed}`
+        : calledUser
+          ? "The agent asked for the user's help. Ask the user before going on; do not guess."
+          : finished
+            ? "The agent marked the task finished. Check the look below before telling the user it is done."
+            : changed
+              ? "Change check: the window changed after the run."
+              : "Change check: no visible change. Look at the fresh controls and picture before repeating a step; try a different control or target if nothing moved.";
+      const notes = parsed.errors.length
+        ? [`Skipped: ${parsed.errors.join(" ")}`]
+        : [];
+      return {
+        ok: !failed,
+        summary: failed
+          ? "Sky stopped on a step"
+          : calledUser
+            ? "Sky needs the user"
+            : finished
+              ? "Sky finished the task"
+              : `Sky ran ${log.length} step${log.length === 1 ? "" : "s"}`,
+        content: ["Sky steps:", ...log, ...notes, outcome, "", seen.content].join("\n"),
+        resource,
+        ...(seen.images ? { images: seen.images } : {}),
+      };
+    }
+
     return {
       ok: false,
       summary: `Unknown screen action ${action}`,
       content:
-        "Unknown screen action. Use snapshot, zoom, windows, focus, click, move, type, fill, key, scroll, drag, or wait.",
+        "Unknown screen action. Use snapshot, zoom, windows, focus, click, move, type, fill, key, scroll, drag, wait or sky.",
       resource,
     };
   } catch (error) {

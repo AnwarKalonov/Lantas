@@ -65,26 +65,26 @@ case "$(uname -s)" in
       while IFS= read -r -d '' NESTED; do
         echo "Signing nested framework $NESTED"
         xattr -cr "$NESTED" 2>/dev/null || true
-        if ! OUT="$(sign --deep "$NESTED" 2>&1)"; then
-          echo "$OUT"
-          echo "::error::codesign failed for $NESTED: $(printf '%s' "$OUT" | tr '\n' ' ')"
+        if ! SIGN_LOG="$(sign --deep "$NESTED" 2>&1)"; then
+          echo "$SIGN_LOG"
+          echo "::error::codesign failed for $NESTED: $(printf '%s' "$SIGN_LOG" | tr '\n' ' ')"
           exit 1
         fi
       done < <(find "$APP/Contents" -type d -name '*.framework' -print0)
       while IFS= read -r -d '' NESTED; do
         if file -b "$NESTED" 2>/dev/null | grep -q 'Mach-O'; then
           echo "Signing nested binary $NESTED"
-          if ! OUT="$(sign "$NESTED" 2>&1)"; then
-            echo "$OUT"
-            echo "::error::codesign failed for $NESTED: $(printf '%s' "$OUT" | tr '\n' ' ')"
+          if ! SIGN_LOG="$(sign "$NESTED" 2>&1)"; then
+            echo "$SIGN_LOG"
+            echo "::error::codesign failed for $NESTED: $(printf '%s' "$SIGN_LOG" | tr '\n' ' ')"
             exit 1
           fi
         fi
       done < <(find "$APP/Contents/Resources" -type f -print0 2>/dev/null || true)
 
-      if ! OUT="$(sign "$APP" 2>&1)"; then
-        echo "$OUT"
-        echo "::error::codesign failed for Lantas.app: $(printf '%s' "$OUT" | tr '\n' ' ')"
+      if ! SIGN_LOG="$(sign "$APP" 2>&1)"; then
+        echo "$SIGN_LOG"
+        echo "::error::codesign failed for Lantas.app: $(printf '%s' "$SIGN_LOG" | tr '\n' ' ')"
         exit 1
       fi
       if ! VERIFY="$(codesign --verify --deep --strict --verbose=2 "$APP" 2>&1)"; then

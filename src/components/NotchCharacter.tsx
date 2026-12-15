@@ -10,7 +10,7 @@ import { cx } from "../lib/util";
 
 export type NotchMood = "idle" | "working" | "success" | "curious";
 /** One of the small physical answers the character gives to a pointer. */
-export type NotchReaction = "none" | "poke" | "dizzy" | "jump";
+export type NotchReaction = "none" | "poke" | "dizzy" | "jump" | "gulp";
 
 interface NotchCharacterProps {
   settings: Settings | null;

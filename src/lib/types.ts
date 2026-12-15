@@ -82,6 +82,12 @@ export interface NotchSettings {
   liveActivity: boolean;
   /** Show the Lantas mascot and let it react to agent state. */
   characters: boolean;
+  /** Short sounds for open, close, peek, approve and a dropped file. */
+  sound: boolean;
+  /** 0 to 1. Applied to every notch sound. */
+  soundVolume: number;
+  /** Fold back to the peek after this many idle seconds; 0 means never. */
+  autoCollapse: number;
   /**
    * The countdown chip is opt-in. A timer nobody asked for is clutter, so the
    * Home pane and the closed wings hide it until this is on.

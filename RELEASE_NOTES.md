@@ -10,6 +10,17 @@ The character answers the pointer
 
 Settings → Notch has a new switch, Hide when idle. Turn it off to keep a bar in the menu bar with the clock.
 
+Permissions and questions come to the notch
+- A tool call that waits for permission opens the notch and pins it. Deny, Allow, or Always allow for this action.
+- A question shows its choices and fields. Answer or Skip without leaving the top of the screen.
+- Answering in either window closes both cards. Escape folds the card away without answering, and a click brings it back.
+
+Session pills, a countdown and a hello
+- The peek capsule shows the running session with its step ticker (2/5) and the lines it changed (+148 −22).
+- A one-time greeting appears at launch.
+- The panel folds to the peek after 20 seconds without the pointer. Ctrl+P pins it. Settings → Notch changes the delay.
+- Short sounds mark each move, with a volume slider and a mute switch. A dropped file makes the character gulp it.
+
 Lantas 1.17.3 (previous)
 
 The terminal CLI is a real chat

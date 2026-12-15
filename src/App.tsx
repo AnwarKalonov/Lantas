@@ -94,6 +94,12 @@ import { IntegrationsView } from "./components/IntegrationsView";
 import { SessionView } from "./components/SessionView";
 import { PermissionsSheet } from "./components/PermissionsSheet";
 import { ApprovalCard } from "./components/ApprovalCard";
+import {
+  clearNotchApproval,
+  publishNotchApproval,
+  publishNotchDecision,
+  subscribeNotchDecisions,
+} from "./lib/notchBridge";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { SkillsView } from "./components/SkillsView";
@@ -196,6 +202,8 @@ export function App() {
     label: string;
   } | null>(null);
   const approvalResolve = useRef<((allowed: boolean) => void) | null>(null);
+  /** The request mirrored in the notch, so its card comes down with this one. */
+  const approvalIdRef = useRef<string | null>(null);
   const approvalRef = useRef(approval);
   approvalRef.current = approval;
   const allowedRulesRef = useRef(state.settings.allowedRules ?? []);
@@ -672,11 +680,27 @@ export function App() {
             : "Always allowed — manage it in Settings → Permissions",
         );
       }
+      const id = approvalIdRef.current;
+      if (id) {
+        approvalIdRef.current = null;
+        publishNotchDecision({ id, allowed, remember, at: Date.now() });
+        clearNotchApproval(id);
+      }
       approvalResolve.current?.(allowed);
       approvalResolve.current = null;
       setApproval(null);
     },
     [notify, setSettings],
+  );
+
+  // An Allow, Deny or Always from the notch settles the card and the promise.
+  useEffect(
+    () =>
+      subscribeNotchDecisions((decision) => {
+        if (approvalIdRef.current !== decision.id) return;
+        settleApproval(decision.allowed, decision.remember);
+      }),
+    [settleApproval],
   );
 
   const requestMoreSteps = useCallback(() => {
@@ -721,7 +745,13 @@ export function App() {
           });
           resolve(allowed);
         };
-        setApproval({ call, resource, label: describeAction(call.name, resource) });
+        const label = describeAction(call.name, resource);
+        // The same permission card opens in the notch. Whichever window
+        // answers first settles this promise; the other card closes.
+        const id = uid("approval");
+        approvalIdRef.current = id;
+        publishNotchApproval({ id, call, resource, label, at: Date.now() });
+        setApproval({ call, resource, label });
       });
     },
     [],

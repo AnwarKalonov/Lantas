@@ -59,10 +59,21 @@ import {
   type NotchTimerState,
 } from "../lib/notch";
 import { loadAllWidgets, type NotchWidget } from "../lib/notchWidgets";
+import {
+  publishNotchAnswer,
+  publishNotchDecision,
+  subscribeNotchApprovals,
+  subscribeNotchDecisions,
+  subscribeNotchQuestions,
+  type NotchApproval,
+  type NotchQuestion,
+} from "../lib/notchBridge";
+import { playNotchSound, type NotchSoundName } from "../lib/notchSound";
 import type { Settings } from "../lib/types";
 import { cx } from "../lib/util";
 import { Icon, type IconName } from "./Icons";
 import { NotchAgents } from "./NotchAgents";
+import { NotchApprovalCard, NotchQuestionCard } from "./NotchApproval";
 import { NotchCharacter, type NotchReaction } from "./NotchCharacter";
 import { NotchChat } from "./NotchChat";
 import { NotchConnect } from "./NotchConnect";
@@ -182,6 +193,22 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   /** Where the pointer is, so the character can follow it with its eyes. */
   const [eye, setEye] = useState({ x: 0, y: 0 });
   const [reaction, setReaction] = useState<NotchReaction>("none");
+  /** A permission or question from the main window, answered here. */
+  const [approval, setApproval] = useState<NotchApproval | null>(null);
+  const [ask, setAsk] = useState<NotchQuestion | null>(null);
+  /** The small capsule lingers after the pointer leaves, as Coucou's does. */
+  const [peek, setPeek] = useState(false);
+  const [greeting, setGreeting] = useState(() => {
+    try {
+      return sessionStorage.getItem("lantas.notch.greeted") !== "1";
+    } catch {
+      return true;
+    }
+  });
+  /** The name of the file the character is swallowing. */
+  const [gulp, setGulp] = useState<string | null>(null);
+  /** When the open panel folds by itself; null when it must stay. */
+  const [closeAt, setCloseAt] = useState<number | null>(null);
 
   const enabled = settings?.notch?.enabled ?? true;
   const hoverExpand = settings?.notch?.hoverExpand ?? true;
@@ -189,6 +216,9 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const characters = settings?.notch?.characters ?? true;
   const liveActivity = settings?.notch?.liveActivity ?? true;
   const showTimer = settings?.notch?.showTimer ?? false;
+  const soundOn = settings?.notch?.sound ?? true;
+  const soundVolume = settings?.notch?.soundVolume ?? 0.5;
+  const autoCollapse = settings?.notch?.autoCollapse ?? 20;
   const appearance = settings?.notch?.appearance ?? "graphite";
   const running = agents.filter((agent) => agent.running).length;
 
@@ -211,12 +241,38 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   expandedRef.current = expanded;
   tabRef.current = tab;
   chatRef.current = chatOpen;
+  const approvalRef = useRef(approval);
+  const askRef = useRef(ask);
+  approvalRef.current = approval;
+  askRef.current = ask;
 
   const notice = useCallback((message: string) => {
     setFlash(message);
     if (flashTimer.current) window.clearTimeout(flashTimer.current);
     flashTimer.current = window.setTimeout(() => setFlash(null), 2600);
   }, []);
+
+  const sound = useCallback(
+    (name: NotchSoundName) => playNotchSound(name, soundVolume, !soundOn),
+    [soundOn, soundVolume],
+  );
+
+  // The launch greeting is Coucou's hello: the character appears once, says
+  // what this is, and folds down to the peek on its own.
+  useEffect(() => {
+    if (!greeting) return;
+    try {
+      sessionStorage.setItem("lantas.notch.greeted", "1");
+    } catch {
+      /* private mode still greets */
+    }
+    sound("peek");
+    const timer = window.setTimeout(() => {
+      setGreeting(false);
+      setPeek(true);
+    }, 2800);
+    return () => window.clearTimeout(timer);
+  }, [greeting, sound]);
 
   const pokeTimes = useRef<number[]>([]);
   const reactionTimer = useRef<number | null>(null);
@@ -230,12 +286,30 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     if (pokeTimes.current.length >= 3) {
       pokeTimes.current = [];
       setReaction("dizzy");
+      sound("dizzy");
       reactionTimer.current = window.setTimeout(() => setReaction("none"), 2200);
       return;
     }
     setReaction("poke");
+    sound("pop");
     reactionTimer.current = window.setTimeout(() => setReaction("none"), 420);
-  }, []);
+  }, [sound]);
+
+  /// A dropped file goes down like Coucou's: the character gulps it, the name
+  /// flies up into the notch, and the shelf already has it.
+  const swallow = useCallback(
+    (name: string) => {
+      if (reactionTimer.current) window.clearTimeout(reactionTimer.current);
+      setGulp(name);
+      setReaction("gulp");
+      sound("gulp");
+      reactionTimer.current = window.setTimeout(() => {
+        setGulp(null);
+        setReaction("none");
+      }, 1300);
+    },
+    [sound],
+  );
 
   useEffect(() => {
     let frame = 0;
@@ -312,10 +386,16 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     if (hoverOpen.current) window.clearTimeout(hoverOpen.current);
     if (hoverClose.current) window.clearTimeout(hoverClose.current);
     setExpanded(true);
+    setPeek(true);
+    setGreeting(false);
+    sound("open");
   };
 
   const enter = () => {
+    const wasHidden = !hovering && !expanded;
     setHovering(true);
+    setPeek(true);
+    if (wasHidden) sound("peek");
     if (hoverClose.current) window.clearTimeout(hoverClose.current);
     if (!hoverExpand) return;
     if (!expanded && !hoverOpen.current) {
@@ -330,6 +410,9 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
 
   const leave = () => {
     setHovering(false);
+    // As Coucou folds to the compact island: the small capsule stays on screen
+    // for a while, so a click can bring the panel straight back.
+    setPeek(true);
     // A drag in flight owns the panel: closing it would remove the drop target.
     if (dragRef.current) {
       if (hoverOpen.current) {
@@ -426,6 +509,105 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     return () => window.clearTimeout(timer);
   }, [native]);
 
+  /* --------------------------------------------------- cards and folding */
+
+  // A permission or question from the main window opens the notch by itself
+  // and pins it, so a card is never missed while an agent waits.
+  useEffect(
+    () =>
+      subscribeNotchApprovals((request) => {
+        setApproval(request);
+        if (request) {
+          setExpanded(true);
+          setPinned(true);
+          setGreeting(false);
+          sound("open");
+        } else {
+          setPinned(false);
+        }
+      }),
+    [sound],
+  );
+
+  useEffect(
+    () =>
+      subscribeNotchQuestions((request) => {
+        setAsk(request);
+        if (request) {
+          setExpanded(true);
+          setPinned(true);
+          setGreeting(false);
+          sound("open");
+        }
+      }),
+    [sound],
+  );
+
+  // Answered in the main window: the notch card comes down too.
+  useEffect(
+    () =>
+      subscribeNotchDecisions((decision) => {
+        if (approvalRef.current?.id !== decision.id) return;
+        setApproval(null);
+        setPinned(false);
+      }),
+    [],
+  );
+
+  const decide = (allowed: boolean, remember = false) => {
+    if (!approval) return;
+    publishNotchDecision({ id: approval.id, allowed, remember, at: Date.now() });
+    setApproval(null);
+    setPinned(false);
+    sound(allowed ? "approve" : "deny");
+  };
+
+  const reply = (answer: string, skip = false) => {
+    if (!ask) return;
+    publishNotchAnswer({ id: ask.id, answer, skip, at: Date.now() });
+    setAsk(null);
+    setPinned(false);
+    sound(skip ? "close" : "send");
+  };
+
+  // The open panel folds back to the peek after a stretch without a pointer,
+  // like Coucou's auto-close. A waiting card and a pinned panel never fold.
+  const lastBump = useRef(0);
+
+  useEffect(() => {
+    if (!expanded || pinned || approval || ask || autoCollapse <= 0) {
+      setCloseAt(null);
+      return;
+    }
+    setCloseAt(Date.now() + autoCollapse * 1000);
+  }, [expanded, pinned, approval, ask, autoCollapse, tab, chatOpen]);
+
+  useEffect(() => {
+    if (closeAt == null || !expanded) return;
+    const timer = window.setTimeout(() => {
+      if (pinnedRef.current) return;
+      setExpanded(false);
+      setPeek(true);
+      sound("close");
+    }, Math.max(0, closeAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [closeAt, expanded, sound]);
+
+  const bump = () => {
+    if (!expanded || pinned || autoCollapse <= 0) return;
+    const stamp = Date.now();
+    if (stamp - lastBump.current < 1200) return;
+    lastBump.current = stamp;
+    setCloseAt(stamp + autoCollapse * 1000);
+  };
+
+  // The peek hides after a minute, as Coucou's compact island does.
+  useEffect(() => {
+    if (!peek) return;
+    const timer = window.setTimeout(() => setPeek(false), 60_000);
+    return () => window.clearTimeout(timer);
+  }, [peek]);
+
   const close = () => {
     if (hoverClose.current) {
       window.clearTimeout(hoverClose.current);
@@ -434,6 +616,8 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     setExpanded(false);
     setPinned(false);
     setChatOpen(false);
+    setPeek(true);
+    sound("close");
   };
 
   const togglePin = () => {
@@ -456,11 +640,25 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
         setChatOpen((open) => !open);
         return;
       }
+      // Coucou's Ctrl+P: keep the open island from folding, or let it fold.
+      if (meta && event.key.toLowerCase() === "p") {
+        event.preventDefault();
+        togglePin();
+        return;
+      }
       if (event.key !== "Escape") return;
-      // Escape closes the chat first, then the panel. One key, one step back.
+      // Escape closes the chat first, then folds a waiting card away without
+      // answering it (Coucou #290), then closes the panel. One step back each.
       if (chatRef.current) {
         event.preventDefault();
         setChatOpen(false);
+        return;
+      }
+      if (approvalRef.current || askRef.current) {
+        event.preventDefault();
+        setExpanded(false);
+        setPinned(true);
+        setPeek(true);
         return;
       }
       close();
@@ -837,6 +1035,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
           endDragRef.current();
           if (!payload.paths?.length) return;
           addShelfPaths(payload.paths);
+          swallow(payload.paths[0]);
           setTab("shelf");
           setExpanded(true);
           setPinned(true);
@@ -851,7 +1050,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       cancelled = true;
       unlisten?.();
     };
-  }, [native, addShelfPaths]);
+  }, [native, addShelfPaths, swallow]);
 
   useEffect(() => {
     const flushVolume = () => {
@@ -872,6 +1071,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
 
   const addShelfFiles = (files: File[]) => {
     if (native) return;
+    if (files[0]) swallow(files[0].name);
     const stamp = Date.now();
     setShelf((current) => {
       const base = current.filter((item) => !item.demo);
@@ -983,9 +1183,15 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
         : "curious";
   const answer: NotchReaction = reaction !== "none" ? reaction : celebrating ? "jump" : "none";
   /** Width of the small peek, and of the resting bar when it never hides. */
-  const closedWidth = hideWhenIdle ? 148 : collapsedWidth;
-  const closedHeight = hideWhenIdle ? (hovering ? 40 : 0) : 34;
-  const closedRadius = hideWhenIdle ? (hovering ? 18 : 0) : 14;
+  const closedWidth = greeting ? 252 : hideWhenIdle ? (running > 0 ? 236 : 148) : collapsedWidth;
+  const closedHeight = greeting ? 54 : hideWhenIdle ? (hovering || peek ? 40 : 0) : 34;
+  const closedRadius = greeting ? 20 : hideWhenIdle ? (hovering || peek ? 18 : 0) : 14;
+  const visible = expanded ? "home" : greeting || hovering || peek ? "petit" : "hidden";
+  const nextAgent = agents.find((agent) => agent.running) ?? null;
+  const countdownLeft = closeAt ? Math.max(0, (closeAt - now.getTime()) / 1000) : 0;
+  const countdownSpan = Math.min(6, autoCollapse);
+  const countdownShown =
+    expanded && !pinned && closeAt != null && countdownSpan > 0 && countdownLeft <= countdownSpan;
 
   // Boring Notch uses AppKit's spring(response: 0.4, dampingFraction: 0.8) for
   // the open and close. Those numbers, converted for Motion, are stiffness
@@ -1013,9 +1219,15 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
 
   return (
     <div
-      className={cx("nn-root", expanded && "is-open", hovering && "is-hovering", demo && "is-demo")}
+      className={cx(
+        "nn-root",
+        expanded && "is-open",
+        hovering && "is-hovering",
+        greeting && "is-greeting",
+        demo && "is-demo",
+      )}
       data-appearance={appearance}
-      data-mode={expanded ? "home" : hovering ? "petit" : "hidden"}
+      data-mode={visible}
       style={
         {
           ...(notchWidth ? { "--nn-notch-width": `${notchWidth}px` } : {}),
@@ -1024,10 +1236,12 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       }
       onPointerEnter={enter}
       onPointerLeave={leave}
+      onPointerMove={bump}
+      onPointerDownCapture={bump}
       onWheel={onWheel}
     >
-      {demo && !expanded && (
-        <div className={cx("nn-demo-hint", hovering && "is-hidden")} aria-hidden="true">
+      {demo && visible === "hidden" && (
+        <div className="nn-demo-hint" aria-hidden="true">
           Hover the notch
         </div>
       )}
@@ -1072,7 +1286,12 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
           transition={morph}
         >
           <div
-            className={cx("nn-idle-bar", expanded && "is-hidden", hideWhenIdle && "is-peek")}
+            className={cx(
+              "nn-idle-bar",
+              expanded && "is-hidden",
+              hideWhenIdle && !greeting && "is-peek",
+              greeting && "is-greet",
+            )}
             role="button"
             tabIndex={expanded || !hovering ? -1 : 0}
             onClick={open}
@@ -1083,7 +1302,28 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
               }
             }}
           >
-            {hideWhenIdle ? (
+            {greeting ? (
+              <div className="nn-greet">
+                {characters ? (
+                  <NotchCharacter
+                    settings={settings}
+                    mood="success"
+                    size={34}
+                    eye={eye}
+                    reaction="jump"
+                    onPoke={poke}
+                  />
+                ) : (
+                  <span className="nn-wing-mark">
+                    <Icon name="sparkle" size={12} />
+                  </span>
+                )}
+                <span className="nn-greet-copy">
+                  <strong>Hi, I'm Lantas</strong>
+                  <span>Click the notch to open</span>
+                </span>
+              </div>
+            ) : hideWhenIdle ? (
               <div className="nn-peek">
                 {characters ? (
                   <NotchCharacter
@@ -1099,10 +1339,29 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                     <Icon name="sparkle" size={12} />
                   </span>
                 )}
-                {running > 0 ? (
-                  <span className="nn-wing-count">{running}</span>
+                {nextAgent ? (
+                  <>
+                    <span className="nn-peek-pill">
+                      <span className="nn-peek-pill-top">
+                        <span className="nn-peek-avatar">{nextAgent.agent.slice(0, 1)}</span>
+                        <span className="nn-peek-title">{nextAgent.title}</span>
+                      </span>
+                      <span className="nn-peek-meta">
+                        {nextAgent.todosTotal > 0
+                          ? `${nextAgent.todosDone}/${nextAgent.todosTotal} steps`
+                          : "Working now"}
+                        {(nextAgent.added > 0 || nextAgent.removed > 0) && (
+                          <span className="nn-peek-diff">
+                            <b>+{nextAgent.added}</b>
+                            <i>−{nextAgent.removed}</i>
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                    {running > 1 && <span className="nn-wing-count">+{running - 1}</span>}
+                  </>
                 ) : (
-                  <span className="nn-peek-dot" aria-hidden="true" />
+                  <span className="nn-peek-clock">{formatClock(now)}</span>
                 )}
               </div>
             ) : (
@@ -1232,6 +1491,11 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                 </header>
 
                 <div className="nn-pane-wrap">
+                  {approval ? (
+                    <NotchApprovalCard approval={approval} onDecide={decide} />
+                  ) : ask ? (
+                    <NotchQuestionCard request={ask} onAnswer={reply} />
+                  ) : (
                   <AnimatePresence initial={false}>
                     <motion.div
                       key={tab}
@@ -1338,6 +1602,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                       )}
                     </motion.div>
                   </AnimatePresence>
+                  )}
                 </div>
 
                 <AnimatePresence>
@@ -1360,6 +1625,12 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
               </motion.div>
             )}
           </AnimatePresence>
+
+          {countdownShown && (
+            <span className="nn-countdown" aria-hidden="true">
+              <span style={{ width: `${(countdownLeft / countdownSpan) * 100}%` }} />
+            </span>
+          )}
         </motion.div>
       </motion.div>
 
@@ -1372,6 +1643,21 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
             exit={{ opacity: 0, y: -4 }}
           >
             {flash}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {gulp && (
+          <motion.div
+            className="nn-gulp"
+            initial={{ opacity: 1, y: 16, scale: 0.86 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -34, scale: 0.7 }}
+            transition={{ duration: 0.42, ease: [0.32, 0.72, 0, 1] }}
+          >
+            <Icon name="file" size={11} />
+            <span>{gulp}</span>
           </motion.div>
         )}
       </AnimatePresence>

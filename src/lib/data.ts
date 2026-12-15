@@ -240,6 +240,9 @@ export const DEFAULT_SETTINGS: Settings = {
     appearance: "graphite",
     liveActivity: true,
     characters: true,
+    sound: true,
+    soundVolume: 0.5,
+    autoCollapse: 20,
     // Off by default: the timer is something the user turns on, not furniture.
     showTimer: false,
   },

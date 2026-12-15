@@ -195,6 +195,64 @@ export function NotchSettings() {
       <button
         type="button"
         className="toggle-row"
+        onClick={() => setSettings({ notch: { ...notch, sound: !(notch.sound ?? true) } })}
+      >
+        <span className="toggle-text">
+          <span className="toggle-label">Sounds</span>
+          <span className="toggle-desc">
+            A short sound when the notch peeks, opens, closes or answers a permission. A dropped
+            file makes the character gulp.
+          </span>
+        </span>
+        <span className={cx("switch", (notch.sound ?? true) && "is-on")} aria-hidden="true">
+          <span className="switch-knob" />
+        </span>
+      </button>
+
+      <div className="toggle-row is-static">
+        <span className="toggle-text">
+          <span className="toggle-label">Sound volume</span>
+          <span className="toggle-desc">{Math.round((notch.soundVolume ?? 0.5) * 100)}%</span>
+        </span>
+        <input
+          type="range"
+          className="nn-range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={notch.soundVolume ?? 0.5}
+          onChange={(event) =>
+            setSettings({ notch: { ...notch, soundVolume: Number(event.target.value) } })
+          }
+          aria-label="Sound volume"
+        />
+      </div>
+
+      <div className="toggle-row is-static">
+        <span className="toggle-text">
+          <span className="toggle-label">Close by itself</span>
+          <span className="toggle-desc">
+            After this many seconds without the pointer, the panel folds back to the peek. A
+            pinned panel or a waiting card stays.
+          </span>
+        </span>
+        <span className="nn-choice-row">
+          {[0, 10, 20, 30, 60].map((seconds) => (
+            <button
+              key={seconds}
+              type="button"
+              className={cx("nn-choice", (notch.autoCollapse ?? 20) === seconds && "is-on")}
+              onClick={() => setSettings({ notch: { ...notch, autoCollapse: seconds } })}
+            >
+              {seconds === 0 ? "Off" : `${seconds}s`}
+            </button>
+          ))}
+        </span>
+      </div>
+
+      <button
+        type="button"
+        className="toggle-row"
         onClick={() => setSettings({ notch: { ...notch, agentAlerts: !notch.agentAlerts } })}
       >
         <span className="toggle-text">

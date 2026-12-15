@@ -1,3 +1,9 @@
+import {
+  clearNotchQuestion,
+  publishNotchAnswer,
+  publishNotchQuestion,
+  subscribeNotchAnswers,
+} from "./notchBridge";
 import { uid } from "./util";
 
 /**
@@ -109,6 +115,10 @@ const listeners = new Set<(ask: UserAsk | null) => void>();
 
 function publish() {
   const current = pending?.ask ?? null;
+  // The notch shows the same question, so it can be answered without leaving
+  // the top of the screen. Clearing it takes the card down in both windows.
+  if (current) publishNotchQuestion({ id: current.id, ask: current, at: Date.now() });
+  else clearNotchQuestion();
   for (const listener of listeners) listener(current);
 }
 
@@ -177,4 +187,15 @@ export function skipUserAsk(id: string): boolean {
   cleanup();
   resolve("The user skipped the question. Do not guess; continue only with what you can verify, or explain what is blocked.");
   return true;
+}
+
+/** An answer typed or clicked in the notch resolves the same promise. */
+subscribeNotchAnswers((answer) => {
+  if (answer.skip) skipUserAsk(answer.id);
+  else answerUserAsk(answer.id, answer.answer);
+});
+
+/** Echoes the notch's answer back so its card closes even when the app missed it. */
+export function confirmNotchAnswer(id: string, answer: string, skip: boolean): void {
+  publishNotchAnswer({ id, answer, skip, at: Date.now() });
 }

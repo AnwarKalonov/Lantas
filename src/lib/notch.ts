@@ -19,6 +19,9 @@ export interface NotchAgent {
   messages: number;
   todosDone: number;
   todosTotal: number;
+  /** Lines the session added and removed, for the +N −M pill. */
+  added: number;
+  removed: number;
   /** Set for the sample rows shown in a browser preview. */
   demo?: boolean;
 }
@@ -95,6 +98,8 @@ export function agentsFromSessions(sessions: Session[]): NotchAgent[] {
         messages: session.messages.length,
         todosDone: session.todos.filter((todo) => todo.done).length,
         todosTotal: session.todos.length,
+        added: session.files.reduce((sum, file) => sum + (file.added || 0), 0),
+        removed: session.files.reduce((sum, file) => sum + (file.removed || 0), 0),
       };
     })
     .sort((a, b) => Number(b.running) - Number(a.running) || b.updated - a.updated)
@@ -257,6 +262,8 @@ export const DEMO_AGENTS: NotchAgent[] = [
     messages: 12,
     todosDone: 2,
     todosTotal: 5,
+    added: 148,
+    removed: 22,
     demo: true,
   },
   {
@@ -271,6 +278,8 @@ export const DEMO_AGENTS: NotchAgent[] = [
     messages: 6,
     todosDone: 1,
     todosTotal: 3,
+    added: 31,
+    removed: 4,
     demo: true,
   },
   {
@@ -285,6 +294,8 @@ export const DEMO_AGENTS: NotchAgent[] = [
     messages: 21,
     todosDone: 4,
     todosTotal: 4,
+    added: 260,
+    removed: 96,
     demo: true,
   },
 ];

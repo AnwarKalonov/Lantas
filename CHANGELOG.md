@@ -9,6 +9,10 @@ Every public version of Lantas, and the changes a person using it will notice. N
 - **The notch rests invisible, the way Coucou does.** Nothing shows along the top of the screen while the notch is idle. Move the pointer to the notch and the character peeks out in a small capsule with the number of running agents. Click it, or rest on it, and the panel opens. The pointer watcher covers the same strip, so the peek answers at the very edge of the screen.
 - **The character answers you.** Its eyes follow the pointer. A poke squishes it, three quick pokes make it dizzy, and a finished agent makes it jump. All of it is CSS and SVG, so it costs no frames while the notch is idle.
 - **A new setting, Hide when idle.** It is on by default. Turn it off in Settings → Notch to keep a bar in the menu bar with the clock and the live signals.
+- **Permissions and questions are answered in the notch.** When a tool call waits for permission, the same card opens in the notch: Deny, Allow, and Always allow for this action. A question shows its choices and fields, with Skip. Whichever window answers first closes both cards; Escape folds the card down without answering, and a click brings it back. The main window keeps its own card, so nothing is lost if the notch is off.
+- **Session pills wear the work.** The peek capsule shows the running session, its step ticker (2/5) and the lines it added and removed (+148 −22). The Agents pane lists the same numbers for every thread.
+- **The notch has Coucou's manners.** A one-time greeting says hello at launch. The open panel folds back to the peek after 20 seconds without the pointer, with a thin countdown in its last seconds, and Ctrl+P pins it. Settings → Notch sets the delay or turns it off.
+- **The notch speaks and swallows.** Short sounds mark the peek, open, close, permission answers and a dropped file, with a volume slider and a mute switch. A file dropped on the notch makes the character gulp it, and the name flies up into the notch.
 
 ## 1.17.3 — 14 December 2026
 

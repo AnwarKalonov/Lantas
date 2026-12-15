@@ -176,6 +176,15 @@ function normalizeSettings(raw: any): Settings {
       liveActivity: raw?.notch?.liveActivity ?? DEFAULT_SETTINGS.notch.liveActivity,
       characters: raw?.notch?.characters ?? DEFAULT_SETTINGS.notch.characters,
       showTimer: raw?.notch?.showTimer ?? DEFAULT_SETTINGS.notch.showTimer,
+      sound: raw?.notch?.sound ?? DEFAULT_SETTINGS.notch.sound,
+      soundVolume:
+        typeof raw?.notch?.soundVolume === "number"
+          ? Math.min(1, Math.max(0, raw.notch.soundVolume))
+          : DEFAULT_SETTINGS.notch.soundVolume,
+      autoCollapse:
+        typeof raw?.notch?.autoCollapse === "number"
+          ? Math.max(0, Math.min(3600, raw.notch.autoCollapse))
+          : DEFAULT_SETTINGS.notch.autoCollapse,
     },
   } as Settings;
   // The Liquid Glass theme was removed; stored state falls back to dark.

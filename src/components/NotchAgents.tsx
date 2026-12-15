@@ -94,6 +94,8 @@ export function NotchAgents({
                     <span className="nn-agent-item-meta">
                       {agent.running ? "Working now" : timeAgo(agent.updated)}
                       {agent.todosTotal > 0 && ` · ${agent.todosDone}/${agent.todosTotal}`}
+                      {(agent.added > 0 || agent.removed > 0) &&
+                        ` · +${agent.added} −${agent.removed}`}
                     </span>
                   </span>
                   <span className={cx("nn-agent-item-dot", agent.running && "is-running")} />
@@ -140,12 +142,15 @@ export function NotchAgents({
                   <strong>{selected.messages}</strong>
                 </div>
                 <div>
-                  <span>Provider</span>
-                  <strong>{selected.provider}</strong>
+                  <span>Changes</span>
+                  <strong>
+                    <span className="nn-diff-add">+{selected.added}</span>{" "}
+                    <span className="nn-diff-del">−{selected.removed}</span>
+                  </strong>
                 </div>
                 <div>
-                  <span>Updated</span>
-                  <strong>{timeAgo(selected.updated)}</strong>
+                  <span>Provider</span>
+                  <strong>{selected.provider}</strong>
                 </div>
               </div>
             </div>

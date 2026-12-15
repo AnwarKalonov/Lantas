@@ -129,10 +129,25 @@ case "$(uname -s)" in
     fi
     STYLED="$OUT/Lantas-$VERSION-arm64-styled.dmg"
     rm -f "$STYLED"
-    if ! dmgbuild -s scripts/dmg-settings.py "Lantas" "$STYLED"; then
-      echo "::error::dmgbuild failed to create the styled DMG"
+    DMG_TRY=1
+    while :; do
+      if DMG_LOG="$(dmgbuild -s scripts/dmg-settings.py "Lantas" "$STYLED" 2>&1)"; then
+        printf '%s\n' "$DMG_LOG"
+        break
+      fi
+      printf '%s\n' "$DMG_LOG"
+      # hdiutil occasionally reports Resource busy on hosted runners when a
+      # scanner holds the freshly signed app. Give it a few seconds and retry.
+      if printf '%s' "$DMG_LOG" | grep -q 'Resource busy' && [ "$DMG_TRY" -lt 4 ]; then
+        echo "hdiutil was busy; retrying dmgbuild (attempt $((DMG_TRY + 1)))"
+        DMG_TRY=$((DMG_TRY + 1))
+        rm -f "$STYLED"
+        sleep $((DMG_TRY * 5))
+        continue
+      fi
+      echo "::error::dmgbuild failed to create the styled DMG: $(printf '%s' "$DMG_LOG" | tail -c 1800 | tr '\n' ' ')"
       exit 1
-    fi
+    done
     mv "$STYLED" "$OUT/Lantas-$VERSION-arm64.dmg"
     echo "styled DMG -> Lantas-$VERSION-arm64.dmg"
 

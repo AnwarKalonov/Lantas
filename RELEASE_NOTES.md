@@ -1,4 +1,23 @@
-Lantas 1.18.0
+Lantas 1.19.0
+
+A smoother notch that takes drops
+- Finder drags now land on the notch: a native macOS drop view receives the file, the shelf opens under the pointer, and the file is added on release.
+- Every shelf tile shows a real preview: a Quick Look thumbnail, or the file's Finder icon when Quick Look has nothing for it.
+- Drag a tile out into Finder, Mail, the Desktop or any other app. Double-click still opens it.
+- Hover opens in about a tenth of a second, the pointer is polled every frame near the notch, and the corner radius no longer fights the spring, so opening and closing are smooth.
+
+Screen Recording and the Dock
+- Lantas checks Screen Recording with a real capture instead of a cached system flag, so turning the switch on works without a relaunch.
+- Enabling See your screen now asks macOS for the permission, and Reset permission in the sheet clears a stale switch left by an older copy of the app.
+- Lantas is a normal Mac app again with a Dock icon and a Cmd+Tab entry. Closing the window still hides it, and the menu bar item stays.
+
+A computer view of the whole Mac
+- A snapshot is now one picture of the whole display. Every visible window is outlined and named, so stacked windows and background apps are visible, not only the front window.
+- The front window's controls stay boxed with refs; cells, x/y and <point> are fractions of the whole screen, and highlight points anywhere on the display.
+- New apps action lists installed apps; loose app names like chrome or vscode open correctly.
+- Opening apps and working with files and folders (list, create, rename, copy, move, duplicate, delete, read, shell) still work when Screen Recording or Control is off.
+
+Lantas 1.18.0 (previous)
 
 A simpler notch, locked to the Mac
 - The notch window cannot be dragged and returns to the top centre after a display change, wake or Space switch.

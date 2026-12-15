@@ -2,15 +2,17 @@
  * Sight and control for the floating screen assistant.
  *
  * The user never sees a preview of their own screen inside the card. What the
- * model gets is a private copy of the front window: a picture with a labelled
- * 16×10 grid, every accessibility control boxed with its ref, and a header that
- * names the window. That picture is sent to the model and thrown away.
+ * model gets is a private copy of the whole screen: a picture with every
+ * visible window outlined and named, the front window's accessibility controls
+ * boxed with their refs, and a labelled 16×10 grid over the whole display.
+ * That picture is sent to the model and thrown away.
  *
  * Reading is accessibility-first. Every control has a role, a label, a value,
  * a screen rectangle and a child-index path, so a model can press the control
  * itself instead of guessing a pixel. The grid and the cell names are the
  * fallback for things the accessibility tree cannot name (canvas, video, a
- * blank area of a page). Coordinates are fractions of the target window.
+ * blank area of a page). Coordinates are fractions of the whole screen once a
+ * picture has been taken, and of the front window before the first picture.
  *
  * Acting uses Core Graphics through the native side, and a blue pointer is
  * drawn on the display so the user can watch the step.
@@ -103,7 +105,9 @@ const ROWS = 10;
 
 let latestElements: ScreenElement[] = [];
 let latestApp = "";
-let latestFrame: ScreenRect | null = null;
+/** Front-window frame from the last tree or snapshot. Used for x/y fractions
+ * only before any whole-screen picture exists. */
+let latestWindowFrame: ScreenRect | null = null;
 let latestPoint: { x: number; y: number } | null = null;
 let latestShot: ScreenShot | null = null;
 let hideTimer: number | undefined;
@@ -144,7 +148,7 @@ export async function readScreenTree(): Promise<ScreenTree> {
   const parsed = JSON.parse(raw) as ScreenTree;
   latestApp = parsed.app || latestApp;
   latestElements = Array.isArray(parsed.elements) ? parsed.elements : [];
-  latestFrame =
+  latestWindowFrame =
     parsed.frame && parsed.frame.width > 1 && parsed.frame.height > 1
       ? { ...parsed.frame }
       : null;
@@ -163,6 +167,7 @@ export interface DesktopWindow {
   app: string;
   title: string;
   pid: number;
+  id?: number;
   x: number;
   y: number;
   w: number;
@@ -179,6 +184,13 @@ export interface DesktopInfo {
 export async function readDesktop(): Promise<DesktopInfo> {
   const raw = await invoke<string>("screen_desktop");
   return JSON.parse(raw) as DesktopInfo;
+}
+
+/** Names of the apps installed on this Mac. */
+export async function listScreenApps(): Promise<string[]> {
+  const raw = await invoke<string>("screen_apps");
+  const parsed = JSON.parse(raw) as { apps?: unknown };
+  return Array.isArray(parsed.apps) ? parsed.apps.map((name) => String(name)) : [];
 }
 
 /**
@@ -488,11 +500,12 @@ export async function showScreenCursor(
 }
 
 /**
- * Points at a fraction of the front window.
+ * Points at a fraction of the screen.
  *
  * A reply can name what it means with `<point x="0.4" y="0.2"/>` while the
- * model is looking at a picture of that window. The picture's fractions are
- * not the display's fractions, so the window's real frame does the conversion.
+ * model is looking at a picture of the whole display, so the fractions are
+ * whole-screen fractions. Before any picture exists they refer to the front
+ * window frame the tree described.
  */
 export async function pointOnScreen(
   x: number,
@@ -501,7 +514,7 @@ export async function pointOnScreen(
 ): Promise<boolean> {
   const info = await screenInfo().catch(() => null);
   if (!info || !info.width || !info.height) return false;
-  const frame = latestFrame ?? (latestShot ? bounds(latestShot) : info);
+  const frame = latestShot ? bounds(latestShot) : latestWindowFrame ?? info;
   const clamp = (value: number) => {
     const fraction = value > 1 ? value / 100 : value;
     return Math.min(1, Math.max(0, fraction));
@@ -539,10 +552,12 @@ export async function hideScreenCursor(): Promise<void> {
 /* ── capture ──────────────────────────────────────────────────────────── */
 
 /**
- * A picture of the target window, straight from macOS. Capturing the window
- * (not the display) keeps Lantas's own floating card and blue pointer out of
- * the image, and gives the model the exact frame its coordinates refer to.
- * Falls back to the full display when Accessibility is not available yet.
+ * A picture of the whole screen, straight from macOS.
+ *
+ * The native snapshot hides Lantas's own floating card and pointer overlay
+ * for the moment of capture, so the image shows every app and every stacked
+ * window as the user sees it. It also returns the front window's frame and
+ * name. Falls back to the plain display capture when the snapshot fails.
  */
 export async function captureShot(fresh = true): Promise<ScreenShot | null> {
   if (!fresh && latestShot) return latestShot;
@@ -557,6 +572,14 @@ export async function captureShot(fresh = true): Promise<ScreenShot | null> {
       width?: number;
       height?: number;
       image?: string;
+      front?: {
+        app?: string;
+        window?: string;
+        x?: number;
+        y?: number;
+        width?: number;
+        height?: number;
+      };
     };
     if (data.image && data.width && data.height) {
       const display = await screenInfo().catch(() => ({
@@ -565,14 +588,23 @@ export async function captureShot(fresh = true): Promise<ScreenShot | null> {
         width: Number(data.width) || 0,
         height: Number(data.height) || 0,
       }));
+      const front = data.front;
+      if (front && Number(front.width) > 1 && Number(front.height) > 1) {
+        latestWindowFrame = {
+          x: Number(front.x) || 0,
+          y: Number(front.y) || 0,
+          width: Number(front.width) || 0,
+          height: Number(front.height) || 0,
+        };
+      }
       latestShot = {
         image: `data:image/jpeg;base64,${data.image}`,
         x: Number(data.x) || 0,
         y: Number(data.y) || 0,
         width: Number(data.width) || 0,
         height: Number(data.height) || 0,
-        app: data.app || "the front app",
-        window: data.window || "",
+        app: front?.app || data.app || "the front app",
+        window: front?.window ?? data.window ?? "",
         display,
       };
       return latestShot;
@@ -662,7 +694,13 @@ function intersects(a: ScreenRect, b: ScreenRect): boolean {
 async function annotate(
   shot: ScreenShot,
   tree: ScreenTree | null,
-  options: { crop?: ScreenRect; cols?: number; rows?: number; zoom?: boolean } = {},
+  options: {
+    crop?: ScreenRect;
+    cols?: number;
+    rows?: number;
+    zoom?: boolean;
+    windows?: DesktopWindow[];
+  } = {},
 ): Promise<ChatImage | undefined> {
   try {
     const image = await loadImage(shot.image);
@@ -739,6 +777,46 @@ async function annotate(
       }
     }
 
+    // Every visible window, back to front, outlined and named. The front
+    // window is green; stacked and background windows are dashed blue. This
+    // is what lets the model see and point at anything on the desk.
+    if (options.windows?.length) {
+      const listed = options.windows.slice(0, 24);
+      for (let index = listed.length - 1; index >= 0; index -= 1) {
+        const entry = listed[index];
+        const rect = {
+          x: entry.x,
+          y: entry.y,
+          width: entry.w,
+          height: entry.h,
+        };
+        if (rect.width < 40 || rect.height < 40) continue;
+        if (!intersects(rect, source)) continue;
+        const x = ((rect.x - source.x) / source.width) * outW;
+        const y = bar + ((rect.y - source.y) / source.height) * outH;
+        const w = (rect.width / source.width) * outW;
+        const h = (rect.height / source.height) * outH;
+        context.strokeStyle = entry.front
+          ? "rgba(110, 255, 170, 0.9)"
+          : "rgba(110, 205, 255, 0.66)";
+        context.lineWidth = entry.front ? 2.2 : 1.3;
+        context.setLineDash(entry.front ? [] : [7, 4]);
+        context.strokeRect(x + 1.5, y + 1.5, Math.max(2, w - 3), Math.max(2, h - 3));
+        context.setLineDash([]);
+        const caption = `${entry.front ? "FRONT " : ""}${entry.app}${
+          entry.title ? ` — ${entry.title}` : ""
+        }`.slice(0, 60);
+        const labelW = Math.min(outW - 8, context.measureText(caption).width + 40);
+        const labelX = Math.max(2, Math.min(outW - labelW - 2, x + 4));
+        const labelY = Math.max(bar + 2, Math.min(bar + outH - 18, y + 4));
+        chip(context, caption, labelX, labelY, {
+          size: 9,
+          colour: entry.front ? "rgba(205, 255, 225, 0.98)" : "rgba(212, 240, 255, 0.95)",
+          background: "rgba(8, 14, 22, 0.78)",
+        });
+      }
+    }
+
     // Control boxes, in window points scaled onto the picture.
     if (tree?.elements?.length) {
       let drawn = 0;
@@ -789,13 +867,13 @@ async function annotate(
     context.fillStyle = "rgba(226, 238, 255, 0.94)";
     context.font = `600 ${Math.max(10, Math.round(bar / 2.4))}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
     const title = options.zoom
-      ? `zoom · ${shot.app}${shot.window ? ` — ${shot.window}` : ""} · ${Math.round(source.width)}×${Math.round(source.height)} pts`
-      : `${shot.app}${shot.window ? ` — ${shot.window}` : ""} · ${Math.round(shot.width)}×${Math.round(shot.height)} pts`;
+      ? `zoom · whole screen${shot.window ? ` (front: ${shot.app} — ${shot.window})` : ""} · ${Math.round(source.width)}×${Math.round(source.height)} pts`
+      : `whole screen · front: ${shot.app}${shot.window ? ` — ${shot.window}` : ""} · ${Math.round(shot.width)}×${Math.round(shot.height)} pts`;
     context.fillText(title.slice(0, 96), 8, Math.round(bar * 0.66));
     context.fillStyle = "rgba(158, 190, 230, 0.78)";
     context.font = `500 ${Math.max(8, Math.round(bar / 3.4))}px "SF Mono", ui-monospace, monospace`;
     context.fillText(
-      `grid ${cols}×${rows} · ref, cell ${COLUMNS[0]}1–${COLUMNS[cols - 1] ?? "?"}${rows}, or x/y 0–1`.slice(0, 110),
+      `grid ${cols}×${rows} · ref, cell ${COLUMNS[0]}1–${COLUMNS[cols - 1] ?? "?"}${rows}, x/y 0–1 of whole screen`.slice(0, 110),
       8,
       bar - 4,
     );
@@ -830,13 +908,21 @@ function describeTree(
   const head = tree
     ? `App: ${tree.app || "unknown"}${tree.window ? ` — window: ${tree.window}` : ""}`
     : "The accessibility tree is not available.";
-  const frame = tree?.frame && tree.frame.width > 1 ? tree.frame : shot ? bounds(shot) : null;
-  const geometry = frame
-    ? `Window: ${Math.round(frame.width)}×${Math.round(frame.height)} points at ${Math.round(frame.x)},${Math.round(frame.y)}.`
-    : "";
+  const front = tree?.frame && tree.frame.width > 1 ? tree.frame : null;
+  const geometry = shot
+    ? `Whole screen: ${Math.round(shot.width)}×${Math.round(shot.height)} points at ${Math.round(shot.x)},${Math.round(shot.y)}${
+        front
+          ? `; front window: ${Math.round(front.width)}×${Math.round(front.height)} at ${Math.round(front.x)},${Math.round(front.y)}`
+          : ""
+      }.`
+    : front
+      ? `Front window: ${Math.round(front.width)}×${Math.round(front.height)} points at ${Math.round(front.x)},${Math.round(front.y)}.`
+      : "";
   const grid = vision
-    ? "Pictures attached: this window, with the grid and every control boxed; and, on a snapshot, the whole display as the user sees it. Click an element by ref (Lantas presses the control itself), a cell like \"G4\", or x/y as fractions of this window (0–1). screenX/screenY are absolute screen points."
-    : "Click an element by ref (Lantas presses the control itself) or click a fraction of this window with x/y (0–1); screenX/screenY are absolute screen points. This model cannot see a picture, so the exact rectangles below and the visible text are the ground truth.";
+    ? shot
+      ? "Pictures attached: the whole screen as the user sees it, with every visible window outlined and named (the front window is green), the front window's controls boxed with refs, and a labelled 16×10 grid over the whole screen. You can see every app and every stacked window in that one picture. Click an element by ref (Lantas presses the control itself), a cell like \"G4\", or x/y as fractions of the whole screen (0–1). screenX/screenY are absolute screen points."
+      : "Click an element by ref (Lantas presses the control itself), a cell like \"G4\", or x/y as fractions of the front window (0–1). screenX/screenY are absolute screen points."
+    : "Click an element by ref (Lantas presses the control itself), a cell like \"G4\", or x/y (0–1) as fractions of the whole screen after a picture look; screenX/screenY are absolute screen points. This model cannot see a picture, so the exact rectangles and the visible text are the ground truth.";
   const desk = desktop?.windows?.length
     ? [
         `Desktop: ${desktop.windows.length} visible window${
@@ -867,6 +953,7 @@ function describeTree(
       note,
       head,
       geometry,
+      desk,
       grid,
       `No labelled controls were exposed by this window.${tree.truncated ? " The tree was truncated." : ""}`,
     ]
@@ -902,27 +989,12 @@ function describeTree(
     .join("\n");
 }
 
-/** One frame of the whole display, scaled down to keep the request small. */
-async function desktopImage(): Promise<ChatImage | null> {
-  try {
-    const { captureNativeScreen } = await import("./screen");
-    const url = await captureNativeScreen();
-    if (!url) return null;
-    const image = await loadImage(url);
-    const scale = Math.min(1, 1_280 / Math.max(1, image.naturalWidth));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(image.naturalWidth * scale);
-    canvas.height = Math.round(image.naturalHeight * scale);
-    const context = canvas.getContext("2d");
-    if (!context) return null;
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return {
-      mime: "image/jpeg",
-      data: canvas.toDataURL("image/jpeg", 0.72).split(",")[1] ?? "",
-    };
-  } catch {
-    return null;
-  }
+/** One labelled picture of the whole display, every window outlined. */
+async function desktopImage(desktop: DesktopInfo | null): Promise<ChatImage | null> {
+  const shot = await captureShot();
+  if (!shot) return null;
+  const image = await annotate(shot, null, { windows: desktop?.windows ?? [] });
+  return image ?? null;
 }
 
 async function observe(vision: boolean, note?: string, full = false): Promise<ScreenSight> {
@@ -951,9 +1023,11 @@ async function observe(vision: boolean, note?: string, full = false): Promise<Sc
     // A failed capture must not silently reuse an older frame as if it were
     // the current screen. The old frame is only kept for coordinate geometry.
     shot = fresh ?? latestShot;
-    // Only the front window is sent. A second whole-display picture doubles
-    // the cost of every request and the window list already names the rest.
-    const image = fresh ? await annotate(fresh, tree) : undefined;
+    // One picture of the whole screen: every visible app and every stacked
+    // window, with the front window's controls boxed and the rest outlined.
+    const image = fresh
+      ? await annotate(fresh, tree, { windows: desktop?.windows ?? [] })
+      : undefined;
     if (image) images.push(image);
   }
   const content = describeTree(
@@ -1011,8 +1085,11 @@ async function resolvePoint(args: Record<string, unknown>): Promise<{
   // A capture is only needed when neither the tree nor an earlier look gave a
   // frame; taking one here would put a screenshot in front of every click.
   const shot = latestShot;
-  const info = shot || latestFrame ? null : await screenInfo().catch(() => null);
-  const frame = latestFrame ?? frameFor(shot, info);
+  // After any look the picture is the whole screen, so cells and x/y are
+  // whole-screen fractions. Before the first picture they are fractions of
+  // the front window the tree describes.
+  const info = shot || latestWindowFrame ? null : await screenInfo().catch(() => null);
+  const frame = shot ? bounds(shot) : latestWindowFrame ?? frameFor(null, info);
   const label = typeof args.label === "string" ? args.label : undefined;
 
   const screenX = num(args.screenX ?? args.screen_x);
@@ -1065,7 +1142,7 @@ async function resolvePoint(args: Record<string, unknown>): Promise<{
   }
   if (!element) {
     throw new Error(
-      "No target found. Call snapshot first, then use an element ref, a cell like G4, or x/y as fractions of the window.",
+      "No target found. Call snapshot first, then use an element ref, a cell like G4, or x/y as fractions of the whole screen.",
     );
   }
   return {
@@ -1203,6 +1280,9 @@ export async function runScreenAction(
     "files",
     "find_files",
     "search_files",
+    "apps",
+    "list_apps",
+    "installed_apps",
     "highlight",
     "show",
     "point",
@@ -1244,6 +1324,12 @@ export async function runScreenAction(
     "open",
     "open_file",
     "open_path",
+    "focus",
+    "activate",
+    "switch_app",
+    "apps",
+    "list_apps",
+    "installed_apps",
     "reveal",
     "files",
     "find_files",
@@ -1273,7 +1359,7 @@ export async function runScreenAction(
       ok: false,
       summary: "Screen access is off",
       content:
-        "Screen access is off, so the screen cannot be read or controlled. Opening, revealing and managing files still works. Ask the user to turn on Screen access for anything that needs to look at the display.",
+        "Screen access is off, so the screen cannot be read or controlled. Opening apps, focusing an app and opening, revealing and managing files still work. Ask the user to turn on Screen access for anything that needs to look at the display.",
       resource,
     };
   }
@@ -1316,13 +1402,13 @@ export async function runScreenAction(
         ok: true,
         summary: "Read the display",
         content: [
-          `Main display: ${info.width}×${info.height} points at ${info.x},${info.y}. The agent works on the front window; take a snapshot to see its frame.`,
+          `Main display: ${info.width}×${info.height} points at ${info.x},${info.y}. A snapshot sees the whole screen: every visible app, every stacked window, the front window's controls and the whole display as one picture.`,
           recording,
           accessibility,
           files,
           capture === false || !control
-            ? "Tell the user exactly which switch is off; nothing on this Mac can be seen or clicked until both are on."
-            : "Both permissions are on, so a snapshot can read the front window and Control can act on it.",
+            ? "Tell the user exactly which switch is off; Screen Recording is needed to see the screen and Accessibility is needed to click or type. Opening apps and working with files still work without either."
+            : "Both permissions are on, so a snapshot can see the whole screen and Control can act anywhere on it.",
         ].join("\n"),
         resource,
       };
@@ -1494,9 +1580,25 @@ export async function runScreenAction(
       };
     }
 
+    if (action === "apps" || action === "list_apps" || action === "installed_apps") {
+      const apps = await listScreenApps();
+      return {
+        ok: true,
+        summary: `${apps.length} app${apps.length === 1 ? "" : "s"} installed`,
+        content: apps.length
+          ? [
+              `Apps installed on this Mac (${apps.length}):`,
+              apps.join(", "),
+              'Open one with open {"app":"Name"}; loose names like "chrome" or "vscode" also work. list with {"path":"~/Applications"} reads the user Applications folder.',
+            ].join("\n")
+          : 'No apps were found in /Applications. Try open with the app name, or list {"path":"/Applications"}.',
+        resource,
+      };
+    }
+
     if (action === "desktop" || action === "screens" || action === "all_windows") {
       const desktop = await readDesktop();
-      const image = options.vision ? await desktopImage() : null;
+      const image = options.vision ? await desktopImage(desktop) : null;
       const lines = desktop.windows.length
         ? desktop.windows.map(
             (window) =>
@@ -1517,7 +1619,7 @@ export async function runScreenAction(
           `Windows, front to back (${desktop.windows.length}):`,
           ...lines,
           image
-            ? "A picture of the whole display is attached."
+            ? `A labelled picture of the whole display is attached. All ${desktop.windows.length} windows are in that one picture, outlined and named; the front window is green.`
             : "This model cannot see images, so the list above is the whole picture.",
         ].join("\n"),
         resource,
@@ -1585,8 +1687,8 @@ export async function runScreenAction(
     const readingFile =
       action === "read" && Boolean(args.path ?? args.file ?? args.from);
     if (action === "snapshot" || action === "see" || (action === "read" && !readingFile)) {
-      // A snapshot is the moment a model asks to see the whole desk, so it
-      // carries the full-display picture as well as the front window.
+      // A snapshot returns one picture of the whole screen, with every
+      // visible app and every stacked window in it.
       const seen = await observe(options.vision, undefined, true);
       return {
         ok: true,
@@ -1602,13 +1704,13 @@ export async function runScreenAction(
     if (action === "zoom" || action === "inspect") {
       const tree = await readScreenTree().catch(() => null);
       const shot = latestShot ?? (await captureShot());
-      if (!shot) throw new Error("No window could be captured. Allow Screen Recording first.");
+      if (!shot) throw new Error("No screen picture could be captured. Allow Screen Recording first.");
       const region = await resolveRegion(args, shot);
       const centreX = region.x + region.width / 2;
       const centreY = region.y + region.height / 2;
       const mapping = `Region ${round(region.x)},${round(region.y)} ${round(region.width)}×${round(
         region.height,
-      )} inside ${shot.width}×${shot.height} at ${shot.x},${shot.y}. To click inside it, pass x/y as fractions of the whole window: ${(
+      )} inside the whole screen ${shot.width}×${shot.height} at ${shot.x},${shot.y}. To click inside it, pass x/y as fractions of the whole screen: ${(
         (centreX - shot.x) /
         Math.max(1, shot.width)
       ).toFixed(3)}, ${((centreY - shot.y) / Math.max(1, shot.height)).toFixed(3)}.`;
@@ -1649,7 +1751,7 @@ export async function runScreenAction(
         ok: true,
         summary: `Zoomed ${round(region.width)}×${round(region.height)}`,
         content: [
-          "Attached: a closer look at one region, with its own 8×6 grid.",
+          "Attached: a closer look at one region of the whole screen, with its own 8×6 grid.",
           mapping,
           "Use this to read small labels, then act with a ref, a cell from the full snapshot, or the fractions above.",
         ].join("\n"),
@@ -2255,7 +2357,7 @@ export async function runScreenAction(
       ok: false,
       summary: `Unknown screen action ${action}`,
       content:
-        "Unknown screen action. Use snapshot, zoom, windows, focus, click, move, type, fill, key, scroll, drag, wait or sky.",
+        "Unknown screen action. Use snapshot, desktop, apps, zoom, windows, focus, click, move, type, fill, key, scroll, drag, highlight, wait or sky.",
       resource,
     };
   } catch (error) {

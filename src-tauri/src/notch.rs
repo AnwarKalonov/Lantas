@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -156,6 +156,70 @@ fn display(app: &AppHandle) -> Result<(f64, f64, f64, f64), String> {
     Ok((position.x, position.y, size.width, size.height))
 }
 
+/// Set once the app is running, so the AppKit drag callbacks can tell the
+/// notch page what happened without holding a window pointer.
+static DROP_APP: OnceLock<AppHandle> = OnceLock::new();
+
+#[cfg(target_os = "macos")]
+mod drop_bridge {
+    use std::os::raw::{c_char, c_int, c_void};
+
+    extern "C" {
+        pub fn lantas_install_drop_view(
+            window: *mut c_void,
+            callback: extern "C" fn(c_int, *const c_char),
+        );
+        pub fn lantas_drag_files(
+            window: *mut c_void,
+            paths_json: *const c_char,
+            on_end: extern "C" fn(),
+        ) -> c_int;
+        pub fn lantas_write_file_icon(path: *const c_char, out_png: *const c_char) -> c_int;
+    }
+}
+
+/// Finder drag over the notch: 1 enter, 0 leave, 2 drop. AppKit calls this on
+/// the main thread, so emitting to the webview is safe.
+#[cfg(target_os = "macos")]
+extern "C" fn on_notch_drop(phase: std::os::raw::c_int, paths_json: *const std::os::raw::c_char) {
+    let paths: Vec<String> = if paths_json.is_null() {
+        Vec::new()
+    } else {
+        let text = unsafe { std::ffi::CStr::from_ptr(paths_json) }
+            .to_string_lossy()
+            .to_string();
+        serde_json::from_str::<Vec<String>>(&text).unwrap_or_default()
+    };
+    let Some(app) = DROP_APP.get() else {
+        return;
+    };
+    match phase {
+        1 => {
+            DRAG_ACTIVE.store(true, Ordering::SeqCst);
+            let _ = app.emit_to("notch", "lantas:notch-drag", serde_json::json!({ "phase": "enter" }));
+        }
+        2 => {
+            DRAG_ACTIVE.store(false, Ordering::SeqCst);
+            let _ = app.emit_to(
+                "notch",
+                "lantas:notch-drag",
+                serde_json::json!({ "phase": "drop", "paths": paths }),
+            );
+        }
+        _ => {
+            DRAG_ACTIVE.store(false, Ordering::SeqCst);
+            let _ = app.emit_to("notch", "lantas:notch-drag", serde_json::json!({ "phase": "leave" }));
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+extern "C" fn on_notch_drag_end() {
+    if let Some(app) = DROP_APP.get() {
+        let _ = app.emit_to("notch", "lantas:notch-drag-end", ());
+    }
+}
+
 static NOTCH_WATCH: AtomicBool = AtomicBool::new(false);
 static POINTER_WATCH: AtomicBool = AtomicBool::new(false);
 static POINTER_INSIDE: AtomicBool = AtomicBool::new(false);
@@ -248,6 +312,12 @@ pub fn ensure_notch(app: &AppHandle) -> Result<WebviewWindow, String> {
         // The canvas is mostly empty air. Start by passing every click through;
         // the cursor watcher turns capture on only over the visible shape.
         let _ = window.set_ignore_cursor_events(true);
+        // Finder drags are handled by a native view registered for file URLs.
+        // AppKit still routes drags to it while the window is click-through.
+        let _ = DROP_APP.set(app.clone());
+        if let Ok(native) = window.ns_window() {
+            unsafe { drop_bridge::lantas_install_drop_view(native, on_notch_drop) };
+        }
         start_pointer_watch(app);
     }
     start_top_watch(app);
@@ -361,7 +431,10 @@ fn start_pointer_watch(app: &AppHandle) {
                 let _ = window.set_ignore_cursor_events(!inside);
                 let _ = app.emit_to("notch", "lantas:notch-pointer", inside);
             }
-            std::thread::sleep(std::time::Duration::from_millis(if near { 40 } else { 180 }));
+            // The pointer has to answer the moment it reaches the bar. 16 ms
+            // near and on the notch keeps hover close to the display refresh;
+            // far away there is nothing to watch, so poll slowly.
+            std::thread::sleep(std::time::Duration::from_millis(if near || inside { 16 } else { 120 }));
         }
     });
 }
@@ -581,6 +654,116 @@ pub fn notch_pointer_state() -> bool {
 pub fn notch_set_drag(active: bool) -> Result<(), String> {
     DRAG_ACTIVE.store(active, Ordering::SeqCst);
     Ok(())
+}
+
+/// Starts a real macOS drag of shelf files, so they can be dropped into
+/// Finder, Mail, the Desktop or any other app. Called from a pointer handler
+/// while the mouse button is still down.
+#[tauri::command]
+pub fn notch_drag_out(window: WebviewWindow, paths: Vec<String>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let valid: Vec<String> = paths
+            .into_iter()
+            .map(|path| path.trim().to_string())
+            .filter(|path| {
+                let candidate = PathBuf::from(path);
+                candidate.is_absolute() && candidate.exists()
+            })
+            .take(16)
+            .collect();
+        if valid.is_empty() {
+            return Err("That file is no longer on disk.".to_string());
+        }
+        let json = serde_json::to_string(&valid).map_err(|error| error.to_string())?;
+        let text = std::ffi::CString::new(json).map_err(|error| error.to_string())?;
+        let native = window.ns_window().map_err(|error| error.to_string())?;
+        let started = unsafe { drop_bridge::lantas_drag_files(native, text.as_ptr(), on_notch_drag_end) };
+        if started == 1 {
+            Ok(())
+        } else {
+            Err("Could not start the drag.".to_string())
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, paths);
+        Err("Dragging files out is only available on macOS.".to_string())
+    }
+}
+
+static PREVIEW_COUNT: AtomicU64 = AtomicU64::new(0);
+
+/// A small preview image for one shelf item, as a data URL.
+///
+/// Quick Look draws photos, PDFs, documents and videos. When Quick Look has
+/// nothing for a file, the real Finder icon is drawn instead, so every tile
+/// still shows what the item is rather than only its name.
+#[tauri::command(async)]
+pub fn notch_shelf_preview(path: String) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+
+        let source = existing_path(&path)?;
+        let stamp = PREVIEW_COUNT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "lantas-preview-{}-{}",
+            std::process::id(),
+            stamp
+        ));
+        let _ = fs::create_dir_all(&dir);
+
+        let _ = Command::new("/usr/bin/qlmanage")
+            .args(["-t", "-s", "320", "-o"])
+            .arg(&dir)
+            .arg(&source)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+
+        let mut image: Option<PathBuf> = None;
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let candidate = entry.path();
+                let is_png = candidate
+                    .extension()
+                    .and_then(|value| value.to_str())
+                    .map(|value| value.eq_ignore_ascii_case("png"))
+                    .unwrap_or(false);
+                if is_png && fs::metadata(&candidate).map(|meta| meta.len() > 200).unwrap_or(false) {
+                    image = Some(candidate);
+                    break;
+                }
+            }
+        }
+        if image.is_none() {
+            let out = dir.join("icon.png");
+            if let (Ok(cpath), Ok(cout)) = (
+                std::ffi::CString::new(source.to_string_lossy().as_bytes()),
+                std::ffi::CString::new(out.to_string_lossy().as_bytes()),
+            ) {
+                let made = unsafe { drop_bridge::lantas_write_file_icon(cpath.as_ptr(), cout.as_ptr()) };
+                if made == 1 && fs::metadata(&out).map(|meta| meta.len() > 200).unwrap_or(false) {
+                    image = Some(out);
+                }
+            }
+        }
+
+        let result = match image.and_then(|file| fs::read(&file).ok()) {
+            Some(bytes) if bytes.len() < 2_000_000 => {
+                Ok(format!("data:image/png;base64,{}", STANDARD.encode(bytes)))
+            }
+            _ => Err("No preview could be made for that file.".to_string()),
+        };
+        let _ = fs::remove_dir_all(&dir);
+        result
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("Previews need the macOS app.".to_string())
+    }
 }
 
 /// Sets how large the notch draws, from 75% to 135%. The page reads the same

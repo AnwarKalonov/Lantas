@@ -218,3 +218,229 @@ void lantas_notch_metrics(double *notch_width, double *top_inset) {
         if (top_inset != NULL) *top_inset = screen.safeAreaInsets.top;
     }
 }
+
+/* ------------------------------------------------------------------ *
+ * Notch drag and drop
+ *
+ * A native AppKit view is registered as the notch's dragging destination.
+ * The webview never receives a Finder drag while the window is
+ * click-through, so drops are read here and sent to the page as events.
+ * The same happens in reverse for dragging a shelf item out: the webview
+ * cannot start a file drag, so AppKit starts an NSDraggingSession for it.
+ * ------------------------------------------------------------------ */
+
+typedef void (*LantasDropCallback)(int phase, const char *paths_json);
+typedef void (*LantasDragEndCallback)(void);
+
+static LantasDropCallback g_drop_callback = NULL;
+static LantasDragEndCallback g_drag_end_callback = NULL;
+static NSMutableArray *g_drag_sources = nil;
+
+@interface LantasDropView : NSView
+@end
+
+@implementation LantasDropView
+
+// The view only exists to receive drags. Clicks pass straight through to the
+// webview underneath it.
+- (NSView *)hitTest:(NSPoint)point {
+    return nil;
+}
+
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+    return NO;
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    if (g_drop_callback != NULL) g_drop_callback(1, "[]");
+    return NSDragOperationCopy;
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+    return NSDragOperationCopy;
+}
+
+- (void)draggingExited:(id<NSDraggingInfo>)sender {
+    if (g_drop_callback != NULL) g_drop_callback(0, "[]");
+}
+
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender {
+    return YES;
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    NSPasteboard *pasteboard = [sender draggingPasteboard];
+    NSArray *paths = [pasteboard propertyListForType:NSFilenamesPboardType];
+    if (![paths isKindOfClass:[NSArray class]]) paths = @[];
+    if (paths.count == 0) {
+        NSMutableArray *found = [NSMutableArray array];
+        for (NSPasteboardItem *item in [pasteboard pasteboardItems]) {
+            NSString *urlString = [item stringForType:NSPasteboardTypeFileURL];
+            if (urlString.length == 0) continue;
+            NSURL *url = [NSURL URLWithString:urlString];
+            if (url.isFileURL && url.path.length > 0) [found addObject:url.path];
+        }
+        paths = found;
+    }
+    NSMutableArray *valid = [NSMutableArray array];
+    for (id entry in paths) {
+        if ([entry isKindOfClass:[NSString class]] && [entry length] > 0) {
+            [valid addObject:entry];
+        }
+    }
+    NSData *json = [NSJSONSerialization dataWithJSONObject:valid options:0 error:nil];
+    NSString *text = json != nil
+        ? [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]
+        : @"[]";
+    if (g_drop_callback != NULL) {
+        g_drop_callback(2, text.UTF8String != NULL ? text.UTF8String : "[]");
+    }
+    return valid.count > 0;
+}
+
+@end
+
+@interface LantasDragSource : NSObject <NSDraggingSource>
+@end
+
+@implementation LantasDragSource
+
+- (NSDragOperation)draggingSession:(NSDraggingSession *)session
+    sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
+    return context == NSDraggingContextOutsideApplication
+        ? NSDragOperationCopy
+        : NSDragOperationNone;
+}
+
+- (BOOL)ignoreModifierKeysForDraggingSession:(NSDraggingSession *)session {
+    return YES;
+}
+
+- (void)draggingSession:(NSDraggingSession *)session
+    endedAtPoint:(NSPoint)screenPoint
+    operation:(NSDragOperation)operation {
+    if (g_drag_end_callback != NULL) g_drag_end_callback();
+    if (g_drag_sources != nil) [g_drag_sources removeObject:self];
+}
+
+@end
+
+void lantas_install_drop_view(void *window_ptr, LantasDropCallback callback) {
+    g_drop_callback = callback;
+    if (window_ptr == NULL) return;
+    NSWindow *window = (__bridge NSWindow *)window_ptr;
+    NSView *content = [window contentView];
+    if (content == nil) return;
+    for (NSView *child in [content.subviews copy]) {
+        if ([child isKindOfClass:[LantasDropView class]]) [child removeFromSuperview];
+    }
+    LantasDropView *view = [[LantasDropView alloc] initWithFrame:content.bounds];
+    view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [view registerForDraggedTypes:@[NSFilenamesPboardType, NSPasteboardTypeFileURL]];
+    [content addSubview:view positioned:NSWindowAbove relativeTo:nil];
+}
+
+int lantas_drag_files(void *window_ptr, const char *paths_json, LantasDragEndCallback on_end) {
+    g_drag_end_callback = on_end;
+    if (window_ptr == NULL || paths_json == NULL) return 0;
+    NSWindow *window = (__bridge NSWindow *)window_ptr;
+    NSView *view = [window contentView];
+    if (view == nil) return 0;
+    NSData *json = [NSData dataWithBytes:paths_json length:strlen(paths_json)];
+    NSArray *paths = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
+    if (![paths isKindOfClass:[NSArray class]] || paths.count == 0) return 0;
+
+    // AppKit wants a mouse event for this window. The pointer handler still
+    // has one while the button is down; otherwise make one at the cursor.
+    NSEvent *event = [NSApp currentEvent];
+    BOOL usable = event != nil && event.window == window &&
+        (event.type == NSEventTypeLeftMouseDown ||
+         event.type == NSEventTypeLeftMouseDragged ||
+         event.type == NSEventTypeLeftMouseUp);
+    NSPoint windowPoint;
+    if (usable) {
+        windowPoint = event.locationInWindow;
+    } else {
+        windowPoint = [window mouseLocationOutsideOfEventStream];
+        event = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged
+                                   location:windowPoint
+                              modifierFlags:0
+                                  timestamp:[[NSProcessInfo processInfo] systemUptime]
+                               windowNumber:window.windowNumber
+                                    context:nil
+                                eventNumber:0
+                                 clickCount:1
+                                   pressure:1.0];
+    }
+    if (event == nil) return 0;
+
+    NSPoint point = [view convertPoint:windowPoint fromView:nil];
+    NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
+    NSMutableArray<NSDraggingItem *> *items = [NSMutableArray array];
+    CGFloat size = 56.0;
+    NSUInteger index = 0;
+    for (id entry in paths) {
+        if (![entry isKindOfClass:[NSString class]]) continue;
+        NSString *path = (NSString *)entry;
+        NSURL *url = [NSURL fileURLWithPath:path];
+        NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:url];
+        NSImage *icon = [workspace iconForFile:path];
+        if (icon != nil) {
+            NSImage *copy = [icon copy];
+            copy.size = NSMakeSize(size, size);
+            CGFloat shift = MIN(index, 6) * 5.0;
+            NSRect frame = NSMakeRect(point.x - size / 2.0 + shift,
+                                      point.y - size / 2.0 - shift,
+                                      size, size);
+            [item setDraggingFrame:frame contents:copy];
+        }
+        [items addObject:item];
+        index += 1;
+        if (index >= 12) break;
+    }
+    if (items.count == 0) return 0;
+    if (g_drag_sources == nil) g_drag_sources = [NSMutableArray array];
+    LantasDragSource *source = [[LantasDragSource alloc] init];
+    [g_drag_sources addObject:source];
+    NSDraggingSession *session = [view beginDraggingSessionWithItems:items event:event source:source];
+    if (session == nil) {
+        [g_drag_sources removeObject:source];
+        return 0;
+    }
+    session.animatesToStartingPositionsOnCancelOrFail = YES;
+    return 1;
+}
+
+/** Writes the real Finder icon for a path as a small PNG. */
+int lantas_write_file_icon(const char *path, const char *out_png) {
+    if (path == NULL || out_png == NULL) return 0;
+    @autoreleasepool {
+        NSString *file = [NSString stringWithUTF8String:path];
+        NSImage *icon = [[NSWorkspace sharedWorkspace] iconForFile:file];
+        if (icon == nil) return 0;
+        NSImage *copy = [icon copy];
+        copy.size = NSMakeSize(160, 160);
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
+            initWithBitmapDataPlanes:NULL
+                          pixelsWide:160
+                          pixelsHigh:160
+                       bitsPerSample:8
+                     samplesPerPixel:4
+                            hasAlpha:YES
+                            isPlanar:NO
+                      colorSpaceName:NSDeviceRGBColorSpace
+                         bytesPerRow:0
+                        bitsPerPixel:0];
+        if (rep == nil) return 0;
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
+        [copy drawInRect:NSMakeRect(0, 0, 160, 160)
+               fromRect:NSZeroRect
+              operation:NSCompositingOperationSourceOver
+               fraction:1.0];
+        [NSGraphicsContext restoreGraphicsState];
+        NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        NSString *out = [NSString stringWithUTF8String:out_png];
+        return [png writeToFile:out atomically:YES] ? 1 : 0;
+    }
+}

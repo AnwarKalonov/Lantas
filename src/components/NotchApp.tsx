@@ -413,10 +413,11 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     if (!expanded && !hoverOpen.current) {
       // A short rest on the notch opens the panel. Leaving and coming back
       // cancels the wait, so a pointer that is only passing by does not open it.
+      // Keep the wait short: the bar should answer the pointer at once.
       hoverOpen.current = window.setTimeout(() => {
         hoverOpen.current = null;
         setExpanded(true);
-      }, 280);
+      }, 110);
     }
   };
 
@@ -1068,6 +1069,53 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     return () => {
       cancelled = true;
       unlisten?.();
+    };
+  }, [native, addShelfPaths, swallow]);
+
+  // Finder drags land on a native AppKit drop view, not on the webview. Rust
+  // forwards enter, leave and drop here, and tells the page when a drag out of
+  // the shelf has ended.
+  useEffect(() => {
+    if (!native) return;
+    let alive = true;
+    const stops: Array<() => void> = [];
+    void Promise.all([
+      listen<{ phase?: string; paths?: string[] }>("lantas:notch-drag", (event) => {
+        if (!alive) return;
+        const phase = event.payload?.phase;
+        if (phase === "enter") {
+          beginDragRef.current();
+          return;
+        }
+        if (phase === "leave") {
+          endDragRef.current();
+          return;
+        }
+        if (phase !== "drop") return;
+        const paths = event.payload?.paths ?? [];
+        if (paths.length === 0) {
+          endDragRef.current();
+          return;
+        }
+        void addShelfPaths(paths);
+        swallow(paths[0]);
+        setTab("shelf");
+        setExpanded(true);
+        setPinned(true);
+        // Keep the drag mark on while the shelf updates, then let the pointer
+        // check decide whether the panel may fold again.
+        window.setTimeout(() => endDragRef.current(), 60);
+      }),
+      listen("lantas:notch-drag-end", () => {
+        if (alive) endDragRef.current();
+      }),
+    ]).then((unlisten) => {
+      if (alive) stops.push(...unlisten);
+      else unlisten.forEach((stop) => stop());
+    });
+    return () => {
+      alive = false;
+      stops.forEach((stop) => stop());
     };
   }, [native, addShelfPaths, swallow]);
 

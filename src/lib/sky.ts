@@ -13,7 +13,7 @@
  */
 
 export interface SkyTarget {
-  /** Window fractions (0–1) or the 0–1000 grid UI-TARS models emit. */
+  /** Whole-screen fractions (0–1) or the 0–1000 grid UI-TARS models emit. */
   x?: number;
   y?: number;
   ref?: string;

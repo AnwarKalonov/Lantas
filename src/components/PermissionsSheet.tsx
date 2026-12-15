@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { inTauri, openPrivacySettings } from "../lib/native";
+import {
+  inTauri,
+  openPrivacySettings,
+  requestScreenPermission,
+  resetScreenPermission,
+} from "../lib/native";
 import { captureNativeScreen } from "../lib/screen";
 import { requestScreenControl, screenControlAllowed } from "../lib/screenControl";
 import { useStore } from "../lib/store";
@@ -114,9 +119,21 @@ export function PermissionsSheet({ onClose }: { onClose: () => void }) {
     } catch (error) {
       setScreenTest({
         busy: false,
-        message: `macOS blocked the capture. Turn Lantas on in Screen Recording, then relaunch Lantas. (${error instanceof Error ? error.message : String(error)})`,
+        message: `macOS blocked the capture. Turn Lantas on in Screen Recording. If the switch is already on, press Reset permission, turn Lantas on again, then relaunch Lantas. (${error instanceof Error ? error.message : String(error)})`,
       });
     }
+  };
+
+  const resetScreen = async () => {
+    setScreenTest({ busy: true, message: "Clearing the old permission…" });
+    const fresh = await resetScreenPermission();
+    setScreenTest({
+      busy: false,
+      message: fresh
+        ? "Screen Recording is allowed — Lantas can see the screen."
+        : "Old permission cleared. Turn Lantas on in Screen Recording, press Test capture, then relaunch Lantas if the screen still does not appear.",
+    });
+    if (!fresh) await openPane("screen");
   };
 
   const testControl = async () => {
@@ -144,8 +161,9 @@ export function PermissionsSheet({ onClose }: { onClose: () => void }) {
     setSettings({ ...granted, permissionsReviewed: true });
     const newlyScreen = granted.screenAccess && !state.settings.screenAccess;
     const newlyControl = granted.computerControl && !state.settings.computerControl;
-    // Without this request macOS never lists Lantas under Accessibility, so
-    // the pane would open with nothing to switch on.
+    // Without these requests macOS never lists Lantas under Accessibility or
+    // Screen Recording, so the pane would open with nothing to switch on.
+    if (newlyScreen) void requestScreenPermission();
     if (newlyControl) void requestScreenControl();
     // Hand over to macOS for the switch only the user can flip — one pane, so
     // System Settings does not open twice.
@@ -251,6 +269,11 @@ export function PermissionsSheet({ onClose }: { onClose: () => void }) {
               {granted.screenAccess && desktop && (
                 <button type="button" className="button-quiet small" onClick={() => void testScreen()} disabled={screenTest.busy}>
                   {screenTest.busy ? "Testing…" : "Test capture"}
+                </button>
+              )}
+              {granted.screenAccess && desktop && (
+                <button type="button" className="button-quiet small" onClick={() => void resetScreen()} disabled={screenTest.busy}>
+                  Reset permission
                 </button>
               )}
               {granted.computerControl && desktop && (

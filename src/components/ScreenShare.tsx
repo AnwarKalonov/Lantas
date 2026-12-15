@@ -219,6 +219,15 @@ function stepLabel(call: ToolCall): string {
       return "Pointing";
     case "wait":
       return "Waiting";
+    case "apps":
+    case "list_apps":
+    case "installed_apps":
+      return "Listing apps";
+    case "snapshot":
+    case "see":
+      return "Looking at the whole screen";
+    case "desktop":
+      return "Looking at all windows";
     default:
       return action;
   }
@@ -229,19 +238,19 @@ function systemPrompt(vision: boolean, control: boolean): string {
     "You are Lantas Screen, helping with the user's Mac from a small side panel.",
     "The user does not watch their screen inside this panel and there is no live feed. One screenshot is taken at the start of each of your turns and a fresh one only when you ask for snapshot. Never say you are recording, watching continuously or able to see the future of the screen.",
     vision
-      ? "You get the front window as a picture with labelled grid cells and every control boxed with its ref, plus every open window and the window's visible text."
-      : "You cannot see images. You read the front window as an accessibility tree: every control has a ref, a role, a label, a rectangle and a centre point, plus the visible text and a list of every window.",
+      ? "A look gives you ONE picture of the whole Mac screen, not only the front window: every visible app and every stacked window is in it, with the windows outlined and named, the front window's controls boxed with refs, and a labelled 16×10 grid over the whole screen. You also get the front window's controls and visible text, and the list of every open window."
+      : "You cannot see images. You read the front window as an accessibility tree: every control has a ref, a role, a label, a rectangle and a centre point, plus the visible text, the whole-screen window list and the front window's frame.",
     control
-      ? "You may control the real pointer and keyboard. Take one step, read the fresh controls in the result, then take the next."
-      : "Control is off. Read the screen and answer, but do not click, type, scroll, drag or switch windows.",
+      ? "You may control the real pointer and keyboard anywhere on the screen. Take one step, read the fresh controls in the result, then take the next."
+      : "Control is off. Read the screen and answer, but do not click, type, scroll, drag or switch windows. Opening apps and working with files still works.",
     "",
-    "The first turn already contains a screenshot, the visible text and every open window. If that answers the question, reply without calling a tool. Answer screen questions in one to three short sentences.",
+    "The first turn already contains a look of the screen. If that answers the question, reply without calling a tool. Answer screen questions in one to three short sentences.",
     "",
-    "Pointing is the main job when the user says point, show, where or find on screen. You MUST point, not only describe. Use highlight with a ref from the latest look, a cell like G4, or window fractions x/y. You may also end your reply with one inline tag:",
+    "Pointing is the main job when the user says point, show, where or find on screen. You MUST point, not only describe. Use highlight with a ref from the latest look, a cell like G4, or whole-screen fractions x/y. You may also end your reply with one inline tag:",
     '<point x="0.42" y="0.18" label="Search bar"/>',
-    "x and y are fractions of the front window (0 to 1, or a percentage). The tag is not shown to the user; the pointer appears on their display. Put it at the end of the sentence and keep it to one per reply.",
+    "x and y are fractions of the whole screen (0 to 1, or a percentage). The tag is not shown to the user; the pointer appears on their display. Put it at the end of the sentence and keep it to one per reply.",
     "",
-    "You have the user's whole Mac: find, read, open, create, rename, copy, move, duplicate and trash files, open apps, and run shell commands. These need no screen reading, so when the request is about a file or an app, do it directly instead of clicking around Finder.",
+    "You have the user's whole Mac: find, read, open, create, rename, copy, move, duplicate and trash files, make folders, open and switch apps, list installed apps and run shell commands. These need no screen reading or Control, so when the request is about a file, a folder or an app, do it directly instead of clicking around Finder. Never say you cannot open apps or manage files: use the actions below.",
     "",
     "The screen tool:",
     '<tool_call>{"name":"screen","arguments":{"action":"snapshot"}}</tool_call>',
@@ -253,11 +262,12 @@ function systemPrompt(vision: boolean, control: boolean): string {
     '<tool_call>{"name":"screen","arguments":{"action":"open","path":"~/Desktop/report.pdf"}}</tool_call>',
     "",
     "Actions:",
-    "  snapshot {} — the front window, its controls and every open window; the screenshot is fresh",
-    "  desktop {} — every window on the Mac, front to back",
-    "  zoom {ref or cell} — a closer look at one region, for small text",
+    "  snapshot {} — a fresh whole-screen picture with every window, plus the front window's controls and text",
+    "  desktop {} — every window on the Mac, front to back, with a labelled whole-screen picture",
+    "  apps {} — list the apps installed on this Mac; use it when you are not sure of an app's exact name",
+    "  zoom {ref or cell} — a closer look at one region of the whole screen, for small text",
     "  windows {} — the front app's windows",
-    "  focus {\"app\":\"Safari\",\"window\":\"GitHub\"} — bring an app or window forward; the name can be loose",
+    "  focus {\"app\":\"Safari\",\"window\":\"GitHub\"} — open or bring an app or window forward; the name can be loose",
     "  click {ref|cell|x,y}, double_click, right_click — press a control; button and count also work",
     "  move {ref|cell|x,y} — move the pointer without clicking",
     "  type {\"text\":\"...\",\"submit\":true} — type into the focused field; add ref to focus a field first",
@@ -266,7 +276,7 @@ function systemPrompt(vision: boolean, control: boolean): string {
     "  scroll {\"dy\":4} — positive scrolls down; {to:\"bottom\"} jumps to the end",
     "  drag {fromRef,toRef} — drag one control onto another",
     "  wait {\"ms\":800} — let the app settle",
-    "  highlight {ref|cell|x,y,\"label\":\"…\"} — point at something on the display without clicking",
+    "  highlight {ref|cell|x,y,\"label\":\"…\"} — point at something anywhere on the screen without clicking",
     "  open {\"path\":\"…\"} or {\"app\":\"logi options\"} — open a file, folder, URL or app; app names can be loose. For an app name always use app, never path.",
     "  reveal {\"path\":\"…\"} — show it selected in Finder",
     "  files {\"query\":\"resume\",\"limit\":8} — find files by name; list {\"path\":\"~/Desktop\"} reads a folder",
@@ -277,10 +287,10 @@ function systemPrompt(vision: boolean, control: boolean): string {
     "  clipboard {\"text\":\"…\"} — copy text; clipboard {} reads it",
     "  shell {\"command\":\"ls ~/Desktop\"} — run a command and return its real output and exit code",
     "",
-    "Coordinates: ref from the latest look is exact and is the first choice. cell is a grid cell A1–P10. x,y are fractions of the front window, 0 to 1; 0–1000 is also accepted. Never mention the grid, refs, the picture or raw JSON to the user.",
+    "Coordinates: a ref from the latest look is exact and is the first choice (refs belong to the front window's controls). A cell like G4 is one of the 16×10 grid cells over the whole screen. x,y are fractions of the whole screen, 0 to 1; 0–1000 is also accepted. To click something in a background window that you can see, use its whole-screen cell or x,y, or focus its app first and then use its refs. Never mention the grid, refs, the picture or raw JSON to the user.",
     "",
     "If an action is blocked by Accessibility or Screen Recording, say in one sentence what to switch on. Do not ask for permission for ordinary actions. After every action the result contains fresh controls; read it before the next step.",
-    "If both a screenshot and the accessibility tree fail, say that screen access is off and stop. Answer in the user's language.",
+    "If screen reading fails, say that Screen Recording is off for Lantas, and tell the user that opening apps and working with files still works. Answer in the user's language.",
   ].join("\n");
 }
 
@@ -418,44 +428,31 @@ export function ScreenShare({ standalone = false }: { standalone?: boolean }) {
     if (native) {
       // One look per request, on demand. There is no interval and no preview,
       // so an idle panel never touches the screen.
-      let sight;
+      let sight: Awaited<ReturnType<typeof screenSight>> | null = null;
       try {
         sight = await screenSight(vision);
       } catch (error) {
-        sight = null;
         setNotice({
           text: error instanceof Error ? error.message : "Screen capture failed.",
           pane: "screen",
         });
       }
-      if (!sight) {
-        setBusy(false);
-        setLive(null);
-        return;
-      }
-      if (!sight.tree && !sight.shot) {
-        setBusy(false);
-        setLive(null);
+      if (sight && (sight.tree || sight.shot)) {
+        context = `\n\nWhat is on screen right now:\n${sight.content}`;
+        initialImage = sight.images?.[0];
+        if (sight.captureFailed) {
+          setNotice({
+            text: "Screen Recording is off, so I'm reading controls and text only. Opening apps and files still works.",
+            pane: "screen",
+          });
+        }
+      } else {
+        // Screen Recording can be off and the work still gets done: opening
+        // apps, finding files and shell commands do not need pixels.
+        context =
+          "\n\nScreen capture is unavailable right now (Screen Recording is off for Lantas, or the front window cannot be read). You cannot see the screen or click or point on it. You CAN still use open, focus, apps, files, list, read, create, rename, copy, move, mkdir, delete, clipboard, shell and reveal to work with apps and files. If the task needs the screen, tell the user in one sentence that Screen Recording is off for Lantas and how to turn it on; still do the parts that do not need the screen.";
         setNotice({
-          text: "Screen Recording is off. Turn it on for Lantas, then reopen Lantas.",
-          pane: "screen",
-        });
-        setThread((prev) => [
-          ...prev,
-          {
-            id: nextId(),
-            role: "assistant",
-            text: "I couldn't read your screen. Allow Lantas in System Settings › Privacy & Security › Screen Recording, then reopen Lantas and ask again.",
-            at: Date.now(),
-          },
-        ]);
-        return;
-      }
-      context = `\n\nWhat is on screen right now:\n${sight.content}`;
-      initialImage = sight.images?.[0];
-      if (sight.captureFailed) {
-        setNotice({
-          text: "Screen Recording is off, so I'm reading controls and text only.",
+          text: "Screen Recording is off, so I can't see the screen. I can still open apps and work with files.",
           pane: "screen",
         });
       }

@@ -4254,7 +4254,9 @@ html.is-notch body {
   background: var(--nn-surface);
   border-radius: 0 0 14px 14px;
   box-shadow: inset 0 -1px 0 var(--nn-line);
-  transition: border-radius var(--nn-t-panel) var(--nn-ease);
+  /* The corner radii are driven frame by frame by Motion. A CSS transition
+     here fights the spring and makes the shape lag and step. */
+  transition: box-shadow var(--nn-t-panel) var(--nn-ease);
 }
 
 .nn-root .nn-surface.is-open {
@@ -5383,6 +5385,34 @@ html.is-notch body {
 .nn-root .nn-shelf-icon.is-terminal,
 .nn-root .nn-shelf-icon.is-doc {
   color: var(--nn-ink-2);
+}
+
+/* Real file previews: a Quick Look thumbnail (or the Finder icon) instead of
+   a generic glyph. The picture fills a small card above the name. */
+.nn-root .nn-shelf-icon.has-preview {
+  width: 100%;
+  max-width: 76px;
+  height: 46px;
+  margin-bottom: 4px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--nn-fill);
+  box-shadow: inset 0 0 0 1px var(--nn-line-2);
+}
+
+.nn-root .nn-shelf-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.nn-root .nn-shelf-tile {
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .nn-root .nn-shelf-name {

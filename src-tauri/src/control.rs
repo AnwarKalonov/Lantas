@@ -736,15 +736,15 @@ pub fn screen_drag(from_x: f64, from_y: f64, to_x: f64, to_y: f64) -> Result<(),
     imp::drag(from_x, from_y, to_x, to_y)
 }
 
-/// One picture of the window the agent is working on, with its frame.
+/// One picture of the whole display, with every visible window in it.
 ///
-/// The picture is captured straight from the window (`screencapture -l`), so
-/// the floating card, the blue pointer and anything else in front of it stay
-/// out of the image. The frontend draws the private grid on top of this copy;
-/// the user never sees that grid.
+/// The floating card and pointer overlay hide for the moment of capture, so
+/// the image is what the user sees. The front window's frame and app travel
+/// with the display frame, so its controls stay usable while the picture also
+/// shows every stacked window behind it.
 #[tauri::command]
-pub fn screen_snapshot() -> Result<String, String> {
-    imp::snapshot()
+pub fn screen_snapshot(app: tauri::AppHandle) -> Result<String, String> {
+    imp::snapshot(&app)
 }
 
 /// Presses an accessibility element itself, the way VoiceOver would.
@@ -814,7 +814,7 @@ mod imp {
     pub fn drag(_from_x: f64, _from_y: f64, _to_x: f64, _to_y: f64) -> Result<(), String> {
         Err(ONLY_MAC.to_string())
     }
-    pub fn snapshot() -> Result<String, String> {
+    pub fn snapshot(_app: &tauri::AppHandle) -> Result<String, String> {
         Err(ONLY_MAC.to_string())
     }
     pub fn press(_path: &str) -> Result<String, String> {
@@ -1657,10 +1657,14 @@ mod imp {
                             continue;
                         }
                         let front = windows.is_empty();
+                        let number = dict_value(info, "kCGWindowNumber")
+                            .and_then(|value| number_of(value))
+                            .unwrap_or(0.0) as u32;
                         windows.push(json!({
                             "app": app,
                             "title": shorten(&title, 120),
                             "pid": pid,
+                            "id": number,
                             "x": bounds.origin.x.round(),
                             "y": bounds.origin.y.round(),
                             "w": bounds.size.width.round(),
@@ -1689,9 +1693,16 @@ mod imp {
         if app.is_empty() {
             return Err("An app name is required.".to_string());
         }
+        // Loose names like "chrome" or "vscode" do not work with `open -a`.
+        // Resolve them the same way `open` does so any familiar name works.
+        let resolved = crate::resolve_app(app);
+        let target = resolved
+            .as_ref()
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_else(|| app.to_string());
         let opened = std::process::Command::new("/usr/bin/open")
             .arg("-a")
-            .arg(app)
+            .arg(&target)
             .status()
             .map_err(|error| format!("Could not open {app}: {error}"))?;
         if !opened.success() {
@@ -2057,27 +2068,29 @@ mod imp {
         found.or(by_title)
     }
 
-    /// A fresh picture of the target window, plus the frame it occupies.
-    pub fn snapshot() -> Result<String, String> {
+    /// A fresh picture of the whole display, plus the front window.
+    ///
+    /// Every visible app and every stacked window is in one picture, so the
+    /// model can see and point at anything on screen, not only the front
+    /// window. The floating card and pointer overlay hide for the moment of
+    /// capture, so the image is what the user sees.
+    pub fn snapshot(app: &tauri::AppHandle) -> Result<String, String> {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let bytes = crate::capture_desktop_jpeg(app)?;
         unsafe {
-            // A picture needs Screen Recording, not Accessibility. When the
-            // accessibility tree is unavailable (Control off, or the switch
-            // not granted yet) the model still gets the whole display, so
-            // reading the screen never fails only because Control is off.
-            let target = target_root().ok();
             let display = CGDisplayBounds(CGMainDisplayID());
-            let (pid, title, name, point, size) = match target {
-                Some((root, pid, title, name)) => {
+            let target = target_root().ok();
+            let has_front = target.is_some();
+            let (name, title, point, size) = match target {
+                Some((root, _pid, title, name)) => {
                     let point = point_attr(root, "AXPosition").unwrap_or_default();
                     let size = size_attr(root, "AXSize").unwrap_or_default();
                     CFRelease(root as CFRef);
-                    (pid, title, name, point, size)
+                    (name, title, point, size)
                 }
                 None => (
-                    0,
-                    String::new(),
                     "the screen".to_string(),
+                    String::new(),
                     CGPoint {
                         x: display.origin.x,
                         y: display.origin.y,
@@ -2088,66 +2101,26 @@ mod imp {
                     },
                 ),
             };
-            let frame = CGRect {
-                origin: point,
-                size,
-            };
-            let number = if pid > 0 {
-                window_number(pid, &title, frame)
-            } else {
-                None
-            };
-
-            let x = if size.width > 1.0 { point.x } else { display.origin.x };
-            let y = if size.height > 1.0 { point.y } else { display.origin.y };
-            let width = if size.width > 1.0 { size.width } else { display.size.width };
-            let height = if size.height > 1.0 { size.height } else { display.size.height };
-
-            let path = std::env::temp_dir().join(format!(
-                "lantas-target-{}-{}.jpg",
-                std::process::id(),
-                number.unwrap_or(0)
-            ));
-            let capture = match number {
-                Some(id) => std::process::Command::new("/usr/sbin/screencapture")
-                    .arg("-x")
-                    // `-o` leaves the window shadow out; with it the picture is
-                    // larger than the window and every grid line would be off.
-                    .arg("-o")
-                    .arg(format!("-l{id}"))
-                    .args(["-t", "jpg"])
-                    .arg(&path)
-                    .status(),
-                None => std::process::Command::new("/usr/sbin/screencapture")
-                    .arg("-x")
-                    .args(["-t", "jpg"])
-                    .arg(format!("-R{},{},{},{}", x, y, width, height))
-                    .arg(&path)
-                    .status(),
-            };
-            let status = capture
-                .map_err(|error| format!("Could not capture the front window: {error}"))?;
-            if !status.success() {
-                return Err("Could not capture the front window. Allow Lantas in System Settings › Privacy & Security › Screen Recording, then try again.".to_string());
-            }
-            let bytes = std::fs::read(&path)
-                .map_err(|error| format!("Could not read the window capture: {error}"))?;
-            let _ = std::fs::remove_file(&path);
-            if bytes.is_empty() {
-                return Err(
-                    "The window capture was empty. Check Screen Recording permission.".to_string(),
-                );
-            }
-            Ok(json!({
+            let mut payload = json!({
                 "app": name,
                 "window": title,
-                "x": x,
-                "y": y,
-                "width": width,
-                "height": height,
+                "x": display.origin.x,
+                "y": display.origin.y,
+                "width": display.size.width,
+                "height": display.size.height,
                 "image": STANDARD.encode(bytes),
-            })
-            .to_string())
+            });
+            if has_front && size.width > 1.0 && size.height > 1.0 {
+                payload["front"] = json!({
+                    "app": name,
+                    "window": title,
+                    "x": point.x,
+                    "y": point.y,
+                    "width": size.width,
+                    "height": size.height,
+                });
+            }
+            Ok(payload.to_string())
         }
     }
 

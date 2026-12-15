@@ -1,4 +1,5 @@
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { notchDragOut, notchShelfPreview } from "../lib/native";
 import type { NotchShelfItem } from "../lib/notch";
 import { timeAgo } from "../lib/notch";
 import { cx } from "../lib/util";
@@ -125,6 +126,8 @@ export function NotchShelf({
                   key={item.id}
                   item={item}
                   native={native}
+                  onDragStart={onDragStart}
+                  onDragEnd={onDragEnd}
                   onOpen={onOpen}
                   onReveal={onReveal}
                   onQuickLook={onQuickLook}
@@ -142,8 +145,8 @@ export function NotchShelf({
 
       {items.length > 0 && (
         <p className="nn-pane-note">
-          {items.length} {items.length === 1 ? "item" : "items"} · Double-click to open. Removing
-          only clears the shelf.
+          {items.length} {items.length === 1 ? "item" : "items"} · Drag a tile out to another app,
+          or double-click to open. Removing only clears the shelf.
         </p>
       )}
     </div>
@@ -153,6 +156,8 @@ export function NotchShelf({
 function ShelfTile({
   item,
   native,
+  onDragStart,
+  onDragEnd,
   onOpen,
   onReveal,
   onQuickLook,
@@ -160,6 +165,8 @@ function ShelfTile({
 }: {
   item: NotchShelfItem;
   native: boolean;
+  onDragStart: () => void;
+  onDragEnd: () => void;
   onOpen: (item: NotchShelfItem) => void;
   onReveal: (item: NotchShelfItem) => void;
   onQuickLook: (item: NotchShelfItem) => void;
@@ -178,15 +185,93 @@ function ShelfTile({
             : ["ts", "tsx", "js", "jsx", "json", "swift", "rs", "py", "css"].includes(ext)
               ? "terminal"
               : "file";
+
+  const [preview, setPreview] = useState<string | null>(null);
+  const tracking = useRef<(() => void) | null>(null);
+
+  // The real Quick Look thumbnail (or Finder icon) for this file. It is read
+  // once per tile and kept in memory only.
+  useEffect(() => {
+    let alive = true;
+    if (!native || item.demo) {
+      setPreview(null);
+      return;
+    }
+    void notchShelfPreview(item.path).then((url) => {
+      if (alive) setPreview(url);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [native, item.path, item.demo]);
+
+  useEffect(() => () => tracking.current?.(), []);
+
+  const beginPointerDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!native || item.demo || event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("button")) return;
+    tracking.current?.();
+    const originX = event.clientX;
+    const originY = event.clientY;
+    let started = false;
+    let finished = false;
+    const cleanup = () => {
+      finished = true;
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onUp, true);
+      window.removeEventListener("blur", onUp, true);
+      tracking.current = null;
+    };
+    const onMove = (move: PointerEvent) => {
+      if (started || finished) return;
+      if ((move.buttons & 1) === 0) {
+        cleanup();
+        onDragEnd();
+        return;
+      }
+      const dx = move.clientX - originX;
+      const dy = move.clientY - originY;
+      if (dx * dx + dy * dy < 20) return;
+      // The pointer moved far enough: hand over to a real macOS drag. The
+      // native side keeps the drag alive after the webview loses the pointer.
+      started = true;
+      void notchDragOut([item.path]).then((ok) => {
+        if (!ok && !finished) {
+          cleanup();
+          onDragEnd();
+        }
+      });
+    };
+    const onUp = () => {
+      if (finished) return;
+      const wasStarted = started;
+      cleanup();
+      if (!wasStarted) onDragEnd();
+    };
+    onDragStart();
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onUp, true);
+    window.addEventListener("blur", onUp, true);
+    tracking.current = cleanup;
+  };
+
   return (
     <div
       className="nn-shelf-tile"
+      onPointerDown={beginPointerDrag}
       onDoubleClick={() => onOpen(item)}
-      title={item.path}
+      title={`${item.path} · drag out or double-click to open`}
       draggable={false}
     >
-      <span className={cx("nn-shelf-icon", `is-${icon}`)}>
-        <Icon name={icon as IconName} size={23} />
+      <span className={cx("nn-shelf-icon", preview && "has-preview", `is-${icon}`)}>
+        {preview ? (
+          <img className="nn-shelf-thumb" src={preview} alt="" draggable={false} />
+        ) : (
+          <Icon name={icon as IconName} size={23} />
+        )}
       </span>
       <span className="nn-shelf-name">{item.name}</span>
       <span className="nn-shelf-meta">

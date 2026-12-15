@@ -2,6 +2,21 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.19.0 — 15 December 2026
+
+### Fixed
+
+- **Drop files on the notch and they stay.** Finder drags are now received by a native macOS drop view, so a file no longer slides under the notch or fails to land. The shelf opens under the pointer while a file is over it, and the file is added to the shelf on release.
+- **Screen Recording works after you allow it.** Lantas checks access with a real capture instead of a cached system flag, asks macOS for Screen Recording when you enable it, and the permission sheet has a Reset permission button for a switch that stayed on from an older copy of the app.
+- **Lantas shows as open.** It is a normal Mac app again: a Dock icon and a Cmd+Tab entry. Closing the window still hides it, and the menu bar item stays.
+- **Smoother notch.** Hover opens faster, the pointer is polled every frame near the notch, and the corner radius no longer fights the spring animation.
+
+### Added
+
+- **Real previews and drag out in the shelf.** Every shelf tile shows a Quick Look preview, or the file's real Finder icon when Quick Look has nothing for it. Drag a tile out to Finder, Mail, the Desktop or any other app, or double-click it to open.
+- **Computer view sees the whole screen.** A snapshot is now one picture of the entire display with every visible window outlined and named, so stacked windows and background apps are visible too, not only the window in front. The front window's controls stay boxed with refs, and the grid, cells, x/y and `<point>` use whole-screen coordinates.
+- **Open apps and work with files and folders.** A new `apps` action lists every installed app, app names can be loose like `chrome` or `vscode`, and opening apps and managing files (list, create, rename, copy, move, duplicate, delete, read, shell) still work when Screen Recording or Control is off.
+
 ## 1.18.0 — 15 December 2026
 
 ### Changed

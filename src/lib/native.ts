@@ -343,6 +343,34 @@ export async function notchShelfInfo(paths: string[]): Promise<NotchShelfInfo[]>
   return (await command<NotchShelfInfo[]>("notch_shelf_info", { paths })) ?? [];
 }
 
+/**
+ * A small preview image (data URL) for one shelf item: the real Quick Look
+ * thumbnail, or the Finder icon when Quick Look has nothing for that file.
+ */
+export async function notchShelfPreview(path: string): Promise<string | null> {
+  if (!inTauri()) return null;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const value = await invoke<string>("notch_shelf_preview", { path });
+    return value || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Starts a real macOS file drag out of the notch window. */
+export async function notchDragOut(paths: string[]): Promise<boolean> {
+  if (!inTauri()) return false;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("notch_drag_out", { paths });
+    return true;
+  } catch (error) {
+    lastNativeError = error instanceof Error ? error.message : String(error);
+    return false;
+  }
+}
+
 /** The native file picker, for when dragging is awkward on a 34px bar. */
 export async function notchPickFiles(): Promise<string[]> {
   if (!inTauri()) return [];
@@ -445,6 +473,14 @@ export async function screenPermission(): Promise<boolean | null> {
  */
 export async function requestScreenPermission(): Promise<boolean | null> {
   return command<boolean>("screen_request_permission", {});
+}
+
+/**
+ * Clears the old Screen Recording entry for Lantas and asks macOS again.
+ * Needed after an app update, when macOS keeps the switch of the old copy.
+ */
+export async function resetScreenPermission(): Promise<boolean | null> {
+  return command<boolean>("screen_reset_permission", {});
 }
 
 /** Shows Lantas.app in Finder so it can be dragged into the permission list. */

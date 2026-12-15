@@ -362,6 +362,11 @@ function asScreenCall(name: string): string | null {
 const SCREEN_ACTIONS = new Set([
   "info",
   "open",
+  "open_file",
+  "open_path",
+  "apps",
+  "list_apps",
+  "installed_apps",
   "reveal",
   "create",
   "rename",

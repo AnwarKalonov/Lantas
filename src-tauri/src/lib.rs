@@ -68,6 +68,41 @@ extern "C" {
     fn CGRequestScreenCaptureAccess() -> bool;
 }
 
+/// Last answer from a real capture probe. `CGPreflightScreenCaptureAccess`
+/// caches its first answer inside the process, so a grant made while Lantas
+/// is open can read as false forever. A tiny real capture is the truth.
+#[cfg(target_os = "macos")]
+static SCREEN_PROBE_CACHE: std::sync::Mutex<Option<(std::time::Instant, bool)>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(target_os = "macos")]
+fn probe_screen_access() -> bool {
+    if let Ok(cache) = SCREEN_PROBE_CACHE.lock() {
+        if let Some((at, value)) = *cache {
+            if at.elapsed() < std::time::Duration::from_millis(1200) {
+                return value;
+            }
+        }
+    }
+    let path = std::env::temp_dir().join(format!("lantas-probe-{}.jpg", std::process::id()));
+    let ok = std::process::Command::new("/usr/sbin/screencapture")
+        .args(["-x", "-t", "jpg", "-R0,0,8,8"])
+        .arg(&path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+        && std::fs::metadata(&path)
+            .map(|meta| meta.len() > 0)
+            .unwrap_or(false);
+    let _ = std::fs::remove_file(&path);
+    if let Ok(mut cache) = SCREEN_PROBE_CACHE.lock() {
+        *cache = Some((std::time::Instant::now(), ok));
+    }
+    ok
+}
+
 /// Registers Lantas with the Screen Recording pane and asks once. Returns
 /// whether macOS granted access immediately; when it returns false the switch
 /// is waiting in System Settings for the user.
@@ -75,7 +110,11 @@ extern "C" {
 fn screen_request_permission() -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     {
-        return Ok(unsafe { CGRequestScreenCaptureAccess() });
+        let asked = unsafe { CGRequestScreenCaptureAccess() };
+        if let Ok(mut cache) = SCREEN_PROBE_CACHE.lock() {
+            *cache = None;
+        }
+        return Ok(asked || probe_screen_access());
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -89,7 +128,36 @@ fn screen_request_permission() -> Result<bool, String> {
 fn screen_permission() -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     {
-        return Ok(unsafe { CGPreflightScreenCaptureAccess() });
+        let preflight = unsafe { CGPreflightScreenCaptureAccess() };
+        return Ok(preflight || probe_screen_access());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("Screen Recording permission is macOS-only.".to_string())
+    }
+}
+
+/// Clears the old Screen Recording entry for Lantas and asks again.
+///
+/// macOS ties the switch to the exact signed copy of the app. After an update
+/// the old switch can stay on while the new copy is refused. Resetting the
+/// entry gives macOS a clean switch for the copy that is running now.
+#[tauri::command]
+fn screen_reset_permission() -> Result<bool, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let bundle_id = option_env!("LANTAS_BUNDLE_ID").unwrap_or("app.lantas.desktop");
+        let _ = std::process::Command::new("/usr/bin/tccutil")
+            .args(["reset", "ScreenCapture", bundle_id])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        if let Ok(mut cache) = SCREEN_PROBE_CACHE.lock() {
+            *cache = None;
+        }
+        let asked = unsafe { CGRequestScreenCaptureAccess() };
+        Ok(asked || probe_screen_access())
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -179,7 +247,7 @@ fn scan_apps(
 }
 
 #[cfg(target_os = "macos")]
-fn resolve_app(name: &str) -> Option<std::path::PathBuf> {
+pub(crate) fn resolve_app(name: &str) -> Option<std::path::PathBuf> {
     let needle = normalize_app_name(name);
     if needle.is_empty() {
         return None;
@@ -1083,6 +1151,142 @@ fn open_in_vscode(path: String) -> Result<(), String> {
     }
 }
 
+/// Captures the whole main display as JPEG bytes, with Lantas's own floating
+/// card and pointer overlay hidden for the moment of the shot.
+#[cfg(target_os = "macos")]
+fn capture_desktop_jpeg(app: &tauri::AppHandle) -> Result<Vec<u8>, String> {
+    use tauri::Manager;
+    let assistant = app.get_webview_window("screen-assistant");
+    let overlay = app.get_webview_window("screen-overlay");
+    let assistant_was = assistant
+        .as_ref()
+        .map(|window| window.is_visible().unwrap_or(false))
+        .unwrap_or(false);
+    let overlay_was = overlay
+        .as_ref()
+        .map(|window| window.is_visible().unwrap_or(false))
+        .unwrap_or(false);
+    if assistant_was {
+        if let Some(window) = &assistant {
+            let _ = window.hide();
+        }
+    }
+    if overlay_was {
+        if let Some(window) = &overlay {
+            let _ = window.hide();
+        }
+    }
+    if assistant_was || overlay_was {
+        std::thread::sleep(std::time::Duration::from_millis(80));
+    }
+    let path = std::env::temp_dir().join(format!("lantas-desktop-{}.jpg", std::process::id()));
+    let output = std::process::Command::new("/usr/sbin/screencapture")
+        .args(["-x", "-D", "1", "-t", "jpg"])
+        .arg(&path)
+        .output();
+    if assistant_was {
+        if let Some(window) = &assistant {
+            let _ = window.show();
+            float_above_everything(window);
+        }
+    }
+    if overlay_was {
+        if let Some(window) = &overlay {
+            let _ = window.show();
+            float_above_everything(window);
+        }
+    }
+    let output = output.map_err(|error| format!("Could not start screen capture: {error}"))?;
+    if !output.status.success() {
+        let reason = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if reason.is_empty() {
+            "Screen capture was refused. Allow Lantas in System Settings › Privacy & Security › Screen Recording, then try again.".to_string()
+        } else {
+            format!(
+                "Screen capture failed: {reason}. Allow Lantas in System Settings › Privacy & Security › Screen Recording."
+            )
+        });
+    }
+    let bytes = std::fs::read(&path)
+        .map_err(|error| format!("Could not read the screen capture: {error}"))?;
+    let _ = std::fs::remove_file(&path);
+    if bytes.is_empty() {
+        return Err("The screen capture was empty. Check Screen Recording permission.".to_string());
+    }
+    Ok(bytes)
+}
+
+/// One clean still frame of the whole screen as base64 JPEG, without Lantas's
+/// own floating windows.
+#[tauri::command]
+fn screen_capture_desktop(app: tauri::AppHandle) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let bytes = capture_desktop_jpeg(&app)?;
+        Ok(STANDARD.encode(bytes))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("Screen capture is available in the macOS build.".to_string())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn collect_app_names(dir: &std::path::Path, depth: usize, out: &mut Vec<String>) {
+    if depth > 3 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|value| value.to_str()) == Some("app") {
+            if let Some(stem) = path.file_stem().and_then(|value| value.to_str()) {
+                out.push(stem.to_string());
+            }
+            continue;
+        }
+        if path.is_dir() {
+            collect_app_names(&path, depth + 1, out);
+        }
+    }
+}
+
+/// Names of the apps installed on this Mac, so the assistant can open any of
+/// them without guessing the exact spelling.
+#[tauri::command]
+fn screen_apps() -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut names: Vec<String> = Vec::new();
+        for root in [
+            "/Applications",
+            "/System/Applications",
+            "/Applications/Utilities",
+            "/System/Applications/Utilities",
+        ] {
+            collect_app_names(std::path::Path::new(root), 0, &mut names);
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            collect_app_names(
+                &std::path::PathBuf::from(home).join("Applications"),
+                0,
+                &mut names,
+            );
+        }
+        names.sort_by_key(|name| name.to_lowercase());
+        names.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
+        Ok(serde_json::json!({ "apps": names }).to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("Listing apps is available in the macOS build.".to_string())
+    }
+}
+
 /// One still frame of the whole screen as base64 JPEG.
 ///
 /// WKWebView has no `getDisplayMedia`, which is why the browser build's screen
@@ -1396,21 +1600,19 @@ pub fn run() {
             bridge::start();
             #[cfg(target_os = "macos")]
             {
-                // A menu bar app, like the notch tools it lives beside: no Dock
-                // icon, and the process survives closing the main window. Only
-                // hide the Dock when the menu bar item exists; otherwise the
-                // hidden window would have no way back.
+                // A menu bar item sits beside the Dock icon, and the process
+                // survives closing the main window.
                 let tray = notch::install_tray(app.handle());
                 if let Err(error) = &tray {
                     eprintln!("tray: {error}");
                 }
-                if tray.is_ok() {
-                    if let Err(error) = app
-                        .handle()
-                        .set_activation_policy(tauri::ActivationPolicy::Accessory)
-                    {
-                        eprintln!("activation policy: {error}");
-                    }
+                // Stay a normal Mac app so the Dock shows Lantas as open and
+                // Cmd+Tab finds it. The menu bar item stays as a shortcut.
+                if let Err(error) = app
+                    .handle()
+                    .set_activation_policy(tauri::ActivationPolicy::Regular)
+                {
+                    eprintln!("activation policy: {error}");
                 }
                 if let Err(error) = notch::startup(app.handle()) {
                     eprintln!("notch: {error}");
@@ -1444,7 +1646,10 @@ pub fn run() {
             screen_request_permission,
             reveal_app,
             screen_capture,
+            screen_capture_desktop,
             screen_capture_window,
+            screen_reset_permission,
+            screen_apps,
             el_screenshot,
             overlay_show,
             overlay_hide,
@@ -1519,6 +1724,8 @@ pub fn run() {
             notch::notch_open,
             notch::notch_pointer_state,
             notch::notch_set_drag,
+            notch::notch_drag_out,
+            notch::notch_shelf_preview,
             notch::notch_set_scale,
             notch::notch_set_expanded,
             notch::notch_chat_toggle,

@@ -37,6 +37,7 @@ case "$(uname -s)" in
   Darwin)
     if [ ! -d "$APP" ]; then
       echo "::error::Lantas.app was not built at $APP"
+      find src-tauri/target -maxdepth 5 -type d -name '*.app' -print 2>/dev/null || true
       exit 1
     fi
 
@@ -45,15 +46,51 @@ case "$(uname -s)" in
     # Recording grant and its child screencapture sessions across updates.
     # Ad-hoc signing ties TCC to the build's cdhash and drops the grant.
     if [ -n "${MACOS_SIGNING_IDENTITY:-}" ]; then
+      sign() {
+        if [ -n "${MACOS_SIGNING_KEYCHAIN:-}" ]; then
+          codesign --force --keychain "$MACOS_SIGNING_KEYCHAIN" \
+            --sign "$MACOS_SIGNING_IDENTITY" "$@"
+        else
+          codesign --force --sign "$MACOS_SIGNING_IDENTITY" "$@"
+        fi
+      }
+
       echo "Signing Lantas.app with \"$MACOS_SIGNING_IDENTITY\""
-      if [ -n "${MACOS_SIGNING_KEYCHAIN:-}" ]; then
-        codesign --force --deep --keychain "$MACOS_SIGNING_KEYCHAIN" \
-          --sign "$MACOS_SIGNING_IDENTITY" "$APP"
-      else
-        codesign --force --deep --sign "$MACOS_SIGNING_IDENTITY" "$APP"
+      xattr -cr "$APP" 2>/dev/null || true
+
+      # Sign nested code inside out first. The MediaRemote adapter is a
+      # framework stored under Contents/Resources, which codesign --deep on
+      # the outer app does not always reach; an ad-hoc child would then fail
+      # strict verification.
+      while IFS= read -r -d '' NESTED; do
+        echo "Signing nested framework $NESTED"
+        xattr -cr "$NESTED" 2>/dev/null || true
+        if ! sign --deep "$NESTED"; then
+          echo "::error::codesign failed for $NESTED"
+          exit 1
+        fi
+      done < <(find "$APP/Contents" -type d -name '*.framework' -print0)
+      while IFS= read -r -d '' NESTED; do
+        if file -b "$NESTED" 2>/dev/null | grep -q 'Mach-O'; then
+          echo "Signing nested binary $NESTED"
+          if ! sign "$NESTED"; then
+            echo "::error::codesign failed for $NESTED"
+            exit 1
+          fi
+        fi
+      done < <(find "$APP/Contents/Resources" -type f -print0 2>/dev/null || true)
+
+      if ! sign "$APP"; then
+        echo "::error::codesign failed for Lantas.app"
+        exit 1
       fi
-      codesign --verify --deep --strict --verbose=2 "$APP"
-      REQUIREMENT="$(codesign -d -r- "$APP" 2>&1)"
+      if ! VERIFY="$(codesign --verify --deep --strict --verbose=2 "$APP" 2>&1)"; then
+        echo "$VERIFY"
+        echo "::error::Lantas.app signature failed verification"
+        exit 1
+      fi
+      echo "$VERIFY"
+      REQUIREMENT="$(codesign -d -r- "$APP" 2>&1 || true)"
       echo "$REQUIREMENT"
       if ! printf '%s' "$REQUIREMENT" | grep -q "certificate leaf"; then
         echo "::error::Lantas.app is still ad-hoc signed; Screen Recording will not persist"
@@ -76,7 +113,10 @@ case "$(uname -s)" in
     fi
     STYLED="$OUT/Lantas-$VERSION-arm64-styled.dmg"
     rm -f "$STYLED"
-    dmgbuild -s scripts/dmg-settings.py "Lantas" "$STYLED"
+    if ! dmgbuild -s scripts/dmg-settings.py "Lantas" "$STYLED"; then
+      echo "::error::dmgbuild failed to create the styled DMG"
+      exit 1
+    fi
     mv "$STYLED" "$OUT/Lantas-$VERSION-arm64.dmg"
     echo "styled DMG -> Lantas-$VERSION-arm64.dmg"
 

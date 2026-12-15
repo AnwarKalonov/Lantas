@@ -31,7 +31,10 @@ jobs:
         include:
           - os: macos-15
             label: macOS arm64
-            bundles: dmg
+            # Only the .app: Tauri deletes it when "dmg" is requested alone,
+            # and its DMG writer needs Finder scripting, which CI runners lack.
+            # scripts/package-release-platform.sh builds the styled DMG.
+            bundles: app
           - os: windows-latest
             label: Windows x64
             bundles: nsis

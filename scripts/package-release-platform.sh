@@ -64,10 +64,12 @@ case "$(uname -s)" in
     fi
 
     # Tauri's own DMG writer depends on Finder scripting, which silently gives
-    # up on CI runners and leaves a plain window. dmgbuild writes the icon
-    # layout and background alias into the image directly. Pin it to the
-    # hdiutil-based 1.6 line in the workflow; 2.0 needs newer diskutil verbs
-    # that macOS 15 does not have. Do not fall back to the plain image.
+    # up on CI runners and leaves a plain window; it also deletes Lantas.app
+    # when dmg is the only requested bundle. The workflow builds just the .app
+    # (--bundles app) and dmgbuild writes the icon layout and background alias
+    # into the image directly. Pin it to the hdiutil-based 1.6 line in the
+    # workflow; 2.0 needs newer diskutil verbs that macOS 15 does not have. Do
+    # not fall back to a plain image.
     if ! command -v dmgbuild >/dev/null 2>&1; then
       echo "::error::dmgbuild is not installed; cannot build the styled DMG"
       exit 1

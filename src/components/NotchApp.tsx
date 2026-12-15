@@ -425,17 +425,9 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       window.clearTimeout(hoverOpen.current);
       hoverOpen.current = null;
     }
-    // 400ms of grace: moving the pointer from the bar onto the panel or a
-    // menu must never drop the panel out from under the cursor.
-    if (!pinnedRef.current && expandedRef.current && !hoverClose.current) {
-      hoverClose.current = window.setTimeout(() => {
-        hoverClose.current = null;
-        if (!pinnedRef.current) {
-          setChatOpen(false);
-          setExpanded(false);
-        }
-      }, 400);
-    }
+    // The panel does not snap shut when the pointer leaves. Coucou keeps it
+    // open for its auto-close delay, and the countdown bar shows that time.
+    // The effect below starts that countdown as soon as `hovering` is false.
   };
 
   // The native canvas is click-through outside the visible shape. Rust sends
@@ -575,12 +567,12 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const lastBump = useRef(0);
 
   useEffect(() => {
-    if (!expanded || pinned || approval || ask || autoCollapse <= 0) {
+    if (!expanded || pinned || hovering || approval || ask || autoCollapse <= 0) {
       setCloseAt(null);
       return;
     }
     setCloseAt(Date.now() + autoCollapse * 1000);
-  }, [expanded, pinned, approval, ask, autoCollapse, tab, chatOpen]);
+  }, [expanded, pinned, hovering, approval, ask, autoCollapse, tab, chatOpen]);
 
   useEffect(() => {
     if (closeAt == null || !expanded) return;

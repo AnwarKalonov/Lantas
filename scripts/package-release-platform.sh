@@ -65,28 +65,31 @@ case "$(uname -s)" in
       while IFS= read -r -d '' NESTED; do
         echo "Signing nested framework $NESTED"
         xattr -cr "$NESTED" 2>/dev/null || true
-        if ! sign --deep "$NESTED"; then
-          echo "::error::codesign failed for $NESTED"
+        if ! OUT="$(sign --deep "$NESTED" 2>&1)"; then
+          echo "$OUT"
+          echo "::error::codesign failed for $NESTED: $(printf '%s' "$OUT" | tr '\n' ' ')"
           exit 1
         fi
       done < <(find "$APP/Contents" -type d -name '*.framework' -print0)
       while IFS= read -r -d '' NESTED; do
         if file -b "$NESTED" 2>/dev/null | grep -q 'Mach-O'; then
           echo "Signing nested binary $NESTED"
-          if ! sign "$NESTED"; then
-            echo "::error::codesign failed for $NESTED"
+          if ! OUT="$(sign "$NESTED" 2>&1)"; then
+            echo "$OUT"
+            echo "::error::codesign failed for $NESTED: $(printf '%s' "$OUT" | tr '\n' ' ')"
             exit 1
           fi
         fi
       done < <(find "$APP/Contents/Resources" -type f -print0 2>/dev/null || true)
 
-      if ! sign "$APP"; then
-        echo "::error::codesign failed for Lantas.app"
+      if ! OUT="$(sign "$APP" 2>&1)"; then
+        echo "$OUT"
+        echo "::error::codesign failed for Lantas.app: $(printf '%s' "$OUT" | tr '\n' ' ')"
         exit 1
       fi
       if ! VERIFY="$(codesign --verify --deep --strict --verbose=2 "$APP" 2>&1)"; then
         echo "$VERIFY"
-        echo "::error::Lantas.app signature failed verification"
+        echo "::error::Lantas.app signature failed verification: $(printf '%s' "$VERIFY" | tr '\n' ' ')"
         exit 1
       fi
       echo "$VERIFY"

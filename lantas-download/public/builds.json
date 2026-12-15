@@ -1,6 +1,88 @@
 {
   "builds": [
     {
+      "version": "1.20.0",
+      "label": "Lantas 1.20.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-15T07:12:28Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.20.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.20.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.20.0-arm64.dmg",
+          "size": 11782517,
+          "sha256": "5de4fc12b6579894ad4a7fe9b9012b49bd6c1ed2ca6ec74104feb85b395bfed5"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.20.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.20.0-x64-setup.exe",
+          "size": 8159328,
+          "sha256": "05cc878bfb8eaa5c29c88b49834cf2b9d5a33f8ab68248dc0b424950cc780f5d"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.20.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.20.0-amd64.AppImage",
+          "size": 89102840,
+          "sha256": "72a4a8c2034f5e8595c8baf6d10ace34aac0e44498802398fd2098a0fdc65c11"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.20.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.20.0-amd64.deb",
+          "size": 11203982,
+          "sha256": "96265fa4930731d1590ef6d87cf97313fd70d10874b65f06aab9b646ce60d291"
+        }
+      },
+      "sections": [
+        {
+          "title": "Live: a voice and screen agent in the notch",
+          "items": [
+            "A new Live tab in the notch runs a one-step-at-a-time Mac agent in the style of OpenAI Skydive and OpenSkydive. Tap the mic to talk, type a request, or turn on Always and say “Lantas” before each request.",
+            "Dictation uses native macOS speech recognition (on-device when the Mac supports it), and replies can be spoken with the system voice.",
+            "Guide marks the way and never clicks or types. Review asks before every input step. Assist runs safe steps at once and asks for the rest. Dry run plans without touching the screen.",
+            "Live reads the front window's controls as numbered labels, shows the blue pointer, and draws rings, boxes, arrows and notes over every app. Stop, Cancel and “Allow once” stay in your hands.",
+            "Spoken orders like “click Save then type hello” and Freefall scripts (move, click, double, drag, scroll, type, press, wait, inspect, say, done, note, task, point) run without a model call, with the Freefall safety gate."
+          ]
+        },
+        {
+          "title": "A screen the main agent can mark too",
+          "items": [
+            "The screen tool gains circle, box, arrow, note, clear_marks and annotate actions. Marks float over every app and fade after a few seconds without clicking or moving focus.",
+            "Agent-S change checks trigger a reflection when input leaves the screen unchanged, and UI-TARS style replies are accepted as a fallback."
+          ]
+        },
+        {
+          "title": "Terminal harnesses",
+          "items": [
+            "lantas --harness <id> and /harness [id] switch prompt profiles: native, claude-code, claude-code-bare, zcode, kimi-code, kimi-cli, qwen-code, deepseek-tui, swe-agent and minimal.",
+            "The tool set and tool-call format stay the same in every profile."
+          ]
+        },
+        {
+          "title": "Licenses and credits",
+          "items": [
+            "Ports and adaptations from OpenSkydive, Opensky, Freefall, Agent-S, UI-TARS Desktop, Open Interpreter and Fazm sit beside the earlier Coucou notch work. Licenses and notices are in THIRD_PARTY_NOTICES.md.",
+            "Boring Notch is GPL-3.0, so its ideas informed the notch without copying any code or assets.",
+            "Not yet in Live: Freefall hold and release keys, and a routines pane for the Fazm schedule helper."
+          ]
+        }
+      ],
+      "size": 11782517,
+      "sha256": "5de4fc12b6579894ad4a7fe9b9012b49bd6c1ed2ca6ec74104feb85b395bfed5"
+    },
+    {
       "version": "1.19.1",
       "label": "Lantas 1.19.1 development build",
       "dev": true,

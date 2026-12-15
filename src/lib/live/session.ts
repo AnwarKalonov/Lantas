@@ -32,11 +32,16 @@ import {
   dragScreen,
   focusScreenApp,
   hideScreenCursor,
+  holdScreenKey,
+  holdScreenMouse,
   moveScreenPointer,
   openScreenTarget,
   pressScreenKey,
   readDesktop,
   readScreenTree,
+  releaseScreenInput,
+  releaseScreenKey,
+  releaseScreenMouse,
   screenInfo,
   scrollScreen,
   showScreenCursor,
@@ -48,12 +53,14 @@ import {
 import { parseSky } from "../sky";
 import type { AnnotationMark, AnnotationTarget } from "./annotations";
 import {
+  normalizeKey,
   parseCommands,
   parseCombo,
   parseSpokenCommands,
   type LiveCommand,
   type SpokenStep,
 } from "./commands";
+import { parseRoutinePhrase } from "./schedule";
 import {
   describeTargets,
   findTarget,
@@ -99,6 +106,8 @@ export type LiveAction =
   | "scroll"
   | "type"
   | "key"
+  | "hold"
+  | "release"
   | "point"
   | "circle"
   | "box"
@@ -135,6 +144,23 @@ export interface LiveStep {
   act: number;
 }
 
+export interface LiveTask {
+  id: number;
+  text: string;
+  active: boolean;
+  done: boolean;
+}
+
+export interface LiveOutcome {
+  status: "ok" | "error" | "paused";
+  reply: string;
+}
+
+export interface LiveStartOptions {
+  spoken?: boolean;
+  routine?: { name: string; askFirst: boolean };
+}
+
 export interface LiveState {
   phase: LivePhase;
   mode: LiveMode;
@@ -146,6 +172,8 @@ export interface LiveState {
   partial: string;
   entries: LiveEntry[];
   steps: LiveStep[];
+  tasks: LiveTask[];
+  held: string[];
   approval: LiveApproval | null;
   reply: string | null;
   error: string | null;
@@ -268,6 +296,8 @@ let state: LiveState = {
   partial: "",
   entries: [],
   steps: [],
+  tasks: [],
+  held: [],
   approval: null,
   reply: null,
   error: null,
@@ -366,6 +396,88 @@ function lowerFirst(text: string): string {
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   return String(error ?? "Something went wrong.");
+}
+
+let heldLabels: string[] = [];
+
+function parseHoldSpec(
+  raw: string,
+): { kind: "mouse"; button: string } | { kind: "key"; key: string } | { kind: "all" } {
+  const text = String(raw ?? "").trim().toLowerCase();
+  if (text === "all" || text === "everything") return { kind: "all" };
+  const parts = text.split(/\s+/).filter(Boolean);
+  if (parts[0] === "mouse") {
+    const button = parts.length > 1 ? parts[1] : "left";
+    if (button !== "left" && button !== "right" && button !== "middle") {
+      throw new Error("The mouse button must be left, right or middle.");
+    }
+    return { kind: "mouse", button };
+  }
+  if (parts.length === 1) {
+    const key = normalizeKey(parts[0]);
+    if (key) return { kind: "key", key };
+  }
+  throw new Error(`“${shorten(raw, 40)}” is not a key, a mouse button or all.`);
+}
+
+/** Holds or releases one key or mouse button, matching Freefall's HeldState. */
+async function applyHold(pressed: boolean, rawSpec: string): Promise<string> {
+  const parsed = parseHoldSpec(rawSpec);
+  if (parsed.kind === "all") {
+    if (pressed) throw new Error("Choose a key or mouse button to hold, such as hold cmd or hold mouse.");
+    await releaseScreenInput();
+    heldLabels = [];
+    setState({ held: [] });
+    return "Released all held keys and mouse buttons";
+  }
+  if (parsed.kind === "mouse") {
+    if (pressed) {
+      await holdScreenMouse(parsed.button);
+      const label = `mouse ${parsed.button}`;
+      if (!heldLabels.includes(label)) heldLabels.push(label);
+      setState({ held: [...heldLabels] });
+      return `Held the ${parsed.button} mouse button`;
+    }
+    await releaseScreenMouse();
+    heldLabels = heldLabels.filter((label) => !label.startsWith("mouse "));
+    setState({ held: [...heldLabels] });
+    return "Released the mouse button";
+  }
+  if (pressed) {
+    await holdScreenKey(parsed.key);
+    if (!heldLabels.includes(parsed.key)) heldLabels.push(parsed.key);
+    setState({ held: [...heldLabels] });
+    return `Held ${parsed.key}`;
+  }
+  await releaseScreenKey(parsed.key);
+  heldLabels = heldLabels.filter((label) => label !== parsed.key);
+  setState({ held: [...heldLabels] });
+  return `Released ${parsed.key}`;
+}
+
+async function releaseHeld(): Promise<void> {
+  heldLabels = [];
+  try {
+    await releaseScreenInput();
+  } catch {
+    /* not in the desktop app */
+  }
+  if (state.held.length) setState({ held: [] });
+}
+
+function routinePaused(run: RunContext, summary: string): boolean {
+  if (!run.routine || !run.routine.askFirst) return false;
+  finish(
+    run,
+    `Routine paused: ${shorten(summary, 100)} needs your approval. Run it yourself, or turn off “Ask before changes” for this routine.`,
+    "info",
+    "paused",
+  );
+  return true;
+}
+
+function isRoutineHeadless(run: RunContext): boolean {
+  return Boolean(run.routine && !run.routine.askFirst);
 }
 
 function addEntry(kind: EntryKind, text: string, extra?: { detail?: string; ms?: number }): void {
@@ -690,6 +802,16 @@ function resolveModelStep(step: ModelStep, targets: LiveTarget[], screen: Screen
       const chord = chordFrom(text);
       return { action, text: chord.chord, reason };
     }
+    case "hold": {
+      if (!text) throw new Error("A hold needs a key or mouse button, such as cmd or mouse left.");
+      parseHoldSpec(text);
+      return { action, text, reason };
+    }
+    case "release": {
+      const spec = text || "all";
+      parseHoldSpec(spec);
+      return { action, text: spec, reason };
+    }
     case "scroll": {
       const direction = text.toLowerCase();
       if (!["up", "down", "left", "right"].includes(direction)) {
@@ -750,6 +872,18 @@ const ACTION_ALIASES: Record<string, LiveAction> = {
   press: "key",
   key: "key",
   shortcut: "key",
+  hold: "hold",
+  key_down: "hold",
+  keydown: "hold",
+  hold_key: "hold",
+  mouse_down: "hold",
+  mousedown: "hold",
+  release: "release",
+  key_up: "release",
+  keyup: "release",
+  release_key: "release",
+  mouse_up: "release",
+  mouseup: "release",
   point: "point",
   circle: "circle",
   box: "box",
@@ -821,6 +955,11 @@ function normalizeModelStep(record: Record<string, unknown>): ModelStep | null {
   if (action === "key") {
     if (Array.isArray(record.keys)) text = record.keys.map(String).join(" ");
     else if (!text && typeof record.key === "string") text = record.key;
+  }
+  if (action === "hold" || action === "release") {
+    if (!text && typeof record.key === "string") text = record.key;
+    if (!text && typeof record.button === "string") text = `mouse ${record.button}`;
+    if (!text && action === "release" && record.all === true) text = "all";
   }
   const cleaned = action === "type" ? text : text.trim();
   const reason =
@@ -939,6 +1078,10 @@ export function intentSummary(intent: LiveIntent): string {
       return `Type “${shorten(intent.text, 48)}”`;
     case "key":
       return `Press ${intent.text}`;
+    case "hold":
+      return `Hold ${intent.text || "a key"}`;
+    case "release":
+      return `Release ${intent.text || "all"}`;
     case "point":
       return where ? `Point at ${where}` : "Point at the screen";
     case "circle":
@@ -1104,6 +1247,12 @@ async function performIntent(intent: LiveIntent, screen: ScreenRect): Promise<vo
     case "key":
       await pressKeyChord(intent.text);
       return;
+    case "hold":
+      await applyHold(true, intent.text);
+      return;
+    case "release":
+      await applyHold(false, intent.text || "all");
+      return;
     case "wait":
       await sleep(750);
       return;
@@ -1122,21 +1271,30 @@ interface RunContext {
   spoken: boolean;
   startedAt: number;
   steps: LiveStep[];
+  routine?: { name: string; askFirst: boolean };
+  outcome?: LiveOutcome;
 }
 
 let runSeq = 0;
 let activeRun: RunContext | null = null;
 let approvalResolver: ((allowed: boolean) => void) | null = null;
 
-function finish(run: RunContext, reply: string, kind: "done" | "error" | "info"): void {
+function finish(
+  run: RunContext,
+  reply: string,
+  kind: "done" | "error" | "info",
+  outcome: LiveOutcome["status"] = kind === "error" ? "error" : "ok",
+): void {
   if (activeRun !== run) return;
   activeRun = null;
+  run.outcome = { status: outcome, reply };
   const totalMs = Date.now() - run.startedAt;
   setState({
     active: false,
     phase: "idle",
     approval: null,
     partial: "",
+    held: [],
     reply,
     error: kind === "error" ? reply : null,
     totalMs,
@@ -1145,6 +1303,7 @@ function finish(run: RunContext, reply: string, kind: "done" | "error" | "info")
   addEntry(kind === "error" ? "error" : kind === "done" ? "done" : "info", reply);
   persistLog();
   void hideScreenCursor().catch(() => {});
+  void releaseHeld();
   if (prefs.speak) void speakReply(reply);
 }
 
@@ -1219,15 +1378,20 @@ export function resolveLiveApproval(id: string, allowed: boolean): void {
 export function stopLive(message = "Stopped. You're in control."): void {
   const run = activeRun;
   if (!run && !state.active && state.phase === "idle") {
+    void releaseHeld();
     void stopSpeaking();
     return;
   }
   activeRun = null;
   const resolver = approvalResolver;
   approvalResolver = null;
-  if (run) run.controller.abort();
+  if (run) {
+    run.controller.abort();
+    run.outcome = { status: "paused", reply: message };
+  }
   resolver?.(false);
   void hideScreenCursor().catch(() => {});
+  void releaseHeld();
   void stopSpeaking();
   const totalMs = run ? Date.now() - run.startedAt : state.totalMs;
   setState({
@@ -1235,6 +1399,7 @@ export function stopLive(message = "Stopped. You're in control."): void {
     phase: "idle",
     approval: null,
     partial: "",
+    held: [],
     error: null,
     reply: message,
     totalMs,
@@ -1248,8 +1413,12 @@ async function cancelQuietly(): Promise<void> {
   activeRun = null;
   const resolver = approvalResolver;
   approvalResolver = null;
-  if (run) run.controller.abort();
+  if (run) {
+    run.controller.abort();
+    run.outcome = { status: "paused", reply: "Stopped." };
+  }
   resolver?.(false);
+  await releaseHeld();
 }
 
 /* ------------------------------------------------------------------ *\
@@ -1321,7 +1490,8 @@ async function runLineCommands(
   screen: ScreenRect,
 ): Promise<void> {
   const notes: string[] = [];
-  const tasks: Array<{ id: number; text: string; active: boolean; done: boolean }> = [];
+  const tasks: LiveTask[] = [];
+  const syncTasks = () => setState({ tasks: tasks.map((item) => ({ ...item })) });
   let nextTaskId = 1;
   let lastSay = "";
   const dryRun = prefs.dryRun;
@@ -1351,11 +1521,14 @@ async function runLineCommands(
         addEntry("info", `Would ask first: ${shorten(cmd.raw, 100)}`, { detail: verdict.reason });
         continue;
       }
-      const allowed = await requestLineApproval(run, cmd, verdict.reason);
-      if (activeRun !== run) return;
-      if (!allowed) {
-        finish(run, "Cancelled. Nothing was changed.", "info");
-        return;
+      if (routinePaused(run, cmd.raw)) return;
+      if (!isRoutineHeadless(run)) {
+        const allowed = await requestLineApproval(run, cmd, verdict.reason);
+        if (activeRun !== run) return;
+        if (!allowed) {
+          finish(run, "Cancelled. Nothing was changed.", "info");
+          return;
+        }
       }
     }
 
@@ -1394,6 +1567,7 @@ async function runLineCommands(
           addEntry("info", `Task ${task.id} done: ${shorten(task.text, 140)}`);
         }
       }
+      syncTasks();
       continue;
     }
     if (cmd.verb === "wait") {
@@ -1535,11 +1709,26 @@ async function runLineCommands(
           });
           break;
         }
-        case "hold":
-        case "release":
-          throw new Error(
-            "Hold and release are not available in Lantas Live yet. Use press with a shortcut instead.",
-          );
+        case "hold": {
+          const spec =
+            String(a.key) === "mouse"
+              ? `mouse ${String(a.button || "left")}`
+              : String(a.key);
+          const holdLabel = await applyHold(true, spec);
+          addEntry("action", holdLabel, { ms: performance.now() - started });
+          await sleep(80, run.controller.signal);
+          break;
+        }
+        case "release": {
+          const spec =
+            String(a.key) === "mouse"
+              ? `mouse ${String(a.button || "left")}`
+              : String(a.key);
+          const releaseLabel = await applyHold(false, spec);
+          addEntry("action", releaseLabel, { ms: performance.now() - started });
+          await sleep(60, run.controller.signal);
+          break;
+        }
         default:
           throw new Error(`“${cmd.verb}” is not a command I can run.`);
       }
@@ -1674,11 +1863,14 @@ async function runSpoken(
       continue;
     }
     if (review) {
-      const allowed = await requestApproval(run, intent, "This step changes your screen. Allow it once?");
-      if (activeRun !== run) return;
-      if (!allowed) {
-        finish(run, "Cancelled. Nothing was changed.", "info");
-        return;
+      if (routinePaused(run, intentSummary(intent))) return;
+      if (!isRoutineHeadless(run)) {
+        const allowed = await requestApproval(run, intent, "This step changes your screen. Allow it once?");
+        if (activeRun !== run) return;
+        if (!allowed) {
+          finish(run, "Cancelled. Nothing was changed.", "info");
+          return;
+        }
       }
     }
     setState({ phase: "working" });
@@ -1909,15 +2101,18 @@ async function runPlanner(run: RunContext, goal: string): Promise<void> {
     if (activeRun !== run) return;
 
     if (reviewNeeded) {
-      const allowed = await requestApproval(
-        run,
-        intent,
-        reason || "This step changes your screen. Allow it once?",
-      );
-      if (activeRun !== run) return;
-      if (!allowed) {
-        finish(run, "Cancelled. Nothing was changed.", "info");
-        return;
+      if (routinePaused(run, intentSummary(intent))) return;
+      if (!isRoutineHeadless(run)) {
+        const allowed = await requestApproval(
+          run,
+          intent,
+          reason || "This step changes your screen. Allow it once?",
+        );
+        if (activeRun !== run) return;
+        if (!allowed) {
+          finish(run, "Cancelled. Nothing was changed.", "info");
+          return;
+        }
       }
     }
 
@@ -2002,15 +2197,38 @@ async function runPlanner(run: RunContext, goal: string): Promise<void> {
  * spoken commands and Freefall scripts run without a model call; everything
  * else goes to the planner model, one step at a time.
  */
-export async function startLive(rawText: string, options: { spoken?: boolean } = {}): Promise<void> {
+/** Clears every mark and the pointer, without touching a running plan. */
+export async function clearLiveMarks(): Promise<void> {
+  await clearAnnotations().catch(() => {});
+  await hideScreenCursor().catch(() => {});
+  addEntry("mark", "Cleared the screen marks.");
+  persistLog();
+}
+
+/** Empties the Activity view. The reply on the stage stays. */
+export function clearLiveActivity(): void {
+  setState({ entries: [] });
+  persistLog();
+}
+
+/**
+ * Starts one Live request. Stop and clear phrases are handled here; explicit
+ * spoken commands and Freefall scripts run without a model call; “every day
+ * at 9am…” adds a routine; everything else goes to the planner model, one
+ * step at a time.
+ */
+export async function startLive(
+  rawText: string,
+  options: LiveStartOptions = {},
+): Promise<LiveOutcome> {
   const original = String(rawText ?? "");
-  if (!original.trim()) return;
+  if (!original.trim()) return { status: "paused", reply: "" };
   const goal = original.replace(/\r\n/g, "\n").replace(/[ \t]+/g, " ").trim().slice(0, 2400);
   void stopSpeaking();
 
   if (isStopPhrase(goal)) {
     stopLive();
-    return;
+    return { status: "paused", reply: state.reply ?? "Stopped." };
   }
   const normalized = normalizeSpoken(goal.replace(/\n/g, " "));
   if (["clear", "clear marks", "clear annotations", "clear drawings", "clear the marks"].includes(normalized)) {
@@ -2023,13 +2241,46 @@ export async function startLive(rawText: string, options: { spoken?: boolean } =
       phase: "idle",
       approval: null,
       partial: "",
+      held: [],
       error: null,
       reply: "Cleared the screen marks.",
       totalMs: null,
     });
     addEntry("mark", "Cleared the screen marks.");
     persistLog();
-    return;
+    return { status: "ok", reply: "Cleared the screen marks." };
+  }
+
+  // Fazm style: saying “every weekday at 9am, check my calendar” saves a routine.
+  if (!options.routine) {
+    const proposed = parseRoutinePhrase(goal);
+    if (proposed) {
+      try {
+        const routines = await import("./routines");
+        const saved = routines.createRoutine(proposed);
+        if (saved.routine) {
+          await cancelQuietly();
+          const message = routines.routineSavedLine(saved.routine);
+          void stopSpeaking();
+          setState({
+            active: false,
+            phase: "idle",
+            approval: null,
+            partial: "",
+            held: [],
+            error: null,
+            reply: message,
+            totalMs: null,
+          });
+          addEntry("info", message);
+          persistLog();
+          void speakReply(message);
+          return { status: "ok", reply: message };
+        }
+      } catch {
+        /* fall through to the planner */
+      }
+    }
   }
 
   // A new request replaces the previous run without a "Stopped" entry.
@@ -2043,6 +2294,7 @@ export async function startLive(rawText: string, options: { spoken?: boolean } =
     spoken: Boolean(options.spoken),
     startedAt: Date.now(),
     steps: [],
+    routine: options.routine,
   };
   activeRun = run;
   setState({
@@ -2055,6 +2307,8 @@ export async function startLive(rawText: string, options: { spoken?: boolean } =
     goal,
     entries: [],
     steps: [],
+    tasks: [],
+    held: [],
     approval: null,
     reply: null,
     error: null,
@@ -2063,37 +2317,45 @@ export async function startLive(rawText: string, options: { spoken?: boolean } =
     totalMs: null,
   });
   addEntry("heard", goal);
+  if (options.routine) {
+    addEntry(
+      "info",
+      `Routine: ${options.routine.name}${options.routine.askFirst ? "" : " · runs without asking"}`,
+    );
+  }
 
   let screen: ScreenRect;
   try {
     screen = await readScreen();
   } catch (error) {
-    if (activeRun === run) finish(run, errorMessage(error), "error");
-    return;
+    const message = errorMessage(error);
+    if (activeRun === run) finish(run, message, "error");
+    return run.outcome ?? { status: "error", reply: message };
   }
-  if (activeRun !== run) return;
+  if (activeRun !== run) {
+    return run.outcome ?? { status: "paused", reply: state.reply ?? "Stopped." };
+  }
 
-  // Freefall line-command script: multi-line text where every line is a command.
-  if (goal.includes("\n")) {
-    const parsed = parseCommands(goal, {
-      width: screen.width,
-      height: screen.height,
-      space: "pixels",
-    });
-    if (parsed.commands.length > 0 && parsed.rejected.length === 0 && parsed.prose.length === 0) {
-      await runLineCommands(run, parsed.commands, screen);
-      return;
-    }
+  // Freefall line-command script: one line or many, every line a command.
+  const parsed = parseCommands(goal, {
+    width: screen.width,
+    height: screen.height,
+    space: "pixels",
+  });
+  if (parsed.commands.length > 0 && parsed.rejected.length === 0 && parsed.prose.length === 0) {
+    await runLineCommands(run, parsed.commands, screen);
+    return run.outcome ?? { status: "ok", reply: state.reply ?? "" };
   }
 
   // OpenSkydive spoken fast path: explicit commands need no model call.
   const spoken = parseSpokenCommands(goal.replace(/\n+/g, " then "));
   if (spoken && spoken.length > 0 && spoken.length <= 20) {
     await runSpoken(run, spoken, screen);
-    return;
+    return run.outcome ?? { status: "ok", reply: state.reply ?? "" };
   }
 
   await runPlanner(run, goal);
+  return run.outcome ?? { status: state.error ? "error" : "ok", reply: state.reply ?? "" };
 }
 
 /** True while a Live run holds the screen loop. */

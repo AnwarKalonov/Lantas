@@ -32,11 +32,11 @@ export const LIVE_ACTION_SCHEMA: string = [
   'Return ONE JSON object and nothing else, in this exact shape:',
   '{"action":"click","target":2,"x":-1,"y":-1,"endX":-1,"endY":-1,"text":"","reason":"Click the Save button"}',
   "Fields:",
-  "- action: one of open, click, doubleClick, rightClick, move, drag, scroll, type, key, point, circle, box, arrow, note, clear, wait, ask, done",
+  "- action: one of open, click, doubleClick, rightClick, move, drag, scroll, type, key, hold, release, point, circle, box, arrow, note, clear, wait, ask, done",
   "- target: the visible label id from the list, or 0 when unused",
   "- x, y: integers 0 to 1000 across the full screenshot (0,0 is top-left and 1000,1000 is bottom-right), or -1 when unused",
   "- endX, endY: integers 0 to 1000 for the end point of a drag or arrow, or -1 when unused",
-  "- text: literal text to type, an app name for open, a key chord like command+f for key, a scroll direction up/down/left/right, or the message for note, ask, done or an annotation; empty otherwise",
+  "- text: literal text to type, an app name for open, a key chord like command+f for key, a key name or mouse button like cmd or mouse left for hold, a key, mouse button or all for release, a scroll direction up/down/left/right, or the message for note, ask, done or an annotation; empty otherwise",
   "- reason: one short plain sentence that explains the step",
 ].join("\n");
 
@@ -86,6 +86,9 @@ export function buildLiveSystem(options: LivePromptOptions): string {
   );
   lines.push(
     "Use open with an app name to launch or switch to an app. Use ask only for a detail you genuinely cannot read or infer.",
+  );
+  lines.push(
+    "Use hold to keep a key or mouse button down, then run steps such as click or move, then use release to let it go. Release all held input with release and text all. Held input is released automatically when the run ends.",
   );
   lines.push("");
   lines.push("Response format.");

@@ -466,6 +466,31 @@ export async function dragScreen(
   await invoke("screen_drag", { fromX, fromY, toX, toY });
 }
 
+/** Holds one key down until `releaseScreenKey`. */
+export async function holdScreenKey(key: string): Promise<void> {
+  await invoke("screen_hold", { key });
+}
+
+/** Releases one held key, or every held input when `key` is "all". */
+export async function releaseScreenKey(key: string): Promise<void> {
+  await invoke("screen_release", { key });
+}
+
+/** Presses one mouse button at the pointer and keeps it down. */
+export async function holdScreenMouse(button = "left"): Promise<void> {
+  await invoke("screen_hold_mouse", { button });
+}
+
+/** Releases the mouse button held by `holdScreenMouse`. */
+export async function releaseScreenMouse(): Promise<void> {
+  await invoke("screen_release_mouse");
+}
+
+/** Releases every held key and mouse button. Safe to call when nothing is held. */
+export async function releaseScreenInput(): Promise<void> {
+  await invoke("screen_release_all");
+}
+
 /** Shows the blue Lantas pointer at a global screen point. */
 export async function showScreenCursor(
   point: { x: number; y: number },

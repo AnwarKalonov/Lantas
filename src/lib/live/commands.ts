@@ -73,6 +73,7 @@ const KEY_CODES: Record<string, number> = {
 
 const KEY_ALIASES: Record<string, string> = {
   command: "cmd", meta: "cmd", super: "cmd", win: "cmd", "⌘": "cmd",
+  rightwin: "rightcmd", rightalt: "rightoption", rightctrl: "rightcontrol",
   alt: "option", opt: "option", "⌥": "option",
   ctrl: "control", ctl: "control", "⌃": "control",
   "⇧": "shift",

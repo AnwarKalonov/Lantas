@@ -58,7 +58,9 @@ endpointing, annotation layout and planner loop from OpenSkydive:
   levels, on-device recognition when supported (`Voice.swift`,
   `SpeechSource.swift`).
 - `src/components/NotchLive.tsx`, `src/styles-notch2.css`: Live pane states,
-  listening orb, review card.
+  listening orb, review card and the Agent/Routines/Activity navigation.
+- `src/components/NotchLiveActivity.tsx`: the step trace, timing readout and
+  stats layout (`SessionHistory`, `TimingCard`).
 
 ```text
 MIT License
@@ -138,11 +140,17 @@ Lantas adapts Freefall's command language and safety gate:
   parsing, coordinate spaces, tasks, notes, wait and pointer verbs
   (`commands.py`, `act/keys.py`).
 - `src/lib/live/session.ts`: dry run, line-command execution, notes, tasks,
-  `say` and `done` commands, hold/release rejection message.
-- `src/lib/live/prompts.ts`: safety wording and the dry-run instruction
-  (`src/freefall/brain/prompt.py`).
-- `src/components/NotchLive.tsx`, `src/styles-notch2.css`: dry-run and Stop
-  controls.
+  `say` and `done` commands, held-input tracking, hold/release steps and
+  automatic release when a run finishes, stops or fails.
+- `src-tauri/src/control.rs`, `src/lib/screenControl.ts`: native hold and
+  release for keys and mouse buttons, held modifier flags, mouse-button hold
+  and release-all (`commands.py`, `act/events.py`, `act/keys.py`,
+  `act/executor.py`, `HeldState`).
+- `src/lib/live/prompts.ts`: safety wording, hold/release instructions and
+  the dry-run instruction (`src/freefall/brain/prompt.py`).
+- `src/components/NotchLive.tsx`, `src/components/NotchLiveActivity.tsx`,
+  `src/styles-notch2.css`: dry-run and Stop controls, task strip, held-input
+  indicator and the task list.
 
 ```text
 MIT License
@@ -211,18 +219,26 @@ Apache-2.0 full text: see "Apache License 2.0" below.
 - Copyright 2025 OpenAI (Open Interpreter is a fork of OpenAI Codex; see its NOTICE below)
 - License: Apache-2.0, with the NOTICE reproduced below
 
-Lantas adapts Open Interpreter's harness switching idea for the terminal CLI:
+Lantas adapts Open Interpreter's harness behavior for the terminal CLI:
 
 - `cli/lantas.mjs`: `/harness [id]`, `--harness <id>` and the prompt profiles
   `native`, `claude-code`, `claude-code-bare`, `zcode`, `kimi-code`,
   `kimi-cli`, `qwen-code`, `deepseek-tui`, `swe-agent` and `minimal`.
   The profile names and purpose follow the Harness Emulation section of
-  Open Interpreter's README; the prompt wording is written for Lantas. The
-  wire-compatibility notes in `codex-rs/chat-wire-compat/src/client.rs`
-  (`prompt_cache_key` for Kimi harnesses, `reasoning_content` for
-  deepseek-tui) informed what each profile targets.
-- No Open Interpreter or Codex runtime code is bundled; only the harness
-  profiles and command in the CLI are adapted.
+  Open Interpreter's README and harness docs; the prompt wording is written
+  for Lantas. The wire-compatibility notes in
+  `codex-rs/chat-wire-compat/src/client.rs` (`prompt_cache_key` for Kimi
+  harnesses, `reasoning_content` for deepseek-tui) informed what each profile
+  targets.
+- `cli/lantas.mjs`: automatic harness defaults from the provider, base URL
+  and model (Anthropic/Claude to `claude-code`, Kimi/Moonshot to `kimi-code`,
+  Qwen/QwQ to `qwen-code`, DeepSeek to `claude-code-bare`), explicit choices
+  win. `swe-agent` parses a fenced bash command block, feeds output back as an
+  observation and uses a 30 second timeout; `qwen-code` adds a synthetic
+  environment setup exchange with date, OS, working folder and a file list;
+  `kimi-cli` adds extra guidance. Like Open Interpreter's public runtime,
+  Lantas does not shell out to the real external agent CLIs: the tools and
+  agent loop stay Lantas's own.
 
 Open Interpreter NOTICE:
 
@@ -247,9 +263,19 @@ Lantas adapts Fazm's scheduled routines:
 
 - `src/lib/live/schedule.ts`: `computeNextRun`, `validateSchedule` and
   `describeSchedule` for routine schedules, adapted from
-  `Desktop/Sources/Chat/RoutineScheduler.swift` and the Routines UI. The
-  helper module is included; the notch UI for routines has not been wired to
-  it yet.
+  `Desktop/Sources/Chat/RoutineScheduler.swift` and the Routines UI, plus
+  `parseRoutinePhrase` for spoken or typed routine requests in the Routines
+  and `acp-bridge` style.
+- `src/lib/live/routines.ts`: the routine store, catch-up-once scheduler,
+  one-run-at-a-time guard, recent run history with `ok`, `error`, `paused` and
+  `running` states, persistence, and the per-routine ask-first pause behavior
+  (`CronJobStore.swift`, `RoutineScheduler.swift`, `acp-bridge/src/schedule.mjs`
+  and `cron-runner.mjs`).
+- `src/components/NotchLiveRoutines.tsx`, `src/components/NotchLive.tsx`,
+  `src/components/NotchApp.tsx`, `src/lib/live/session.ts`: the routines pane
+  with Run now, Edit, Delete, enable switch, schedule presets and next-run
+  preview, the Agent/Routines/Activity views, routine creation from the Live
+  box, and the in-app scheduler start.
 
 README license statement:
 

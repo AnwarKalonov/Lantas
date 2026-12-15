@@ -80,6 +80,7 @@ import { NotchChat } from "./NotchChat";
 import { NotchConnect } from "./NotchConnect";
 import { NotchData } from "./NotchData";
 import { NotchHome } from "./NotchHome";
+import { startRoutineScheduler } from "../lib/live/routines";
 import { NotchLive } from "./NotchLive";
 import { NotchMirror } from "./NotchMirror";
 import { NotchShelf } from "./NotchShelf";
@@ -213,6 +214,12 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const [gulp, setGulp] = useState<string | null>(null);
   /** When the open panel folds by itself; null when it must stay. */
   const [closeAt, setCloseAt] = useState<number | null>(null);
+
+  // Scheduled routines run while the desktop app is open. The browser demo
+  // has no screen agent or model, so its scheduler stays off.
+  useEffect(() => {
+    if (native) startRoutineScheduler();
+  }, [native]);
 
   const enabled = settings?.notch?.enabled ?? true;
   const hoverExpand = settings?.notch?.hoverExpand ?? true;

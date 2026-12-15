@@ -736,6 +736,36 @@ pub fn screen_drag(from_x: f64, from_y: f64, to_x: f64, to_y: f64) -> Result<(),
     imp::drag(from_x, from_y, to_x, to_y)
 }
 
+/// Holds one key down until `screen_release` is called for it.
+#[tauri::command]
+pub fn screen_hold(key: String) -> Result<(), String> {
+    imp::hold(&key)
+}
+
+/// Releases one held key, or every held input when `key` is "all".
+#[tauri::command]
+pub fn screen_release(key: String) -> Result<(), String> {
+    imp::release(&key)
+}
+
+/// Presses one mouse button at the pointer and keeps it down.
+#[tauri::command]
+pub fn screen_hold_mouse(button: Option<String>) -> Result<(), String> {
+    imp::hold_mouse(button.as_deref().unwrap_or("left"))
+}
+
+/// Releases the mouse button held by `screen_hold_mouse`.
+#[tauri::command]
+pub fn screen_release_mouse() -> Result<(), String> {
+    imp::release_mouse()
+}
+
+/// Releases every held key and mouse button. Called when a run ends or stops.
+#[tauri::command]
+pub fn screen_release_all() -> Result<(), String> {
+    imp::release_all()
+}
+
 /// One picture of the whole display, with every visible window in it.
 ///
 /// The floating card and pointer overlay hide for the moment of capture, so
@@ -814,6 +844,21 @@ mod imp {
     pub fn drag(_from_x: f64, _from_y: f64, _to_x: f64, _to_y: f64) -> Result<(), String> {
         Err(ONLY_MAC.to_string())
     }
+    pub fn hold(_key: &str) -> Result<(), String> {
+        Err(ONLY_MAC.to_string())
+    }
+    pub fn release(_key: &str) -> Result<(), String> {
+        Err(ONLY_MAC.to_string())
+    }
+    pub fn hold_mouse(_button: &str) -> Result<(), String> {
+        Err(ONLY_MAC.to_string())
+    }
+    pub fn release_mouse() -> Result<(), String> {
+        Err(ONLY_MAC.to_string())
+    }
+    pub fn release_all() -> Result<(), String> {
+        Err(ONLY_MAC.to_string())
+    }
     pub fn snapshot(_app: &tauri::AppHandle) -> Result<String, String> {
         Err(ONLY_MAC.to_string())
     }
@@ -834,6 +879,7 @@ mod imp {
     use serde_json::json;
     use std::ffi::{c_char, c_void};
     use std::ptr;
+    use std::sync::{Mutex, OnceLock};
     use std::thread::sleep;
     use std::time::Duration;
 
@@ -882,6 +928,8 @@ mod imp {
             position: CGPoint,
             button: u32,
         ) -> *mut c_void;
+        fn CGEventCreate(source: *mut c_void) -> *mut c_void;
+        fn CGEventGetLocation(event: *mut c_void) -> CGPoint;
         fn CGEventCreateKeyboardEvent(source: *mut c_void, key: u16, down: bool) -> *mut c_void;
         fn CGEventCreateScrollWheelEvent(
             source: *mut c_void,
@@ -1782,13 +1830,113 @@ mod imp {
         }
     }
 
-    fn mouse(kind: u32, point: CGPoint, button: u32, click_state: i64) {
+    fn mouse_with_flags(kind: u32, point: CGPoint, button: u32, click_state: i64, flags: u64) {
         unsafe {
             let event = CGEventCreateMouseEvent(ptr::null_mut(), kind, point, button);
-            if !event.is_null() && click_state > 0 {
-                CGEventSetIntegerValueField(event, CLICK_STATE_FIELD, click_state);
+            if !event.is_null() {
+                if click_state > 0 {
+                    CGEventSetIntegerValueField(event, CLICK_STATE_FIELD, click_state);
+                }
+                if flags != 0 {
+                    CGEventSetFlags(event, flags);
+                }
             }
             post(event);
+        }
+    }
+
+    fn mouse(kind: u32, point: CGPoint, button: u32, click_state: i64) {
+        mouse_with_flags(kind, point, button, click_state, 0);
+    }
+
+    #[derive(Default)]
+    struct HeldInput {
+        keys: Vec<String>,
+        button: Option<String>,
+    }
+
+    fn held() -> &'static Mutex<HeldInput> {
+        static HELD: OnceLock<Mutex<HeldInput>> = OnceLock::new();
+        HELD.get_or_init(|| Mutex::new(HeldInput::default()))
+    }
+
+    fn canonical_key_name(name: &str) -> String {
+        let lower = name.trim().to_lowercase();
+        match lower.as_str() {
+            "command" | "meta" | "super" | "win" | "⌘" => "cmd".to_string(),
+            "alt" | "opt" | "⌥" => "option".to_string(),
+            "ctrl" | "ctl" | "⌃" => "control".to_string(),
+            "enter" | "ret" | "↩" => "return".to_string(),
+            "esc" => "escape".to_string(),
+            "backspace" | "bksp" => "delete".to_string(),
+            "del" => "forwarddelete".to_string(),
+            "rightwin" => "rightcmd".to_string(),
+            "rightalt" => "rightoption".to_string(),
+            "rightctrl" => "rightcontrol".to_string(),
+            "⇧" => "shift".to_string(),
+            other => other.to_string(),
+        }
+    }
+
+    fn modifier_flag(name: &str) -> u64 {
+        match canonical_key_name(name).as_str() {
+            "cmd" | "rightcmd" => 1 << 20,
+            "shift" | "rightshift" => 1 << 17,
+            "option" | "rightoption" => 1 << 19,
+            "control" | "rightcontrol" => 1 << 18,
+            "fn" => 1 << 23,
+            _ => 0,
+        }
+    }
+
+    fn held_flags(state: &HeldInput) -> u64 {
+        state
+            .keys
+            .iter()
+            .fold(0, |flags, key| flags | modifier_flag(key))
+    }
+
+    fn mouse_button(button: &str) -> Result<(u32, u32, u32), String> {
+        match button.trim().to_lowercase().as_str() {
+            "left" | "" => Ok((MOUSE_LEFT_DOWN, MOUSE_LEFT_UP, 0)),
+            "right" => Ok((MOUSE_RIGHT_DOWN, MOUSE_RIGHT_UP, 1)),
+            "middle" => Ok((MOUSE_OTHER_DOWN, MOUSE_OTHER_UP, 2)),
+            other => Err(format!(
+                "Unknown mouse button “{other}”. Use left, right or middle."
+            )),
+        }
+    }
+
+    fn current_point() -> CGPoint {
+        unsafe {
+            let event = CGEventCreate(ptr::null_mut());
+            if event.is_null() {
+                return CGPoint::default();
+            }
+            let point = CGEventGetLocation(event);
+            CFRelease(event as CFRef);
+            point
+        }
+    }
+
+    fn release_all_locked(state: &mut HeldInput) {
+        if let Some(button) = state.button.take() {
+            if let Ok((_, up, id)) = mouse_button(&button) {
+                let point = current_point();
+                let flags = held_flags(state);
+                mouse_with_flags(up, point, id, 1, flags);
+            }
+        }
+        while let Some(key) = state.keys.pop() {
+            let Some(code) = key_code(&key) else { continue };
+            let flags = held_flags(state);
+            unsafe {
+                let event = CGEventCreateKeyboardEvent(ptr::null_mut(), code, false);
+                if !event.is_null() {
+                    CGEventSetFlags(event, flags);
+                    post(event);
+                }
+            }
         }
     }
 
@@ -1906,6 +2054,15 @@ mod imp {
             "=" => 24,
             "\\" => 42,
             "`" => 50,
+            "cmd" | "command" | "meta" | "super" | "win" => 55,
+            "shift" => 56,
+            "option" | "alt" | "opt" => 58,
+            "control" | "ctrl" => 59,
+            "fn" => 63,
+            "rightcmd" => 54,
+            "rightshift" => 60,
+            "rightoption" => 61,
+            "rightcontrol" => 62,
             _ => {
                 if lower.chars().count() == 1 {
                     let character = lower.chars().next().unwrap();
@@ -2007,6 +2164,110 @@ mod imp {
                 post(up);
             }
         }
+        Ok(())
+    }
+
+    /// Holds one key down. Repeated holds of the same key do nothing, as in
+    /// Freefall's HeldState.
+    pub fn hold(name: &str) -> Result<(), String> {
+        need_trust()?;
+        let key = canonical_key_name(name);
+        let Some(code) = key_code(&key) else {
+            return Err(format!(
+                "Unknown key “{name}”. Use a letter, digit, F1–F12, a modifier, or a named key."
+            ));
+        };
+        let mut state = held()
+            .lock()
+            .map_err(|_| "Could not read held keys.".to_string())?;
+        if state.keys.iter().any(|item| item == &key) {
+            return Ok(());
+        }
+        state.keys.push(key);
+        let flags = held_flags(&state);
+        unsafe {
+            let event = CGEventCreateKeyboardEvent(ptr::null_mut(), code, true);
+            if !event.is_null() {
+                CGEventSetFlags(event, flags);
+                post(event);
+            }
+        }
+        Ok(())
+    }
+
+    /// Releases one held key, or every held input when named "all".
+    pub fn release(name: &str) -> Result<(), String> {
+        need_trust()?;
+        let key = canonical_key_name(name);
+        let mut state = held()
+            .lock()
+            .map_err(|_| "Could not read held keys.".to_string())?;
+        if key == "all" {
+            release_all_locked(&mut state);
+            return Ok(());
+        }
+        let Some(position) = state.keys.iter().position(|item| item == &key) else {
+            return Ok(());
+        };
+        let removed = state.keys.remove(position);
+        let flags = held_flags(&state);
+        if let Some(code) = key_code(&removed) {
+            unsafe {
+                let event = CGEventCreateKeyboardEvent(ptr::null_mut(), code, false);
+                if !event.is_null() {
+                    CGEventSetFlags(event, flags);
+                    post(event);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Holds one mouse button down at the pointer.
+    pub fn hold_mouse(button: &str) -> Result<(), String> {
+        need_trust()?;
+        let (down, _up, id) = mouse_button(button)?;
+        let label = if button.trim().is_empty() {
+            "left".to_string()
+        } else {
+            button.trim().to_lowercase()
+        };
+        let mut state = held()
+            .lock()
+            .map_err(|_| "Could not read held keys.".to_string())?;
+        if state.button.is_some() {
+            return Ok(());
+        }
+        state.button = Some(label);
+        let point = current_point();
+        let flags = held_flags(&state);
+        mouse_with_flags(down, point, id, 1, flags);
+        Ok(())
+    }
+
+    /// Releases the mouse button held by `hold_mouse`.
+    pub fn release_mouse() -> Result<(), String> {
+        need_trust()?;
+        let mut state = held()
+            .lock()
+            .map_err(|_| "Could not read held keys.".to_string())?;
+        let Some(button) = state.button.take() else {
+            return Ok(());
+        };
+        let (_, up, id) = mouse_button(&button)?;
+        let point = current_point();
+        let flags = held_flags(&state);
+        mouse_with_flags(up, point, id, 1, flags);
+        Ok(())
+    }
+
+    /// Releases every held key and mouse button.
+    pub fn release_all() -> Result<(), String> {
+        need_trust()?;
+        let mut state = held()
+            .lock()
+            .map_err(|_| "Could not read held keys.".to_string())?;
+        release_all_locked(&mut state);
         Ok(())
     }
 

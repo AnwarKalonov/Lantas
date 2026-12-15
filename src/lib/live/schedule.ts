@@ -197,3 +197,147 @@ export function describeSchedule(schedule: string): string {
   }
   return schedule;
 }
+
+/* ------------------------------------------------------------------ *
+ * Natural routine phrases
+ *
+ * Fazm creates routines by talking: "every weekday at 9am, summarize my
+ * unread emails". This reads the common patterns into the same schedule
+ * strings the store uses. See THIRD_PARTY_NOTICES.md.
+ * ------------------------------------------------------------------ */
+
+export interface RoutinePhrase {
+  name: string;
+  prompt: string;
+  schedule: string;
+}
+
+const DAY_WORDS: Record<string, number> = {
+  sunday: 0,
+  sun: 0,
+  monday: 1,
+  mon: 1,
+  tuesday: 2,
+  tue: 2,
+  tues: 2,
+  wednesday: 3,
+  wed: 3,
+  thursday: 4,
+  thu: 4,
+  thur: 4,
+  thurs: 4,
+  friday: 5,
+  fri: 5,
+  saturday: 6,
+  sat: 6,
+};
+
+interface Clock {
+  hour: number;
+  minute: number;
+}
+
+function readClock(hourText: string, minuteText: string | undefined, meridiem: string | undefined): Clock | null {
+  let hour = Number.parseInt(hourText, 10);
+  const minute = minuteText ? Number.parseInt(minuteText, 10) : 0;
+  if (!Number.isFinite(hour) || !Number.isFinite(minute) || minute < 0 || minute > 59) return null;
+  const tag = (meridiem ?? "").toLowerCase();
+  if (tag === "am" || tag === "pm") {
+    if (hour < 1 || hour > 12) return null;
+    if (tag === "am" && hour === 12) hour = 0;
+    if (tag === "pm" && hour !== 12) hour += 12;
+  } else if (hour < 0 || hour > 23) {
+    return null;
+  }
+  return { hour, minute };
+}
+
+function cleanTail(text: string): string {
+  return text
+    .replace(/^[\s,:;\-–—.]+/, "")
+    .replace(/^(?:then|to)\s+/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function cronAt(clock: Clock, dow: string): string {
+  return `cron:${clock.minute} ${clock.hour} * * ${dow}`;
+}
+
+function makePhrase(schedule: string, prompt: string): RoutinePhrase | null {
+  const text = prompt.replace(/\s+/g, " ").trim();
+  if (text.length < 2) return null;
+  return {
+    name: text.length > 44 ? `${text.slice(0, 43).trimEnd()}…` : text,
+    prompt: text,
+    schedule,
+  };
+}
+
+/**
+ * Reads a spoken or typed routine request.
+ * Returns null when the text is not a routine phrase.
+ */
+export function parseRoutinePhrase(raw: string): RoutinePhrase | null {
+  const original = String(raw ?? "").replace(/\s+/g, " ").trim();
+  if (!original) return null;
+  const stripped = original.replace(
+    /^(?:please\s+)?(?:create|make|add|set\s+up|schedule)\s+(?:a\s+)?routine\s+(?:that\s+|to\s+)?/i,
+    "",
+  ).trim();
+  const body = stripped || original;
+  if (!/^(?:every|daily|weekdays?)\b/i.test(body)) return null;
+
+  const time = "(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?\\b";
+
+  // every 30 minutes / every 2 hours / every 10 seconds
+  let match = new RegExp(
+    `^every\\s+(\\d+)\\s*(second|sec|minute|min|hour|hr|day)s?\\b(.*)$`,
+    "i",
+  ).exec(body);
+  if (match) {
+    const amount = Number.parseInt(match[1], 10);
+    const unit = match[2].toLowerCase();
+    if (!Number.isFinite(amount) || amount <= 0) return null;
+    const factor = unit.startsWith("sec") ? 1 : unit.startsWith("min") ? 60 : unit.startsWith("hour") || unit === "hr" ? 3600 : 86400;
+    return makePhrase(`every:${amount * factor}`, cleanTail(match[3]));
+  }
+
+  // every minute / every hour
+  match = /^every\s+(minute|hour)\b(.*)$/i.exec(body);
+  if (match) {
+    return makePhrase(`every:${match[1].toLowerCase() === "hour" ? 3600 : 60}`, cleanTail(match[2]));
+  }
+
+  // every weekday at 9am / weekdays at 09:30
+  match = new RegExp(`^(?:every\\s+)?weekdays?\\b(?:\\s+at)?\\s+${time}(.*)$`, "i").exec(body);
+  if (match) {
+    const clock = readClock(match[1], match[2], match[3]);
+    if (!clock) return null;
+    return makePhrase(cronAt(clock, "1-5"), cleanTail(match[4]));
+  }
+
+  // every day at 9am / daily at 18:00
+  match = new RegExp(`^(?:every\\s+day|daily)\\b(?:\\s+at)?\\s+${time}(.*)$`, "i").exec(body);
+  if (match) {
+    const clock = readClock(match[1], match[2], match[3]);
+    if (!clock) return null;
+    return makePhrase(cronAt(clock, "*"), cleanTail(match[4]));
+  }
+
+  // every monday at 8am
+  match = new RegExp(`^every\\s+([a-z]+)\\b(?:\\s+at)?\\s+${time}(.*)$`, "i").exec(body);
+  if (match && Object.prototype.hasOwnProperty.call(DAY_WORDS, match[1].toLowerCase())) {
+    const clock = readClock(match[2], match[3], match[4]);
+    if (!clock) return null;
+    return makePhrase(cronAt(clock, String(DAY_WORDS[match[1].toLowerCase()])), cleanTail(match[5]));
+  }
+
+  // every week
+  match = /^every\s+week\b(.*)$/i.exec(body);
+  if (match) {
+    return makePhrase("every:604800", cleanTail(match[1]));
+  }
+
+  return null;
+}

@@ -2,6 +2,21 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.21.0 — 15 December 2026
+
+### Added
+
+- **Hold and release in Live.** Freefall's `hold` and `release` commands work for keys and mouse buttons, in spoken orders, Freefall scripts and planner steps: `hold cmd`, click, `release cmd`; `hold mouse left`; `release all`. The held key stays down between steps, and Live releases everything when a run ends, stops or fails.
+- **Routines in the notch.** The Live tab has three views: Agent, Routines and Activity. Routines are scheduled tasks with a name, task, schedule and an **Ask before changes** switch. Turn it off and the routine runs through approval steps on its own; leave it on and the routine pauses instead of waiting for a human who is away. Talk or type “every weekday at 9am, check my calendar” to add one, or use New routine with presets, a live next-run preview, Run now, Edit, Pause and Delete. Recent runs show Done, Failed, Paused or Running with the output.
+- **Activity view.** Steps, run time, the last step's timing, the Freefall task list and the newest-first step trace with times and per-action durations. Clear marks now sits in Live beside Clear in Activity.
+- **Example requests.** Idle Live shows example chips that fill the box: Circle the address bar, Explain what’s on my screen, Scroll down, and Open TextEdit then press command+n.
+
+### Changed
+
+- **Harnesses now change the runtime.** Open Interpreter style auto detection picks a harness from the provider, base URL and model (Claude/Anthropic to `claude-code`, Kimi to `kimi-code`, Qwen to `qwen-code`, DeepSeek to `claude-code-bare`), and explicit choices still win. `swe-agent` reads fenced bash command blocks and feeds command output back as an observation with a 30 second timeout, `qwen-code` starts with an environment setup exchange, `kimi-cli` adds its guidance, and `/harness auto` or `--harness auto` returns to automatic selection.
+- **Live pane layout.** Agent controls stay on the Agent view; Routines shows the active count; Activity has Clear. The foot shows held input while keys or mouse buttons are down, and single-line Freefall scripts like `move 10 20` or `hold cmd` no longer need a model call.
+- **Third-party notices and docs.** `THIRD_PARTY_NOTICES.md` and the docs describe the hold/release ports, the routines pane, the activity view and the harness runtime changes.
+
 ## 1.20.0 — 15 December 2026
 
 ### Added

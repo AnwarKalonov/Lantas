@@ -1,4 +1,24 @@
-Lantas 1.20.0
+Lantas 1.21.0
+
+Live: hold keys, routines and a cleaner pane
+- Freefall hold and release now work for keys and mouse buttons: hold cmd, click, release cmd; hold mouse left; release all. Held input is released automatically when a run ends, stops or fails.
+- Routines live in the Live pane beside Agent and Activity. Add one by talking or typing “every weekday at 9am, check my calendar”, or with New routine and its presets and next-run preview. Run one now, edit it, pause it or delete it.
+- Ask before changes is a per-routine switch. On: the routine pauses when a step needs approval. Off: the routine runs its steps without asking.
+- Recent runs show Done, Failed, Paused or Running with their output and duration. Routines run while Lantas is open, catch up once after a restart, and run one at a time.
+- Activity shows steps, run time, last-step timing, the task list and the full step trace newest first. Clear marks sits in the foot; Clear empties Activity.
+- Idle Agent shows example chips that fill the request box: Circle the address bar, Explain what’s on my screen, Scroll down, and Open TextEdit then press command+n.
+
+Terminal harnesses now reach the runtime
+- Auto is the default: Claude or Anthropic picks claude-code, Kimi picks kimi-code, Qwen picks qwen-code and DeepSeek picks claude-code-bare. Explicit choices still win, and /harness auto returns to automatic selection.
+- swe-agent reads fenced bash command blocks and returns command output as an observation, with a 30 second command timeout.
+- qwen-code starts with an environment setup exchange (date, OS, folder, file listing) and kimi-cli carries extra guidance.
+- /harness and --harness accept auto in the help and error lists. No external agent CLI is run; the tools stay Lantas's own.
+
+Licenses and credits
+- Ports and adaptations from OpenSkydive, Opensky, Freefall, Agent-S, UI-TARS Desktop, Open Interpreter and Fazm sit beside the earlier Coucou notch work. THIRD_PARTY_NOTICES.md now covers the hold/release helpers, routines store and pane, activity trace and harness runtime behavior.
+- Boring Notch is GPL-3.0, so its ideas informed the notch without copying any code or assets.
+
+Lantas 1.20.0 (previous)
 
 Live: a voice and screen agent in the notch
 - New Live tab: tap the mic to talk, type a request, or turn on Always and say “Lantas” first. Native macOS dictation uses the system recognizer, on-device when the Mac supports it; replies can be spoken with the system voice.

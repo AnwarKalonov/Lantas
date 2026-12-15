@@ -4,8 +4,8 @@
  * The orb, listening states, wake-word loop, endpointing with SpeechBoundary
  * and speechDelay, review card and step trace are adapted from OpenSkydive's
  * Live panel (MIT, Copyright (c) 2026 Nafis Faysal); Freefall's dry-run and
- * stop controls and Opensky's quick plan are folded in. See
- * THIRD_PARTY_NOTICES.md.
+ * stop controls, Opensky's quick plan and the routines view from Fazm are
+ * folded in. See THIRD_PARTY_NOTICES.md.
  */
 
 import {
@@ -26,6 +26,8 @@ import {
 } from "../lib/live/speech";
 import type { LiveMode } from "../lib/live/safety";
 import {
+  clearLiveActivity,
+  clearLiveMarks,
   getLiveState,
   liveModelLabel,
   resolveLiveApproval,
@@ -42,6 +44,7 @@ import {
   type LiveEntry,
   type LiveState,
 } from "../lib/live/session";
+import { getRoutinesState, subscribeRoutines } from "../lib/live/routines";
 import {
   LiveVoice,
   browserVoiceAvailable,
@@ -50,6 +53,10 @@ import {
   type VoiceEvent,
 } from "../lib/live/voice";
 import { Icon } from "./Icons";
+import { NotchLiveActivity } from "./NotchLiveActivity";
+import { NotchLiveRoutines } from "./NotchLiveRoutines";
+
+type LiveView = "agent" | "routines" | "activity";
 
 const MODE_NAME: Record<LiveMode, string> = {
   guide: "Guide",
@@ -68,6 +75,13 @@ const MODE_HINT: Record<LiveMode, string> = {
   review: "Review: asks before every input step.",
   assist: "Assist: safe steps run, the rest asks.",
 };
+
+const EXAMPLES = [
+  "Circle the address bar",
+  "Explain what’s on my screen",
+  "Scroll down",
+  "Open TextEdit then press command+n",
+];
 
 const WAVE_BARS = [0.45, 0.8, 1, 0.65, 0.9, 0.55, 0.35];
 
@@ -98,11 +112,14 @@ function statusLine(state: LiveState): string {
 
 export function NotchLive() {
   const state = useSyncExternalStore(subscribeLive, getLiveState);
+  const routineStore = useSyncExternalStore(subscribeRoutines, getRoutinesState);
+  const [view, setView] = useState<LiveView>("agent");
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState("");
   const [level, setLevel] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const canVoice = useMemo(() => nativeVoiceAvailable() || browserVoiceAvailable(), []);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -344,6 +361,12 @@ export function NotchLive() {
     void startLive(text, { spoken: false });
   }
 
+  function pickExample(example: string): void {
+    setDraft(example);
+    setNotice("");
+    window.requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
   // One timer drives both the elapsed clock and the silence endpointing.
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -383,6 +406,18 @@ export function NotchLive() {
   useEffect(() => {
     if (state.active || state.phase === "listening") setNotice("");
   }, [state.active, state.phase]);
+
+  // A run started outside the form (a scheduled routine, for example) takes
+  // the screen back from an open mic.
+  useEffect(() => {
+    if (state.active && listeningRef.current) cancelListening();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.active]);
+
+  // A review card always comes to the front, even from Routines or Activity.
+  useEffect(() => {
+    if (state.approval) setView("agent");
+  }, [state.approval]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -430,205 +465,295 @@ export function NotchLive() {
         <span className="nn-pane-title">
           <Icon name="mic" size={12} />
           <span>Live</span>
-          {model ? <span className="nn-live-model">{model}</span> : null}
+          {view === "agent" && model ? <span className="nn-live-model">{model}</span> : null}
         </span>
         <div className="nn-pane-actions">
-          <div className="nn-live-modes" role="group" aria-label="Live mode">
-            {MODES.map((mode) => (
+          {view === "agent" ? (
+            <>
+              <div className="nn-live-modes" role="group" aria-label="Live mode">
+                {MODES.map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    className={cx("nn-live-mode", state.mode === mode.id && "is-active")}
+                    aria-pressed={state.mode === mode.id}
+                    title={mode.hint}
+                    onClick={() => setLiveMode(mode.id)}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
               <button
-                key={mode.id}
                 type="button"
-                className={cx("nn-live-mode", state.mode === mode.id && "is-active")}
-                aria-pressed={state.mode === mode.id}
-                title={mode.hint}
-                onClick={() => setLiveMode(mode.id)}
+                className={cx("nn-live-toggle", state.dryRun && "is-on")}
+                aria-pressed={state.dryRun}
+                title="Dry run records the steps without clicking or typing"
+                onClick={() => setLiveDryRun(!state.dryRun)}
               >
-                {mode.label}
+                Dry run
               </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className={cx("nn-live-toggle", state.dryRun && "is-on")}
-            aria-pressed={state.dryRun}
-            title="Dry run records the steps without clicking or typing"
-            onClick={() => setLiveDryRun(!state.dryRun)}
-          >
-            Dry run
-          </button>
-          <button
-            type="button"
-            className={cx("nn-live-icon", state.speak && "is-on")}
-            aria-pressed={state.speak}
-            aria-label={state.speak ? "Spoken replies are on" : "Spoken replies are off"}
-            title={state.speak ? "Spoken replies are on" : "Spoken replies are off"}
-            onClick={() => setLiveSpeak(!state.speak)}
-          >
-            <Icon name={state.speak ? "volume" : "volumeOff"} size={12} />
-          </button>
+              <button
+                type="button"
+                className={cx("nn-live-icon", state.speak && "is-on")}
+                aria-pressed={state.speak}
+                aria-label={state.speak ? "Spoken replies are on" : "Spoken replies are off"}
+                title={state.speak ? "Spoken replies are on" : "Spoken replies are off"}
+                onClick={() => setLiveSpeak(!state.speak)}
+              >
+                <Icon name={state.speak ? "volume" : "volumeOff"} size={12} />
+              </button>
+            </>
+          ) : view === "activity" ? (
+            <button
+              type="button"
+              className="nn-text-btn"
+              onClick={clearLiveActivity}
+              disabled={!state.entries.length}
+              title="Clear the activity list"
+            >
+              Clear
+            </button>
+          ) : (
+            <span className="nn-pane-badge">
+              {routineStore.routines.filter((routine) => routine.enabled).length} active
+            </span>
+          )}
         </div>
       </div>
 
-      {approval ? (
-        <div className="nn-live-approval" role="dialog" aria-label="Approve this step">
-          <div className="nn-live-approval-head">
-            <span className="nn-live-kicker">Review · {MODE_NAME[state.mode]}</span>
-            <strong>{approval.summary}</strong>
-            {approval.detail ? <code>{approval.detail}</code> : null}
-            {approval.reason ? <p>{approval.reason}</p> : null}
-          </div>
-          <div className="nn-live-approval-actions">
-            <button
-              type="button"
-              className="nn-btn"
-              onClick={() => resolveLiveApproval(approval.id, false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="nn-btn is-primary"
-              onClick={() => resolveLiveApproval(approval.id, true)}
-            >
-              Allow once
-            </button>
-          </div>
-        </div>
-      ) : (
-        <>
-          <div className={cx("nn-live-stage", listening && "is-listening")}>
-            <button
-              type="button"
-              className={cx(
-                "nn-live-orb",
-                listening && "is-listening",
-                state.active && "is-busy",
-              )}
-              onClick={toggleMic}
-              disabled={!canVoice && !listening}
-              aria-label={listening ? "Send what you said" : "Talk to Lantas Live"}
-              title={
-                listening
-                  ? "Send what you said"
-                  : canVoice
-                    ? "Tap to talk"
-                    : "Voice input needs the macOS app"
-              }
-            >
-              {listening ? (
-                <span className="nn-live-wave" aria-hidden="true">
-                  {WAVE_BARS.map((weight, index) => (
-                    <i
-                      key={index}
-                      style={{ height: `${Math.round(4 + level * 22 * weight)}px` }}
-                    />
-                  ))}
-                </span>
-              ) : state.active ? (
-                <span className="nn-live-spin" aria-hidden="true" />
-              ) : (
-                <Icon name="mic" size={19} />
-              )}
-            </button>
+      <div className="nn-live-nav" role="tablist" aria-label="Live views">
+        {(
+          [
+            { id: "agent" as LiveView, label: "Agent", count: 0 },
+            { id: "routines" as LiveView, label: "Routines", count: routineStore.routines.length },
+            { id: "activity" as LiveView, label: "Activity", count: state.entries.length },
+          ]
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={view === item.id}
+            className={cx("nn-live-navbtn", view === item.id && "is-active")}
+            onClick={() => setView(item.id)}
+          >
+            {item.label}
+            {item.count > 0 ? <span className="nn-live-navcount">{item.count}</span> : null}
+          </button>
+        ))}
+      </div>
 
-            <div className="nn-live-read" aria-live="polite">
-              <div className="nn-live-status">
-                <span>{status}</span>
-                {elapsed !== null ? <span className="nn-live-elapsed">{elapsed}s</span> : null}
-              </div>
-              {listening ? (
-                <>
-                  <div className="nn-live-partial">
-                    {state.partial || "Speak your request."}
-                  </div>
-                  <div className="nn-live-latest">
-                    {requireWakeRef.current
-                      ? `Say “${WAKE_WORD}” then your request.`
-                      : "Tap the mic again to send."}
-                  </div>
-                </>
-              ) : state.active ? (
-                <>
-                  <div className="nn-live-goal">{state.goal}</div>
-                  <div className="nn-live-latest">
-                    {latest ? latest.text : "Reading the screen…"}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className={cx("nn-live-reply", state.error && "is-error")}>
-                    {state.reply || "Ask Lantas to do something on your screen."}
-                  </div>
-                  {notice ? (
-                    <div className="nn-live-notice" role="status">
-                      {notice}
+      {view === "routines" && <NotchLiveRoutines />}
+      {view === "activity" && <NotchLiveActivity state={state} />}
+
+      {view === "agent" &&
+        (approval ? (
+          <div className="nn-live-approval" role="dialog" aria-label="Approve this step">
+            <div className="nn-live-approval-head">
+              <span className="nn-live-kicker">Review · {MODE_NAME[state.mode]}</span>
+              <strong>{approval.summary}</strong>
+              {approval.detail ? <code>{approval.detail}</code> : null}
+              {approval.reason ? <p>{approval.reason}</p> : null}
+            </div>
+            <div className="nn-live-approval-actions">
+              <button
+                type="button"
+                className="nn-btn"
+                onClick={() => resolveLiveApproval(approval.id, false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="nn-btn is-primary"
+                onClick={() => resolveLiveApproval(approval.id, true)}
+              >
+                Allow once
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className={cx("nn-live-stage", listening && "is-listening")}>
+              <button
+                type="button"
+                className={cx(
+                  "nn-live-orb",
+                  listening && "is-listening",
+                  state.active && "is-busy",
+                )}
+                onClick={toggleMic}
+                disabled={!canVoice && !listening}
+                aria-label={listening ? "Send what you said" : "Talk to Lantas Live"}
+                title={
+                  listening
+                    ? "Send what you said"
+                    : canVoice
+                      ? "Tap to talk"
+                      : "Voice input needs the macOS app"
+                }
+              >
+                {listening ? (
+                  <span className="nn-live-wave" aria-hidden="true">
+                    {WAVE_BARS.map((weight, index) => (
+                      <i
+                        key={index}
+                        style={{ height: `${Math.round(4 + level * 22 * weight)}px` }}
+                      />
+                    ))}
+                  </span>
+                ) : state.active ? (
+                  <span className="nn-live-spin" aria-hidden="true" />
+                ) : (
+                  <Icon name="mic" size={19} />
+                )}
+              </button>
+
+              <div className="nn-live-read" aria-live="polite">
+                <div className="nn-live-status">
+                  <span>{status}</span>
+                  {elapsed !== null ? <span className="nn-live-elapsed">{elapsed}s</span> : null}
+                </div>
+                {listening ? (
+                  <>
+                    <div className="nn-live-partial">
+                      {state.partial || "Speak your request."}
                     </div>
-                  ) : null}
-                </>
-              )}
+                    <div className="nn-live-latest">
+                      {requireWakeRef.current
+                        ? `Say “${WAKE_WORD}” then your request.`
+                        : "Tap the mic again to send."}
+                    </div>
+                  </>
+                ) : state.active ? (
+                  <>
+                    <div className="nn-live-goal">{state.goal}</div>
+                    <div className="nn-live-latest">
+                      {latest ? latest.text : "Reading the screen…"}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className={cx("nn-live-reply", state.error && "is-error")}>
+                      {state.reply || "Ask Lantas to do something on your screen."}
+                    </div>
+                    {notice ? (
+                      <div className="nn-live-notice" role="status">
+                        {notice}
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </div>
+
+              <div className="nn-live-side">
+                {state.active ? (
+                  <button
+                    type="button"
+                    className="nn-btn nn-live-stop"
+                    onClick={() => stopLive()}
+                    title="Stop the run"
+                  >
+                    <Icon name="stop" size={10} />
+                    Stop
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={cx("nn-live-cont", state.wake && "is-on")}
+                    aria-pressed={state.wake}
+                    title="Always listen. Say “Lantas” before each request."
+                    onClick={toggleWake}
+                  >
+                    <span className="nn-live-dot" aria-hidden="true" />
+                    Always
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="nn-live-side">
-              {state.active ? (
+            {!state.active && !listening && (
+              <div className="nn-live-chips" aria-label="Example requests">
+                {EXAMPLES.map((example) => (
+                  <button
+                    key={example}
+                    type="button"
+                    className="nn-live-chip"
+                    title="Put this example in the box"
+                    onClick={() => pickExample(example)}
+                  >
+                    {example}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {state.tasks.length > 0 && (
+              <div className="nn-live-tasks" aria-label="Tasks">
+                {state.tasks.map((task) => (
+                  <span
+                    key={task.id}
+                    className={cx(
+                      "nn-live-task",
+                      task.done && "is-done",
+                      task.active && "is-active",
+                    )}
+                    title={task.text}
+                  >
+                    <span className="nn-live-task-dot" aria-hidden="true">
+                      {task.done ? <Icon name="check" size={8} /> : null}
+                    </span>
+                    {task.id}. {task.text}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <form className="nn-live-form" onSubmit={submitTyped}>
+              <input
+                ref={inputRef}
+                className="nn-live-input"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder={
+                  state.active
+                    ? "Lantas is working. Press Stop to interrupt."
+                    : "Ask Lantas Live, or type “click Save”…"
+                }
+                disabled={state.active}
+                spellCheck={false}
+                autoComplete="off"
+                aria-label="Request for Lantas Live"
+              />
+              <button
+                type="submit"
+                className="nn-btn is-primary"
+                disabled={state.active || !draft.trim()}
+              >
+                Run
+              </button>
+            </form>
+
+            <div className="nn-live-foot">
+              <span className={cx("nn-live-trace", state.held.length > 0 && "is-held")} title={footLeft}>
+                {state.held.length > 0 ? `Holding ${state.held.join(" + ")}` : footLeft}
+              </span>
+              <span className="nn-live-count">
+                {state.wake && !state.active && !listening ? "Always on · " : ""}
+                {footRight}
                 <button
                   type="button"
-                  className="nn-btn nn-live-stop"
-                  onClick={() => stopLive()}
-                  title="Stop the run"
+                  className="nn-live-footbtn"
+                  onClick={() => void clearLiveMarks()}
+                  title="Clear marks on the screen"
                 >
-                  <Icon name="stop" size={10} />
-                  Stop
+                  Clear marks
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  className={cx("nn-live-cont", state.wake && "is-on")}
-                  aria-pressed={state.wake}
-                  title="Always listen. Say “Lantas” before each request."
-                  onClick={toggleWake}
-                >
-                  <span className="nn-live-dot" aria-hidden="true" />
-                  Always
-                </button>
-              )}
+              </span>
             </div>
-          </div>
-
-          <form className="nn-live-form" onSubmit={submitTyped}>
-            <input
-              className="nn-live-input"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder={
-                state.active
-                  ? "Lantas is working. Press Stop to interrupt."
-                  : "Ask Lantas Live, or type “click Save”…"
-              }
-              disabled={state.active}
-              spellCheck={false}
-              autoComplete="off"
-              aria-label="Request for Lantas Live"
-            />
-            <button
-              type="submit"
-              className="nn-btn is-primary"
-              disabled={state.active || !draft.trim()}
-            >
-              Run
-            </button>
-          </form>
-
-          <div className="nn-live-foot">
-            <span className="nn-live-trace" title={footLeft}>
-              {footLeft}
-            </span>
-            <span className="nn-live-count">
-              {state.wake && !state.active && !listening ? "Always on · " : ""}
-              {footRight}
-            </span>
-          </div>
-        </>
-      )}
+          </>
+        ))}
     </div>
   );
 }

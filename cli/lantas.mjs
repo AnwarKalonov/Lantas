@@ -279,10 +279,12 @@ const prettyModel = (model) =>
 
 /* --------------------------------------------------------------- harnesses */
 
-// Prompt profiles in the spirit of Open Interpreter's harnesses: the same
-// Lantas tools and the same tool-call format, worded for different models and
-// workflows. Adapted from the harness list in openinterpreter's README and
-// docs (Apache-2.0); see THIRD_PARTY_NOTICES.md.
+// Harness modes adapted from Open Interpreter's harness documentation: the
+// same Lantas runtime and tools, shaped for different models. openinterpreter
+// (Apache-2.0) does not shell out to the real agent CLIs, and neither does
+// Lantas here. Differences: swe-agent reads fenced bash command blocks,
+// qwen-code starts with an environment exchange, kimi-cli adds extra guidance
+// and DeepSeek models pick claude-code-bare. See THIRD_PARTY_NOTICES.md.
 const HARNESSES = {
   native: {
     name: "Lantas",
@@ -326,21 +328,24 @@ const HARNESSES = {
   },
   "kimi-cli": {
     name: "Kimi CLI",
-    note: "terminal-first, terse, exact paths",
+    note: "terminal-first, terse, exact paths, extra guidance",
     rules: [
       "Use paths relative to the working folder, exactly as listed by glob or grep.",
       "One tool call at a time. Keep shell commands small and safe.",
       "Summarize the result in at most three sentences.",
     ],
+    guidance:
+      "This is the legacy Kimi CLI style. For file work use the shell tool with exact paths; for reading use read; when a fact is missing from the tools, ask one short question instead of guessing.",
   },
   "qwen-code": {
     name: "Qwen Code",
-    note: "structured step-by-step execution",
+    note: "structured steps with an environment setup exchange",
     rules: [
       "Think through the change, then call one tool. After each result, check it against the goal.",
       "If a tool call fails, adjust once instead of repeating it unchanged.",
       "Prefer simple edits over rewrites.",
     ],
+    setup: true,
   },
   "deepseek-tui": {
     name: "DeepSeek TUI",
@@ -352,7 +357,8 @@ const HARNESSES = {
   },
   "swe-agent": {
     name: "SWE Agent",
-    note: "issue-first debugging loop",
+    note: "discussion loop with fenced bash commands",
+    format: "bash-fence",
     rules: [
       "Reproduce or locate the cause before changing code. Read the failing code and its callers.",
       "Make one focused change that fixes the root cause. Do not refactor unrelated code.",
@@ -372,7 +378,7 @@ function resolveHarness(name) {
     .trim()
     .toLowerCase()
     .replace(/[_\s]+/g, "-");
-  if (!raw) return "native";
+  if (!raw) return null;
   if (HARNESSES[raw]) return raw;
   const alias = {
     default: "native",
@@ -381,14 +387,44 @@ function resolveHarness(name) {
     "claude-bare": "claude-code-bare",
     qwen: "qwen-code",
     kimi: "kimi-code",
-    deepseek: "deepseek-tui",
+    deepseek: "claude-code-bare",
     swe: "swe-agent",
   };
   return alias[raw] && HARNESSES[alias[raw]] ? alias[raw] : null;
 }
 
+function isAutoHarness(name) {
+  const raw = String(name ?? "").trim().toLowerCase();
+  return !raw || raw === "auto";
+}
+
+/** Picks a harness from the provider, base URL and model, like Open
+ * Interpreter's automatic harness defaults. Explicit choices always win. */
+function autoHarness(config = {}) {
+  const provider = String(config.provider || "").toLowerCase();
+  const model = String(config.model || "").toLowerCase();
+  let base = "";
+  try {
+    base = String(baseUrl(config, config.provider) || "").toLowerCase();
+  } catch {
+    base = "";
+  }
+  const hay = `${provider} ${model} ${base}`;
+  if (/kimi|moonshot/.test(hay)) return "kimi-code";
+  if (/qwen|qwq|dashscope/.test(hay)) return "qwen-code";
+  if (/deepseek/.test(hay)) return "claude-code-bare";
+  if (provider === "anthropic" || /anthropic|claude|sonnet|opus|haiku/.test(hay)) return "claude-code";
+  return "native";
+}
+
+function harnessFor(ctx = {}) {
+  const requested = ctx.harness ?? ctx.config?.harness;
+  if (isAutoHarness(requested)) return autoHarness(ctx.config || {});
+  return resolveHarness(requested) || "native";
+}
+
 function defaultConfig() {
-  return { provider: "anthropic", model: "claude-opus-4-5", providers: {}, mode: "build", harness: "native" };
+  return { provider: "anthropic", model: "claude-opus-4-5", providers: {}, mode: "build", harness: "auto" };
 }
 
 async function loadConfig() {
@@ -473,8 +509,12 @@ function printHeader(config, cwd, mode) {
   const branch = gitBranch(cwd);
   const meta = PROVIDERS[config.provider];
   const state = mode === "plan" ? paint("Plan · read-only", C.yellow) : paint("Build", C.green);
-  const harnessId = resolveHarness(config.harness) || "native";
-  const harnessNote = harnessId === "native" ? "" : `  ${paint("·", C.faint)}  ${paint(HARNESSES[harnessId].name, C.faint)}`;
+  const harnessId = harnessFor({ config });
+  const auto = isAutoHarness(config.harness);
+  const harnessNote =
+    harnessId === "native" && !auto
+      ? ""
+      : `  ${paint("·", C.faint)}  ${paint(`${HARNESSES[harnessId].name}${auto ? " (auto)" : ""}`, C.faint)}`;
   console.log(`  ${paint(displayPath(cwd), C.text)}${branch ? `  ${paint(branch, C.faint)}` : ""}`);
   console.log(`  ${state}  ${paint("·", C.faint)}  ${paint(meta?.name || config.provider, C.soft)}  ${paint(prettyModel(config.model), C.soft)}${harnessNote}`);
   console.log(`  ${rule()}`);
@@ -1382,7 +1422,11 @@ async function executeTool(call, ctx) {
           console.log(`  ${paint("declined", C.faint)}`);
           return { ok: false, summary: "declined", content: "The user declined this command. Do not retry it." };
         }
-        const result = await runShell(command, ctx);
+        const result = await runShell(
+          command,
+          ctx,
+          ctx.harnessId === "swe-agent" ? 30_000 : 120_000,
+        );
         const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
         if (output) {
           const lines = output.split("\n");
@@ -1414,7 +1458,7 @@ async function executeTool(call, ctx) {
   }
 }
 
-function runShell(command, ctx) {
+function runShell(command, ctx, timeoutMs = 120_000) {
   return new Promise((resolve) => {
     const child = spawn("bash", ["-lc", command], {
       cwd: ctx.cwd,
@@ -1431,7 +1475,7 @@ function runShell(command, ctx) {
         timedOut = true;
         child.kill("SIGTERM");
       }
-    }, 120_000);
+    }, timeoutMs);
     const onAbort = () => {
       if (!done) {
         aborted = true;
@@ -1457,7 +1501,7 @@ function runShell(command, ctx) {
       done = true;
       clearTimeout(timer);
       ctx.signal?.removeEventListener("abort", onAbort);
-      if (timedOut) stderr = `${stderr}\nCommand timed out after 120 seconds.`.trim();
+      if (timedOut) stderr = `${stderr}\nCommand timed out after ${Math.round(timeoutMs / 1000)} seconds.`.trim();
       if (aborted) stderr = `${stderr}\nCommand stopped.`.trim();
       resolve({ code: aborted ? 130 : timedOut ? 124 : (code ?? 0), stdout, stderr });
     });
@@ -1469,9 +1513,32 @@ function runShell(command, ctx) {
 const OPEN = "<tool_call>";
 const CLOSE = "</tool_call>";
 
+function trailingPrefix(text, token) {
+  const max = Math.min(token.length - 1, text.length);
+  for (let size = max; size > 0; size -= 1) {
+    if (text.endsWith(token.slice(0, size))) return size;
+  }
+  return 0;
+}
+
+function trailingFencePrefix(text) {
+  const block = text.lastIndexOf("```");
+  if (block !== -1) {
+    const tail = text.slice(block);
+    if (/^```[a-z]{0,10}$/i.test(tail)) return tail.length;
+  }
+  const ticks = /`{1,2}$/.exec(text);
+  if (ticks) {
+    const before = text[text.length - ticks[0].length - 1];
+    if (before !== "`") return ticks[0].length;
+  }
+  return 0;
+}
+
 class ToolStream {
-  constructor(emit) {
+  constructor(emit, { fence = false } = {}) {
     this.emit = emit;
+    this.fence = fence;
     this.buffer = "";
   }
 
@@ -1482,23 +1549,31 @@ class ToolStream {
 
   end() {
     this.drain(true);
-    if (this.buffer && !this.buffer.includes(OPEN)) this.emit(this.buffer);
+    const openFence = this.fence && /```(?:bash|sh|shell|zsh)\b/i.test(this.buffer);
+    if (this.buffer && !this.buffer.includes(OPEN) && !openFence) this.emit(this.buffer);
     this.buffer = "";
   }
 
   drain(final = false) {
     while (true) {
-      const start = this.buffer.indexOf(OPEN);
+      const toolStart = this.buffer.indexOf(OPEN);
+      const fenceMatch = this.fence
+        ? /```(?:bash|sh|shell|zsh)[^\n]*\n?/i.exec(this.buffer)
+        : null;
+      const fenceStart = fenceMatch ? fenceMatch.index : -1;
+      let start = -1;
+      let kind = "";
+      if (toolStart !== -1 && (fenceStart === -1 || toolStart <= fenceStart)) {
+        start = toolStart;
+        kind = "tool";
+      } else if (fenceStart !== -1) {
+        start = fenceStart;
+        kind = "fence";
+      }
       if (start === -1) {
         if (final) return;
-        let keep = 0;
-        const max = Math.min(OPEN.length - 1, this.buffer.length);
-        for (let size = max; size > 0; size -= 1) {
-          if (this.buffer.endsWith(OPEN.slice(0, size))) {
-            keep = size;
-            break;
-          }
-        }
+        let keep = trailingPrefix(this.buffer, OPEN);
+        if (this.fence) keep = Math.max(keep, trailingFencePrefix(this.buffer));
         const cut = this.buffer.length - keep;
         if (cut > 0) {
           this.emit(this.buffer.slice(0, cut));
@@ -1509,15 +1584,38 @@ class ToolStream {
       if (start > 0) {
         this.emit(this.buffer.slice(0, start));
         this.buffer = this.buffer.slice(start);
+        continue;
       }
-      const end = this.buffer.indexOf(CLOSE);
+      if (kind === "tool") {
+        const end = this.buffer.indexOf(CLOSE);
+        if (end === -1) return;
+        this.buffer = this.buffer.slice(end + CLOSE.length);
+        continue;
+      }
+      const opener = fenceMatch[0].length;
+      const end = this.buffer.indexOf("```", opener);
       if (end === -1) return;
-      this.buffer = this.buffer.slice(end + CLOSE.length);
+      this.buffer = this.buffer.slice(end + 3);
     }
   }
 }
 
-function parseToolCalls(raw) {
+function parseFenceCommands(raw) {
+  const pattern = /```(?:bash|sh|shell|zsh)(?:\n|[ \t]+)([\s\S]*?)```/gi;
+  const calls = [];
+  let match;
+  while ((match = pattern.exec(raw))) {
+    const command = match[1].trim();
+    if (command) calls.push({ name: "bash", args: { command } });
+  }
+  return { calls, text: raw.replace(pattern, "").trim() };
+}
+
+function parseToolCalls(raw, harnessId = "") {
+  if (HARNESSES[harnessId]?.format === "bash-fence") {
+    const fenced = parseFenceCommands(raw);
+    if (fenced.calls.length || /```(?:bash|sh|shell|zsh)\b/i.test(raw)) return fenced;
+  }
   const pattern = /<(tool_call|tool|function_call)>\s*([\s\S]*?)\s*<\/\1>/gi;
   const calls = [];
   let match;
@@ -1566,6 +1664,29 @@ async function systemPrompt(cwd, mode, harness = "native") {
   const rules = await projectRules(cwd);
   const harnessId = resolveHarness(harness) || "native";
   const profile = HARNESSES[harnessId];
+  const toolLines =
+    profile.format === "bash-fence"
+      ? [
+          "Tool call format: write one fenced bash block for each command, exactly:",
+          "```bash",
+          "ls src",
+          "```",
+          "No <tool_call> tags. All reading, searching and editing goes through bash commands (cat, sed, rg, find, python or a heredoc).",
+          "One command block at a time. Read the observation before the next command.",
+        ]
+      : [
+          "Tool call format, exactly:",
+          '<tool_call>{"name":"read","args":{"path":"src/App.tsx","offset":0,"limit":300}}</tool_call>',
+          "",
+          "Tools:",
+          '  read {"path": string, "offset"?: number, "limit"?: number} — numbered lines',
+          '  glob {"pattern": string} — find paths, e.g. "src/**/*.ts"',
+          '  grep {"pattern": string, "path"?: string, "limit"?: number} — search contents',
+          '  write {"path": string, "content": string} — create or replace a file',
+          '  edit {"path": string, "oldString": string, "newString": string, "replaceAll"?: boolean}',
+          '  bash {"command": string} — run one shell command in the folder',
+          '  web {"url": string} — read a public http(s) page as text',
+        ];
   return [
     "You are Lantas, a coding agent running in the user's terminal.",
     `Working folder: ${cwd}`,
@@ -1582,18 +1703,12 @@ async function systemPrompt(cwd, mode, harness = "native") {
     "When the task is done, answer directly with no tool call.",
     `Harness: ${profile.name}${harnessId === "native" ? "" : ` — ${profile.note}`}.`,
     ...profile.rules.map((rule) => `- ${rule}`),
+    ...(profile.guidance ? [`- ${profile.guidance}`] : []),
+    ...(profile.setup
+      ? ["- The environment setup exchange above gives the date, OS, working folder and a folder listing."]
+      : []),
     "",
-    "Tool call format, exactly:",
-    '<tool_call>{"name":"read","args":{"path":"src/App.tsx","offset":0,"limit":300}}</tool_call>',
-    "",
-    "Tools:",
-    '  read {"path": string, "offset"?: number, "limit"?: number} — numbered lines',
-    '  glob {"pattern": string} — find paths, e.g. "src/**/*.ts"',
-    '  grep {"pattern": string, "path"?: string, "limit"?: number} — search contents',
-    '  write {"path": string, "content": string} — create or replace a file',
-    '  edit {"path": string, "oldString": string, "newString": string, "replaceAll"?: boolean}',
-    '  bash {"command": string} — run one shell command in the folder',
-    '  web {"url": string} — read a public http(s) page as text',
+    ...toolLines,
     "",
     "Answers: plain text, short paragraphs, no headings. Use a fenced code block only when code is the answer.",
     "If a tool fails, say what happened and try one different approach; do not loop.",
@@ -1606,8 +1721,40 @@ async function systemPrompt(cwd, mode, harness = "native") {
 }
 
 async function runAgent(question, ctx) {
-  const messages = [...ctx.history, { role: "user", content: question }];
-  const system = await systemPrompt(ctx.cwd, ctx.mode, ctx.harness || ctx.config?.harness);
+  const harnessId = harnessFor(ctx);
+  ctx.harnessId = harnessId;
+  const profile = HARNESSES[harnessId];
+  const fence = profile.format === "bash-fence";
+  const system = await systemPrompt(ctx.cwd, ctx.mode, harnessId);
+  let messages = [...ctx.history, { role: "user", content: question }];
+  if (profile.setup) {
+    let listing = "";
+    try {
+      listing = await fileMap(ctx.cwd);
+    } catch {
+      listing = "(folder listing unavailable)";
+    }
+    // Qwen Code starts with a synthetic environment exchange containing the
+    // date, OS, current directory and a small folder listing.
+    messages = [
+      {
+        role: "user",
+        content: [
+          "Environment setup for this session:",
+          `Date: ${new Date().toISOString().slice(0, 10)}`,
+          `OS: ${os.platform()} ${os.release()}`,
+          `Working folder: ${ctx.cwd}`,
+          "Files:",
+          listing,
+        ].join("\n"),
+      },
+      {
+        role: "assistant",
+        content: "Environment noted. I will use this context for the task.",
+      },
+      ...messages,
+    ];
+  }
   const repeated = new Set();
 
   for (let step = 0; step < 10; step += 1) {
@@ -1615,13 +1762,16 @@ async function runAgent(question, ctx) {
     let raw = "";
     let printed = false;
     const spin = spinner(step === 0 ? "Thinking" : "Working");
-    const streamer = new ToolStream((chunk) => {
-      if (!printed) {
-        spin.stop();
-        printed = true;
-      }
-      process.stdout.write(sanitize(chunk));
-    });
+    const streamer = new ToolStream(
+      (chunk) => {
+        if (!printed) {
+          spin.stop();
+          printed = true;
+        }
+        process.stdout.write(sanitize(chunk));
+      },
+      { fence },
+    );
 
     try {
       await streamChat({
@@ -1644,7 +1794,17 @@ async function runAgent(question, ctx) {
     }
     streamer.end();
 
-    const parsed = parseToolCalls(raw);
+    const parsed = parseToolCalls(raw, harnessId);
+    if (fence && !parsed.calls.length && /```(?:bash|sh|shell|zsh)\b/i.test(raw)) {
+      if (!printed) process.stdout.write("\n");
+      messages.push({ role: "assistant", content: raw.slice(0, 16_000) });
+      messages.push({
+        role: "user",
+        content:
+          "That bash block is not closed. Send one complete fenced bash block, ending with ``` on its own line, or answer with no code block if the task is done.",
+      });
+      continue;
+    }
     if (!parsed.calls.length && raw.includes(OPEN)) {
       if (!printed) process.stdout.write("\n");
       messages.push({ role: "assistant", content: raw.slice(0, 16_000) });
@@ -1672,12 +1832,14 @@ async function runAgent(question, ctx) {
     messages.push({ role: "assistant", content: raw.slice(0, 16_000) });
 
     const results = [];
+    const observations = [];
     for (const call of parsed.calls) {
       const signature = `${call.name}:${JSON.stringify(call.args)}`;
       if (repeated.has(signature)) {
         results.push(
           `<tool_result name="${call.name}" ok="false">\nThis exact call already ran in this turn. Use its earlier result or answer.\n</tool_result>`,
         );
+        observations.push("This exact command already ran in this turn. Use its earlier observation or answer.");
         continue;
       }
       repeated.add(signature);
@@ -1685,12 +1847,20 @@ async function runAgent(question, ctx) {
       results.push(
         `<tool_result name="${call.name}" ok="${outcome.ok}">\n${outcome.content.slice(0, 24_000)}\n</tool_result>`,
       );
+      observations.push(outcome.content.slice(0, 24_000));
     }
 
-    messages.push({
-      role: "user",
-      content: `Tool results:\n\n${results.join("\n\n")}\n\nContinue the task. If it is finished, answer with no tool call.`,
-    });
+    if (fence) {
+      messages.push({
+        role: "user",
+        content: `Observation:\n\n${observations.join("\n\n")}\n\nWhat is the next step? Send one fenced bash block for a command, or answer with no code block if the task is done.`,
+      });
+    } else {
+      messages.push({
+        role: "user",
+        content: `Tool results:\n\n${results.join("\n\n")}\n\nContinue the task. If it is finished, answer with no tool call.`,
+      });
+    }
   }
 
   console.log(`\n  ${paint("Stopped after 10 tool rounds. Ask a narrower next step.", C.yellow)}`);
@@ -1760,7 +1930,7 @@ async function compareModels(question, ctx) {
     return;
   }
 
-  const system = await systemPrompt(ctx.cwd, ctx.mode, ctx.harness || ctx.config?.harness);
+  const system = await systemPrompt(ctx.cwd, ctx.mode, harnessFor(ctx));
   const ask = async (target) => {
     const started = Date.now();
     let text = "";
@@ -1933,7 +2103,7 @@ function help() {
   console.log(`    ${paint("--yes", C.soft)}               approve file writes and commands without asking`);
   console.log(`    ${paint("--model <name>", C.soft)}      use a model for this run`);
   console.log(`    ${paint("--provider <id>", C.soft)}     use a provider for this run`);
-  console.log(`    ${paint("--harness <id>", C.soft)}      prompt profile: ${HARNESS_IDS.join(", ")}`);
+      console.log(`    ${paint("--harness <id>", C.soft)}      prompt profile: auto, ${HARNESS_IDS.join(", ")}`);
   console.log(`    ${paint("--cwd <folder>", C.soft)}      work in another folder`);
   console.log(`    ${paint("--base-url <url>", C.soft)}    send requests to another endpoint`);
   console.log(`    ${paint("--light / --dark", C.soft)}    override the terminal palette`);
@@ -2016,7 +2186,7 @@ async function interactive(config, options) {
     cwd: options.cwd,
     config,
     mode: options.mode || config.mode || "build",
-    harness: resolveHarness(config.harness) || "native",
+    harness: config.harness || "auto",
     autoApprove: options.yes,
     history: [],
     signal: null,
@@ -2096,16 +2266,27 @@ async function interactive(config, options) {
       if (command === "harness") {
         const requested = argument.trim();
         if (!requested) {
-          console.log(`  ${paint("Harnesses", C.faint)}  ${HARNESS_IDS.join(" · ")}`);
+          console.log(`  ${paint("Harnesses", C.faint)}  auto · ${HARNESS_IDS.join(" · ")}`);
+          console.log(`    ${paint("auto".padEnd(18), C.soft)} ${paint(`pick from the provider and model (now ${HARNESSES[autoHarness(config)].name})`, C.faint)}`);
           for (const id of HARNESS_IDS) {
             console.log(`    ${paint(id.padEnd(18), C.soft)} ${paint(HARNESSES[id].note, C.faint)}`);
           }
-          console.log(`  ${paint(`Current: ${ctx.harness || "native"}`, C.faint)}`);
+          const current = isAutoHarness(ctx.harness || config.harness)
+            ? `auto (${HARNESSES[harnessFor(ctx)].name})`
+            : ctx.harness || config.harness;
+          console.log(`  ${paint(`Current: ${current}`, C.faint)}`);
+          continue;
+        }
+        if (requested.toLowerCase() === "auto") {
+          ctx.harness = "auto";
+          config.harness = "auto";
+          await saveConfig(config);
+          console.log(`  ${paint(`Harness → Auto (${HARNESSES[autoHarness(config)].name})`, C.green)}  ${paint("follows the provider and model", C.faint)}`);
           continue;
         }
         const resolved = resolveHarness(requested);
         if (!resolved) {
-          console.log(`  ${paint(`Unknown harness ${requested}. Use: ${HARNESS_IDS.join(", ")}`, C.yellow)}`);
+          console.log(`  ${paint(`Unknown harness ${requested}. Use: auto, ${HARNESS_IDS.join(", ")}`, C.yellow)}`);
           continue;
         }
         ctx.harness = resolved;
@@ -2203,7 +2384,7 @@ async function oneShot(config, options, prompt) {
     cwd: options.cwd,
     config,
     mode: options.mode || config.mode || "build",
-    harness: resolveHarness(config.harness) || "native",
+    harness: config.harness || "auto",
     autoApprove: options.yes,
     history: [],
     signal: null,
@@ -2265,13 +2446,17 @@ async function main() {
   if (options.model) config.model = options.model;
   if (options.model2) config.compareModel = options.model2;
   if (options.harness) {
-    const resolved = resolveHarness(options.harness);
-    if (!resolved) {
-      console.error(`Unknown harness ${options.harness}. Use one of: ${HARNESS_IDS.join(", ")}.`);
-      process.exitCode = 2;
-      return;
+    if (String(options.harness).trim().toLowerCase() === "auto") {
+      config.harness = "auto";
+    } else {
+      const resolved = resolveHarness(options.harness);
+      if (!resolved) {
+        console.error(`Unknown harness ${options.harness}. Use one of: auto, ${HARNESS_IDS.join(", ")}.`);
+        process.exitCode = 2;
+        return;
+      }
+      config.harness = resolved;
     }
-    config.harness = resolved;
   }
 
   const command = options.rest[0];

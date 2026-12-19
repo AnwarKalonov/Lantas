@@ -1,76 +1,74 @@
 {
-  "version": "1.21.0",
-  "label": "Lantas 1.21.0 development build",
+  "version": "1.22.0",
+  "label": "Lantas 1.22.0 development build",
   "dev": true,
-  "builtAt": "2026-12-15T16:26:16Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.21.0-arm64.dmg",
+  "builtAt": "2026-12-19T19:03:11Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.22.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.21.0-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.21.0-arm64.dmg",
-      "size": 11810648,
-      "sha256": "8a438a2cb2a0d7a94ffd4a63442371cc5ba127c6b68e181c0ea40e24b98c9851"
+      "file": "Lantas-1.22.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.22.0-arm64.dmg",
+      "size": 11818288,
+      "sha256": "bf33f82459068663e2b2cec17a3e4ee7242c6484b18349129ae558989a586559"
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.21.0-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.21.0-x64-setup.exe",
-      "size": 8168782,
-      "sha256": "503c7edbbe481348f5d37a8154f07e6aee821620278af9a9d5b1866dcc8f7e71"
+      "file": "Lantas-1.22.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.22.0-x64-setup.exe",
+      "size": 8188114,
+      "sha256": "9684e313c129321698da19431149efa621b8af6a22b1e6f3ff9b82ce8c00e735"
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.21.0-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.21.0-amd64.AppImage",
-      "size": 89119224,
-      "sha256": "b7328e0127a04c6ae7bb7ec2fd4738b103ec649b94890f94f15146896148891f"
+      "file": "Lantas-1.22.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.22.0-amd64.AppImage",
+      "size": 89143800,
+      "sha256": "43f9b76edd77c3c78c5ce94d3a04c2009c82ce53dcaaa2801c0e53095aede48e"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.21.0-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.21.0-amd64.deb",
-      "size": 11213642,
-      "sha256": "23ccbcf32aefe9fdd6d023f513d9e08cbe69c46cc74c913b795c2f7ffefa0b50"
+      "file": "Lantas-1.22.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.22.0-amd64.deb",
+      "size": 11227912,
+      "sha256": "e7349f618cc092840ec0b243e4bdc1da913a76f0c81379dfd0b827995a47d7d5"
     }
   },
   "sections": [
     {
-      "title": "Live: hold keys, routines and a cleaner pane",
+      "title": "Live now runs Freefall's screen agent",
       "items": [
-        "Freefall hold and release now work for keys and mouse buttons: hold cmd, click, release cmd; hold mouse left; release all. Held input is released automatically when a run ends, stops or fails.",
-        "Routines live in the Live pane beside Agent and Activity. Add one by saying or typing “every weekday at 9am, check my calendar”, or with New routine and its presets and next-run preview.",
-        "Ask before changes is a per-routine switch. On: the routine pauses when a step needs approval. Off: the routine runs its steps without asking.",
-        "Recent runs show Done, Failed, Paused or Running with their output and duration. Routines run while Lantas is open, catch up once after a restart, and run one at a time.",
-        "Activity shows steps, run time, last-step timing, the task list and the full step trace newest first. Clear marks sits in the foot; Clear empties Activity.",
-        "Idle Agent shows example chips that fill the request box, and the Live foot shows held input while keys are down."
+        "Live plans the Freefall way: the model streams plain command lines and each line runs as soon as it arrives. Bad lines go back with the reason, risky ones still ask.",
+        "Instant commands skip the model: scroll down, half a page, two notches, page up or down, next or previous tab, zoom in or out, undo, press any key combo, type text, open Safari or amazon.com, open my Downloads folder, click, double click, right click, again, a little more, another page. Find, go back, go forward, reload and new tab run only in a browser.",
+        "Drawings work over every app: box, circle, arrow, highlight, line, step, label, card, text, answer, stroke, pen, erase, clear and ink, with color, keep, id, radius, width and dash options. point marks a place or a named button. A draw budget caps the marks.",
+        "Controls can be used by number: press #3, type #2 \"text\", focus #4, point #3, box #3, answer #3, inspect #3. Disabled or missing controls are refused.",
+        "open accepts apps, folders and http(s), mailto or bare-domain links; javascript:, file: and other schemes are refused.",
+        "Esc twice stops a running Live run at once and releases held keys and mouse buttons."
       ]
     },
     {
-      "title": "Terminal harnesses now reach the runtime",
+      "title": "Assist is the default",
       "items": [
-        "Auto is the default: Claude or Anthropic picks claude-code, Kimi picks kimi-code, Qwen picks qwen-code and DeepSeek picks claude-code-bare. Explicit choices still win, and /harness auto returns to automatic selection.",
-        "swe-agent reads fenced bash command blocks and returns command output as an observation, with a 30 second command timeout.",
-        "qwen-code starts with an environment setup exchange (date, OS, folder, file listing) and kimi-cli carries extra guidance."
+        "A new Live run starts in Assist: steps run as they stream in and risky ones ask first. Review asks before every input step; Guide and Dry run work as before.",
+        "Freefall's MIT source is copied into vendor/freefall/ with its licence and commit; the TypeScript and Rust ports sit beside it. THIRD_PARTY_NOTICES.md lists them."
       ]
     },
     {
-      "title": "Licenses and credits",
+      "title": "Not ported yet",
       "items": [
-        "Ports and adaptations from OpenSkydive, Opensky, Freefall, Agent-S, UI-TARS Desktop, Open Interpreter and Fazm sit beside the earlier Coucou notch work. Licenses and notices are in THIRD_PARTY_NOTICES.md.",
-        "Boring Notch is GPL-3.0, so its ideas informed the notch without copying any code or assets."
+        "Freefall's copy verb (image to clipboard) waits for a native clipboard-image command in Lantas."
       ]
     }
   ],
-  "size": 11810648,
-  "sha256": "8a438a2cb2a0d7a94ffd4a63442371cc5ba127c6b68e181c0ea40e24b98c9851"
+  "size": 11818288,
+  "sha256": "bf33f82459068663e2b2cec17a3e4ee7242c6484b18349129ae558989a586559"
 }

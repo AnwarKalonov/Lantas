@@ -71,8 +71,10 @@ import {
 } from "../lib/notchBridge";
 import { playNotchSound, type NotchSoundName } from "../lib/notchSound";
 import type { Settings } from "../lib/types";
+import { BORING_DEFAULTS } from "../lib/notchBoring";
 import { cx } from "../lib/util";
 import { Icon, type IconName } from "./Icons";
+import { BoringBattery, BoringFace } from "./NotchBoring";
 import { NotchAgents } from "./NotchAgents";
 import { NotchApprovalCard, NotchQuestionCard } from "./NotchApproval";
 import { NotchCharacter, type NotchReaction } from "./NotchCharacter";
@@ -222,6 +224,28 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     if (native) startRoutineScheduler();
   }, [native]);
 
+  // Boring Notch's "Remember last tab": reopen the notch where it was left.
+  const restoredTab = useRef(false);
+  useEffect(() => {
+    if (!settings || restoredTab.current) return;
+    restoredTab.current = true;
+    if (!settings.notch?.boring?.rememberLastTab) return;
+    try {
+      const saved = localStorage.getItem("lantas.notch.lastTab");
+      if (saved && TABS.some((entry) => entry.id === saved)) setTab(saved as TabId);
+    } catch {
+      /* private mode */
+    }
+  }, [settings]);
+  useEffect(() => {
+    if (!settings?.notch?.boring?.rememberLastTab) return;
+    try {
+      localStorage.setItem("lantas.notch.lastTab", tab);
+    } catch {
+      /* private mode */
+    }
+  }, [tab, settings]);
+
   const enabled = settings?.notch?.enabled ?? true;
   const hoverExpand = settings?.notch?.hoverExpand ?? true;
   const hideWhenIdle = settings?.notch?.hideWhenIdle ?? false;
@@ -231,6 +255,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const soundOn = settings?.notch?.sound ?? true;
   const soundVolume = settings?.notch?.soundVolume ?? 0.5;
   const autoCollapse = settings?.notch?.autoCollapse ?? 20;
+  const boring = settings?.notch?.boring ?? BORING_DEFAULTS;
   const appearance = settings?.notch?.appearance ?? "graphite";
   const scale = Math.min(1.35, Math.max(0.75, Number(settings?.notch?.scale) || 1));
   const collapsedContent = settings?.notch?.collapsedContent ?? "both";
@@ -420,15 +445,16 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     setPeek(true);
     if (wasHidden) sound("peek");
     if (hoverClose.current) window.clearTimeout(hoverClose.current);
-    if (!hoverExpand) return;
+    if (!hoverExpand || !boring.openNotchOnHover) return;
     if (!expanded && !hoverOpen.current) {
       // A short rest on the notch opens the panel. Leaving and coming back
       // cancels the wait, so a pointer that is only passing by does not open it.
-      // Keep the wait short: the bar should answer the pointer at once.
+      // Boring Notch's "Hover delay" (minimumHoverDuration) sets the wait.
+      const wait = Math.round(Math.max(0, Math.min(1, boring.minimumHoverDuration)) * 1000);
       hoverOpen.current = window.setTimeout(() => {
         hoverOpen.current = null;
         setExpanded(true);
-      }, 110);
+      }, wait);
     }
   };
 
@@ -1287,7 +1313,15 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   /** Width of the small peek, and of the resting bar when it never hides. */
   const closedWidth = greeting ? 252 : hideWhenIdle ? peekWidth : collapsedWidth;
   const closedHeight = greeting ? 54 : hideWhenIdle ? (hovering || peek ? 40 : 0) : 34;
-  const closedRadius = greeting ? 20 : hideWhenIdle ? (hovering || peek ? 18 : 0) : 14;
+  const closedRadius = greeting
+    ? 20
+    : hideWhenIdle
+      ? hovering || peek
+        ? 18
+        : 0
+      : boring.cornerRadiusScaling
+        ? 14
+        : 8;
   const visible = expanded ? "home" : greeting || hovering || peek ? "petit" : "hidden";
   const nextAgent = agents.find((agent) => agent.running) ?? null;
   const countdownLeft = closeAt ? Math.max(0, (closeAt - now.getTime()) / 1000) : 0;
@@ -1332,6 +1366,8 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
         hovering && "is-hovering",
         greeting && "is-greeting",
         demo && "is-demo",
+        boring.enableShadow && "bn-shadow",
+        boring.extendHoverArea && "bn-hover-wide",
       )}
       data-appearance={appearance}
       data-mode={visible}
@@ -1442,6 +1478,8 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                     reaction={answer}
                     onPoke={poke}
                   />
+                ) : boring.showNotHumanFace ? (
+                  <BoringFace size={26} />
                 ) : showClock || (showAgents && nextAgent) ? (
                   <span className="nn-wing-mark">
                     <Icon name="sparkle" size={12} />
@@ -1483,6 +1521,8 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                       reaction={answer}
                       onPoke={poke}
                     />
+                  ) : boring.showNotHumanFace ? (
+                    <BoringFace size={20} />
                   ) : showClock || showAgents ? (
                     <span className="nn-wing-mark">
                       <Icon name="sparkle" size={10} />
@@ -1571,6 +1611,36 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                     {demo && <span className="nn-demo-lens" />}
                   </div>
                   <div className="nn-bar-actions">
+                    {boring.showBatteryIndicator && stats?.battery != null && (
+                      <BoringBattery
+                        level={stats.battery}
+                        charging={Boolean(stats.charging)}
+                        showPercentage={boring.showBatteryPercentage}
+                        showIcons={boring.showPowerStatusIcons}
+                      />
+                    )}
+                    {boring.showMirror && (
+                      <button
+                        type="button"
+                        className={cx("nn-round", tab === "mirror" && "is-on")}
+                        onClick={() => setTab("mirror")}
+                        aria-label="Open the mirror"
+                        title="Mirror"
+                      >
+                        <Icon name="camera" size={13} />
+                      </button>
+                    )}
+                    {boring.settingsIconInNotch && (
+                      <button
+                        type="button"
+                        className="nn-round"
+                        onClick={() => void notchOpenSettings("notch")}
+                        aria-label="Open Lantas settings"
+                        title="Settings"
+                      >
+                        <Icon name="settings" size={13} />
+                      </button>
+                    )}
                     <button
                       type="button"
                       className={cx("nn-round", chatOpen && "is-on")}
@@ -1642,6 +1712,8 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                           onOpenAgents={() => setTab("agents")}
                           onOpenToday={() => setTab("today")}
                           onOpenMusic={openMusic}
+                          lighting={boring.lightingEffect}
+                          sliderColor={boring.sliderColor}
                         />
                       )}
                       {tab === "live" && <NotchLive />}

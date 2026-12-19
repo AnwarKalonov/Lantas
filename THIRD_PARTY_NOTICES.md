@@ -1,9 +1,8 @@
 # Third-party notices
 
 Lantas includes code adapted from the projects below. Their licenses apply to
-the adapted parts. Lantas itself is under the Lantas License 1.0 (see LICENSE).
-Every adapted part listed here is permissively licensed (MIT or Apache-2.0);
-no GPL code is included.
+the adapted parts. Lantas itself is under the Lantas License 1.0 (see LICENSE),
+except for the parts derived from Boring Notch: those parts are GPL-3.0.
 
 Contents:
 
@@ -15,15 +14,42 @@ Contents:
 - Open Interpreter (Apache-2.0)
 - Fazm (MIT, per its README)
 - Coucou (MIT)
+- Boring Notch (GPL-3.0)
 
-## A note on Boring Notch
+## Boring Notch
 
-Boring Notch (https://github.com/TheBoredTeam/boring.notch) is licensed under
-GPL-3.0. No code, assets or files from Boring Notch are copied into Lantas,
-because GPL-3.0 code cannot be included in the proprietary Lantas License 1.0.
-Its ideas — a notch-shaped panel that hugs the Mac camera housing, opens on
-hover and shows live activities in its closed wings — are implemented
-independently in Lantas's own notch code, which predates this port.
+- Project: Boring Notch — https://github.com/TheBoredTeam/boring.notch
+- Copyright (c) 2026 TheBoredTeam and Boring Notch contributors
+- License: GNU General Public License v3.0. The full licence text is in
+  `vendor/boringnotch/LICENSE`; third-party licences are in
+  `vendor/boringnotch/THIRD_PARTY_LICENSES`.
+
+Boring Notch's macOS source is copied unmodified into `vendor/boringnotch/`
+(commit b7611bbf32c627a3427408fc142486900d71a23f; see `VENDOR.md`). Lantas
+ports its notch and its settings page to React:
+
+- `src/lib/notchBoring.ts`, `src/lib/types.ts`, `src/lib/data.ts`,
+  `src/lib/store.tsx`: Boring Notch's settings keys, enums, labels and defaults
+  (`models/Constants.swift`, `enums/generic.swift`, `BoringViewCoordinator.swift`).
+- `src/components/NotchBoringSettings.tsx`, `src/components/NotchSettings.tsx`,
+  `src/styles-notch-boring.css`: Boring Notch's Settings window
+  (`components/Settings/SettingsView.swift`), shown inside Lantas Settings → Notch.
+  The Lantas block in General keeps Lantas's own switches.
+- `src/components/NotchBoring.tsx`, `src/components/NotchApp.tsx`,
+  `src/components/NotchHome.tsx`, `src/styles-notch-boring.css`: the cool face
+  animation (`components/AnimatedFace.swift`), the battery indicator
+  (`models/BatteryStatusViewModel.swift`, `components/Live activities/BoringBattery.swift`),
+  header actions (`components/Notch/BoringHeader.swift`), the hover delay and
+  remember-last-tab behaviour (`ContentView.swift`, `BoringViewCoordinator.swift`),
+  the settings icon and mirror button, the blur behind album art, the slider
+  colours and the corner-radius, shadow and hover-area options.
+
+Boring Notch is GPL-3.0. The vendored source and the Lantas files listed above
+are distributed under GPL-3.0, not under the Lantas License 1.0. A build that
+includes them is a combined work under GPL-3.0: it must be distributed with the
+complete corresponding source under GPL-3.0 and must keep these notices. The
+Lantas License 1.0 applies only to the parts of Lantas that do not derive from
+Boring Notch.
 
 ## OpenSkydive
 
@@ -337,6 +363,12 @@ SOFTWARE.
 - Project: Coucou — https://github.com/Louis-CFM/coucou
 - Copyright (c) 2026 Louis Raillé
 - License: MIT (source code)
+
+Coucou's notch (island) source files are copied unmodified into
+`vendor/coucou/notch/` (commit 976f5fbbc9637c484beb33d29444079bc4a521af; see
+`vendor/coucou/VENDOR.md`): the island window, state machine, placement, file
+drop, voice island views and island types and geometry. Coucou's `LICENSE` and
+`LICENSE-ASSETS.md` sit beside the copy.
 
 Lantas adapts the AppKit drag destination from
 `NotchBuddy/Sources/App/FileDropView.swift` (`FileDropNSView`) and the island

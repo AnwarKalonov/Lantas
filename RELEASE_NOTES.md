@@ -1,4 +1,27 @@
-Lantas 1.22.0
+Lantas 1.23.0
+
+Boring Notch's settings page, inside Lantas
+- Settings → Notch is now Boring Notch's Settings window: General, Appearance, Media, Calendar, HUDs, Battery, Shelf, Shortcuts, Advanced and About, with Boring Notch's labels, controls and defaults. Every value is saved in Lantas settings under notch.boring.
+- General: menu bar icon, launch at login, displays, notch height on notch and non-notch displays (match the real notch, match the menu bar, custom slider), open on hover, haptics, remember last tab, hover delay, gestures with close gesture and sensitivity.
+- Appearance and Media: always show tabs, settings icon, spectrogram color, player tinting, blur behind album art, slider color, music source, music control slots, shuffle and repeat, lyrics, sneak peek, media timeout, full-screen behavior, mirror shape and the cool face animation.
+- Calendar, HUDs, Battery and Shelf: calendar and reminder switches, HUD replacement with progress bar styles and open and closed-notch HUD options, battery indicator and percentage switches, shelf switches and Quick Share service.
+- Shortcuts and Advanced: shortcut recorders, accent color presets or a custom color, window shadow, corner radius scaling, hover area, title bar, lock screen and screen recording.
+- The Lantas block at the top of General keeps Show the notch, agent alerts, characters, live activity, timer, sounds, close-by-itself, the Lantas shortcuts and the open, chat and widgets actions.
+
+Boring Notch in the notch
+- Open header: settings gear, mirror button when enabled, and a battery indicator with percentage, low and charging colors.
+- With Characters off, Boring Notch's cool face blinks in the closed notch and peek.
+- Hover delay and Open notch on hover come from Boring Notch's settings; remember last tab reopens the notch where you left it.
+- Corner radius scaling, window shadow, wider hover area, the album-art glow switch and slider color choices are live.
+
+Sources and licences
+- Boring Notch's GPL-3.0 source is copied into vendor/boringnotch/ with its licence, third-party licences and commit. Its settings page and notch visuals are ported to React and stay GPL-3.0; THIRD_PARTY_NOTICES.md lists every file.
+- Coucou's MIT notch source is copied into vendor/coucou/notch/ with its licence and asset notice; the Coucou-derived island window, file drop and character stay.
+
+Waits for the Mac build
+- System HUD replacement, Apple Calendar and Reminders lists, Quick Share services, per-display placement, haptics, gestures, launch at login and hiding from screen recording are stored and shown; the native side still needs to be wired.
+
+Lantas 1.22.0 (previous)
 
 Live now runs Freefall's screen agent
 - Live plans the Freefall way: the model streams plain command lines and each line runs as soon as it arrives. Bad lines go back with the reason; risky ones still ask.

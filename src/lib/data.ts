@@ -8,6 +8,7 @@ import type {
   Settings,
   Skill,
 } from "./types";
+import { BORING_DEFAULTS } from "./notchBoring";
 
 export const PROVIDERS: ProviderMeta[] = [
   {
@@ -249,6 +250,7 @@ export const DEFAULT_SETTINGS: Settings = {
     autoCollapse: 20,
     // Off by default: the timer is something the user turns on, not furniture.
     showTimer: false,
+    boring: BORING_DEFAULTS,
   },
 };
 

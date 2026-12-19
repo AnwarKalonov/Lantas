@@ -2,6 +2,24 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.23.0 — 19 December 2026
+
+### Added
+
+- **Boring Notch's settings page, inside Lantas.** Settings → Notch now shows Boring Notch's own Settings window, section for section: General, Appearance, Media, Calendar, HUDs, Battery, Shelf, Shortcuts, Advanced and About, with Boring Notch's labels, controls and defaults. It covers display placement, notch height modes with custom sliders, open on hover, hover delay, haptics, remember last tab, gestures and sensitivity, always show tabs, settings icon, mirror and its shape, the cool face animation, album-art blur, slider color, music source, music control slots, shuffle and repeat, lyrics, sneak peek, media timeout and full-screen behavior, calendar and reminder toggles, HUD replacement with option-key, progress bar and open and closed-notch styles, battery switches, shelf and Quick Share, shortcut recorders, accent presets and custom color, window shadow, corner radius scaling, hover area, title bar, lock screen and screen recording. Every value is saved in Lantas settings under `notch.boring`. A Lantas block at the top of General keeps Show the notch, agent alerts, characters, live activity, timer, sounds, sound volume, close-by-itself, the Lantas shortcuts and the open, chat and widgets actions.
+- **Boring Notch in the notch window.** The open header gets the settings gear, the mirror button and the battery indicator with percentage, low-battery and charging colors. With Characters off, the cool face from Boring Notch blinks in the closed notch and peek. Hover opens after Boring Notch's hover delay, and Open notch on hover turns hover opening off. Remember last tab, corner radius scaling, window shadow, the wider hover area, the album-art glow switch and the slider color choices all read from the new settings.
+- **Boring Notch source in the repository.** Boring Notch's GPL-3.0 source is copied into `vendor/boringnotch/` with its licence, third-party licences, README and commit (`VENDOR.md`).
+- **Coucou notch source in the repository.** Coucou's notch (island) Swift files are copied into `vendor/coucou/notch/` with the MIT licence, the asset notice and commit (`VENDOR.md`). The Coucou-derived island window, file drop and character stay unchanged.
+
+### Changed
+
+- **Licence note.** Boring Notch is GPL-3.0. The copied source and the Lantas files that port it stay GPL-3.0; `THIRD_PARTY_NOTICES.md` says so and names every file.
+- **Docs and site.** The docs page describes the Boring Notch settings page and port, and the site lists it on the notch section.
+
+### Notes
+
+- Some Boring Notch switches are stored and shown but need macOS-only helpers before they act: replacing the system HUD, Apple Calendar and Reminders lists, Quick Share services, per-display placement, haptics, gestures, launch at login and hiding from screen recording.
+
 ## 1.22.0 — 19 December 2026
 
 ### Added

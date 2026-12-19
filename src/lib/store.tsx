@@ -26,6 +26,7 @@ import type {
   WorkspaceFile,
 } from "./types";
 import { DEFAULT_SETTINGS, PROVIDERS, SKILL_SEEDS, seedState } from "./data";
+import { normalizeBoringNotch } from "./notchBoring";
 import { setAiDriving } from "./el";
 import { uid } from "./util";
 import { deleteWorkspacePath, writeWorkspacePath } from "./workspace";
@@ -194,6 +195,7 @@ function normalizeSettings(raw: any): Settings {
         typeof raw?.notch?.autoCollapse === "number"
           ? Math.max(0, Math.min(3600, raw.notch.autoCollapse))
           : DEFAULT_SETTINGS.notch.autoCollapse,
+      boring: normalizeBoringNotch(raw?.notch?.boring),
     },
   } as Settings;
   // The Liquid Glass theme was removed; stored state falls back to dark.

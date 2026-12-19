@@ -19,6 +19,10 @@ interface NotchHomeProps {
   onOpenAgents: () => void;
   onOpenToday: () => void;
   onOpenMusic: () => void;
+  /** Boring Notch: "Enable blur effect behind album art" (lightingEffect). */
+  lighting?: boolean;
+  /** Boring Notch: slider color (SliderColorEnum): white, albumArt or accent. */
+  sliderColor?: "white" | "albumArt" | "accent";
 }
 
 export function NotchHome({
@@ -36,6 +40,8 @@ export function NotchHome({
   onOpenAgents,
   onOpenToday,
   onOpenMusic,
+  lighting = true,
+  sliderColor = "white",
 }: NotchHomeProps) {
   const elapsed = media
     ? Math.min(
@@ -58,7 +64,7 @@ export function NotchHome({
     <div className="nn-home">
       <section className="nn-player">
         {/* Boring Notch draws the artwork twice: a blurred copy behind, the sharp one in front. */}
-        {media?.artwork && media.playing && (
+        {lighting && media?.artwork && media.playing && (
           <img className="nn-player-glow" src={media.artwork} alt="" aria-hidden="true" />
         )}
         <button
@@ -102,7 +108,7 @@ export function NotchHome({
 
           <button
             type="button"
-            className="nn-slider"
+            className={cx("nn-slider", `is-${sliderColor}`)}
             onClick={(event) => {
               if (!media || !media.duration) return;
               const rect = event.currentTarget.getBoundingClientRect();

@@ -1,0 +1,669 @@
+/* ==========================================================================
+   Boring Notch settings page (Settings → Notch)
+   Ported from TheBoredTeam/boring.notch (GPL-3.0). The layout keeps Boring
+   Notch's two-pane settings: a section rail and a form of grouped cards.
+   ========================================================================== */
+
+.bn-settings .bn-head {
+  margin-bottom: 14px;
+}
+
+.bn-settings .bn-head h2 {
+  margin: 0 0 4px;
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.bn-layout {
+  display: grid;
+  grid-template-columns: 152px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.bn-nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(180deg, var(--sel), transparent 120px), var(--surface);
+}
+
+.bn-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bn-nav-btn:hover {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.bn-nav-btn.is-active {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 550;
+}
+
+.bn-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.bn-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bn-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.bn-group-head h3 {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.bn-group-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(180deg, var(--sel), transparent 140%);
+}
+
+.bn-group-foot {
+  margin: 0;
+  padding: 0 2px;
+  color: var(--text-4);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.bn-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+
+.bn-group-body > .bn-row:last-child,
+.bn-group-body > .bn-row:last-of-type {
+  border-bottom: 0;
+}
+
+.bn-row.is-toggle {
+  cursor: pointer;
+}
+
+.bn-row.is-toggle:hover:not(.is-disabled) {
+  background: var(--accent-soft);
+}
+
+.bn-row.is-disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.bn-row.is-select {
+  cursor: default;
+}
+
+.bn-row.is-slider {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.bn-row.is-slider .bn-row-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bn-row.is-wrap {
+  flex-wrap: wrap;
+}
+
+.bn-row.is-wrap .bn-row-label {
+  flex: 1 1 220px;
+}
+
+.bn-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bn-row-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.bn-row-desc {
+  display: block;
+  max-width: 54ch;
+  color: var(--text-4);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.bn-value {
+  flex: 0 0 auto;
+  color: var(--text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bn-select {
+  flex: 0 1 190px;
+  min-width: 0;
+  max-width: 210px;
+  padding: 5px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+}
+
+.bn-select:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 1px;
+}
+
+.bn-range {
+  width: 100%;
+}
+
+.bn-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text-3);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.bn-note {
+  color: var(--text-4);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.bn-row .bn-note {
+  flex: 0 0 auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.bn-note span {
+  display: block;
+}
+
+.bn-note:not(.bn-row .bn-note) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bn-group-body > .bn-note:last-child {
+  border-bottom: 0;
+}
+
+.bn-empty {
+  padding: 16px 12px;
+  color: var(--text-4);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.bn-callout {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.bn-callout p {
+  margin: 0;
+  color: var(--text-4);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.bn-btn {
+  padding: 5px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.bn-link {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11.5px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.bn-link:disabled {
+  opacity: 0.4;
+  cursor: default;
+  text-decoration: none;
+}
+
+.bn-recorder-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 12px 12px;
+}
+
+.bn-actions .nnc-link {
+  flex: 1 1 100%;
+  text-align: left;
+}
+
+.nnc-action.is-inline {
+  flex: 1 1 180px;
+}
+
+.bn-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bn-slot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+.bn-slot .bn-select {
+  flex: 0 1 170px;
+}
+
+.bn-slot-actions {
+  display: flex;
+  gap: 14px;
+  padding-top: 2px;
+}
+
+.bn-segment {
+  display: inline-flex;
+  align-self: flex-start;
+  margin: 10px 12px 4px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.bn-segment button {
+  padding: 4px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.bn-segment button.is-active {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 550;
+}
+
+.bn-accent-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 12px;
+}
+
+.bn-accent-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+}
+
+.bn-accent-dot.is-multicolor {
+  background: conic-gradient(#ff453a, #ffcc00, #66d21d, #0a84ff, #af52de, #ff453a);
+}
+
+.bn-accent-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bn-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bn-swatch {
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.bn-swatch.is-active {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 3.5px var(--text-2);
+}
+
+.bn-color {
+  width: 40px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.bn-appicon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 12px;
+}
+
+.bn-appicon-mark {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border: 2px solid var(--text-2);
+  border-radius: 14px;
+  color: var(--text);
+  background: var(--surface);
+}
+
+.bn-appicon-label {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 550;
+}
+
+.bn-about {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0 4px;
+}
+
+.bn-github {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.bn-github:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+
+.bn-credit {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.bn-credit.is-small {
+  max-width: 52ch;
+  color: var(--text-4);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+@media (max-width: 780px) {
+  .bn-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bn-nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .bn-nav-btn {
+    width: auto;
+  }
+}
+
+/* ==========================================================================
+   Boring Notch in the notch window itself: the "not human face" and the
+   battery indicator from BoringHeader / AnimatedFace / BoringBattery.
+   ========================================================================== */
+
+.bn-face {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: var(--bn-face, 24px);
+  height: var(--bn-face, 24px);
+  color: #fff;
+  flex: 0 0 auto;
+}
+
+.bn-face-eyes {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bn-face-eyes i {
+  display: block;
+  width: 4px;
+  height: 4px;
+  border-radius: 10px;
+  background: currentColor;
+  animation: bn-eye-blink 3.4s ease-in-out infinite;
+}
+
+.bn-face-eyes i + i {
+  animation-delay: 0.02s;
+}
+
+@keyframes bn-eye-blink {
+  0%, 90%, 100% { transform: scaleY(1); }
+  93%, 95% { transform: scaleY(0.25); }
+}
+
+.bn-face-mouth-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5px;
+}
+
+.bn-face-nose {
+  display: block;
+  width: 2.5px;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.bn-face-mouth {
+  width: 11px;
+  height: 8px;
+  overflow: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bn-face-eyes i {
+    animation: none;
+  }
+}
+
+.bn-battery {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.bn-battery.is-charging {
+  color: #8ef0a6;
+}
+
+.bn-battery.is-low {
+  color: #ff8f86;
+}
+
+.bn-battery-shell {
+  position: relative;
+  display: inline-block;
+  width: 18px;
+  height: 9px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.bn-battery-fill {
+  position: absolute;
+  inset: 1px auto 1px 1px;
+  border-radius: 1.5px;
+  background: currentColor;
+}
+
+/* Boring Notch's settings flags that change the Lantas notch shell. */
+.nn-root.bn-shadow .nn-surface.is-open {
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+}
+
+.nn-root.bn-hover-wide .nn-hover-zone {
+  height: 26px;
+}
+
+.nn-root.bn-hover-wide .nn-peek {
+  pointer-events: auto;
+}
+
+/* Boring Notch's slider colors (SliderColorEnum): white, album art, accent. */
+.nn-slider.is-albumArt .nn-slider-fill {
+  background: var(--track-color, #fff);
+}
+
+.nn-slider.is-accent .nn-slider-fill {
+  background: var(--bn-accent, var(--accent));
+}
+
+.nn-slider.is-albumArt .nn-slider-knob,
+.nn-slider.is-accent .nn-slider-knob {
+  background: var(--track-color, #fff);
+}

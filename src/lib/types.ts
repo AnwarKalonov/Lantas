@@ -65,6 +65,114 @@ export type NotchAppearance = "graphite" | "warm" | "frost" | "terminal";
 /** What the closed notch shows beside the camera housing. */
 export type NotchCollapsedContent = "both" | "time" | "agents" | "clean";
 
+/** Boring Notch's settings enums (boringNotch/enums/generic.swift, models/Constants.swift). */
+export type BoringHeightMode = "matchRealNotchSize" | "matchMenuBar" | "custom";
+export type BoringMirrorShape = "rectangle" | "circle";
+export type BoringSliderColor = "white" | "albumArt" | "accent";
+export type BoringSneakPeekStyle = "standard" | "inline";
+export type BoringHideNotchOption = "always" | "nowPlayingOnly" | "never";
+export type BoringOptionKeyAction = "openSettings" | "showHUD" | "none";
+export type BoringMediaController = "nowPlaying" | "spotify" | "appleMusic" | "youtubeMusic";
+export type BoringMusicControl =
+  | "shuffle"
+  | "previous"
+  | "playPause"
+  | "next"
+  | "repeatMode"
+  | "volume"
+  | "favorite"
+  | "goBackward"
+  | "goForward"
+  | "none";
+
+/**
+ * Boring Notch's settings, key for key, stored inside the Lantas notch settings.
+ * Ported from TheBoredTeam/boring.notch (GPL-3.0, see THIRD_PARTY_NOTICES.md).
+ */
+export interface BoringNotchSettings {
+  // General
+  showMenuBarIcon: boolean;
+  launchAtLogin: boolean;
+  showOnAllDisplays: boolean;
+  preferredDisplay: string;
+  automaticallySwitchDisplay: boolean;
+  notchHeightMode: BoringHeightMode;
+  notchHeight: number;
+  nonNotchHeightMode: BoringHeightMode;
+  nonNotchHeight: number;
+  enableGestures: boolean;
+  closeGestureEnabled: boolean;
+  gestureSensitivity: number;
+  openNotchOnHover: boolean;
+  enableHaptics: boolean;
+  alwaysShowTabs: boolean;
+  rememberLastTab: boolean;
+  minimumHoverDuration: number;
+  // Appearance
+  settingsIconInNotch: boolean;
+  coloredSpectrogram: boolean;
+  playerColorTinting: boolean;
+  lightingEffect: boolean;
+  sliderColor: BoringSliderColor;
+  useMusicVisualizer: boolean;
+  showMirror: boolean;
+  mirrorShape: BoringMirrorShape;
+  showNotHumanFace: boolean;
+  enableShadow: boolean;
+  cornerRadiusScaling: boolean;
+  // Media
+  mediaController: BoringMediaController;
+  musicLiveActivityEnabled: boolean;
+  enableSneakPeek: boolean;
+  sneakPeekStyles: BoringSneakPeekStyle;
+  waitInterval: number;
+  hideNotchOption: BoringHideNotchOption;
+  enableLyrics: boolean;
+  showShuffleAndRepeat: boolean;
+  musicControlSlots: BoringMusicControl[];
+  // Calendar
+  showCalendar: boolean;
+  hideCompletedReminders: boolean;
+  hideAllDayEvents: boolean;
+  autoScrollToNextEvent: boolean;
+  showFullEventTitles: boolean;
+  calendarSelection: "all" | "selected";
+  hiddenCalendars: string[];
+  // HUD
+  hudReplacement: boolean;
+  optionKeyAction: BoringOptionKeyAction;
+  enableGradient: boolean;
+  systemEventIndicatorShadow: boolean;
+  systemEventIndicatorUseAccent: boolean;
+  showOpenNotchHUD: boolean;
+  showOpenNotchHUDPercentage: boolean;
+  inlineHUD: boolean;
+  showClosedNotchHUDPercentage: boolean;
+  // Battery
+  showPowerStatusNotifications: boolean;
+  showBatteryIndicator: boolean;
+  showBatteryPercentage: boolean;
+  showPowerStatusIcons: boolean;
+  // Shelf
+  boringShelf: boolean;
+  openShelfByDefault: boolean;
+  shelfTapToOpen: boolean;
+  quickShareProvider: string;
+  copyOnDrag: boolean;
+  autoRemoveShelfItems: boolean;
+  expandedDragDetection: boolean;
+  // Shortcuts
+  toggleSneakPeek: string;
+  toggleNotchOpen: string;
+  // Advanced
+  useCustomAccentColor: boolean;
+  customAccentColor: string;
+  extendHoverArea: boolean;
+  hideTitleBar: boolean;
+  showOnLockScreen: boolean;
+  hideFromScreenRecording: boolean;
+}
+
 /** The Mac notch: a slim bar in the menu bar and a chat that drops in from the right. */
 export interface NotchSettings {
   /** Show the bar at the top of the screen (desktop build, macOS). */
@@ -100,6 +208,8 @@ export interface NotchSettings {
    * Home pane and the closed wings hide it until this is on.
    */
   showTimer: boolean;
+  /** Boring Notch's own settings, shown as its settings page inside Settings → Notch. */
+  boring: BoringNotchSettings;
 }
 
 /** One file change from the assistant, held for Keep or Decline. */

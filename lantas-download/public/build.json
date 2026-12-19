@@ -1,73 +1,70 @@
 {
-  "version": "1.24.0",
-  "label": "Lantas 1.24.0 development build",
+  "version": "1.25.0",
+  "label": "Lantas 1.25.0 development build",
   "dev": true,
-  "builtAt": "2026-12-19T20:18:40Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.24.0-arm64.dmg",
+  "builtAt": "2026-12-19T21:53:02Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.25.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.24.0-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.24.0-arm64.dmg",
-      "size": 11832967,
-      "sha256": "73941d6cd7892ad60c8616680664e849268a665b133f3c78acf010eed79aa23a"
+      "file": "Lantas-1.25.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.25.0-arm64.dmg",
+      "size": 23632095,
+      "sha256": "208333ff9a8147920f2b56a3b65c8ed32c032504df63d9601da61e4f535653ba"
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.24.0-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.24.0-x64-setup.exe",
-      "size": 8165066,
-      "sha256": "c42853a3a54346d75020e7d7faffa66daac066654a6a1230fc2af31bd1cb40ac"
+      "file": "Lantas-1.25.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.25.0-x64-setup.exe",
+      "size": 8086312,
+      "sha256": "da0247cb9fd109760ae27d5188c077a97a057ddcbf61d2991c2f2f3e152f72c7"
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.24.0-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.24.0-amd64.AppImage",
-      "size": 89160184,
-      "sha256": "46b98f05adb6078bb87478ab8a31a36c8dc7bfc6508dda41894c09bda4f9723b"
+      "file": "Lantas-1.25.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.25.0-amd64.AppImage",
+      "size": 89057784,
+      "sha256": "6442f2381a1fb996b48c6d2e99cb1cb3d3489cd46e7a8623950940907c3dff1c"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.24.0-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.24.0-amd64.deb",
-      "size": 11237454,
-      "sha256": "ce26bdb18f6559d340e2b6ee86808648fa3239d675c963c1498b8ad1f96a30b3"
+      "file": "Lantas-1.25.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.25.0-amd64.deb",
+      "size": 11164744,
+      "sha256": "39c421a9e8dd24ade0a6ce61635f6f76aa2b6ce2cc43f606733ed19d43bc7fb0"
     }
   },
   "sections": [
     {
-      "title": "Coucou's notch overview, with live steps and file diffs",
+      "title": "The notch is the real Boring Notch",
       "items": [
-        "The open notch is now Coucou's two-card layout: the agent card shows a soft white face with a status dot, the thread name, the agent label (Claude Code, Codex, OpenCode…) and the live steps (Read, Edit, Bash, Search, Done). Beside it sits the newest changed file as a code diff with a language badge, path, +N −M, line numbers, coloured + and − rows and light syntax colour; tabs switch between the other changed files.",
-        "A finished turn shows a green Done line, the last test output (for example $ npm test with PASS tests/invoice.test.ts and Tests: 48 passed, 48 total) and small chips for the steps it used. When no file changed, the second card shows the section pills: Today, Music, Shelf, Stats, Widgets, Mirror, Live and Connect.",
-        "Changed files show up while the agent works: snapshots carry the latest steps, changed files with their newest diff lines, the last command and its output, and are sent on every step, edit and command.",
-        "A chip row under the cards switches between sessions, with a spinner on the ones still running. The header has Home, side chat and new thread on the left; battery, mirror, settings gear and mute on the right.",
-        "The chat is no longer a pane inside the notch: the chat button, ⌘K and the chat shortcut open the side chat panel at the right edge of the screen, and the shortcut toggles it."
+        "Lantas builds Boring Notch's unmodified macOS source from vendor/boringnotch/boringNotch.xcodeproj as BoringNotch.app and bundles it inside Lantas.app. It starts Boring Notch when Lantas opens and stops it when Lantas quits. The notch itself - window, hover, gestures, music, calendar, shelf, HUD, battery and face animation - is Boring Notch's own code.",
+        "The Lantas webview notch and the Coucou overview are removed, and vendor/coucou is deleted. The side chat panel stays and still opens with its shortcut.",
+        "Settings -> Notch in Lantas shows Boring Notch's settings page. Each change is written into Boring Notch's defaults (theboringteam.boringnotch) and the Boring Notch app restarts to apply it. The Show the notch switch and the Lantas notch shortcut start or stop Boring Notch."
       ]
     },
     {
       "title": "Sources and licences",
       "items": [
-        "Coucou's MIT notch source is copied into vendor/coucou/notch/ with its licence and asset notice; its two-card overview is ported to React in NotchCoucou.tsx and styles-notch-coucou.css. The white face is drawn in CSS; no Coucou image or character asset is copied.",
-        "Boring Notch's GPL-3.0 source is copied into vendor/boringnotch/ with its licence and commit; its settings page and notch visuals are ported to React and stay GPL-3.0. THIRD_PARTY_NOTICES.md lists every file."
+        "vendor/boringnotch is an unmodified copy of Boring Notch's source at commit b7611bbf32c627a3427408fc142486900d71a23f, including its Xcode project and Package.resolved. Boring Notch is GPL-3.0; a build that bundles it is a combined work under GPL-3.0. THIRD_PARTY_NOTICES.md lists the files."
       ]
     },
     {
-      "title": "Waits for the Mac build",
+      "title": "Needs macOS 14 or newer",
       "items": [
-        "System HUD replacement, Apple Calendar and Reminders lists, Quick Share services, per-display placement, haptics, gestures, launch at login and hiding from screen recording are stored and shown; the native side still needs to be wired."
+        "Boring Notch requires macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11, but the bundled Boring Notch app needs 14 or newer to start."
       ]
     }
   ],
-  "size": 11832967,
-  "sha256": "73941d6cd7892ad60c8616680664e849268a665b133f3c78acf010eed79aa23a"
+  "size": 23632095,
+  "sha256": "208333ff9a8147920f2b56a3b65c8ed32c032504df63d9601da61e4f535653ba"
 }

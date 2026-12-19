@@ -1,6 +1,76 @@
 {
   "builds": [
     {
+      "version": "1.25.0",
+      "label": "Lantas 1.25.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-19T21:53:02Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.25.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.25.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.25.0-arm64.dmg",
+          "size": 23632095,
+          "sha256": "208333ff9a8147920f2b56a3b65c8ed32c032504df63d9601da61e4f535653ba"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.25.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.25.0-x64-setup.exe",
+          "size": 8086312,
+          "sha256": "da0247cb9fd109760ae27d5188c077a97a057ddcbf61d2991c2f2f3e152f72c7"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.25.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.25.0-amd64.AppImage",
+          "size": 89057784,
+          "sha256": "6442f2381a1fb996b48c6d2e99cb1cb3d3489cd46e7a8623950940907c3dff1c"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.25.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.25.0-amd64.deb",
+          "size": 11164744,
+          "sha256": "39c421a9e8dd24ade0a6ce61635f6f76aa2b6ce2cc43f606733ed19d43bc7fb0"
+        }
+      },
+      "sections": [
+        {
+          "title": "The notch is the real Boring Notch",
+          "items": [
+            "Lantas builds Boring Notch's unmodified macOS source from vendor/boringnotch/boringNotch.xcodeproj as BoringNotch.app and bundles it inside Lantas.app. It starts Boring Notch when Lantas opens and stops it when Lantas quits. The notch itself - window, hover, gestures, music, calendar, shelf, HUD, battery and face animation - is Boring Notch's own code.",
+            "The Lantas webview notch and the Coucou overview are removed, and vendor/coucou is deleted. The side chat panel stays and still opens with its shortcut.",
+            "Settings -> Notch in Lantas shows Boring Notch's settings page. Each change is written into Boring Notch's defaults (theboringteam.boringnotch) and the Boring Notch app restarts to apply it. The Show the notch switch and the Lantas notch shortcut start or stop Boring Notch."
+          ]
+        },
+        {
+          "title": "Sources and licences",
+          "items": [
+            "vendor/boringnotch is an unmodified copy of Boring Notch's source at commit b7611bbf32c627a3427408fc142486900d71a23f, including its Xcode project and Package.resolved. Boring Notch is GPL-3.0; a build that bundles it is a combined work under GPL-3.0. THIRD_PARTY_NOTICES.md lists the files."
+          ]
+        },
+        {
+          "title": "Needs macOS 14 or newer",
+          "items": [
+            "Boring Notch requires macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11, but the bundled Boring Notch app needs 14 or newer to start."
+          ]
+        }
+      ],
+      "size": 23632095,
+      "sha256": "208333ff9a8147920f2b56a3b65c8ed32c032504df63d9601da61e4f535653ba"
+    },
+    {
       "version": "1.24.0",
       "label": "Lantas 1.24.0 development build",
       "dev": true,

@@ -1,74 +1,74 @@
 {
-  "version": "1.22.0",
-  "label": "Lantas 1.22.0 development build",
+  "version": "1.23.0",
+  "label": "Lantas 1.23.0 development build",
   "dev": true,
-  "builtAt": "2026-12-19T19:03:11Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.22.0-arm64.dmg",
+  "builtAt": "2026-12-19T19:33:42Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.23.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.22.0-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.22.0-arm64.dmg",
-      "size": 11818288,
-      "sha256": "bf33f82459068663e2b2cec17a3e4ee7242c6484b18349129ae558989a586559"
+      "file": "Lantas-1.23.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.23.0-arm64.dmg",
+      "size": 11824972,
+      "sha256": "159b83859f04930efea9a7206cc675d7666c473b1b03d80796ab9fe2447f7263"
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.22.0-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.22.0-x64-setup.exe",
-      "size": 8188114,
-      "sha256": "9684e313c129321698da19431149efa621b8af6a22b1e6f3ff9b82ce8c00e735"
+      "file": "Lantas-1.23.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.23.0-x64-setup.exe",
+      "size": 8187979,
+      "sha256": "0e51b3c2abdd9e390a17f203df5775a5212daf71fb10157cf81b05f0013251e5"
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.22.0-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.22.0-amd64.AppImage",
-      "size": 89143800,
-      "sha256": "43f9b76edd77c3c78c5ce94d3a04c2009c82ce53dcaaa2801c0e53095aede48e"
+      "file": "Lantas-1.23.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.23.0-amd64.AppImage",
+      "size": 89151992,
+      "sha256": "8124071164790d299d85bdda01fa78c5a4e452c5a15138b876dd7b901cccd0ea"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.22.0-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.22.0-amd64.deb",
-      "size": 11227912,
-      "sha256": "e7349f618cc092840ec0b243e4bdc1da913a76f0c81379dfd0b827995a47d7d5"
+      "file": "Lantas-1.23.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.23.0-amd64.deb",
+      "size": 11235684,
+      "sha256": "c4121a863ff2cb50a14046ffa8556ca9c01db03edeb1a45f3c466aebbdfbf810"
     }
   },
   "sections": [
     {
-      "title": "Live now runs Freefall's screen agent",
+      "title": "Boring Notch's settings page, inside Lantas",
       "items": [
-        "Live plans the Freefall way: the model streams plain command lines and each line runs as soon as it arrives. Bad lines go back with the reason, risky ones still ask.",
-        "Instant commands skip the model: scroll down, half a page, two notches, page up or down, next or previous tab, zoom in or out, undo, press any key combo, type text, open Safari or amazon.com, open my Downloads folder, click, double click, right click, again, a little more, another page. Find, go back, go forward, reload and new tab run only in a browser.",
-        "Drawings work over every app: box, circle, arrow, highlight, line, step, label, card, text, answer, stroke, pen, erase, clear and ink, with color, keep, id, radius, width and dash options. point marks a place or a named button. A draw budget caps the marks.",
-        "Controls can be used by number: press #3, type #2 \"text\", focus #4, point #3, box #3, answer #3, inspect #3. Disabled or missing controls are refused.",
-        "open accepts apps, folders and http(s), mailto or bare-domain links; javascript:, file: and other schemes are refused.",
-        "Esc twice stops a running Live run at once and releases held keys and mouse buttons."
+        "Settings → Notch is now Boring Notch's Settings window: General, Appearance, Media, Calendar, HUDs, Battery, Shelf, Shortcuts, Advanced and About, with Boring Notch's labels, controls and defaults saved in Lantas settings.",
+        "General covers displays, notch height modes with custom sliders, open on hover, hover delay, haptics, remember last tab, gestures and sensitivity.",
+        "Appearance, Media, Calendar, HUDs, Battery and Shelf carry Boring Notch's player, sneak peek, HUD, battery, shelf and Quick Share switches.",
+        "Advanced has accent presets and a custom color, window shadow, corner radius scaling, hover area, title bar, lock screen and screen recording switches.",
+        "In the notch: settings gear, mirror button, battery indicator, cool face animation while inactive, album-art glow, slider color, hover delay, remember last tab and corner-radius scaling.",
+        "The Lantas block in General keeps Show the notch, timers, sounds, close-by-itself, agent alerts and the Lantas shortcuts."
       ]
     },
     {
-      "title": "Assist is the default",
+      "title": "Sources and licences",
       "items": [
-        "A new Live run starts in Assist: steps run as they stream in and risky ones ask first. Review asks before every input step; Guide and Dry run work as before.",
-        "Freefall's MIT source is copied into vendor/freefall/ with its licence and commit; the TypeScript and Rust ports sit beside it. THIRD_PARTY_NOTICES.md lists them."
+        "Boring Notch's GPL-3.0 source is copied into vendor/boringnotch/ with its licence and commit; its settings page and notch visuals are ported to React and stay GPL-3.0. THIRD_PARTY_NOTICES.md lists every file.",
+        "Coucou's MIT notch source is copied into vendor/coucou/notch/ with its licence and asset notice; the Coucou-derived island window, file drop and character stay."
       ]
     },
     {
-      "title": "Not ported yet",
+      "title": "Waits for the Mac build",
       "items": [
-        "Freefall's copy verb (image to clipboard) waits for a native clipboard-image command in Lantas."
+        "System HUD replacement, Apple Calendar and Reminders lists, Quick Share services, per-display placement, haptics, gestures, launch at login and hiding from screen recording are stored and shown; the native side still needs to be wired."
       ]
     }
   ],
-  "size": 11818288,
-  "sha256": "bf33f82459068663e2b2cec17a3e4ee7242c6484b18349129ae558989a586559"
+  "size": 11824972,
+  "sha256": "159b83859f04930efea9a7206cc675d7666c473b1b03d80796ab9fe2447f7263"
 }

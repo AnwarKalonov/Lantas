@@ -1,6 +1,80 @@
 {
   "builds": [
     {
+      "version": "1.23.0",
+      "label": "Lantas 1.23.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-19T19:33:42Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.23.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.23.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.23.0-arm64.dmg",
+          "size": 11824972,
+          "sha256": "159b83859f04930efea9a7206cc675d7666c473b1b03d80796ab9fe2447f7263"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.23.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.23.0-x64-setup.exe",
+          "size": 8187979,
+          "sha256": "0e51b3c2abdd9e390a17f203df5775a5212daf71fb10157cf81b05f0013251e5"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.23.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.23.0-amd64.AppImage",
+          "size": 89151992,
+          "sha256": "8124071164790d299d85bdda01fa78c5a4e452c5a15138b876dd7b901cccd0ea"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.23.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.23.0-amd64.deb",
+          "size": 11235684,
+          "sha256": "c4121a863ff2cb50a14046ffa8556ca9c01db03edeb1a45f3c466aebbdfbf810"
+        }
+      },
+      "sections": [
+        {
+          "title": "Boring Notch's settings page, inside Lantas",
+          "items": [
+            "Settings → Notch is now Boring Notch's Settings window: General, Appearance, Media, Calendar, HUDs, Battery, Shelf, Shortcuts, Advanced and About, with Boring Notch's labels, controls and defaults saved in Lantas settings.",
+            "General covers displays, notch height modes with custom sliders, open on hover, hover delay, haptics, remember last tab, gestures and sensitivity.",
+            "Appearance, Media, Calendar, HUDs, Battery and Shelf carry Boring Notch's player, sneak peek, HUD, battery, shelf and Quick Share switches.",
+            "Advanced has accent presets and a custom color, window shadow, corner radius scaling, hover area, title bar, lock screen and screen recording switches.",
+            "In the notch: settings gear, mirror button, battery indicator, cool face animation while inactive, album-art glow, slider color, hover delay, remember last tab and corner-radius scaling.",
+            "The Lantas block in General keeps Show the notch, timers, sounds, close-by-itself, agent alerts and the Lantas shortcuts."
+          ]
+        },
+        {
+          "title": "Sources and licences",
+          "items": [
+            "Boring Notch's GPL-3.0 source is copied into vendor/boringnotch/ with its licence and commit; its settings page and notch visuals are ported to React and stay GPL-3.0. THIRD_PARTY_NOTICES.md lists every file.",
+            "Coucou's MIT notch source is copied into vendor/coucou/notch/ with its licence and asset notice; the Coucou-derived island window, file drop and character stay."
+          ]
+        },
+        {
+          "title": "Waits for the Mac build",
+          "items": [
+            "System HUD replacement, Apple Calendar and Reminders lists, Quick Share services, per-display placement, haptics, gestures, launch at login and hiding from screen recording are stored and shown; the native side still needs to be wired."
+          ]
+        }
+      ],
+      "size": 11824972,
+      "sha256": "159b83859f04930efea9a7206cc675d7666c473b1b03d80796ab9fe2447f7263"
+    },
+    {
       "version": "1.22.0",
       "label": "Lantas 1.22.0 development build",
       "dev": true,

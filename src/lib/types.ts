@@ -179,7 +179,7 @@ export interface NotchSettings {
   enabled: boolean;
   /** Tauri accelerator that opens the notch, e.g. "Alt+Space". */
   shortcut: string;
-  /** Tauri accelerator that opens the notch on the chat pane. */
+  /** Tauri accelerator that toggles the side chat panel. */
   chatShortcut: string;
   /** The closed bar opens by itself when the pointer rests on it. */
   hoverExpand: boolean;

@@ -34,15 +34,16 @@ const COLLAPSED_H: f64 = 34.0;
 const PEEK_H: f64 = 44.0;
 /// Room for one live signal on each side of the camera housing.
 const SHOULDER_W: f64 = 112.0;
-/// The open panel, matching the Motion values in NotchApp.
-const EXPANDED_W: f64 = 646.0;
-const EXPANDED_H: f64 = 268.0;
+/// The open panel, matching the Motion values in NotchApp: Coucou's two-card
+/// layout needs more room than the old single deck.
+const EXPANDED_W: f64 = 680.0;
+const EXPANDED_H: f64 = 400.0;
 /// The window is one fixed canvas, like Boring Notch: the shape animates
 /// inside it and the native frame never moves. Resizing an NSWindow on every
 /// hover was what made the old bar jump and clip. The canvas has room for the
 /// largest size setting (135%) at full open without touching the frame.
 const CANVAS_W: f64 = 1000.0;
-const CANVAS_H: f64 = 460.0;
+const CANVAS_H: f64 = 560.0;
 /// The size setting: 100% is the designed shape, 75% is small and 135% large.
 const MIN_SCALE: f64 = 0.75;
 const MAX_SCALE: f64 = 1.35;
@@ -572,7 +573,9 @@ fn apply_shortcuts(app: &AppHandle, notch: &str, chat: &str) -> Result<(), Strin
             manager
                 .on_shortcut(chat, move |app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
-                        let _ = summon(app, "chat");
+                        // The chat is the right-side panel, never a pane inside
+                        // the notch: the shortcut shows or hides it.
+                        let _ = toggle_chat(app);
                     }
                 })
                 .map_err(|error| format!("chat shortcut: {error}"))?;
@@ -616,7 +619,7 @@ pub fn notch_set_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// One binding opens the notch, the other opens it on the chat pane.
+/// One binding opens the notch, the other toggles the right-side chat panel.
 #[tauri::command]
 pub fn notch_set_shortcuts(
     app: AppHandle,
@@ -654,7 +657,11 @@ pub fn notch_open(app: AppHandle, mode: String) -> Result<(), String> {
     if !state.enabled {
         return Err("The notch is off. Turn it on in Settings → Notch.".into());
     }
-    summon(&app, if mode == "chat" { "chat" } else { "notch" })
+    if mode == "chat" {
+        // The chat is the right-side window beside the notch.
+        return show_chat(&app);
+    }
+    summon(&app, "notch")
 }
 
 /// Whether the pointer is over the visible hand at this moment. The page asks
@@ -2116,6 +2123,14 @@ pub fn notch_open_settings(app: AppHandle, tab: String) -> Result<(), String> {
 pub fn notch_open_view(app: AppHandle, view: String) -> Result<(), String> {
     bring_main_forward(&app)?;
     app.emit_to("main", "lantas:open-view", view)
+        .map_err(|error| error.to_string())
+}
+
+/// Bring Lantas forward and start a new thread, for the + button in the notch.
+#[tauri::command]
+pub fn notch_new_thread(app: AppHandle) -> Result<(), String> {
+    bring_main_forward(&app)?;
+    app.emit_to("main", "lantas:new-thread", ())
         .map_err(|error| error.to_string())
 }
 

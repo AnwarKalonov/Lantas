@@ -446,7 +446,7 @@ function LantasBlock() {
         <div className="bn-row is-wrap">
           <span className="bn-row-label">
             Open the chat
-            <span className="bn-row-desc">Opens the notch straight on the chat pane. Default Alt+Shift+Space.</span>
+            <span className="bn-row-desc">Toggles the side chat panel at the right edge of the screen. Default Alt+Shift+Space.</span>
           </span>
           <span className="bn-recorder-actions">
             <button
@@ -504,11 +504,11 @@ function LantasBlock() {
             className="nnc-action is-inline"
             onClick={() => {
               if (!native) {
-                window.open("/?notch=1&open=1&chat=1", "_blank", "noopener");
+                window.open("/?notch=chat", "_blank", "noopener");
                 return;
               }
               void notchOpen("chat").then((ok) => {
-                if (!ok) notify("Could not open the notch chat", "error");
+                if (!ok) notify("Could not open the side chat", "error");
               });
             }}
           >
@@ -516,8 +516,8 @@ function LantasBlock() {
               <Icon name="message" size={15} />
             </span>
             <span className="nnc-action-text">
-              <strong>Open the chat in it</strong>
-              <span>Talk from the side chat</span>
+              <strong>Open the side chat</strong>
+              <span>Toggles the chat panel beside the notch</span>
             </span>
           </button>
           <button

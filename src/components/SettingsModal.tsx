@@ -1317,7 +1317,7 @@ export function SettingsModal({
                   ...KEYBINDS,
                   {
                     keys: shortcutLabel(settings.notch.shortcut),
-                    action: "Open the notch chat",
+                    action: "Open the side chat",
                   },
                 ].map((bind) => (
                   <div className="keybind-row" key={bind.keys + bind.action}>

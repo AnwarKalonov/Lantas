@@ -1,4 +1,25 @@
-Lantas 1.23.0
+Lantas 1.24.0
+
+Coucou's notch overview
+- The open notch is now Coucou's two-card layout under the camera housing. The agent card shows a soft white face with a status dot, the thread name, the agent label (Claude Code, Codex, OpenCode and more) and the live steps: Read, Edit, Bash, Search, Plan, with a spinner on the running step and a green Done line at the end.
+- The card beside it shows the newest changed file as a code diff: a TS/JS/PY badge, the file name and path, +N −M, line numbers, green added rows and red removed rows, and light syntax colour. Tabs switch between the other changed files.
+- When no file changed, the second card shows the section pills: Today, Music, Shelf, Stats, Widgets, Mirror, Live and Connect.
+- A finished turn shows Done with the last test output, for example $ npm test, PASS tests/invoice.test.ts, Tests: 48 passed, 48 total, and small chips for the steps it used.
+- A chip row under the cards switches between sessions, with a spinner on the ones still running.
+
+Live files while the agent works
+- The notch snapshot now carries the latest steps, every changed file with its newest diff lines, the last command and its output, the agent label and the folder.
+- The main window sends a new snapshot on every step, edit and command, not only when a title changes. A file appears in the notch while Claude or another agent is still changing it.
+
+The chat is a side panel now
+- The chat is no longer a pane inside the notch. The chat button, ⌘K and the chat shortcut open the side chat panel at the right edge of the screen, and the shortcut toggles it.
+- ?notch=chat still opens the side chat, and the Settings → Notch buttons say Open the side chat.
+
+Header and size
+- Home, side chat and + (new thread) on the left; battery, mirror, settings gear and mute on the right.
+- The open overview is 680 × 400; the other sections keep their height.
+
+Lantas 1.23.0 (previous)
 
 Boring Notch's settings page, inside Lantas
 - Settings → Notch is now Boring Notch's Settings window: General, Appearance, Media, Calendar, HUDs, Battery, Shelf, Shortcuts, Advanced and About, with Boring Notch's labels, controls and defaults. Every value is saved in Lantas settings under notch.boring.

@@ -370,6 +370,14 @@ Coucou's notch (island) source files are copied unmodified into
 drop, voice island views and island types and geometry. Coucou's `LICENSE` and
 `LICENSE-ASSETS.md` sit beside the copy.
 
+Lantas also ports Coucou's notch overview to React in
+`src/components/NotchCoucou.tsx`, `src/components/NotchApp.tsx`,
+`src/styles-notch-coucou.css` and `src/lib/notch.ts`: the two-card open notch
+(agent card with live steps, file diff card, section pills, session switcher
+and header) and the diff colours. The white face is drawn in CSS and the
+section pills use Lantas icons; no Coucou image, character, sound or other
+asset is copied.
+
 Lantas adapts the AppKit drag destination from
 `NotchBuddy/Sources/App/FileDropView.swift` (`FileDropNSView`) and the island
 window setup from `NotchBuddy/Sources/App/IslandWindowController.swift`

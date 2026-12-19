@@ -160,8 +160,8 @@ export async function notchSetShortcut(shortcut: string): Promise<boolean> {
 }
 
 /**
- * Re-registers both global shortcuts: one opens the notch, the other opens it
- * on the chat pane. False when macOS refuses either combination.
+ * Re-registers both global shortcuts: one opens the notch, the other toggles
+ * the right-side chat panel. False when macOS refuses either combination.
  */
 export async function notchSetShortcuts(
   shortcut: string,
@@ -219,9 +219,15 @@ export async function notchPointerState(): Promise<boolean> {
   return Boolean(await command<boolean>("notch_pointer_state", {}));
 }
 
-/** Opens the notch window, or opens it straight into the chat pane. */
+/** Opens the notch window, or the side chat panel beside it. */
 export async function notchOpen(mode: "notch" | "chat"): Promise<boolean> {
   await command("notch_open", { mode });
+  return lastNativeOk;
+}
+
+/** Brings Lantas forward and starts a new thread, for the + button in the notch. */
+export async function notchNewThread(): Promise<boolean> {
+  await command("notch_new_thread", {});
   return lastNativeOk;
 }
 

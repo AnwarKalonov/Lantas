@@ -74,7 +74,7 @@
   </div>
 
   <div class="wrap">
-    <p class="v2-kicker" data-reveal>Lantas <span data-version>1.23.0</span>, free on macOS, Windows and Linux</p>
+    <p class="v2-kicker" data-reveal>Lantas <span data-version>1.24.0</span>, free on macOS, Windows and Linux</p>
 
     <h1 class="v2-title" data-reveal style="--d:60ms">Your Mac,<br><em>with an agent in it.</em></h1>
 
@@ -164,6 +164,8 @@
         <li>MCP servers and skills installed from the marketplace</li>
         <li>Drop files on the shelf, mirror the camera, pin widgets</li>
         <li>Boring Notch's settings page lives inside Settings → Notch</li>
+        <li>Coucou's two-card overview: live steps, file diffs and section pills</li>
+        <li>The chat opens in a side panel at the right edge, not inside the notch</li>
         <li>The chat lives inside the notch, in its own shortcut — not a second window</li>
       </ul>
       <div class="v2-notch-keys" data-reveal style="--d:220ms">
@@ -450,7 +452,7 @@
       </a>
       <a class="v2-play" href="docs.html">Read the docs <span>→</span></a>
     </div>
-    <p class="v2-micro" data-reveal style="--d:220ms">macOS 11+, Windows 10 or any x64 Linux. Version <span data-version>1.23.0</span>. Free, no account.</p>
+    <p class="v2-micro" data-reveal style="--d:220ms">macOS 11+, Windows 10 or any x64 Linux. Version <span data-version>1.24.0</span>. Free, no account.</p>
   </div>
 </section>
 
@@ -497,13 +499,13 @@
       const base =
         "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/";
       if (ua.includes("win")) {
-        smart.href = base + "Lantas-1.23.0-x64-setup.exe";
+        smart.href = base + "Lantas-1.24.0-x64-setup.exe";
         smartLabel.textContent = "Download for Windows";
       } else if (ua.includes("linux")) {
-        smart.href = base + "Lantas-1.23.0-amd64.AppImage";
+        smart.href = base + "Lantas-1.24.0-amd64.AppImage";
         smartLabel.textContent = "Download for Linux";
       } else {
-        smart.href = base + "Lantas-1.23.0-arm64.dmg";
+        smart.href = base + "Lantas-1.24.0-arm64.dmg";
         smartLabel.textContent = "Download for macOS";
       }
     }

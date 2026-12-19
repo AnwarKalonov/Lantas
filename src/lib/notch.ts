@@ -6,6 +6,42 @@ export const NOTCH_CHAT_KEY = "lantas.notch.chat.v1";
 export const NOTCH_TIMER_KEY = "lantas.notch.timer.v1";
 export const NOTCH_SHELF_KEY = "lantas.notch.shelf.v1";
 
+/** One step of the agent's latest turn, as Coucou lists them. */
+export interface NotchAgentStep {
+  id: string;
+  kind: "read" | "edit" | "bash" | "search" | "plan" | "web" | "git" | "preview" | "tool";
+  label: string;
+  detail?: string;
+  state: "run" | "done" | "error";
+  /** Set on an edit step that produced a diff. */
+  path?: string;
+  added?: number;
+  removed?: number;
+}
+
+export interface NotchAgentDiffLine {
+  type: "add" | "del" | "ctx";
+  no: number;
+  text: string;
+}
+
+export interface NotchAgentFile {
+  path: string;
+  /** Base name, for the file tab. */
+  name: string;
+  added: number;
+  removed: number;
+  status: "M" | "A" | "D";
+  /** The newest diff of this file, ready to draw. */
+  lines: NotchAgentDiffLine[];
+}
+
+export interface NotchAgentShell {
+  command: string;
+  output: string[];
+  state: "run" | "done" | "error";
+}
+
 export interface NotchAgent {
   id: string;
   title: string;
@@ -22,6 +58,15 @@ export interface NotchAgent {
   /** Lines the session added and removed, for the +N −M pill. */
   added: number;
   removed: number;
+  /** What runs this session: "Claude Code", "Codex", "OpenCode"… */
+  label?: string;
+  /** Steps of the latest assistant turn with tools, in order. */
+  steps?: NotchAgentStep[];
+  /** Changed files, newest first, each with its latest diff lines. */
+  files?: NotchAgentFile[];
+  /** The last command and the end of its output. */
+  shell?: NotchAgentShell | null;
+  cwd?: string;
   /** Set for the sample rows shown in a browser preview. */
   demo?: boolean;
 }
@@ -81,6 +126,169 @@ function messageText(message: Session["messages"][number] | undefined): string {
     .trim();
 }
 
+const PROVIDER_LABELS: Record<string, string> = {
+  anthropic: "Claude Code",
+  openai: "Codex",
+  opencode: "OpenCode",
+  opencode_local: "OpenCode",
+  google: "Gemini CLI",
+  openrouter: "OpenRouter",
+  groq: "Groq",
+  nvidia: "NVIDIA",
+  ollama: "Ollama",
+  lmstudio: "LM Studio",
+  custom: "Custom",
+};
+
+/** The product that runs the session, for the row beside the thread name. */
+export function agentLabelFor(provider: string, agent: string): string {
+  const label = PROVIDER_LABELS[provider];
+  if (label) return label;
+  return agent === "build" ? "Build" : agent === "plan" ? "Plan" : "Chat";
+}
+
+const STEP_KINDS: Record<string, NotchAgentStep["kind"]> = {
+  read: "read",
+  grep: "search",
+  edit: "edit",
+  terminal: "bash",
+  plan: "plan",
+  web: "web",
+  git: "git",
+  preview: "preview",
+  deliver: "tool",
+};
+
+function baseName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
+function clip(text: string, max = 180): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/** The latest assistant turn that used a tool, a command or a diff. */
+function latestWorkMessage(session: Session): Session["messages"][number] | undefined {
+  for (let index = session.messages.length - 1; index >= 0; index -= 1) {
+    const message = session.messages[index];
+    if (message.role !== "assistant") continue;
+    if (
+      message.parts.some(
+        (part) => part.kind === "tool" || part.kind === "shell" || part.kind === "diff",
+      )
+    ) {
+      return message;
+    }
+  }
+  return undefined;
+}
+
+function stepsFromSession(session: Session): NotchAgentStep[] {
+  const source = latestWorkMessage(session);
+  if (!source) return [];
+  const steps: NotchAgentStep[] = [];
+  for (const part of source.parts) {
+    if (part.kind === "tool") {
+      steps.push({
+        id: part.id,
+        kind: STEP_KINDS[part.tool] ?? "tool",
+        label: part.label || part.name || part.tool,
+        detail: part.detail ? clip(part.detail, 120) : undefined,
+        state: part.state,
+      });
+    } else if (part.kind === "shell") {
+      const tail = part.output[part.output.length - 1];
+      steps.push({
+        id: part.id,
+        kind: "bash",
+        label: part.command || "Command",
+        detail: tail ? clip(tail, 120) : undefined,
+        state: part.state,
+      });
+    } else if (part.kind === "diff") {
+      // An edit tool call and the diff it produced are one step, as in Coucou.
+      const prev = steps[steps.length - 1];
+      if (prev && prev.kind === "edit" && !prev.path) {
+        prev.path = part.path;
+        prev.added = part.added;
+        prev.removed = part.removed;
+        prev.detail = `${baseName(part.path)} +${part.added} −${part.removed}`;
+      } else {
+        steps.push({
+          id: part.id,
+          kind: "edit",
+          label: baseName(part.path),
+          detail: `+${part.added} −${part.removed}`,
+          state: "done",
+          path: part.path,
+          added: part.added,
+          removed: part.removed,
+        });
+      }
+    }
+  }
+  return steps.slice(-8);
+}
+
+function filesFromSession(session: Session): NotchAgentFile[] {
+  const byPath = new Map<string, NotchAgentFile>();
+  const order: string[] = [];
+  const statusOf = (path: string): "M" | "A" | "D" =>
+    session.files.find((file) => file.path === path)?.status ?? "M";
+  // Walk backwards so each file keeps its newest diff.
+  for (let index = session.messages.length - 1; index >= 0 && byPath.size < 6; index -= 1) {
+    const message = session.messages[index];
+    if (message.role !== "assistant") continue;
+    for (let part = message.parts.length - 1; part >= 0 && byPath.size < 6; part -= 1) {
+      const piece = message.parts[part];
+      if (piece.kind !== "diff" || byPath.has(piece.path)) continue;
+      byPath.set(piece.path, {
+        path: piece.path,
+        name: baseName(piece.path),
+        added: piece.added,
+        removed: piece.removed,
+        status: statusOf(piece.path),
+        lines: piece.lines.slice(0, 90).map((line) => ({
+          type: line.type,
+          no: line.no,
+          text: clip(line.text, 160),
+        })),
+      });
+      order.push(piece.path);
+    }
+  }
+  for (const file of session.files) {
+    if (byPath.has(file.path) || byPath.size >= 6) continue;
+    byPath.set(file.path, {
+      path: file.path,
+      name: baseName(file.path),
+      added: file.added,
+      removed: file.removed,
+      status: file.status,
+      lines: [],
+    });
+    order.push(file.path);
+  }
+  return order.map((path) => byPath.get(path)!).filter(Boolean);
+}
+
+function shellFromSession(session: Session): NotchAgentShell | null {
+  for (let index = session.messages.length - 1; index >= 0; index -= 1) {
+    const message = session.messages[index];
+    if (message.role !== "assistant") continue;
+    for (let part = message.parts.length - 1; part >= 0; part -= 1) {
+      const piece = message.parts[part];
+      if (piece.kind !== "shell") continue;
+      return {
+        command: piece.command,
+        output: piece.output.slice(-7).map((line) => clip(line, 150)),
+        state: piece.state,
+      };
+    }
+  }
+  return null;
+}
+
 export function agentsFromSessions(sessions: Session[]): NotchAgent[] {
   return sessions
     .map((session) => {
@@ -100,6 +308,11 @@ export function agentsFromSessions(sessions: Session[]): NotchAgent[] {
         todosTotal: session.todos.length,
         added: session.files.reduce((sum, file) => sum + (file.added || 0), 0),
         removed: session.files.reduce((sum, file) => sum + (file.removed || 0), 0),
+        label: agentLabelFor(session.provider, session.agent),
+        steps: stepsFromSession(session),
+        files: filesFromSession(session),
+        shell: shellFromSession(session),
+        cwd: session.cwd,
       };
     })
     .sort((a, b) => Number(b.running) - Number(a.running) || b.updated - a.updated)
@@ -252,50 +465,138 @@ export function acceleratorFromEvent(event: KeyboardEvent): string | null {
 export const DEMO_AGENTS: NotchAgent[] = [
   {
     id: "demo-1",
-    title: "Wire the notch to the menu bar",
-    agent: "Build",
+    title: "korus",
+    agent: "build",
     provider: "anthropic",
     model: "claude-opus-4-5",
     running: true,
     updated: Date.now(),
-    preview: "Make the expanded deck feel full without making it feel busy. Keep the chat in the side window.",
-    messages: 12,
-    todosDone: 2,
-    todosTotal: 5,
-    added: 148,
-    removed: 22,
+    preview: "Fix the invoice total and make the test suite pass.",
+    messages: 8,
+    todosDone: 3,
+    todosTotal: 4,
+    added: 9,
+    removed: 2,
+    label: "Claude Code",
+    cwd: "~/Projects/korus",
+    steps: [
+      { id: "s1", kind: "read", label: "Read", detail: "src/invoice.ts", state: "done" },
+      {
+        id: "s2",
+        kind: "edit",
+        label: "Edit",
+        detail: "invoice.ts +9 −2",
+        state: "done",
+        path: "src/invoice.ts",
+        added: 9,
+        removed: 2,
+      },
+      { id: "s3", kind: "bash", label: "Bash", detail: "npm test", state: "run" },
+    ],
+    files: [
+      {
+        path: "src/invoice.ts",
+        name: "invoice.ts",
+        added: 9,
+        removed: 2,
+        status: "M",
+        lines: [
+          { type: "ctx", no: 10, text: "import { Item } from './types'" },
+          { type: "ctx", no: 11, text: "" },
+          { type: "ctx", no: 12, text: "const TVA = 0.196" },
+          { type: "ctx", no: 13, text: "" },
+          { type: "ctx", no: 14, text: "export function total(items: Item[]) {" },
+          { type: "del", no: 15, text: "  const sum = items.reduce((s, i) => s + i.price, 0.2)" },
+          { type: "add", no: 15, text: "  const sum = items.reduce((s, i) => s + i.price, 0)" },
+          { type: "add", no: 16, text: "  return sum * (1 + TVA)" },
+          { type: "ctx", no: 17, text: "}" },
+        ],
+      },
+    ],
+    shell: {
+      command: "npm test",
+      output: ["PASS tests/invoice.test.ts", "Tests: 48 passed, 48 total"],
+      state: "run",
+    },
     demo: true,
   },
   {
     id: "demo-2",
-    title: "Audit the browser bridge",
-    agent: "Plan",
+    title: "audit-browser",
+    agent: "plan",
     provider: "openai",
     model: "gpt-5.2",
-    running: true,
+    running: false,
     updated: Date.now() - 1000 * 60 * 2,
     preview: "Check the loopback bridge and report anything that can drop a message between the extension and the page.",
     messages: 6,
-    todosDone: 1,
-    todosTotal: 3,
-    added: 31,
-    removed: 4,
+    todosDone: 4,
+    todosTotal: 4,
+    added: 0,
+    removed: 0,
+    label: "Codex",
+    cwd: "~/Projects/lantas",
+    steps: [
+      { id: "s4", kind: "read", label: "Read", detail: "src/lib/bridge.ts", state: "done" },
+      { id: "s5", kind: "search", label: "Search", detail: "bridge", state: "done" },
+      { id: "s6", kind: "bash", label: "Bash", detail: "npm test", state: "done" },
+    ],
+    files: [],
+    shell: {
+      command: "npm test",
+      output: ["PASS tests/bridge.test.ts", "Tests: 48 passed, 48 total"],
+      state: "done",
+    },
     demo: true,
   },
   {
     id: "demo-3",
-    title: "Refactor the settings modal",
-    agent: "Build",
+    title: "settings-modal",
+    agent: "build",
     provider: "anthropic",
     model: "claude-sonnet-4-5",
     running: false,
     updated: Date.now() - 1000 * 60 * 26,
-    preview: "The modal is at its limit. Split the appearance section into its own panel and keep the tab order.",
+    preview: "Split the appearance section into its own panel and keep the tab order.",
     messages: 21,
     todosDone: 4,
     todosTotal: 4,
-    added: 260,
-    removed: 96,
+    added: 18,
+    removed: 6,
+    label: "Claude Code",
+    cwd: "~/Projects/lantas",
+    steps: [
+      { id: "s7", kind: "read", label: "Read", detail: "SettingsModal.tsx", state: "done" },
+      {
+        id: "s8",
+        kind: "edit",
+        label: "Edit",
+        detail: "SettingsModal.tsx +18 −6",
+        state: "done",
+        path: "src/components/SettingsModal.tsx",
+        added: 18,
+        removed: 6,
+      },
+    ],
+    files: [
+      {
+        path: "src/components/SettingsModal.tsx",
+        name: "SettingsModal.tsx",
+        added: 18,
+        removed: 6,
+        status: "M",
+        lines: [
+          { type: "ctx", no: 118, text: "const [tab, setTab] = useState<SettingsTab>(\"general\");" },
+          { type: "del", no: 119, text: "  const tabs = [\"general\", \"appearance\", \"notch\"];" },
+          { type: "add", no: 119, text: "  const tabs = [\"general\", \"appearance\", \"notch\", \"advanced\"];" },
+          { type: "add", no: 120, text: "  const panel = tab === \"appearance\" ? appearancePanel : mainPanel;" },
+          { type: "ctx", no: 121, text: "" },
+          { type: "ctx", no: 122, text: "  return (" },
+          { type: "ctx", no: 123, text: "    <div className=\"settings\">" },
+        ],
+      },
+    ],
+    shell: null,
     demo: true,
   },
 ];

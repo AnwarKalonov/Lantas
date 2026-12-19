@@ -31,6 +31,7 @@ import "./styles-mascot.css";
 import "./styles-notch.css";
 import "./styles-notch2.css";
 import "./styles-notch-boring.css";
+import "./styles-notch-coucou.css";
 // Last: the system owns the tokens and the primitives. See docs/DESIGN.md.
 import "./styles-system.css";
 // Code mode reads the system through its own scoped layer, loaded after it.

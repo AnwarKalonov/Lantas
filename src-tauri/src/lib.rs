@@ -1826,7 +1826,8 @@ pub fn run() {
             notch::notch_widgets_open_folder,
             notch::notch_cli_agents,
             notch::notch_open_settings,
-            notch::notch_open_view
+            notch::notch_open_view,
+            notch::notch_new_thread
         ])
         // Closing the main window must not take the notch with it. The menu
         // bar item has Quit; everything else is background work.

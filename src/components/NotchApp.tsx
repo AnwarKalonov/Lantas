@@ -13,10 +13,12 @@ import {
   inTauri,
   notchAgenda,
   notchAirDrop,
+  notchChatToggle,
   notchFocusMain,
   notchMedia,
   notchMediaSeek,
   notchMetrics,
+  notchNewThread,
   notchNowPlaying,
   notchOpenApp,
   notchOpenPath,
@@ -79,6 +81,7 @@ import { NotchAgents } from "./NotchAgents";
 import { NotchApprovalCard, NotchQuestionCard } from "./NotchApproval";
 import { NotchCharacter, type NotchReaction } from "./NotchCharacter";
 import { NotchChat } from "./NotchChat";
+import { NotchCoucou, type CoucouSection } from "./NotchCoucou";
 import { NotchConnect } from "./NotchConnect";
 import { NotchData } from "./NotchData";
 import { NotchHome } from "./NotchHome";
@@ -92,8 +95,9 @@ import { NotchWidgets } from "./NotchWidgets";
 
 type TabId =
   | "home"
-  | "live"
   | "today"
+  | "music"
+  | "live"
   | "agents"
   | "shelf"
   | "data"
@@ -103,15 +107,32 @@ type TabId =
 
 const TABS: { id: TabId; label: string; icon: IconName }[] = [
   { id: "home", label: "Home", icon: "home" },
-  { id: "live", label: "Live", icon: "mic" },
   { id: "today", label: "Today", icon: "calendar" },
+  { id: "music", label: "Now playing", icon: "music" },
+  { id: "live", label: "Live", icon: "mic" },
   { id: "agents", label: "Agents", icon: "bot" },
   { id: "shelf", label: "Shelf", icon: "tray" },
-  { id: "data", label: "Data", icon: "chart" },
+  { id: "data", label: "Stats", icon: "chart" },
   { id: "widgets", label: "Widgets", icon: "grid" },
   { id: "mirror", label: "Mirror", icon: "camera" },
   { id: "connect", label: "Connect", icon: "plug" },
 ];
+
+/** The pills under the Coucou overview: every notch section, one click away. */
+const SECTIONS: CoucouSection[] = [
+  { id: "today", label: "Today", icon: "calendar", tint: "#3b82f6" },
+  { id: "music", label: "Music", icon: "music", tint: "#ef4444" },
+  { id: "shelf", label: "Shelf", icon: "tray", tint: "#f59e0b" },
+  { id: "data", label: "Stats", icon: "chart", tint: "#8b5cf6" },
+  { id: "widgets", label: "Widgets", icon: "grid", tint: "#14b8a6" },
+  { id: "mirror", label: "Mirror", icon: "camera", tint: "#e11d48" },
+  { id: "live", label: "Live", icon: "mic", tint: "#22c55e" },
+  { id: "connect", label: "Connect", icon: "plug", tint: "#6366f1" },
+];
+
+const OPEN_W = 680;
+const OPEN_H = 400;
+const SECTION_H = 268;
 
 const DEFAULT_MINUTES = 25;
 
@@ -171,8 +192,10 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const [expanded, setExpanded] = useState(initialOpen);
   const [pinned, setPinned] = useState(initialOpen);
   const [hovering, setHovering] = useState(false);
-  const [chatOpen, setChatOpen] = useState(
-    () => new URLSearchParams(window.location.search).get("chat") === "1",
+  const [muted, setMuted] = useState(false);
+  /** Preview only: the side chat panel drawn at the right edge of the page. */
+  const [sideChatDemo, setSideChatDemo] = useState(
+    () => new URLSearchParams(window.location.search).get("sidechat") === "1",
   );
   const [tab, setTab] = useState<TabId>("home");
   const [timer, setTimer] = useState<NotchTimerState>(() =>
@@ -276,12 +299,10 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   const volumeRef = useRef(volume);
   const flashTimer = useRef<number | null>(null);
   const tabRef = useRef(tab);
-  const chatRef = useRef(chatOpen);
 
   pinnedRef.current = pinned;
   expandedRef.current = expanded;
   tabRef.current = tab;
-  chatRef.current = chatOpen;
   const approvalRef = useRef(approval);
   const askRef = useRef(ask);
   approvalRef.current = approval;
@@ -294,8 +315,8 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   }, []);
 
   const sound = useCallback(
-    (name: NotchSoundName) => playNotchSound(name, soundVolume, !soundOn),
-    [soundOn, soundVolume],
+    (name: NotchSoundName) => playNotchSound(name, soundVolume, !soundOn || muted),
+    [soundOn, soundVolume, muted],
   );
 
   // The launch greeting is Coucou's hello: the character appears once, says
@@ -484,7 +505,6 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       if (pinnedRef.current || dragRef.current) return;
       const wasOpen = expandedRef.current;
       setExpanded(false);
-      setChatOpen(false);
       setPeek(true);
       if (wasOpen) sound("close");
     }, 260);
@@ -632,7 +652,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       return;
     }
     setCloseAt(Date.now() + autoCollapse * 1000);
-  }, [expanded, pinned, hovering, approval, ask, autoCollapse, tab, chatOpen]);
+  }, [expanded, pinned, hovering, approval, ask, autoCollapse, tab]);
 
   useEffect(() => {
     if (closeAt == null || !expanded) return;
@@ -667,7 +687,6 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     }
     setExpanded(false);
     setPinned(false);
-    setChatOpen(false);
     setPeek(true);
     sound("close");
   };
@@ -693,9 +712,8 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       const meta = event.metaKey || event.ctrlKey;
       if (meta && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setExpanded(true);
-        setPinned(true);
-        setChatOpen((open) => !open);
+        if (native) void notchChatToggle();
+        else setSideChatDemo((open) => !open);
         return;
       }
       // Coucou's Ctrl+P: keep the open island from folding, or let it fold.
@@ -705,13 +723,8 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
         return;
       }
       if (event.key !== "Escape") return;
-      // Escape closes the chat first, then folds a waiting card away without
-      // answering it (Coucou #290), then closes the panel. One step back each.
-      if (chatRef.current) {
-        event.preventDefault();
-        setChatOpen(false);
-        return;
-      }
+      // Escape folds a waiting card away without answering it (Coucou #290),
+      // then closes the panel. One step back each.
       if (approvalRef.current || askRef.current) {
         event.preventDefault();
         setExpanded(false);
@@ -778,14 +791,13 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
     if (!native) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
-    // The system shortcut lives in Rust, which shows the window and then says
-    // which face to show: the whole panel, or the chat inside it.
+    // The system shortcut lives in Rust, which shows the window. The chat has
+    // its own window now, so this only ever opens the notch itself.
     void import("@tauri-apps/api/event")
       .then(({ listen }) =>
-        listen<string>("lantas:notch-open", (event) => {
+        listen<string>("lantas:notch-open", () => {
           setExpanded(true);
           setPinned(true);
-          setChatOpen(event.payload === "chat");
         }),
       )
       .then((dispose) => {
@@ -1245,15 +1257,23 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
 
   /* ------------------------------------------------------------- actions */
 
-  // The chat is a pane of this window now, so opening it never spawns a
-  // second app, a second window or a second place to look.
+  // The chat is its own side panel at the right edge of the screen, never a
+  // pane inside the notch. The shortcut toggles it; the + opens a new thread.
   const openChat = () => {
-    open();
-    setPinned(true);
-    setChatOpen(true);
+    if (native) {
+      void notchChatToggle();
+      return;
+    }
+    setSideChatDemo((open) => !open);
   };
 
-  const closeChat = () => setChatOpen(false);
+  const newThread = () => {
+    if (native) {
+      void notchNewThread();
+      return;
+    }
+    notice("New threads open in the Lantas app");
+  };
 
   const openLantas = () => {
     if (native) void notchFocusMain();
@@ -1413,14 +1433,14 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
       <motion.div
         className="nn-shell"
         initial={false}
-        animate={{ width: expanded ? 646 : closedWidth }}
+        animate={{ width: expanded ? OPEN_W : closedWidth }}
         transition={morph}
       >
         <motion.div
           className={cx("nn-surface", expanded && "is-open")}
           initial={false}
           animate={{
-            height: expanded ? 268 : closedHeight,
+            height: expanded ? (tab === "home" ? OPEN_H : SECTION_H) : closedHeight,
             // The corner radius rides the same spring as the height, so the
             // two cannot drift apart. A CSS transition here ran on a fixed
             // curve while the size ran on a spring, which read as a wobble.
@@ -1548,7 +1568,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
             {expanded && (
               <motion.div
                 key="deck"
-                className="nn-deck"
+                className={cx("nn-deck", tab !== "home" && "is-section")}
                 // No scale: scaling a panel full of 11pt text makes the text
                 // soft for the whole move. A short drop and a fade read
                 // cleaner and stay sharp.
@@ -1567,50 +1587,45 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                       }
                 }
               >
-                <header className="nn-bar">
-                  <div className="nn-bar-left">
-                    {characters && (
-                      <NotchCharacter
-                        settings={settings}
-                        mood={mood}
-                        size={19}
-                        eye={eye}
-                        reaction={answer}
-                        onPoke={poke}
-                      />
+                <header className="nn-bar nc-bar">
+                  <div className="nn-bar-left nc-bar-left">
+                    <button
+                      type="button"
+                      className={cx("nc-head-btn is-home", tab === "home" && "is-active")}
+                      onClick={() => setTab("home")}
+                      aria-label="Home"
+                      title="Home"
+                    >
+                      <Icon name="home" size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className={cx("nc-head-btn", sideChatDemo && "is-on")}
+                      onClick={openChat}
+                      aria-label="Open the side chat"
+                      title="Chat, in the side panel (⌘K)"
+                    >
+                      <Icon name="message" size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nc-head-btn"
+                      onClick={newThread}
+                      aria-label="New thread in Lantas"
+                      title="New thread in Lantas"
+                    >
+                      <Icon name="plus" size={14} />
+                    </button>
+                    {tab !== "home" && (
+                      <span className="nc-section-name">
+                        {TABS.find((entry) => entry.id === tab)?.label ?? ""}
+                      </span>
                     )}
-                    <nav className="nn-tabs" role="tablist" aria-label="Notch sections">
-                    {TABS.map((entry) => (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={tab === entry.id}
-                        aria-label={entry.label}
-                        className={cx("nn-tab", tab === entry.id && "is-active")}
-                        onClick={() => setTab(entry.id)}
-                        title={entry.label}
-                      >
-                        {tab === entry.id && (
-                          <motion.span
-                            layoutId="nn-tab-pill"
-                            className="nn-tab-pill"
-                            transition={
-                              reduceMotion
-                                ? { duration: 0.001 }
-                                : { type: "spring", stiffness: 460, damping: 42 }
-                            }
-                          />
-                        )}
-                        <Icon name={entry.icon} size={14} />
-                      </button>
-                    ))}
-                    </nav>
                   </div>
                   <div className="nn-camera-gap">
                     {demo && <span className="nn-demo-lens" />}
                   </div>
-                  <div className="nn-bar-actions">
+                  <div className="nn-bar-actions nc-bar-actions">
                     {boring.showBatteryIndicator && stats?.battery != null && (
                       <BoringBattery
                         level={stats.battery}
@@ -1638,37 +1653,22 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                         aria-label="Open Lantas settings"
                         title="Settings"
                       >
-                        <Icon name="settings" size={13} />
+                        <Icon name="settings" size={14} />
                       </button>
                     )}
                     <button
                       type="button"
-                      className={cx("nn-round", chatOpen && "is-on")}
-                      onClick={chatOpen ? closeChat : openChat}
-                      aria-label="Ask Lantas"
-                      aria-pressed={chatOpen}
-                      title={chatOpen ? "Close the chat (⌘K)" : "Ask Lantas (⌘K)"}
+                      className={cx("nn-round", muted && "is-on")}
+                      onClick={() => {
+                        const next = !muted;
+                        setMuted(next);
+                        if (!next) sound("peek");
+                      }}
+                      aria-label={muted ? "Unmute notch sounds" : "Mute notch sounds"}
+                      aria-pressed={muted}
+                      title={muted ? "Unmute sounds" : "Mute sounds"}
                     >
-                      <Icon name={chatOpen ? "close" : "sparkle"} size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className={cx("nn-round", pinned && "is-on")}
-                      onClick={togglePin}
-                      aria-label={pinned ? "Unpin the notch" : "Pin the notch open"}
-                      aria-pressed={pinned}
-                      title={pinned ? "Unpin" : "Pin open"}
-                    >
-                      <Icon name="pin" size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      className="nn-round"
-                      onClick={close}
-                      aria-label="Collapse the notch"
-                      title="Collapse"
-                    >
-                      <Icon name="chevronDown" size={13} className="is-flipped" />
+                      <Icon name={muted ? "volumeOff" : "volume"} size={14} />
                     </button>
                   </div>
                 </header>
@@ -1697,6 +1697,22 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                       }
                     >
                       {tab === "home" && (
+                        <NotchCoucou
+                          agents={agents}
+                          selectedId={selectedId}
+                          onSelect={setSelectedId}
+                          settings={settings}
+                          characters={characters}
+                          mood={mood}
+                          eye={eye}
+                          reaction={answer}
+                          onPoke={poke}
+                          onOpenLantas={openLantas}
+                          onOpenTab={(id) => setTab(id as TabId)}
+                          sections={SECTIONS}
+                        />
+                      )}
+                      {tab === "music" && (
                         <NotchHome
                           media={media}
                           mediaAt={mediaAt}
@@ -1791,23 +1807,6 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
                   )}
                 </div>
 
-                <AnimatePresence>
-                  {chatOpen && (
-                    <motion.div
-                      className="nn-chat"
-                      initial={{ opacity: 0, y: -8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      transition={
-                        reduceMotion
-                          ? { duration: 0.001 }
-                          : { duration: 0.2, ease: [0.32, 0.72, 0, 1] }
-                      }
-                    >
-                      <NotchChat variant="pane" onClose={closeChat} />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
               </motion.div>
             )}
           </AnimatePresence>
@@ -1820,6 +1819,12 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
         </motion.div>
       </motion.div>
       </div>
+
+      {demo && sideChatDemo && (
+        <div className="nc-side-demo" role="dialog" aria-label="Side chat">
+          <NotchChat variant="window" onClose={() => setSideChatDemo(false)} />
+        </div>
+      )}
 
       <AnimatePresence>
         {flash && (

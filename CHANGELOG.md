@@ -2,6 +2,21 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.24.0 — 19 December 2026
+
+### Added
+
+- **Coucou's notch overview.** The open notch is now the two-card layout from Coucou: an agent card with a soft white face and status dot, the thread name and agent label (Claude Code, Codex, OpenCode and more), live steps (Read, Edit, Bash, Search, Plan…) with a spinning ring on the running step, and a green Done line with the last command output when the turn ends. The card beside it shows the newest changed file as a code diff: language badge, file name and path, +N −M, line numbers, coloured + and − rows and light syntax colouring, with tabs for the other changed files. When no file changed, the card shows eight section pills: Today, Music, Shelf, Stats, Widgets, Mirror, Live and Connect. A chip row under the cards switches between sessions.
+- **Live steps and file diffs in the notch.** The agent snapshot now carries the latest tool steps, every changed file with its newest diff lines, the last command and its output, the agent label and the folder. The main window broadcasts a new snapshot on every step, edit and command, not only on a title change, so a file appears in the notch while Claude or another agent is still working on it.
+- **Coucou-style header.** The open notch header now has Home, side chat and + (new thread) on the left; battery (when on), mirror (when on), settings gear and a mute button on the right. The + button brings Lantas forward and starts a new thread.
+- **Agent switcher.** One chip per session with its title, agent label and a spinner while it runs.
+
+### Changed
+
+- **The chat left the notch.** The chat is no longer a pane inside the notch. The chat button, ⌘K and the chat shortcut open the side chat panel at the right edge of the screen; the shortcut toggles it. `?notch=chat` still opens the side chat page, and the button in Settings → Notch now says Open the side chat.
+- **Notch size.** The open overview grows to 680 × 400 so the two cards fit; the other notch sections keep their height.
+- **Docs.** The docs page and the site list the Coucou overview, the live diffs and the side chat panel.
+
 ## 1.23.0 — 19 December 2026
 
 ### Added

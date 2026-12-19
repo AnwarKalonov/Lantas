@@ -536,6 +536,9 @@ export function App() {
             const next = event.payload as ViewId;
             if (next === "chats" || next === "skills" || next === "integrations") setView(next);
           }),
+          listen("lantas:new-thread", () => {
+            createSession();
+          }),
         ]),
       )
       .then((unlisten) => {
@@ -543,7 +546,7 @@ export function App() {
       })
       .catch(() => undefined);
     return () => release?.();
-  }, [openSettings, setView]);
+  }, [openSettings, setView, createSession]);
 
   const openFolder = useCallback(async () => {
     try {
@@ -1032,20 +1035,26 @@ export function App() {
       setSettings({
         notch: { ...state.settings.notch, shortcut: "Alt+Space" },
       });
-      notify("That shortcut is taken — the notch chat is back on ⌥Space", "error");
+      notify("That shortcut is taken — the side chat is back on ⌥⇧Space", "error");
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notchEnabled, notchShortcut]);
 
   const lastAgentsKey = useRef("");
   useEffect(() => {
+    // The key follows every step, file edit and command, not only the title, so
+    // the notch sees a file change while the turn is still running.
     const key = state.sessions
-      .map(
-        (session) =>
-          `${session.id}:${session.title}:${session.agent}:${session.model}:${Boolean(
-            session.messages[session.messages.length - 1]?.streaming,
-          )}`,
-      )
+      .map((session) => {
+        const last = session.messages[session.messages.length - 1];
+        const parts = last?.parts.length ?? 0;
+        const tools = last?.parts.filter((part) => part.kind !== "text").length ?? 0;
+        const files = session.files
+          .map((file) => `${file.path}:${file.added}:${file.removed}`)
+          .join(",");
+        const todos = session.todos.map((todo) => (todo.done ? "1" : "0")).join("");
+        return `${session.id}:${session.title}:${session.agent}:${session.model}:${session.updated}:${session.messages.length}:${parts}:${tools}:${files}:${todos}:${Boolean(last?.streaming)}`;
+      })
       .join("|");
     if (key === lastAgentsKey.current) return;
     lastAgentsKey.current = key;

@@ -162,6 +162,11 @@ jobs:
           console.log("hardenedRuntime enabled for notarization");
           NODE
 
+      # The notch is the real Boring Notch app; build it from vendor/boringnotch
+      # with its own Xcode project so Tauri bundles it inside Lantas.app.
+      - name: Build Boring Notch
+        run: bash scripts/build-boringnotch.sh
+
       - name: Build app
         # Tauri passes --skip-jenkins to create-dmg whenever CI=true, which
         # strips the background and icon layout. GitHub's macOS runners do have

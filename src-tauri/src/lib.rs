@@ -1,4 +1,5 @@
 mod bookmarks;
+mod boring_notch;
 mod bridge;
 mod control;
 mod git;
@@ -22,6 +23,7 @@ pub static QUIT_APP: AtomicBool = AtomicBool::new(false);
 
 pub fn quit_app(app: &tauri::AppHandle) {
     QUIT_APP.store(true, Ordering::SeqCst);
+    boring_notch::stop();
     app.exit(0);
 }
 
@@ -1827,7 +1829,8 @@ pub fn run() {
             notch::notch_cli_agents,
             notch::notch_open_settings,
             notch::notch_open_view,
-            notch::notch_new_thread
+            notch::notch_new_thread,
+            boring_notch::notch_boring_apply
         ])
         // Closing the main window must not take the notch with it. The menu
         // bar item has Quit; everything else is background work.
@@ -1853,9 +1856,17 @@ pub fn run() {
             // Cmd+Q and the menu's Quit must keep working. The close handler is
             // what keeps a hidden main window (and the notch) alive.
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = event {
-                let _ = notch::notch_focus_main(app.clone());
+            match event {
+                tauri::RunEvent::Reopen { .. } => {
+                    let _ = notch::notch_focus_main(app.clone());
+                }
+                // The notch is a separate Boring Notch process; take it down
+                // with Lantas so no orphan notch stays on the screen.
+                tauri::RunEvent::Exit => boring_notch::stop(),
+                _ => {}
             }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
         });
 }
 

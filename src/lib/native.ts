@@ -153,6 +153,14 @@ export async function notchSetEnabled(enabled: boolean): Promise<void> {
   await command("notch_set_enabled", { enabled });
 }
 
+/**
+ * Copies Settings → Notch values into Boring Notch's own defaults and restarts
+ * the Boring Notch app so the real notch uses them. No-op outside macOS.
+ */
+export async function notchBoringApply(settings: unknown): Promise<void> {
+  await command("notch_boring_apply", { settings });
+}
+
 /** Re-registers the global shortcut that opens the side chat. False when the system rejects it. */
 export async function notchSetShortcut(shortcut: string): Promise<boolean> {
   await command("notch_set_shortcut", { shortcut });

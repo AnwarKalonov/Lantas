@@ -41,6 +41,11 @@ case "$(uname -s)" in
       exit 1
     fi
 
+    if [ ! -d "$APP/Contents/Resources/BoringNotch.app" ]; then
+      echo "::error::BoringNotch.app is missing from Lantas.app; run scripts/build-boringnotch.sh before npm run tauri build"
+      exit 1
+    fi
+
     # A stable identity keeps the designated requirement (identifier + leaf
     # certificate) the same on every build, so macOS keeps the Screen
     # Recording grant and its child screencapture sessions across updates.
@@ -58,11 +63,55 @@ case "$(uname -s)" in
       echo "Signing Lantas.app with \"$MACOS_SIGNING_IDENTITY\""
       xattr -cr "$APP" 2>/dev/null || true
 
+      # The notch is the real Boring Notch app, nested whole under Resources.
+      # Sign it inside out with the same identity, keeping the sandbox and
+      # temporary-exception entitlements Xcode gave it.
+      BN_APP="$APP/Contents/Resources/BoringNotch.app"
+      sign_keep() {
+        if [ -n "${MACOS_SIGNING_KEYCHAIN:-}" ]; then
+          codesign --force --keychain "$MACOS_SIGNING_KEYCHAIN" \
+            --preserve-metadata=entitlements --sign "$MACOS_SIGNING_IDENTITY" "$@"
+        else
+          codesign --force --preserve-metadata=entitlements \
+            --sign "$MACOS_SIGNING_IDENTITY" "$@"
+        fi
+      }
+      echo "Signing nested BoringNotch.app"
+      xattr -cr "$BN_APP" 2>/dev/null || true
+      # Sparkle's helper apps live inside its framework: sign them first.
+      while IFS= read -r -d '' INNER; do
+        sign_keep "$INNER"
+      done < <(find "$BN_APP/Contents" -type d -name '*.app' ! -path "$BN_APP" -print0)
+      while IFS= read -r -d '' INNER; do
+        sign_keep "$INNER"
+      done < <(find "$BN_APP/Contents" -type d -name '*.xpc' -print0)
+      while IFS= read -r -d '' INNER; do
+        sign_keep "$INNER"
+      done < <(find "$BN_APP/Contents" -type d -name '*.framework' -print0)
+      # Loose Mach-O tools outside those bundles (the media adapter, helpers).
+      while IFS= read -r -d '' INNER; do
+        if file -b "$INNER" 2>/dev/null | grep -q 'Mach-O'; then
+          sign_keep "$INNER"
+        fi
+      done < <(find "$BN_APP/Contents" -type f \
+        ! -path '*.framework/*' ! -path '*.xpc/*' ! -path '*.app/*' \
+        ! -path "$BN_APP/Contents/MacOS/Boring Notch" -print0)
+      # The app bundle last: signs the main executable with its entitlements.
+      sign_keep "$BN_APP"
+      if ! BN_VERIFY="$(codesign --verify --deep --strict --verbose=2 "$BN_APP" 2>&1)"; then
+        echo "$BN_VERIFY"
+        echo "::error::BoringNotch.app signature failed verification: $(printf '%s' "$BN_VERIFY" | tr '\n' ' ')"
+        exit 1
+      fi
+
       # Sign nested code inside out first. The MediaRemote adapter is a
       # framework stored under Contents/Resources, which codesign --deep on
       # the outer app does not always reach; an ad-hoc child would then fail
       # strict verification.
       while IFS= read -r -d '' NESTED; do
+        case "$NESTED" in
+          "$BN_APP"/*) continue ;;
+        esac
         echo "Signing nested framework $NESTED"
         xattr -cr "$NESTED" 2>/dev/null || true
         if ! SIGN_LOG="$(sign --deep "$NESTED" 2>&1)"; then
@@ -72,6 +121,9 @@ case "$(uname -s)" in
         fi
       done < <(find "$APP/Contents" -type d -name '*.framework' -print0)
       while IFS= read -r -d '' NESTED; do
+        case "$NESTED" in
+          "$BN_APP"/*) continue ;;
+        esac
         if file -b "$NESTED" 2>/dev/null | grep -q 'Mach-O'; then
           echo "Signing nested binary $NESTED"
           if ! SIGN_LOG="$(sign "$NESTED" 2>&1)"; then

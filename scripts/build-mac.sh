@@ -36,6 +36,9 @@ fi
 say "Installing app dependencies..."
 npm install --no-audit --no-fund
 
+say "Building Boring Notch (the notch app, from vendor/boringnotch)..."
+bash scripts/build-boringnotch.sh
+
 say "Building Lantas (first run compiles Rust, 5-10 minutes)..."
 npm run tauri build
 

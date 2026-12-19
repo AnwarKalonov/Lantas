@@ -124,6 +124,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # The notch is the real Boring Notch app. Its unmodified source is in
+      # vendor/boringnotch; build it with its own Xcode project so Tauri can
+      # bundle Boring Notch.app inside Lantas.app.
+      - name: Build Boring Notch
+        if: runner.os == 'macOS'
+        run: bash scripts/build-boringnotch.sh
+
       - name: Build
         shell: bash
         run: |

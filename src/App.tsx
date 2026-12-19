@@ -12,6 +12,7 @@ import {
   hideScreenAssistant,
   inTauri,
   isMacDesktop,
+  notchBoringApply,
   notchSetEnabled,
   notchSetShortcut,
   showScreenAssistant,
@@ -1039,6 +1040,17 @@ export function App() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notchEnabled, notchShortcut]);
+
+  // Settings → Notch is Boring Notch's own settings page. Push each change
+  // into Boring Notch's defaults so the real notch applies it.
+  const boringNotchSettings = state.settings.notch?.boring;
+  useEffect(() => {
+    if (!isMacDesktop() || !boringNotchSettings) return;
+    const timer = window.setTimeout(() => {
+      void notchBoringApply(boringNotchSettings);
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [boringNotchSettings]);
 
   const lastAgentsKey = useRef("");
   useEffect(() => {

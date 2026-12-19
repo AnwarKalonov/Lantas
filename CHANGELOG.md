@@ -2,6 +2,19 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.25.0 — 19 December 2026
+
+### Changed
+
+- **The notch is now the real Boring Notch.** The Lantas webview notch and the Coucou overview are gone. Lantas builds Boring Notch's unmodified macOS source from `vendor/boringnotch/boringNotch.xcodeproj` into `BoringNotch.app` (`scripts/build-boringnotch.sh`), bundles it inside `Lantas.app/Contents/Resources/` and runs it as the notch. Lantas starts Boring Notch when it opens and stops it when it quits. The notch window, hover, gestures, music, calendar, shelf, HUD, battery and face animation are Boring Notch's own code.
+- **Notch settings drive Boring Notch.** Settings → Notch still shows Boring Notch's settings page inside Lantas. Each change is written into Boring Notch's defaults (`theboringteam.boringnotch`) and Boring Notch restarts so the real notch uses the new values.
+- **Notch switch and shortcut.** The Show the notch switch in Settings → Notch starts or stops Boring Notch. The Lantas notch shortcut stops Boring Notch when it is running and starts it when it is stopped; the chat shortcut still opens the side chat panel.
+- **Removed:** `NotchCoucou`, the Lantas webview notch (`NotchApp` and its panels: Home, Agents, Shelf, Today, Widgets, Data, Live, Mirror, Boring face), `vendor/coucou/` and the Coucou notice for shipped code. The side chat panel stays.
+
+### Notes
+
+- Boring Notch requires macOS 14 (Sonoma) or newer. Lantas still builds for macOS 11, but the bundled `BoringNotch.app` needs macOS 14 or newer to start.
+
 ## 1.24.0 — 19 December 2026
 
 ### Added

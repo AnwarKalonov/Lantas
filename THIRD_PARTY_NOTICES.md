@@ -25,31 +25,33 @@ Contents:
   `vendor/boringnotch/THIRD_PARTY_LICENSES`.
 
 Boring Notch's macOS source is copied unmodified into `vendor/boringnotch/`
-(commit b7611bbf32c627a3427408fc142486900d71a23f; see `VENDOR.md`). Lantas
-ports its notch and its settings page to React:
+(commit b7611bbf32c627a3427408fc142486900d71a23f; see `VENDOR.md`), including
+its Xcode project and `Package.resolved`. Lantas builds that project into
+`BoringNotch.app` (`scripts/build-boringnotch.sh`), bundles it inside
+`Lantas.app/Contents/Resources/` (`src-tauri/tauri.macos.conf.json`) and runs
+it as the notch (`src-tauri/src/boring_notch.rs`, `src-tauri/src/notch.rs`,
+`src-tauri/src/lib.rs`). The notch window, hover, gestures, music, calendar,
+shelf, HUD, battery and face animation are Boring Notch's own code.
+
+Lantas also ports Boring Notch's settings page to React and shows it inside
+Lantas Settings → Notch:
 
 - `src/lib/notchBoring.ts`, `src/lib/types.ts`, `src/lib/data.ts`,
   `src/lib/store.tsx`: Boring Notch's settings keys, enums, labels and defaults
   (`models/Constants.swift`, `enums/generic.swift`, `BoringViewCoordinator.swift`).
 - `src/components/NotchBoringSettings.tsx`, `src/components/NotchSettings.tsx`,
   `src/styles-notch-boring.css`: Boring Notch's Settings window
-  (`components/Settings/SettingsView.swift`), shown inside Lantas Settings → Notch.
-  The Lantas block in General keeps Lantas's own switches.
-- `src/components/NotchBoring.tsx`, `src/components/NotchApp.tsx`,
-  `src/components/NotchHome.tsx`, `src/styles-notch-boring.css`: the cool face
-  animation (`components/AnimatedFace.swift`), the battery indicator
-  (`models/BatteryStatusViewModel.swift`, `components/Live activities/BoringBattery.swift`),
-  header actions (`components/Notch/BoringHeader.swift`), the hover delay and
-  remember-last-tab behaviour (`ContentView.swift`, `BoringViewCoordinator.swift`),
-  the settings icon and mirror button, the blur behind album art, the slider
-  colours and the corner-radius, shadow and hover-area options.
+  (`components/Settings/SettingsView.swift`), inside Lantas Settings → Notch.
+  Values are written into Boring Notch's defaults
+  (`theboringteam.boringnotch`) by `notch_boring_apply` so the real notch
+  uses them.
 
-Boring Notch is GPL-3.0. The vendored source and the Lantas files listed above
-are distributed under GPL-3.0, not under the Lantas License 1.0. A build that
-includes them is a combined work under GPL-3.0: it must be distributed with the
-complete corresponding source under GPL-3.0 and must keep these notices. The
-Lantas License 1.0 applies only to the parts of Lantas that do not derive from
-Boring Notch.
+Boring Notch is GPL-3.0. The vendored source, the bundled `BoringNotch.app`
+and the Lantas files listed above are distributed under GPL-3.0, not under the
+Lantas License 1.0. A build that includes them is a combined work under
+GPL-3.0: it must be distributed with the complete corresponding source under
+GPL-3.0 and must keep these notices. The Lantas License 1.0 applies only to the
+parts of Lantas that do not derive from Boring Notch.
 
 ## OpenSkydive
 
@@ -364,19 +366,10 @@ SOFTWARE.
 - Copyright (c) 2026 Louis Raillé
 - License: MIT (source code)
 
-Coucou's notch (island) source files are copied unmodified into
-`vendor/coucou/notch/` (commit 976f5fbbc9637c484beb33d29444079bc4a521af; see
-`vendor/coucou/VENDOR.md`): the island window, state machine, placement, file
-drop, voice island views and island types and geometry. Coucou's `LICENSE` and
-`LICENSE-ASSETS.md` sit beside the copy.
-
-Lantas also ports Coucou's notch overview to React in
-`src/components/NotchCoucou.tsx`, `src/components/NotchApp.tsx`,
-`src/styles-notch-coucou.css` and `src/lib/notch.ts`: the two-card open notch
-(agent card with live steps, file diff card, section pills, session switcher
-and header) and the diff colours. The white face is drawn in CSS and the
-section pills use Lantas icons; no Coucou image, character, sound or other
-asset is copied.
+The Coucou notch source copy (`vendor/coucou/`) and the React port of its
+notch overview were removed in 1.25.0, when the notch became Boring Notch's
+own app. No Coucou code, image or character is shipped in 1.25.0; the MIT
+notice below stays for the AppKit adaptation that remains.
 
 Lantas adapts the AppKit drag destination from
 `NotchBuddy/Sources/App/FileDropView.swift` (`FileDropNSView`) and the island

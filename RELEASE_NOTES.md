@@ -1,4 +1,16 @@
-Lantas 1.24.0
+Lantas 1.25.0
+
+The notch is Boring Notch now
+- The notch is no longer drawn by Lantas. Lantas builds Boring Notch's own macOS app from the unmodified source in vendor/boringnotch (its Xcode project and Package.resolved) and bundles it inside Lantas.app as BoringNotch.app.
+- When Lantas opens, it starts Boring Notch; when Lantas quits, Boring Notch stops. The notch window, hover, gestures, music controls, calendar, shelf, HUD, battery and face animation are Boring Notch's own code, and its menu bar item stays available.
+- Settings -> Notch in Lantas still shows Boring Notch's settings page. Every change is saved into Boring Notch's defaults (theboringteam.boringnotch) and Boring Notch restarts to apply it.
+- The Show the notch switch starts or stops Boring Notch. The Lantas notch shortcut stops it when it is running and starts it when it is stopped; the chat shortcut still opens the side chat panel.
+- Removed: the Lantas webview notch, the Coucou overview and vendor/coucou. The side chat panel remains.
+
+Needs macOS 14 or newer
+- Boring Notch requires macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11, but the bundled Boring Notch app needs macOS 14 or newer to start.
+
+Lantas 1.24.0 (previous)
 
 Coucou's notch overview
 - The open notch is now Coucou's two-card layout under the camera housing. The agent card shows a soft white face with a status dot, the thread name, the agent label (Claude Code, Codex, OpenCode and more) and the live steps: Read, Edit, Bash, Search, Plan, with a spinner on the running step and a green Done line at the end.

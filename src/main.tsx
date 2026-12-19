@@ -1,7 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { NotchApp } from "./components/NotchApp";
 import { NotchChat } from "./components/NotchChat";
 import { ScreenOverlay } from "./components/ScreenOverlay";
 import { ScreenShare } from "./components/ScreenShare";
@@ -31,7 +30,6 @@ import "./styles-mascot.css";
 import "./styles-notch.css";
 import "./styles-notch2.css";
 import "./styles-notch-boring.css";
-import "./styles-notch-coucou.css";
 // Last: the system owns the tokens and the primitives. See docs/DESIGN.md.
 import "./styles-system.css";
 // Code mode reads the system through its own scoped layer, loaded after it.
@@ -52,21 +50,14 @@ const screenAssistant =
   (window as unknown as { __lantasScreen?: boolean }).__lantasScreen === true;
 if (screenAssistant) document.documentElement.classList.add("is-screen-popup");
 
-// The notch is a second window hugging the camera housing; its chat is a third
-// one at the right edge. Both take a query parameter so the UI can be reviewed
-// in a browser, with a mock desktop behind it.
-const notch =
-  (window as unknown as { __lantasNotch?: boolean }).__lantasNotch === true ||
-  params.get("notch") === "1";
+// The chat is a second window at the right edge of the screen. It takes a
+// query parameter so the UI can be reviewed in a browser, with a mock desktop
+// behind it. The notch itself is the real Boring Notch app, not a webview.
 const notchChat =
   (window as unknown as { __lantasNotchChat?: boolean }).__lantasNotchChat === true ||
   params.get("notch") === "chat";
-const notchDemo = (notch || notchChat) && !inTauri();
+const notchDemo = notchChat && !inTauri();
 
-if (notch) {
-  document.documentElement.classList.add("is-notch");
-  if (notchDemo) document.documentElement.classList.add("is-notch-demo");
-}
 if (notchChat) {
   document.documentElement.classList.add("is-notch-chat");
   if (notchDemo) document.documentElement.classList.add("is-notch-chat-demo");
@@ -74,9 +65,7 @@ if (notchChat) {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {notch ? (
-      <NotchApp initialOpen={params.get("open") === "1"} />
-    ) : notchChat ? (
+    {notchChat ? (
       <LantasProvider>
         <NotchChat />
       </LantasProvider>

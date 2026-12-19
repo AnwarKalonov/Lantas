@@ -524,33 +524,33 @@ fn start_anchor_watch(app: &AppHandle) {
     });
 }
 
+/// Whether the Lantas switch for the notch is on.
+pub fn is_enabled() -> bool {
+    read_state().enabled
+}
+
+/// The notch is the real Boring Notch app (vendor/boringnotch). It has its
+/// own window, hover, shortcuts and settings; Lantas only starts and stops
+/// it and keeps the side chat shortcut.
 pub fn startup(app: &AppHandle) -> Result<(), String> {
     let state = read_state();
     set_scale_cache(state.scale);
-    if !state.enabled {
-        // The switch in Settings means what it says: no window, no keys held,
-        // and no now-playing helper running in the background.
-        return Ok(());
-    }
-    #[cfg(target_os = "macos")]
-    media_adapter::start(app);
-    ensure_notch(app)?;
     #[cfg(target_os = "macos")]
     {
         let _ = apply_shortcuts(app, &state.shortcut, &state.chat_shortcut);
     }
-    Ok(())
+    if !state.enabled {
+        // The switch in Settings means what it says: no notch process, no
+        // buttons held, nothing running in the background.
+        return Ok(());
+    }
+    crate::boring_notch::startup(app)
 }
 
-/// Shows the bar and tells its webview how it was opened.
+/// Opens the notch. Boring Notch is its own app, so this starts it if needed.
 fn summon(app: &AppHandle, mode: &str) -> Result<(), String> {
-    let window = ensure_notch(app)?;
-    place_canvas(&window, app)?;
-    set_zone(EXPANDED_W, EXPANDED_H);
-    window.show().map_err(|error| error.to_string())?;
-    let _ = window.set_focus();
-    app.emit_to("notch", "lantas:notch-open", mode)
-        .map_err(|error| error.to_string())
+    let _ = mode;
+    crate::boring_notch::launch(app)
 }
 
 fn apply_shortcuts(app: &AppHandle, notch: &str, chat: &str) -> Result<(), String> {
@@ -564,7 +564,9 @@ fn apply_shortcuts(app: &AppHandle, notch: &str, chat: &str) -> Result<(), Strin
         manager
             .on_shortcut(notch, move |app, _shortcut, event| {
                 if event.state == ShortcutState::Pressed {
-                    let _ = summon(app, "notch");
+                    // Starts Boring Notch when it is stopped, stops it when it
+                    // is running: the quick way to show or hide the notch.
+                    let _ = crate::boring_notch::toggle(app);
                 }
             })
             .map_err(|error| format!("notch shortcut: {error}"))?;
@@ -607,15 +609,20 @@ pub fn notch_set_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
         {
             use tauri_plugin_global_shortcut::GlobalShortcutExt;
             let _ = app.global_shortcut().unregister_all();
+            crate::boring_notch::stop();
         }
         return Ok(());
     }
 
-    let window = ensure_notch(&app)?;
     #[cfg(target_os = "macos")]
-    media_adapter::start(&app);
-    window.show().map_err(|error| error.to_string())?;
-    let _ = apply_shortcuts(&app, &state.shortcut, &state.chat_shortcut);
+    {
+        crate::boring_notch::launch(&app)?;
+        let _ = apply_shortcuts(&app, &state.shortcut, &state.chat_shortcut);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = &app;
+    }
     Ok(())
 }
 
@@ -808,9 +815,8 @@ pub fn notch_set_scale(app: AppHandle, scale: f64) -> Result<(), String> {
 
 #[tauri::command]
 pub fn notch_set_expanded(app: AppHandle, expanded: bool) -> Result<(), String> {
-    let _window = ensure_notch(&app)?;
-    // The window stays exactly where it is. Only the area that may take a
-    // click changes, so the spring is pure page animation with no frame jump.
+    // The Lantas webview notch is gone; Boring Notch owns its window.
+    let _ = &app;
     if expanded {
         set_zone(EXPANDED_W, EXPANDED_H);
     } else {

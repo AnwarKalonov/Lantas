@@ -1,4 +1,21 @@
-Lantas 1.21.0
+Lantas 1.22.0
+
+Live now runs Freefall's screen agent
+- Live plans the Freefall way: the model streams plain command lines and each line runs as soon as it arrives. Bad lines go back with the reason; risky ones still ask.
+- Instant commands skip the model: scroll up or down, half a page, two notches, page up or down, next or previous tab, zoom in or out, undo, press any key combo, type text, open Safari or amazon.com, open my Downloads folder, click, double click, right click, again, a little more, another page. Find, go back, go forward, reload and new tab run only in a browser.
+- Drawings work over every app: box, circle, arrow, highlight, line, step, label, card, text, answer, stroke, pen, erase, clear and ink, with color, keep, id, radius, width and dash options. Point marks a place or a named button. A draw budget caps the marks.
+- Controls can be used by number: press #3, type #2 "text", focus #4, point #3, box #3, answer #3, inspect #3. Disabled or missing controls are refused.
+- open accepts apps, folders and http(s), mailto or bare-domain links. javascript:, file: and other schemes are refused.
+- Esc twice stops a running Live run at once and releases held keys and mouse buttons.
+
+Assist is the default
+- A new run starts in Assist: steps run as they stream in and risky ones ask first. Review asks before every input step; Guide and Dry run work as before.
+- The Freefall source (MIT) is copied into vendor/freefall/ with its licence and commit; the TypeScript and Rust ports sit beside it. THIRD_PARTY_NOTICES.md lists them.
+
+Not ported yet
+- Freefall's copy verb (image to clipboard) waits for a native clipboard-image command.
+
+Lantas 1.21.0 (previous)
 
 Live: hold keys, routines and a cleaner pane
 - Freefall hold and release now work for keys and mouse buttons: hold cmd, click, release cmd; hold mouse left; release all. Held input is released automatically when a run ends, stops or fails.

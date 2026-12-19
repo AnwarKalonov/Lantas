@@ -10,6 +10,19 @@
  * See THIRD_PARTY_NOTICES.md.
  */
 
+import {
+  ALL_DRAW_VERBS,
+  DRAW_ALIASES,
+  DRAW_VERBS,
+  baseVerb,
+  drawToFrame,
+  formatDrawLine,
+  parseDraw,
+  type DrawCommand,
+  type DrawElements,
+  type DrawRejected,
+} from "./draw";
+import { linkError } from "./openLinks";
 import { validateAppName } from "./safety";
 
 export type LiveVerb =
@@ -28,7 +41,31 @@ export type LiveVerb =
   | "done"
   | "task"
   | "note"
-  | "point";
+  | "point"
+  | "point_at"
+  | "focus"
+  | "open"
+  | "el_press"
+  | "el_type"
+  | "el_focus"
+  | "el_point"
+  | "clear"
+  | "box"
+  | "highlight"
+  | "circle"
+  | "ellipse"
+  | "line"
+  | "arrow"
+  | "stroke"
+  | "step"
+  | "label"
+  | "card"
+  | "text"
+  | "pen"
+  | "marker"
+  | "erase"
+  | "answer"
+  | `el_${string}`;
 
 export interface LiveCommand {
   verb: LiveVerb;
@@ -135,9 +172,10 @@ export function parseCombo(raw: string): string[] | null {
  * Freefall commands.py: line-command grammar
 \* ------------------------------------------------------------------ */
 
-const VERBS = new Set([
+const VERBS = new Set<string>([
   "move", "click", "double", "drag", "scroll", "type", "press", "hold", "release",
-  "wait", "inspect", "say", "done", "task", "note", "point",
+  "wait", "inspect", "say", "done", "task", "note", "point", "point_at", "focus",
+  "open", "ink", ...DRAW_VERBS,
 ]);
 
 const VERB_ALIASES: Record<string, string> = {
@@ -145,13 +183,19 @@ const VERB_ALIASES: Record<string, string> = {
   rightclick: "click", right_click: "click", mouse_move: "move", hover: "move",
   key: "press", hotkey: "press", keypress: "press", sleep: "wait",
   finish: "done", write: "type",
+  ...DRAW_ALIASES,
 };
 
-const STRING_VERBS = new Set(["type", "say", "done", "note", "point"]);
+const STRING_VERBS = new Set(["type", "say", "done", "note", "point", "open"]);
 const POINTER_VERBS = new Set(["move", "click", "double", "drag", "scroll", "inspect"]);
+const RECT_VERBS = new Set(["inspect", "highlight", "copy"]);
 const MAX_WAIT_MS = 10_000;
 const MAX_TYPE_CHARS = 2_000;
 const MAX_POINT_CHARS = 200;
+const MAX_OPEN_CHARS = 200;
+const MAX_LABEL_CHARS = 120;
+const MAX_ELEMENT_ID = 100_000;
+const ELEMENT_REF_RE = /^#(\d{1,6})\b([\s\S]*)$/;
 
 const GRID = 1000;
 const PIXELS = "pixels";
@@ -220,22 +264,126 @@ function readNums(tokens: string[], n: number): number[] | null {
   return out;
 }
 
-/** Freefall parse_line. Returns null for blank lines and prose. */
-export function parseLine(
-  line: string,
-  opts: { width?: number; height?: number; index?: number } = {},
+export interface ParseLineOptions {
+  width?: number;
+  height?: number;
+  index?: number;
+  elements?: DrawElements | null;
+}
+
+function quoteText(value: string): string {
+  const s = value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\t/g, "\\t");
+  return `"${s}"`;
+}
+
+function startsUpper(word: string): boolean {
+  return word.length > 0 && word[0] !== word[0].toLowerCase() && word[0] === word[0].toUpperCase();
+}
+
+function unterminatedQuote(text: string): boolean {
+  const s = text.trim();
+  if (!s || (s[0] !== '"' && s[0] !== "'")) return false;
+  let i = 1;
+  while (i < s.length) {
+    if (s[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (s[i] === s[0]) return false;
+    i += 1;
+  }
+  return true;
+}
+
+function parseLabel(tailRaw: string): { ok: true; label: string } | { ok: false } {
+  let tail = tailRaw.trim();
+  if (tail.startsWith(":")) tail = tail.slice(1).trim();
+  if (!tail) return { ok: true, label: "" };
+  if (!(tail.length >= 2 && (tail[0] === '"' || tail[0] === "'") && tail[tail.length - 1] === tail[0])) {
+    return { ok: false };
+  }
+  const text = unquote(tail).split(/\s+/).filter(Boolean).join(" ");
+  if (text.length > MAX_LABEL_CHARS || /[\u0000-\u001f\u007f-\u009f]/.test(text)) return { ok: false };
+  return { ok: true, label: text };
+}
+
+/** `press #N`, `click #N`, `type #N "text"`, `focus #N`, `point #N "label"`. */
+function parseElementLine(
+  verb: string,
+  verbRaw: string,
+  verbWord: string,
+  rest: string,
+  raw: string,
+  index: number,
+  elements: DrawElements | null | undefined,
 ): ParsedLine | null {
-  const { width, height } = opts;
+  const bad = (reason: string): RejectedCommand => ({ raw, reason, index });
+  const m = ELEMENT_REF_RE.exec(rest);
+  if (!m) return startsUpper(verbWord) ? null : bad(`${verb} needs #N (an element id from the table)`);
+  const n = Number.parseInt(m[1], 10);
+  let tail = m[2].trim();
+  if (!(n >= 1 && n <= MAX_ELEMENT_ID)) return bad(`no element #${n} in the table`);
+  let text: string | null = null;
+  let label: string | null = null;
+  let kind: LiveVerb;
+  if (verb === "point") {
+    const parsed = parseLabel(tail);
+    if (!parsed.ok) return bad('point #N takes an optional quoted label: point #N "label"');
+    label = parsed.label;
+    kind = "el_point";
+  } else if (verb === "press" || verb === "click") {
+    if (verbRaw === "rightclick" || verbRaw === "right_click" || tail) {
+      return bad("press #N takes no options; use coordinates for right or multiple clicks");
+    }
+    kind = "el_press";
+  } else if (verb === "focus") {
+    if (tail) return bad("focus #N takes no options");
+    kind = "el_focus";
+  } else {
+    if (tail.startsWith(":")) tail = tail.slice(1).trim();
+    if (!(tail.length >= 2 && (tail[0] === '"' || tail[0] === "'") && tail[tail.length - 1] === tail[0])) {
+      return bad('type #N needs quoted text: type #N "text"');
+    }
+    text = unquote(tail);
+    if (!text) return bad("type needs text");
+    if (text.length > MAX_TYPE_CHARS) return bad(`type text longer than ${MAX_TYPE_CHARS} chars`);
+    kind = "el_type";
+  }
+  if (!elements) return bad("no element table this turn; use coordinates");
+  const el = elements.get(n);
+  if (!el || typeof el !== "object") return bad(`no element #${n} in the table`);
+  if (kind !== "el_focus" && kind !== "el_point" && el.enabled === false) {
+    return bad(`element #${n} is disabled`);
+  }
+  const args: Record<string, any> = { el: n, element: el, table: elements.table ?? null };
+  let line: string;
+  if (kind === "el_point") {
+    const fallback = String(el.title ?? el.label ?? el.name ?? "").slice(0, MAX_LABEL_CHARS);
+    args.label = label || fallback;
+    line = `point #${n}` + (label ? ` ${quoteText(label)}` : "");
+  } else if (text === null) {
+    line = `${kind === "el_focus" ? "focus" : "press"} #${n}`;
+  } else {
+    args.text = text;
+    line = `type #${n} ${quoteText(text)}`;
+  }
+  return { verb: kind, args, raw: line, index };
+}
+
+/** Freefall parse_line. Returns null for blank lines and prose. */
+export function parseLine(line: string, opts: ParseLineOptions = {}): ParsedLine | null {
+  const { width, height, elements } = opts;
   const index = opts.index ?? 0;
   const s = cleanLine(line);
   if (!s || s.startsWith("#") || s.startsWith("//")) return null;
-  const m = /^([A-Za-z_]+)\b(.*)$/.exec(s);
+  const m = /^([A-Za-z_]+)\b([\s\S]*)$/.exec(s);
   if (!m) return null;
-  const verbRaw = m[1].toLowerCase();
+  const verbWord = m[1];
+  const verbRaw = verbWord.toLowerCase();
   let rest = m[2].trim();
   const canonical = hasOwn(VERB_ALIASES, verbRaw) ? VERB_ALIASES[verbRaw] : verbRaw;
   if (!VERBS.has(canonical)) return null;
-  const verb = canonical as LiveVerb;
+  let verb: string = canonical;
   const raw = s;
 
   const bad = (reason: string): RejectedCommand => ({ raw, reason, index });
@@ -244,12 +392,47 @@ export function parseLine(
     return x >= 0 && x < width && y >= 0 && y < height;
   };
 
+  if (verb === "ink") {
+    const sub = /^([A-Za-z_]+)\b([\s\S]*)$/.exec(rest);
+    const subRaw = sub ? sub[1].toLowerCase() : "";
+    const subVerb = hasOwn(VERB_ALIASES, subRaw) ? VERB_ALIASES[subRaw] : subRaw;
+    if (!sub || !DRAW_VERBS.has(subVerb)) {
+      return startsUpper(verbWord) ? null : bad("ink needs a shape: box, circle, arrow, line, pen, clear...");
+    }
+    verb = subVerb;
+    rest = sub[2].trim();
+  }
+
+  if (verb === "focus" || (["press", "click", "type", "point"].includes(verb) && rest.startsWith("#"))) {
+    return parseElementLine(verb, verbRaw, verbWord, rest, raw, index, elements);
+  }
+
+  if (verb === "point" && /^-?\d/.test(rest)) {
+    const pm = /^(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)([\s\S]*)$/.exec(rest);
+    const xy = pm ? readNums([pm[1], pm[2]], 2) : null;
+    if (xy === null) return bad('point needs X Y: point X Y "label"');
+    if (!inBounds(xy[0], xy[1])) return bad(`point ${xy[0]},${xy[1]} outside screenshot`);
+    const label = parseLabel(pm?.[3] ?? "");
+    if (!label.ok) return bad('point X Y takes an optional quoted label: point X Y "label"');
+    return { verb: "point_at", args: { x: xy[0], y: xy[1], label: label.label }, raw, index };
+  }
+
+  if (DRAW_VERBS.has(verb)) {
+    const drawn = parseDraw(verb, verbWord, rest, raw, index, inBounds, [width, height], elements ?? null);
+    if (drawn === null) return null;
+    if ((drawn as DrawRejected).reason !== undefined) {
+      const rejected = drawn as DrawRejected;
+      return { raw: rejected.raw, reason: rejected.reason, index: rejected.index };
+    }
+    const command = drawn as DrawCommand;
+    return { verb: command.verb as LiveVerb, args: command.args, raw: command.raw, index: command.index };
+  }
+
   if (STRING_VERBS.has(verb)) {
     const quoted = rest.length >= 2 && (rest[0] === '"' || rest[0] === "'") && rest[rest.length - 1] === rest[0];
-    const first = m[1][0];
-    const startsUpper = first !== first.toLowerCase() && first === first.toUpperCase();
-    if (!quoted && startsUpper) return null; // "Type the query into…" is prose, not a command
+    if (!quoted && startsUpper(verbWord)) return null; // "Type the query into…" is prose, not a command
     if (rest.startsWith(":")) rest = rest.slice(1).trim();
+    if (unterminatedQuote(rest)) return bad("unterminated quoted string");
     const text = unquote(rest);
     if (verb === "type" && !text) return bad("type needs text");
     if (verb === "type" && text.length > MAX_TYPE_CHARS) {
@@ -261,7 +444,14 @@ export function parseLine(
     ) {
       return bad(`point needs one short instruction (1-${MAX_POINT_CHARS} printable chars)`);
     }
-    return { verb, args: { text }, raw, index };
+    if (verb === "open") {
+      if (!(text.trim().length > 0 && text.length <= MAX_OPEN_CHARS && !/[\u0000-\u001f\u007f-\u009f]/.test(text))) {
+        return bad(`open needs an app, folder or link (1-${MAX_OPEN_CHARS} printable chars)`);
+      }
+      const error = linkError(text);
+      if (error) return bad(error);
+    }
+    return { verb: verb as LiveVerb, args: { text }, raw, index };
   }
 
   const tokens = rest.split(/[\s,]+/).filter(Boolean);
@@ -351,6 +541,7 @@ export function parseLine(
     const sub = (gap < 0 ? rest : rest.slice(0, gap)).toLowerCase();
     const tail = gap < 0 ? "" : rest.slice(gap + 1);
     if (sub === "add") {
+      if (unterminatedQuote(tail)) return bad("unterminated quoted string");
       const text = unquote(tail);
       if (!text) return bad("task add needs text");
       return { verb: "task", args: { op: "add", text }, raw, index };
@@ -388,12 +579,26 @@ function formatCommand(cmd: LiveCommand): string {
   }
   if (cmd.verb === "drag") return `drag ${a.x1} ${a.y1} ${a.x2} ${a.y2}`;
   if (cmd.verb === "scroll") return `scroll ${a.x} ${a.y} ${a.dx} ${a.dy}`;
-  if (cmd.verb === "inspect") return `inspect ${a.x} ${a.y} ${a.w} ${a.h}`;
+  if (RECT_VERBS.has(cmd.verb)) return `${cmd.verb} ${a.x} ${a.y} ${a.w} ${a.h}`;
+  if (cmd.verb === "point_at") return `point ${a.x} ${a.y}` + (a.label ? ` ${quoteText(String(a.label))}` : "");
+  if (cmd.verb === "circle") return `circle ${a.x} ${a.y} ${a.r}`;
+  if (cmd.verb === "arrow" || cmd.verb === "line") return `${cmd.verb} ${a.x1} ${a.y1} ${a.x2} ${a.y2}`;
   return cmd.raw;
 }
 
-function gridToFrame(cmd: LiveCommand, width: number, height: number): LiveCommand {
-  if (!POINTER_VERBS.has(cmd.verb)) return cmd;
+const COORD_VERBS = new Set(["move", "click", "double", "drag", "scroll", "inspect", "point_at", "circle", "arrow", "highlight", "line"]);
+
+function gridToFrame(cmd: LiveCommand, width: number, height: number): ParsedLine {
+  if (ALL_DRAW_VERBS.has(cmd.verb)) {
+    const converted = drawToFrame(cmd as unknown as DrawCommand, width, height, gridToPx, gridLenToPx);
+    if ((converted as DrawRejected).reason !== undefined) {
+      const rejected = converted as DrawRejected;
+      return { raw: rejected.raw, reason: rejected.reason, index: rejected.index };
+    }
+    const drawn = converted as DrawCommand;
+    return { verb: drawn.verb as LiveVerb, args: drawn.args, raw: drawn.raw, index: drawn.index };
+  }
+  if (!COORD_VERBS.has(cmd.verb)) return cmd;
   const args: Record<string, any> = { ...cmd.args };
   const pairs: Array<[string, string]> = [
     ["x", "y"],
@@ -406,9 +611,12 @@ function gridToFrame(cmd: LiveCommand, width: number, height: number): LiveComma
       args[ky] = gridToPx(args[ky], height);
     }
   }
-  if (cmd.verb === "inspect") {
+  if (cmd.verb === "inspect" || cmd.verb === "highlight") {
     args.w = gridLenToPx(args.w, width);
     args.h = gridLenToPx(args.h, height);
+  }
+  if (cmd.verb === "circle") {
+    args.r = gridLenToPx(args.r, Math.round((width + height) / 2));
   }
   const out: LiveCommand = { verb: cmd.verb, args, raw: cmd.raw, index: cmd.index };
   out.raw = formatCommand(out);
@@ -419,6 +627,7 @@ interface LineParserOptions {
   width?: number;
   height?: number;
   space?: "pixels" | "norm1000";
+  elements?: DrawElements | null;
 }
 
 /**
@@ -429,6 +638,7 @@ export class LineParser {
   private readonly width?: number;
   private readonly height?: number;
   private readonly space: "pixels" | "norm1000";
+  private readonly elements: DrawElements | null;
   private buffer = "";
   private count = 0;
   private inFence = false;
@@ -450,6 +660,7 @@ export class LineParser {
     this.space = space;
     this.width = opts.width;
     this.height = opts.height;
+    this.elements = opts.elements ?? null;
   }
 
   feed(chunk: string): ParsedLine[] {
@@ -485,10 +696,20 @@ export class LineParser {
     let parsed: ParsedLine | null;
     if (this.space === NORM1000 && this.width !== undefined && this.height !== undefined) {
       // Validate on the grid (0..1000 inclusive), then convert to frame pixels.
-      const onGrid = parseLine(line, { width: GRID + 1, height: GRID + 1, index: this.count });
+      const onGrid = parseLine(line, {
+        width: GRID + 1,
+        height: GRID + 1,
+        index: this.count,
+        elements: this.elements,
+      });
       parsed = onGrid !== null && isCommand(onGrid) ? gridToFrame(onGrid, this.width, this.height) : onGrid;
     } else {
-      parsed = parseLine(line, { width: this.width, height: this.height, index: this.count });
+      parsed = parseLine(line, {
+        width: this.width,
+        height: this.height,
+        index: this.count,
+        elements: this.elements,
+      });
     }
     if (parsed === null) {
       if (stripped) this.prose.push(stripped);
@@ -501,7 +722,7 @@ export class LineParser {
 
 export function parseCommands(
   text: string,
-  opts: { width?: number; height?: number; space?: "pixels" | "norm1000" } = {},
+  opts: { width?: number; height?: number; space?: "pixels" | "norm1000"; elements?: DrawElements | null } = {},
 ): { commands: LiveCommand[]; rejected: RejectedCommand[]; prose: string[] } {
   const parser = new LineParser(opts);
   const lines = [...parser.feed(String(text ?? "")), ...parser.flush()];

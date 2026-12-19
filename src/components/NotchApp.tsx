@@ -81,6 +81,7 @@ import { NotchConnect } from "./NotchConnect";
 import { NotchData } from "./NotchData";
 import { NotchHome } from "./NotchHome";
 import { startRoutineScheduler } from "../lib/live/routines";
+import { liveBusy, stopLive } from "../lib/live/session";
 import { NotchLive } from "./NotchLive";
 import { NotchMirror } from "./NotchMirror";
 import { NotchShelf } from "./NotchShelf";
@@ -661,6 +662,7 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
   togglePinRef.current = togglePin;
 
   useEffect(() => {
+    let lastEsc = 0;
     const onKey = (event: KeyboardEvent) => {
       const meta = event.metaKey || event.ctrlKey;
       if (meta && event.key.toLowerCase() === "k") {
@@ -689,6 +691,18 @@ export function NotchApp({ initialOpen = false }: { initialOpen?: boolean }) {
         setExpanded(false);
         setPinned(true);
         setPeek(true);
+        return;
+      }
+      // Freefall kill switch: Esc twice stops a running Live run at once.
+      if (liveBusy()) {
+        event.preventDefault();
+        const at = Date.now();
+        if (at - lastEsc < 900) {
+          lastEsc = 0;
+          stopLive("Stopped. You're in control.");
+        } else {
+          lastEsc = at;
+        }
         return;
       }
       close();

@@ -128,6 +128,19 @@ export async function screenInfo(): Promise<ScreenInfo> {
   return await invoke<ScreenInfo>("screen_info");
 }
 
+/** The user's pointer in global screen points, or null when it is unknown. */
+export async function screenPointer(): Promise<{ x: number; y: number } | null> {
+  try {
+    const point = await invoke<{ x: number; y: number }>("screen_pointer");
+    if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+      return { x: Number(point.x), y: Number(point.y) };
+    }
+  } catch {
+    /* older build */
+  }
+  return null;
+}
+
 export async function screenControlAllowed(): Promise<boolean> {
   try {
     return await invoke<boolean>("screen_control_permission");

@@ -701,6 +701,12 @@ pub fn screen_move(x: f64, y: f64) -> Result<(), String> {
     imp::move_to(x, y)
 }
 
+/// The user's pointer in global screen points, for instant click and scroll.
+#[tauri::command]
+pub fn screen_pointer() -> Result<Value, String> {
+    imp::pointer()
+}
+
 #[tauri::command]
 pub fn screen_click(
     x: f64,
@@ -850,6 +856,10 @@ mod imp {
     pub fn release(_key: &str) -> Result<(), String> {
         Err(ONLY_MAC.to_string())
     }
+    pub fn pointer() -> Result<Value, String> {
+        Err(ONLY_MAC.to_string())
+    }
+
     pub fn hold_mouse(_button: &str) -> Result<(), String> {
         Err(ONLY_MAC.to_string())
     }
@@ -1938,6 +1948,11 @@ mod imp {
                 }
             }
         }
+    }
+
+    pub fn pointer() -> Result<Value, String> {
+        let point = current_point();
+        Ok(json!({ "x": point.x, "y": point.y }))
     }
 
     pub fn move_to(x: f64, y: f64) -> Result<(), String> {

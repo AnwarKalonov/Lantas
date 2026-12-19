@@ -81,14 +81,30 @@ export const SAFE_COMBOS: string[][] = [
 /** OpenSkydive: actions that only look or mark, never type or click. */
 export const GUIDED_MARKERS: string[] = [
   "point",
+  "point_at",
+  "el_point",
   "circle",
   "box",
+  "highlight",
+  "ellipse",
   "arrow",
+  "line",
+  "stroke",
+  "step",
+  "label",
+  "card",
+  "text",
+  "pen",
+  "marker",
+  "erase",
+  "answer",
   "note",
+  "say",
   "clear",
   "wait",
   "ask",
   "done",
+  "inspect",
 ];
 
 /** Freefall LocalDecider: actions that can spend money, send or delete. */
@@ -104,7 +120,7 @@ const MILD_TEXT = new RegExp(
   "i",
 );
 
-const CHECK_VERBS = new Set(["click", "double", "drag", "type", "press"]);
+const CHECK_VERBS = new Set(["click", "double", "drag", "type", "press", "el_press", "el_type", "open"]);
 
 /**
  * OpenSkydive: apps the agent must not drive. Terminals, keychains, privacy
@@ -214,8 +230,15 @@ export function riskLevel(text: string): number {
  */
 export function ruleCheck(cmd: GateCommand): Verdict | null {
   const text = typeof cmd.args.text === "string" ? cmd.args.text : String(cmd.args.text ?? "");
-  if (cmd.verb === "type" && DENY_TEXT.test(text)) {
+  if ((cmd.verb === "type" || cmd.verb === "el_type") && DENY_TEXT.test(text)) {
     return { action: "deny", reason: "dangerous shell text" };
+  }
+  if ((cmd.verb === "type" || cmd.verb === "el_type") && /[\r\n]/.test(text)) {
+    // Typing this presses Return mid-text in whatever app has focus.
+    return { action: "confirm", reason: "multiline text presses Return" };
+  }
+  if (cmd.verb === "el_press" && String(cmd.args.role ?? "").toLowerCase().includes("trash")) {
+    return { action: "confirm", reason: "risky control" };
   }
   if (
     cmd.verb === "drag" ||

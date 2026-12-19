@@ -131,8 +131,16 @@ SOFTWARE.
 - Copyright (c) 2026 Freefall contributors
 - License: MIT
 
-Lantas adapts Freefall's command language and safety gate:
+The MIT-licensed Freefall source is copied into `vendor/freefall/` with its
+`LICENSE` and `VENDOR.md` (commit 67d375713405aab12cea4bc5eadab121d822af71).
+Lantas ports Freefall's screen agent to TypeScript and Rust:
 
+- `src/lib/live/openLinks.ts`: link normalisation, bare-domain detection and
+  refused schemes (`src/freefall/open_links.py`).
+- `src/lib/live/instant.ts`: the instant English command grammar, app
+  shortcuts, pointer clicks and scroll repeats (`src/freefall/instant.py`).
+- `src/lib/live/draw.ts`: drawing verbs, options, mark budgets and
+  overdraw-to-mark conversion (`src/freefall/draw.py`).
 - `src/lib/live/safety.ts`: `ruleCheck`, `needsRiskCheck`, risk scoring,
   deny text, confirm combos, safe keys and combos (`src/freefall/safety/gate.py`,
   `src/freefall/decide/local.py`).
@@ -151,6 +159,20 @@ Lantas adapts Freefall's command language and safety gate:
 - `src/components/NotchLive.tsx`, `src/components/NotchLiveActivity.tsx`,
   `src/styles-notch2.css`: dry-run and Stop controls, task strip, held-input
   indicator and the task list.
+- `src/lib/live/commands.ts`: element-by-number lines (`press #3`,
+  `type #2`, `focus #4`, `point #3`, `box #3`, `answer #3`), drawing verbs,
+  `point`, `ink …`, `open` link rules and the streaming `LineParser`.
+- `src/lib/live/labels.ts`: numbered element table rows and descriptions
+  (`brain/observe.py`, `brain/prompt.py`).
+- `src/lib/live/safety.ts`: risky verbs for element typing and presses.
+- `src/lib/live/prompts.ts`: the streaming line-planner system prompt,
+  context and guide prompt (`brain/prompt.py`).
+- `src/lib/live/session.ts`: streaming planner loop, line gate and line
+  executor, draw budget, instant-command fast path and the Esc-twice stop
+  (`brain/loop.py`, `brain/prompt.py`, `act/executor.py`).
+- `src-tauri/src/control.rs`, `src/lib/screenControl.ts`: `screen_pointer`,
+  the native pointer position (`screen/`).
+- `src/components/NotchApp.tsx`: Esc twice stops a running Live run.
 
 ```text
 MIT License

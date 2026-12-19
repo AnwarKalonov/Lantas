@@ -43,6 +43,7 @@ import {
   releaseScreenKey,
   releaseScreenMouse,
   screenInfo,
+  screenPointer,
   scrollScreen,
   showScreenCursor,
   typeScreenText,
@@ -53,16 +54,22 @@ import {
 import { parseSky } from "../sky";
 import type { AnnotationMark, AnnotationTarget } from "./annotations";
 import {
+  LineParser,
   normalizeKey,
   parseCommands,
   parseCombo,
   parseSpokenCommands,
   type LiveCommand,
+  type ParsedLine,
+  type RejectedCommand,
   type SpokenStep,
 } from "./commands";
+import { ALL_DRAW_VERBS, DrawBudget, baseVerb as drawBaseVerb, type DrawCommand } from "./draw";
+import { InstantError, matchInstant, planInstant } from "./instant";
 import { parseRoutinePhrase } from "./schedule";
 import {
-  describeTargets,
+  describeElements,
+  elementTable,
   findTarget,
   gridPoint,
   targetsFromTree,
@@ -70,10 +77,8 @@ import {
 } from "./labels";
 import { annotateOnScreen, clearAnnotations, hideAnnotations, nextMarkId } from "./overlay";
 import {
-  REFLECTION_PROMPT,
-  buildLiveSystem,
-  buildPlannerPrompt,
-  buildReflectionPrompt,
+  buildCommandContext,
+  buildCommandSystem,
 } from "./prompts";
 import {
   DENY_TEXT,
@@ -212,7 +217,7 @@ export interface LiveIntent {
 
 const PREF_KEY = "lantas.live.prefs.v1";
 const LOG_KEY = "lantas.live.log.v1";
-const DEFAULT_PREFS: LivePrefs = { mode: "review", dryRun: false, speak: true, wake: false };
+const DEFAULT_PREFS: LivePrefs = { mode: "assist", dryRun: false, speak: true, wake: false };
 
 function loadPrefs(): LivePrefs {
   try {
@@ -1277,6 +1282,7 @@ interface RunContext {
 
 let runSeq = 0;
 let activeRun: RunContext | null = null;
+let lastScroll: { t: number; dx: number; dy: number } | null = null;
 let approvalResolver: ((allowed: boolean) => void) | null = null;
 
 function finish(
@@ -1447,30 +1453,298 @@ function fractionFromPx(x: number, y: number, screen: ScreenRect): AnnotationTar
   };
 }
 
+function isLiveCommand(line: ParsedLine): line is LiveCommand {
+  return (line as LiveCommand).verb !== undefined;
+}
+
+function elementLabelOf(cmd: LiveCommand): string {
+  const el = cmd.args.element as Record<string, any> | undefined;
+  if (!el) return "";
+  const title = String(el.title ?? el.label ?? "");
+  return title ? `${String(el.role ?? "element")} “${title}”` : String(el.role ?? "element");
+}
+
+function elementGlobalRect(
+  cmd: LiveCommand,
+  screen: ScreenRect,
+): { x: number; y: number; w: number; h: number; label: string } | null {
+  const el = cmd.args.element as Record<string, any> | undefined;
+  if (!el) return null;
+  const target = el.target as { x?: number; y?: number; w?: number; h?: number; label?: string } | undefined;
+  if (target && Number.isFinite(Number(target.x))) {
+    return {
+      x: Number(target.x),
+      y: Number(target.y),
+      w: Math.max(2, Number(target.w)),
+      h: Math.max(2, Number(target.h)),
+      label: String(target.label ?? el.title ?? el.label ?? ""),
+    };
+  }
+  const w = Math.max(2, Number(el.w ?? 16));
+  const h = Math.max(2, Number(el.h ?? 16));
+  return {
+    x: screen.x + Number(el.x ?? 0) - w / 2,
+    y: screen.y + Number(el.y ?? 0) - h / 2,
+    w,
+    h,
+    label: String(el.title ?? el.label ?? ""),
+  };
+}
+
+interface LineRunState {
+  notes: string[];
+  tasks: LiveTask[];
+  nextTaskId: number;
+  lastSay: string;
+  confirmed: string[];
+  marks: AnnotationMark[];
+  drawBudget: DrawBudget;
+  ran: number;
+  lastWasInput: boolean;
+  finished: boolean;
+}
+
+function newLineState(prev?: Partial<LineRunState>): LineRunState {
+  return {
+    notes: prev?.notes ?? [],
+    tasks: prev?.tasks ?? [],
+    nextTaskId: prev?.nextTaskId ?? 1,
+    lastSay: prev?.lastSay ?? "",
+    confirmed: prev?.confirmed ?? [],
+    marks: prev?.marks ?? [],
+    drawBudget: prev?.drawBudget ?? new DrawBudget(),
+    ran: prev?.ran ?? 0,
+    lastWasInput: false,
+    finished: false,
+  };
+}
+
+const DRAW_MARKS = new Set<string>([
+  "clear",
+  "erase",
+  "box",
+  "highlight",
+  "circle",
+  "ellipse",
+  "arrow",
+  "line",
+  "stroke",
+  "step",
+  "label",
+  "card",
+  "text",
+  "pen",
+  "marker",
+  "answer",
+  "point_at",
+  "el_point",
+  "el_box",
+  "el_highlight",
+  "el_circle",
+  "el_ellipse",
+  "el_arrow",
+  "el_step",
+  "el_label",
+  "el_card",
+  "el_answer",
+]);
+
+/** Annotation marks for one Freefall draw line, in overlay fractions. */
+function drawCommandMarks(cmd: LiveCommand, screen: ScreenRect): AnnotationMark[] {
+  const a = cmd.args;
+  const drawId = typeof a.id === "string" && a.id ? `draw-${a.id}` : undefined;
+  const make = (kind: AnnotationMark["kind"], extra: Partial<AnnotationMark>): AnnotationMark => ({
+    id: drawId ?? nextMarkId(),
+    kind,
+    ...extra,
+  });
+  const sw = Math.max(1, screen.width);
+  const sh = Math.max(1, screen.height);
+  const at = (x: number, y: number): AnnotationTarget => ({ x: Number(x) / sw, y: Number(y) / sh });
+  const rectAt = (x: number, y: number, w: number, h: number): AnnotationTarget => ({
+    x: (Number(x) + Number(w) / 2) / sw,
+    y: (Number(y) + Number(h) / 2) / sh,
+    w: Math.max(0.004, Number(w) / sw),
+    h: Math.max(0.004, Number(h) / sh),
+  });
+  const label = String(a.label ?? a.text ?? "");
+  const el = a.element as Record<string, any> | undefined;
+  let rect: { x: number; y: number; w: number; h: number } | null = null;
+  if (cmd.verb.startsWith("el_") && el) {
+    const target = el.target as { x: number; y: number; w: number; h: number } | undefined;
+    if (target) rect = { x: target.x - screen.x, y: target.y - screen.y, w: target.w, h: target.h };
+    else {
+      const w = Number(el.w ?? 16);
+      const h = Number(el.h ?? 16);
+      rect = { x: Number(el.x ?? 0) - w / 2, y: Number(el.y ?? 0) - h / 2, w, h };
+    }
+  }
+  const base = cmd.verb.startsWith("el_") ? cmd.verb.slice(3) : cmd.verb;
+  switch (base) {
+    case "box":
+    case "highlight": {
+      const r = rect ?? { x: a.x, y: a.y, w: a.w, h: a.h };
+      return [make("box", { start: rectAt(r.x, r.y, r.w, r.h), text: label || undefined })];
+    }
+    case "circle": {
+      const r = rect ?? {
+        x: Number(a.x) - Number(a.r),
+        y: Number(a.y) - Number(a.r),
+        w: Number(a.r) * 2,
+        h: Number(a.r) * 2,
+      };
+      return [make("circle", { start: rectAt(r.x, r.y, r.w, r.h), text: label || undefined })];
+    }
+    case "ellipse": {
+      const r = rect ?? { x: a.x, y: a.y, w: a.w, h: a.h };
+      return [make("box", { start: rectAt(r.x, r.y, r.w, r.h), text: label || undefined })];
+    }
+    case "arrow":
+    case "line": {
+      if (rect) {
+        const end = { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
+        const from = { x: Math.max(0, end.x - 160), y: Math.max(0, end.y - 100) };
+        return [make("arrow", { start: at(from.x, from.y), end: at(end.x, end.y), text: label || undefined })];
+      }
+      return [make("arrow", { start: at(a.x1, a.y1), end: at(a.x2, a.y2), text: label || undefined })];
+    }
+    case "stroke": {
+      const pts = (a.pts as Array<[number, number]>) ?? [];
+      if (pts.length < 2) return [];
+      return [
+        make("arrow", {
+          start: at(pts[0][0], pts[0][1]),
+          end: at(pts[pts.length - 1][0], pts[pts.length - 1][1]),
+        }),
+      ];
+    }
+    case "pen":
+    case "marker": {
+      let cx = Number(a.x);
+      let cy = Number(a.y);
+      const points: Array<[number, number]> = [[cx, cy]];
+      for (const [dx, dy] of (a.moves as Array<[number, number]>) ?? []) {
+        cx += dx;
+        cy += dy;
+        points.push([cx, cy]);
+      }
+      if (points.length < 2) return [];
+      return [
+        make("arrow", {
+          start: at(points[0][0], points[0][1]),
+          end: at(points[points.length - 1][0], points[points.length - 1][1]),
+        }),
+      ];
+    }
+    case "step": {
+      const p = rect ? at(rect.x + rect.w / 2, rect.y + rect.h / 2) : at(Number(a.x), Number(a.y));
+      return [make("note", { start: p, text: `${a.n}. ${label}`.trim() })];
+    }
+    case "label":
+    case "card":
+    case "text":
+    case "answer": {
+      const p = rect
+        ? at(rect.x + rect.w / 2, rect.y + rect.h / 2)
+        : a.x !== undefined
+          ? at(Number(a.x), Number(a.y))
+          : at(sw / 2, sh * 0.18);
+      return [make("note", { start: p, text: String(a.text ?? a.label ?? "") })];
+    }
+    default:
+      return [];
+  }
+}
+
+function lineSummary(cmd: LiveCommand): string {
+  const a = cmd.args;
+  const label = String(a.label ?? a.text ?? "");
+  const cut = (text: string, n = 48) => shorten(text, n);
+  switch (cmd.verb) {
+    case "move":
+      return `Moved to ${Math.round(Number(a.x))}, ${Math.round(Number(a.y))}`;
+    case "click":
+      return `${(Number(a.count) || 1) >= 2 ? "Double-clicked" : a.button === "right" ? "Right-clicked" : a.button === "middle" ? "Middle-clicked" : "Clicked"} ${Math.round(Number(a.x))}, ${Math.round(Number(a.y))}`;
+    case "double":
+      return `Double-clicked ${Math.round(Number(a.x))}, ${Math.round(Number(a.y))}`;
+    case "drag":
+      return `Dragged to ${Math.round(Number(a.x2))}, ${Math.round(Number(a.y2))}`;
+    case "scroll":
+      return "Scrolled";
+    case "type":
+      return `Typed “${cut(String(a.text ?? ""))}”`;
+    case "press":
+      return `Pressed ${Array.isArray(a.keys) ? (a.keys as unknown[]).join("+") : String(a.keys ?? "")}`;
+    case "hold":
+      return `Held ${a.key === "mouse" ? `mouse ${String(a.button ?? "left")}` : String(a.key)}`;
+    case "release":
+      return a.key === "all"
+        ? "Released all held input"
+        : `Released ${a.key === "mouse" ? `mouse ${String(a.button ?? "left")}` : String(a.key)}`;
+    case "inspect":
+      return `Inspected ${Math.round(Number(a.w))}×${Math.round(Number(a.h))} at ${Math.round(Number(a.x))}, ${Math.round(Number(a.y))}`;
+    case "open":
+      return `Opened “${cut(String(a.text ?? ""))}”`;
+    case "el_press":
+      return `Pressed #${a.el}${elementLabelOf(cmd) ? ` (${elementLabelOf(cmd)})` : ""}`;
+    case "el_focus":
+      return `Focused #${a.el}${elementLabelOf(cmd) ? ` (${elementLabelOf(cmd)})` : ""}`;
+    case "el_type":
+      return `Typed into #${a.el}${elementLabelOf(cmd) ? ` (${elementLabelOf(cmd)})` : ""}: “${cut(String(a.text ?? ""))}”`;
+    case "point_at":
+      return `Pointed at ${Math.round(Number(a.x))}, ${Math.round(Number(a.y))}${label ? ` “${cut(label)}”` : ""}`;
+    case "el_point":
+      return `Pointed at #${a.el}${label ? ` “${cut(label)}”` : ""}`;
+    case "clear":
+      return "Cleared marks";
+    case "erase":
+      return a.id ? `Erased @${String(a.id)}` : "Erased marks";
+    default: {
+      if (ALL_DRAW_VERBS.has(cmd.verb)) {
+        const verb = drawBaseVerb(cmd.verb);
+        const what = verb === "answer" ? "Showed an answer" : verb === "card" ? "Showed a card" : `Drew ${verb}`;
+        return label ? `${what} “${cut(label)}”` : what;
+      }
+      return cmd.raw;
+    }
+  }
+}
+
 async function guideLineCommand(cmd: LiveCommand, screen: ScreenRect): Promise<void> {
   const a = cmd.args;
   let marks: AnnotationMark[] = [];
+  const elRect = elementGlobalRect(cmd, screen);
+  const pxTarget = elRect
+    ? fractionRectFromPx(elRect.x, elRect.y, elRect.w, elRect.h, screen)
+    : null;
   switch (cmd.verb) {
     case "click":
-    case "double": {
-      const start = fractionFromPx(Number(a.x), Number(a.y), screen);
+    case "double":
+    case "el_press":
+    case "el_focus":
+    case "el_type":
+    case "open": {
+      const start = pxTarget ?? (a.x !== undefined ? fractionFromPx(Number(a.x), Number(a.y), screen) : undefined);
       marks = [
         {
           id: nextMarkId(),
-          kind: "circle",
+          kind: start ? "circle" : "note",
           start,
-          text: `${cmd.verb === "double" ? "Double-click" : "Click"} here`,
+          text: `Guide: ${shorten(cmd.raw, 80)}`,
         },
       ];
       break;
     }
-    case "drag": {
+    case "drag":
+    case "arrow": {
       marks = [
         {
           id: nextMarkId(),
           kind: "arrow",
-          start: fractionFromPx(Number(a.x1), Number(a.y1), screen),
-          end: fractionFromPx(Number(a.x2), Number(a.y2), screen),
+          start: pxTarget ?? fractionFromPx(Number(a.x1), Number(a.y1), screen),
+          end: elRect
+            ? fractionFromPx(elRect.x + elRect.w / 2, elRect.y + elRect.h / 2, screen)
+            : fractionFromPx(Number(a.x2), Number(a.y2), screen),
         },
       ];
       break;
@@ -1484,164 +1758,267 @@ async function guideLineCommand(cmd: LiveCommand, screen: ScreenRect): Promise<v
   });
 }
 
-async function runLineCommands(
+/** Runs the safety gate for one line command. Returns "continue", "stop" or "dry". */
+async function gateLineCommand(
   run: RunContext,
-  commands: LiveCommand[],
-  screen: ScreenRect,
-): Promise<void> {
-  const notes: string[] = [];
-  const tasks: LiveTask[] = [];
-  const syncTasks = () => setState({ tasks: tasks.map((item) => ({ ...item })) });
-  let nextTaskId = 1;
-  let lastSay = "";
+  cmd: LiveCommand,
+  st: LineRunState,
+  options: { mutating: boolean; skipRisk?: boolean },
+): Promise<"continue" | "stop" | "dry"> {
+  const a = cmd.args;
   const dryRun = prefs.dryRun;
-
-  for (const cmd of commands) {
-    if (activeRun !== run) return;
-    const a = cmd.args;
-    const passive = ["say", "done", "note", "task", "wait"].includes(cmd.verb);
-
-    if (prefs.mode === "guide" && !passive) {
-      await guideLineCommand(cmd, screen);
-      if (activeRun !== run) return;
-      continue;
-    }
-
-    const gate: GateCommand = { verb: cmd.verb, args: a, raw: cmd.raw };
-    let verdict = ruleCheck(gate);
-    if (!verdict && needsRiskCheck(gate) && riskLevel(cmd.raw) >= 0.6) {
-      verdict = { action: "confirm", reason: "risky words in the command", risk: 1 };
-    }
-    if (verdict?.action === "deny") {
-      finish(run, `I won't run “${shorten(cmd.raw, 70)}”: ${verdict.reason}.`, "error");
-      return;
-    }
-    if (verdict?.action === "confirm") {
-      if (dryRun) {
-        addEntry("info", `Would ask first: ${shorten(cmd.raw, 100)}`, { detail: verdict.reason });
-        continue;
-      }
-      if (routinePaused(run, cmd.raw)) return;
-      if (!isRoutineHeadless(run)) {
-        const allowed = await requestLineApproval(run, cmd, verdict.reason);
-        if (activeRun !== run) return;
-        if (!allowed) {
-          finish(run, "Cancelled. Nothing was changed.", "info");
-          return;
-        }
-      }
-    }
-
-    if (cmd.verb === "note") {
-      notes.push(String(a.text));
-      addEntry("mark", `Note: ${shorten(String(a.text), 200)}`);
-      continue;
-    }
-    if (cmd.verb === "say") {
-      lastSay = String(a.text);
-      addEntry("say", lastSay);
-      if (!dryRun && prefs.speak) void speakReply(lastSay);
-      continue;
-    }
-    if (cmd.verb === "done") {
-      finish(run, String(a.text || lastSay || "Done."), "done");
-      return;
-    }
-    if (cmd.verb === "task") {
-      const op = String(a.op);
-      if (op === "add") {
-        const task = { id: nextTaskId, text: String(a.text), active: false, done: false };
-        nextTaskId += 1;
-        tasks.push(task);
-        addEntry("info", `Task ${task.id} added: ${shorten(task.text, 140)}`);
-      } else {
-        const task = tasks.find((item) => item.id === Number(a.id));
-        if (!task) {
-          addEntry("error", `There is no task ${String(a.id)}.`);
-        } else if (op === "activate") {
-          for (const item of tasks) item.active = item.id === task.id;
-          addEntry("info", `Task ${task.id} active: ${shorten(task.text, 140)}`);
-        } else {
-          task.done = true;
-          task.active = false;
-          addEntry("info", `Task ${task.id} done: ${shorten(task.text, 140)}`);
-        }
-      }
-      syncTasks();
-      continue;
-    }
-    if (cmd.verb === "wait") {
-      const ms = Math.min(10_000, Math.max(0, Number(a.ms) || 0));
-      if (dryRun) {
-        addEntry("plan", `Would wait ${ms} ms`);
-      } else {
-        await sleep(ms, run.controller.signal);
-        if (activeRun !== run) return;
-        addEntry("info", `Waited ${ms} ms`);
-      }
-      continue;
-    }
-
+  const gate: GateCommand = { verb: cmd.verb, args: a, raw: cmd.raw };
+  const elementText = String((a.element as Record<string, any> | undefined)?.title ?? "");
+  const riskText = `${cmd.raw} ${elementText} ${String(a.text ?? "")}`.trim();
+  let verdict = ruleCheck(gate);
+  if (!verdict && !options.skipRisk && needsRiskCheck(gate) && riskLevel(riskText) >= 0.6) {
+    verdict = { action: "confirm", reason: "risky words in the command", risk: 1 };
+  }
+  if (!verdict && !dryRun && prefs.mode === "review" && options.mutating && !options.skipRisk) {
+    verdict = { action: "confirm", reason: "Review mode asks before every input step." };
+  }
+  if (!verdict) return "continue";
+  if (verdict.action === "deny") {
+    finish(run, `I won't run “${shorten(cmd.raw, 70)}”: ${verdict.reason}.`, "error");
+    st.finished = true;
+    return "stop";
+  }
+  if (verdict.action === "confirm") {
     if (dryRun) {
-      addEntry("plan", `Would run: ${shorten(cmd.raw, 120)}`);
-      continue;
+      addEntry("info", `Would ask first: ${shorten(cmd.raw, 100)}`, { detail: verdict.reason });
+      return "dry";
     }
+    if (routinePaused(run, cmd.raw)) {
+      st.finished = true;
+      return "stop";
+    }
+    if (!isRoutineHeadless(run)) {
+      const allowed = await requestLineApproval(run, cmd, verdict.reason);
+      if (activeRun !== run) return "stop";
+      if (!allowed) {
+        finish(run, "Cancelled. Nothing was changed.", "info");
+        st.finished = true;
+        return "stop";
+      }
+    }
+  }
+  return "continue";
+}
 
-    setState({ phase: "working" });
-    const started = performance.now();
-    try {
-      switch (cmd.verb) {
-        case "move": {
-          const x = screen.x + Number(a.x);
-          const y = screen.y + Number(a.y);
-          await moveScreenPointer(x, y);
-          await showScreenCursor({ x, y });
-          addEntry("action", `Moved to ${Math.round(x)}, ${Math.round(y)}`, {
-            ms: performance.now() - started,
-          });
-          await sleep(120, run.controller.signal);
-          break;
+/** Runs one parsed line command: gate, dry run, notes, tasks and the real action. */
+async function execLineCommand(
+  run: RunContext,
+  cmd: LiveCommand,
+  screen: ScreenRect,
+  st: LineRunState,
+): Promise<"continue" | "stop"> {
+  if (activeRun !== run) return "stop";
+  const a = cmd.args;
+  const dryRun = prefs.dryRun;
+  const drawLike = DRAW_MARKS.has(cmd.verb);
+  const passive = ["say", "done", "note", "task", "wait", "inspect"].includes(cmd.verb);
+  const mutating = !passive && !drawLike;
+
+  if (prefs.mode === "guide" && mutating) {
+    await guideLineCommand(cmd, screen);
+    return activeRun === run ? "continue" : "stop";
+  }
+
+  const gateResult = await gateLineCommand(run, cmd, st, {
+    mutating,
+    skipRisk: cmd.verb === "clear" || cmd.verb === "erase" || cmd.verb === "el_point" || cmd.verb === "point_at",
+  });
+  if (gateResult === "stop") return "stop";
+  if (gateResult === "dry") {
+    // Dry run: a command that would ask first is recorded without running.
+    addEntry("plan", `Would run: ${shorten(cmd.raw, 120)}`);
+    st.confirmed.push(cmd.raw);
+    st.ran += 1;
+    return activeRun === run ? "continue" : "stop";
+  }
+
+  if (cmd.verb === "note") {
+    st.notes.push(String(a.text));
+    addEntry("mark", `Note: ${shorten(String(a.text), 200)}`);
+    return "continue";
+  }
+  if (cmd.verb === "say") {
+    st.lastSay = String(a.text);
+    addEntry("say", st.lastSay);
+    if (!dryRun && prefs.speak) void speakReply(st.lastSay);
+    st.confirmed.push(cmd.raw);
+    return "continue";
+  }
+  if (cmd.verb === "done") {
+    const reply = String(a.text || st.lastSay || "Done.");
+    finish(run, reply, "done");
+    st.finished = true;
+    return "stop";
+  }
+  if (cmd.verb === "task") {
+    const op = String(a.op);
+    if (op === "add") {
+      const task = { id: st.nextTaskId, text: String(a.text), active: false, done: false };
+      st.nextTaskId += 1;
+      st.tasks.push(task);
+      addEntry("info", `Task ${task.id} added: ${shorten(task.text, 140)}`);
+    } else {
+      const task = st.tasks.find((item) => item.id === Number(a.id));
+      if (!task) {
+        addEntry("error", `There is no task ${String(a.id)}.`);
+      } else if (op === "activate") {
+        for (const item of st.tasks) item.active = item.id === task.id;
+        addEntry("info", `Task ${task.id} active: ${shorten(task.text, 140)}`);
+      } else {
+        task.done = true;
+        task.active = false;
+        addEntry("info", `Task ${task.id} done: ${shorten(task.text, 140)}`);
+      }
+    }
+    setState({ tasks: st.tasks.map((item) => ({ ...item })) });
+    return "continue";
+  }
+  if (cmd.verb === "wait") {
+    const ms = Math.min(10_000, Math.max(0, Number(a.ms) || 0));
+    if (dryRun) {
+      addEntry("plan", `Would wait ${ms} ms`);
+    } else {
+      await sleep(ms, run.controller.signal);
+      if (activeRun !== run) return "stop";
+      addEntry("info", `Waited ${ms} ms`);
+    }
+    st.confirmed.push(cmd.raw);
+    return "continue";
+  }
+  if (cmd.verb === "inspect") {
+    const x = screen.x + Number(a.x);
+    const y = screen.y + Number(a.y);
+    const w = Math.max(1, Number(a.w));
+    const h = Math.max(1, Number(a.h));
+    if (!dryRun) {
+      await annotateOnScreen([
+        {
+          id: nextMarkId(),
+          kind: "box",
+          start: fractionRectFromPx(x, y, w, h, screen),
+          text: "Look here",
+        },
+      ]);
+    }
+    addEntry("mark", `Inspected ${Math.round(w)}×${Math.round(h)} at ${Math.round(x)}, ${Math.round(y)}`);
+    st.confirmed.push(cmd.raw);
+    return "continue";
+  }
+
+  if (dryRun) {
+    addEntry("plan", `Would run: ${shorten(cmd.raw, 120)}`);
+    st.confirmed.push(cmd.raw);
+    st.ran += 1;
+    if (cmd.verb === "scroll") lastScroll = { t: Date.now() / 1000, dx: Number(a.dx) || 0, dy: Number(a.dy) || 0 };
+    return activeRun === run ? "continue" : "stop";
+  }
+
+  setState({ phase: "working" });
+  const started = performance.now();
+  try {
+    switch (cmd.verb) {
+      case "move": {
+        const x = screen.x + Number(a.x);
+        const y = screen.y + Number(a.y);
+        await moveScreenPointer(x, y);
+        await showScreenCursor({ x, y });
+        await sleep(120, run.controller.signal);
+        break;
+      }
+      case "click":
+      case "double": {
+        const x = screen.x + Number(a.x);
+        const y = screen.y + Number(a.y);
+        const count = cmd.verb === "double" ? 2 : Math.max(1, Number(a.count) || 1);
+        const button = String(a.button ?? "left");
+        await showScreenCursor({ x, y }, { down: true });
+        await clickScreen(x, y, button, count);
+        await sleep(200, run.controller.signal);
+        break;
+      }
+      case "drag": {
+        const fromX = screen.x + Number(a.x1);
+        const fromY = screen.y + Number(a.y1);
+        const toX = screen.x + Number(a.x2);
+        const toY = screen.y + Number(a.y2);
+        await showScreenCursor({ x: fromX, y: fromY }, { down: true });
+        await dragScreen(fromX, fromY, toX, toY);
+        await sleep(200, run.controller.signal);
+        break;
+      }
+      case "scroll": {
+        const x = screen.x + Number(a.x);
+        const y = screen.y + Number(a.y);
+        const dx = Number(a.dx) || 0;
+        const dy = Number(a.dy) || 0;
+        await moveScreenPointer(x, y);
+        await showScreenCursor({ x, y }, { key: "↕", label: "Scroll" });
+        await scrollScreen(dx, dy);
+        lastScroll = { t: Date.now() / 1000, dx, dy };
+        await sleep(160, run.controller.signal);
+        break;
+      }
+      case "type": {
+        const text = String(a.text ?? "");
+        if (DENY_TEXT.test(text)) throw new Error("destructive shell text");
+        const lines = text.split("\n");
+        for (let index = 0; index < lines.length; index += 1) {
+          if (index > 0) await pressScreenKey("return", []);
+          if (lines[index]) await typeScreenText(lines[index]);
         }
-        case "click":
-        case "double": {
-          const x = screen.x + Number(a.x);
-          const y = screen.y + Number(a.y);
-          const count = cmd.verb === "double" ? 2 : Math.max(1, Number(a.count) || 1);
-          const button = String(a.button ?? "left");
-          await showScreenCursor({ x, y }, { down: true });
-          await clickScreen(x, y, button, count);
-          addEntry(
-            "action",
-            `${count >= 2 ? "Double-clicked" : button === "right" ? "Right-clicked" : "Clicked"} ${Math.round(x)}, ${Math.round(y)}`,
-            { ms: performance.now() - started },
-          );
-          await sleep(200, run.controller.signal);
-          break;
+        await sleep(160, run.controller.signal);
+        break;
+      }
+      case "press": {
+        const keys = Array.isArray(a.keys) ? (a.keys as unknown[]).map(String) : [];
+        if (keys.length === 0) throw new Error("Press needs a key.");
+        await pressKeyChord(keys.join("+"));
+        await sleep(120, run.controller.signal);
+        break;
+      }
+      case "hold": {
+        const spec =
+          String(a.key) === "mouse" ? `mouse ${String(a.button || "left")}` : String(a.key);
+        await applyHold(true, spec);
+        await sleep(80, run.controller.signal);
+        break;
+      }
+      case "release": {
+        const spec =
+          String(a.key) === "mouse" ? `mouse ${String(a.button || "left")}` : String(a.key);
+        await applyHold(false, spec);
+        await sleep(60, run.controller.signal);
+        break;
+      }
+      case "open": {
+        const text = String(a.text ?? "").trim();
+        if (!text) throw new Error("open needs an app, folder or link.");
+        if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(text) || text.includes("/") || text.startsWith("~")) {
+          await openScreenTarget(text);
+        } else {
+          const problem = validateAppName(text);
+          if (problem) throw new Error(problem);
+          await openScreenTarget(text);
         }
-        case "drag": {
-          const fromX = screen.x + Number(a.x1);
-          const fromY = screen.y + Number(a.y1);
-          const toX = screen.x + Number(a.x2);
-          const toY = screen.y + Number(a.y2);
-          await showScreenCursor({ x: fromX, y: fromY }, { down: true });
-          await dragScreen(fromX, fromY, toX, toY);
-          addEntry("action", `Dragged to ${Math.round(toX)}, ${Math.round(toY)}`, {
-            ms: performance.now() - started,
-          });
-          await sleep(200, run.controller.signal);
-          break;
-        }
-        case "scroll": {
-          const x = screen.x + Number(a.x);
-          const y = screen.y + Number(a.y);
-          await moveScreenPointer(x, y);
-          await showScreenCursor({ x, y }, { key: "↕", label: "Scroll" });
-          await scrollScreen(Number(a.dx) || 0, Number(a.dy) || 0);
-          addEntry("action", "Scrolled", { ms: performance.now() - started });
-          await sleep(160, run.controller.signal);
-          break;
-        }
-        case "type": {
+        await sleep(700, run.controller.signal);
+        break;
+      }
+      case "el_press":
+      case "el_focus":
+      case "el_type": {
+        const rect = elementGlobalRect(cmd, screen);
+        if (!rect) throw new Error(`Element #${a.el} is not in the accessibility table now.`);
+        const x = rect.x + rect.w / 2;
+        const y = rect.y + rect.h / 2;
+        await showScreenCursor({ x, y }, { down: true, label: rect.label });
+        await clickScreen(x, y, "left", 1);
+        await sleep(160, run.controller.signal);
+        if (cmd.verb === "el_type") {
           const text = String(a.text ?? "");
           if (DENY_TEXT.test(text)) throw new Error("destructive shell text");
           const lines = text.split("\n");
@@ -1649,106 +2026,146 @@ async function runLineCommands(
             if (index > 0) await pressScreenKey("return", []);
             if (lines[index]) await typeScreenText(lines[index]);
           }
-          addEntry("action", `Typed “${shorten(text, 48)}”`, { ms: performance.now() - started });
           await sleep(160, run.controller.signal);
+        }
+        break;
+      }
+      case "point": {
+        const obs = await observe(run);
+        if (!obs || activeRun !== run) return "stop";
+        const found = findTarget(obs.targets, String(a.text));
+        if (!found.target) {
+          addEntry("error", found.error ?? "I could not find that on screen.");
           break;
         }
-        case "press": {
-          const keys = Array.isArray(a.keys) ? (a.keys as unknown[]).map(String) : [];
-          if (keys.length === 0) throw new Error("Press needs a key.");
-          await pressKeyChord(keys.join("+"));
-          addEntry("action", `Pressed ${keys.join("+")}`, { ms: performance.now() - started });
+        const target: IntentStart = {
+          label: found.target.label,
+          x: found.target.x,
+          y: found.target.y,
+          w: found.target.w,
+          h: found.target.h,
+        };
+        const point = centerOf(target);
+        await annotateOnScreen([
+          {
+            id: nextMarkId(),
+            kind: "circle",
+            start: fractionTarget(target, screen),
+            text: found.target.label.slice(0, 80),
+          },
+        ]);
+        await showScreenCursor(point, { label: found.target.label });
+        break;
+      }
+      case "point_at": {
+        const x = Number(a.x);
+        const y = Number(a.y);
+        const label = String(a.label ?? "");
+        await annotateOnScreen([
+          { id: nextMarkId(), kind: "circle", start: fractionFromPx(x, y, screen), text: label || "Here" },
+        ]);
+        await showScreenCursor({ x: screen.x + x, y: screen.y + y }, { label });
+        await sleep(120, run.controller.signal);
+        break;
+      }
+      case "el_point": {
+        const rect = elementGlobalRect(cmd, screen);
+        if (!rect) throw new Error(`Element #${a.el} is not in the accessibility table now.`);
+        const label = String(a.label ?? rect.label);
+        await annotateOnScreen([
+          {
+            id: nextMarkId(),
+            kind: "circle",
+            start: fractionRectFromPx(rect.x, rect.y, rect.w, rect.h, screen),
+            text: label.slice(0, 80),
+          },
+        ]);
+        await showScreenCursor({ x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 }, { label });
+        await sleep(120, run.controller.signal);
+        break;
+      }
+      case "clear": {
+        await clearAnnotations();
+        st.marks = [];
+        st.drawBudget.cleared();
+        break;
+      }
+      case "erase": {
+        if (a.id) {
+          st.marks = st.marks.filter((mark) => mark.id !== `draw-${String(a.id)}`);
+        } else if (a.x !== undefined) {
+          const x = Number(a.x);
+          const y = Number(a.y);
+          const w = Number(a.w);
+          const h = Number(a.h);
+          st.marks = st.marks.filter((mark) => {
+            if (!mark.start) return true;
+            const mx = mark.start.x * screen.width;
+            const my = mark.start.y * screen.height;
+            return !(mx >= x && mx <= x + w && my >= y && my <= y + h);
+          });
+        }
+        await clearAnnotations();
+        if (st.marks.length) await annotateOnScreen(st.marks.map((mark) => ({ ...mark })));
+        break;
+      }
+      default: {
+        if (ALL_DRAW_VERBS.has(cmd.verb)) {
+          const budgetError = st.drawBudget.check(cmd as unknown as DrawCommand, Date.now() / 1000);
+          if (budgetError) {
+            st.drawBudget.release(cmd as unknown as DrawCommand);
+            addEntry("info", `Drawing skipped: ${budgetError}`);
+            return "continue";
+          }
+          const marks = drawCommandMarks(cmd, screen);
+          if (!marks.length) throw new Error(`“${cmd.verb}” did not make a mark.`);
+          await annotateOnScreen(marks.map((mark) => ({ ...mark })));
+          for (const mark of marks) {
+            const existing = st.marks.findIndex((item) => item.id === mark.id);
+            if (existing >= 0) st.marks.splice(existing, 1);
+            st.marks.push(mark);
+          }
           await sleep(120, run.controller.signal);
           break;
         }
-        case "inspect": {
-          const x = screen.x + Number(a.x);
-          const y = screen.y + Number(a.y);
-          const w = Math.max(1, Number(a.w));
-          const h = Math.max(1, Number(a.h));
-          await annotateOnScreen([
-            {
-              id: nextMarkId(),
-              kind: "box",
-              start: fractionRectFromPx(x, y, w, h, screen),
-              text: "Look here",
-            },
-          ]);
-          addEntry("mark", `Inspected ${Math.round(w)}×${Math.round(h)} at ${Math.round(x)}, ${Math.round(y)}`, {
-            ms: performance.now() - started,
-          });
-          break;
-        }
-        case "point": {
-          const obs = await observe(run);
-          if (!obs || activeRun !== run) return;
-          const found = findTarget(obs.targets, String(a.text));
-          if (!found.target) {
-            addEntry("error", found.error ?? "I could not find that on screen.");
-            break;
-          }
-          const target: IntentStart = {
-            label: found.target.label,
-            x: found.target.x,
-            y: found.target.y,
-            w: found.target.w,
-            h: found.target.h,
-          };
-          const point = centerOf(target);
-          await annotateOnScreen([
-            {
-              id: nextMarkId(),
-              kind: "circle",
-              start: fractionTarget(target, screen),
-              text: found.target.label.slice(0, 80),
-            },
-          ]);
-          await showScreenCursor(point, { label: found.target.label });
-          addEntry("mark", `Pointed at “${shorten(found.target.label, 50)}”`, {
-            ms: performance.now() - started,
-          });
-          break;
-        }
-        case "hold": {
-          const spec =
-            String(a.key) === "mouse"
-              ? `mouse ${String(a.button || "left")}`
-              : String(a.key);
-          const holdLabel = await applyHold(true, spec);
-          addEntry("action", holdLabel, { ms: performance.now() - started });
-          await sleep(80, run.controller.signal);
-          break;
-        }
-        case "release": {
-          const spec =
-            String(a.key) === "mouse"
-              ? `mouse ${String(a.button || "left")}`
-              : String(a.key);
-          const releaseLabel = await applyHold(false, spec);
-          addEntry("action", releaseLabel, { ms: performance.now() - started });
-          await sleep(60, run.controller.signal);
-          break;
-        }
-        default:
-          throw new Error(`“${cmd.verb}” is not a command I can run.`);
+        throw new Error(`“${cmd.verb}” is not a command I can run.`);
       }
-    } catch (error) {
-      if (activeRun !== run) return;
-      const message = errorMessage(error);
-      addEntry("error", message);
-      finish(run, message, "error");
-      return;
     }
-    if (activeRun !== run) return;
+  } catch (error) {
+    if (activeRun !== run) return "stop";
+    const message = errorMessage(error);
+    addEntry("error", message);
+    finish(run, message, "error");
+    st.finished = true;
+    return "stop";
   }
+  if (activeRun !== run) return "stop";
+  st.ran += 1;
+  st.confirmed.push(cmd.raw);
+  st.lastWasInput = ["click", "double", "drag", "scroll", "type", "press", "hold", "release", "el_press", "el_type", "el_focus", "open"].includes(cmd.verb);
+  addEntry(mutating ? "action" : "mark", lineSummary(cmd), { ms: performance.now() - started });
+  return "continue";
+}
 
+async function runLineCommands(
+  run: RunContext,
+  commands: LiveCommand[],
+  screen: ScreenRect,
+  prev?: Partial<LineRunState>,
+): Promise<void> {
+  const st = newLineState(prev);
+  const dryRun = prefs.dryRun;
+  for (const cmd of commands) {
+    const outcome = await execLineCommand(run, cmd, screen, st);
+    if (outcome === "stop") return;
+  }
   if (activeRun !== run) return;
-  if (notes.length) addEntry("info", `Notes kept for this run: ${notes.length}`);
+  if (st.notes.length) addEntry("info", `Notes kept for this run: ${st.notes.length}`);
   finish(
     run,
     dryRun
       ? "Dry run finished. Nothing was sent to the screen."
-      : lastSay || (commands.length === 1 ? "Done." : `Done. ${commands.length} commands ran.`),
+      : st.lastSay || (commands.length === 1 ? "Done." : `Done. ${commands.length} commands ran.`),
     "done",
   );
 }
@@ -1914,6 +2331,94 @@ function intentKey(intent: LiveIntent): string {
   return `${intent.action}|${intent.text.slice(0, 120)}|${start}|${end}`;
 }
 
+async function handleJsonStep(
+  run: RunContext,
+  step: ModelStep,
+  screen: ScreenRect,
+  obs: Observed,
+  st: LineRunState,
+  feedback: string[],
+): Promise<"continue" | "stop"> {
+  if (step.action === "done") {
+    finish(run, shorten(step.text.trim() || "Done.", 600), "done");
+    st.finished = true;
+    return "stop";
+  }
+  if (step.action === "ask") {
+    finish(run, shorten(step.text.trim() || "I need one more detail to continue.", 400), "info");
+    st.finished = true;
+    return "stop";
+  }
+  let intent: LiveIntent;
+  try {
+    intent = resolveModelStep(step, obs.targets, screen);
+  } catch (error) {
+    feedback.push(errorMessage(error));
+    return "continue";
+  }
+  if (prefs.mode === "guide") intent = guideIntent(intent) as LiveIntent;
+  const reason = step.reason.trim();
+  addEntry("plan", intentSummary(intent), { detail: shorten(reason, 140) || undefined });
+  const reviewNeeded = !prefs.dryRun && needsReview(intent, prefs.mode, false);
+  setState({ phase: "working" });
+  const startedAct = performance.now();
+  await annotateIntent(intent, screen, reviewNeeded);
+  if (activeRun !== run) return "stop";
+  if (reviewNeeded) {
+    if (routinePaused(run, intentSummary(intent))) {
+      st.finished = true;
+      return "stop";
+    }
+    if (!isRoutineHeadless(run)) {
+      const allowed = await requestApproval(
+        run,
+        intent,
+        reason || "This step changes your screen. Allow it once?",
+      );
+      if (activeRun !== run) return "stop";
+      if (!allowed) {
+        finish(run, "Cancelled. Nothing was changed.", "info");
+        st.finished = true;
+        return "stop";
+      }
+    }
+  }
+  if (prefs.dryRun) {
+    addEntry("plan", `Would ${lowerFirst(intentSummary(intent))}`, {
+      detail: shorten(reason, 140) || undefined,
+    });
+    st.confirmed.push(intentSummary(intent));
+    st.ran += 1;
+    await sleep(160, run.controller.signal);
+    return activeRun === run ? "continue" : "stop";
+  }
+  try {
+    await performIntent(intent, screen);
+    if (activeRun !== run) return "stop";
+    const input = isInputAction(intent.action);
+    addEntry(input ? "action" : "mark", intentSummary(intent), {
+      detail: shorten(reason, 140) || undefined,
+      ms: performance.now() - startedAct,
+    });
+    st.confirmed.push(intentSummary(intent));
+    st.ran += 1;
+    st.lastWasInput = input;
+    if (intent.action === "open") await sleep(700, run.controller.signal);
+    else if (input) await sleep(220, run.controller.signal);
+  } catch (error) {
+    if (activeRun !== run) return "stop";
+    const message = errorMessage(error);
+    addEntry("error", message);
+    feedback.push(`The last step failed: ${message}`);
+  }
+  return activeRun === run ? "continue" : "stop";
+}
+
+/**
+ * The planner loop, Freefall style: the model writes one command per line and
+ * each line runs as soon as its newline arrives. A reply that is a single JSON
+ * object is still read as the earlier one-step schema, so older models work.
+ */
 async function runPlanner(run: RunContext, goal: string): Promise<void> {
   const resolved = resolveModel();
   if (typeof resolved === "string") {
@@ -1921,21 +2426,17 @@ async function runPlanner(run: RunContext, goal: string): Promise<void> {
     return;
   }
   const model = resolved;
-  const mode = prefs.mode;
+  const guide = prefs.mode === "guide";
   const dryRun = prefs.dryRun;
-  const system = buildLiveSystem({ mode, dryRun, vision: model.vision });
-  const limit = 14;
-  const history: string[] = [];
-  const completed: string[] = [];
+  const limit = 20;
+  const st = newLineState();
   const feedback: string[] = [];
-  const trajectory: string[] = [];
-  let lastKey = "";
-  let repeats = 0;
-  let unchanged = 0;
-  let parseFailures = 0;
   let lastSignature = "";
-  let lastWasInput = false;
-  let lastReflectionTurn = -4;
+  let unchanged = 0;
+  let jsonFailures = 0;
+  let emptyTurns = 0;
+  let lastCmdKey = "";
+  let cmdRepeats = 0;
 
   for (let turn = 1; turn <= limit; turn += 1) {
     if (activeRun !== run) return;
@@ -1953,11 +2454,7 @@ async function runPlanner(run: RunContext, goal: string): Promise<void> {
     const obs = await observe(run);
     if (!obs || activeRun !== run) return;
     if (obs.restricted) {
-      finish(
-        run,
-        `Lantas Live pauses in ${obs.restricted}. Switch to another app and ask again.`,
-        "info",
-      );
+      finish(run, `Lantas Live pauses in ${obs.restricted}. Switch to another app and ask again.`, "info");
       return;
     }
     let images: ChatImage[] = [];
@@ -1979,7 +2476,7 @@ async function runPlanner(run: RunContext, goal: string): Promise<void> {
     }
     const observeMs = performance.now() - startedObserve;
 
-    if (obs.signature === lastSignature && lastWasInput) {
+    if (obs.signature === lastSignature && st.lastWasInput) {
       unchanged += 1;
       if (unchanged === 1) {
         feedback.push(
@@ -1990,50 +2487,101 @@ async function runPlanner(run: RunContext, goal: string): Promise<void> {
       unchanged = 0;
     }
     lastSignature = obs.signature;
+    st.lastWasInput = false;
+    st.drawBudget.newTurn();
 
-    // Agent-S reflection: after two steps with no visible change, ask a
-    // separate reflection call to look at the trajectory before continuing.
-    if (unchanged >= 2 && turn >= lastReflectionTurn + 3) {
-      lastReflectionTurn = turn;
-      try {
-        const reflection = await complete(
-          model,
-          REFLECTION_PROMPT,
-          [{ role: "user", content: buildReflectionPrompt(goal, trajectory) }],
-          run.controller.signal,
-        );
-        if (activeRun !== run) return;
-        if (reflection) {
-          feedback.push(`Reflection: ${shorten(reflection, 400)}`);
-          trajectory.push(`Reflection: ${shorten(reflection, 160)}`);
-        }
-      } catch (error) {
-        if (activeRun !== run) return;
-        void error;
-      }
-      unchanged = 0;
-    }
-
-    setState({ phase: "thinking" });
-    const startedPlan = performance.now();
-    const prompt = buildPlannerPrompt({
-      goal,
-      targets: describeTargets(obs.targets, 85, screen),
-      history,
-      completed,
-      feedback,
-      turn,
-      limit,
+    const rows = describeElements(obs.targets, 150, screen);
+    const table = elementTable(obs.targets, screen, `turn-${turn}`);
+    const system = buildCommandSystem({
+      guide,
+      dryRun,
+      vision: model.vision,
+      elements: rows.length > 0,
     });
-    feedback.length = 0;
+    const context = buildCommandContext({
+      task: goal,
+      turn,
+      maxTurns: limit,
+      held: state.held.join(" + "),
+      confirmed: st.confirmed,
+      notes: st.notes,
+      feedback: feedback.splice(0),
+      elements: rows,
+      elementsTruncated: obs.targets.length > 150,
+      dryRun,
+      guide,
+      screen,
+    });
     const turnMessage: ChatTurn = {
       role: "user",
-      content: prompt,
+      content: context,
       ...(images.length ? { images } : {}),
     };
+    const parser = new LineParser({
+      width: screen.width,
+      height: screen.height,
+      space: "pixels",
+      elements: table,
+    });
+    const rejected: RejectedCommand[] = [];
     let raw = "";
+    let jsonMode = false;
+    let decided = false;
+    let sawCommand = false;
+    let processing: Promise<void> = Promise.resolve();
+
+    const runStreamed = (cmd: LiveCommand): Promise<void> | undefined => {
+      if (activeRun !== run || st.finished) return undefined;
+      if (cmd.raw === lastCmdKey) {
+        cmdRepeats += 1;
+        const allowance = cmd.verb === "scroll" || cmd.verb === "wait" || cmd.verb === "move" ? 3 : 1;
+        if (cmdRepeats >= allowance) {
+          finish(run, "The planner repeated a step, so I stopped to avoid a loop.", "error");
+          st.finished = true;
+          return undefined;
+        }
+      } else {
+        cmdRepeats = 0;
+      }
+      lastCmdKey = cmd.raw;
+      return execLineCommand(run, cmd, screen, st).then((outcome) => {
+        if (outcome === "stop") st.finished = true;
+      });
+    };
+    const enqueue = (line: ParsedLine) => {
+      if (isLiveCommand(line)) {
+        sawCommand = true;
+        processing = processing.then(() => runStreamed(line));
+      } else {
+        rejected.push(line);
+      }
+    };
+
+    const startedPlan = performance.now();
     try {
-      raw = await complete(model, system, [turnMessage], run.controller.signal);
+      await streamChat({
+        provider: model.provider,
+        config: model.config,
+        model: model.model,
+        system,
+        messages: [turnMessage],
+        signal: run.controller.signal,
+        onDelta: (chunk) => {
+          if (!chunk) return;
+          raw += chunk;
+          if (!decided) {
+            const trimmed = raw.trimStart();
+            if (!trimmed) return;
+            decided = true;
+            jsonMode = trimmed.startsWith("{") || /^```(?:json)?\s*\{/.test(trimmed);
+            if (jsonMode) return;
+            for (const line of parser.feed(raw)) enqueue(line);
+            return;
+          }
+          if (jsonMode) return;
+          for (const line of parser.feed(chunk)) enqueue(line);
+        },
+      });
     } catch (error) {
       if (activeRun !== run) return;
       finish(run, `The model could not be reached: ${errorMessage(error)}`, "error");
@@ -2041,148 +2589,58 @@ async function runPlanner(run: RunContext, goal: string): Promise<void> {
     }
     if (activeRun !== run) return;
     const planMs = performance.now() - startedPlan;
-    const step = parseModelStep(raw);
-    if (!step) {
-      parseFailures += 1;
+
+    if (jsonMode) {
+      const step = parseModelStep(raw);
+      if (!step) {
+        jsonFailures += 1;
+        feedback.push(
+          'Your last reply was not one valid step. Reply with command lines only, one command per line, like click 100 200 or type "hello".',
+        );
+        if (jsonFailures >= 3) {
+          finish(run, "The model kept returning a reply I could not read. Try again or pick another model.", "error");
+          return;
+        }
+        continue;
+      }
+      jsonFailures = 0;
+      const outcome = await handleJsonStep(run, step, screen, obs, st, feedback);
+      if (outcome === "stop" || activeRun !== run) return;
+      run.steps.push({ observe: Math.round(observeMs), plan: Math.round(planMs), act: 0 });
+      setState({ steps: [...run.steps] });
+      continue;
+    }
+
+    for (const line of parser.flush()) enqueue(line);
+    const startedAct = performance.now();
+    await processing;
+    const actMs = performance.now() - startedAct;
+    if (activeRun !== run || st.finished) return;
+
+    for (const bad of rejected.slice(0, 3)) {
+      feedback.push(`I rejected “${shorten(bad.raw, 80)}”: ${bad.reason}.`);
+    }
+    if (parser.prose.length && !sawCommand) {
+      emptyTurns += 1;
       feedback.push(
-        'Your last reply was not one valid JSON step. Reply with one JSON object only, in the shape {"action":"click","target":2,"x":-1,"y":-1,"endX":-1,"endY":-1,"text":"","reason":"..."}.',
+        'Reply with command lines only: one command per line, like click 100 200 or type "hello". Do not write prose.',
       );
-      history.push(`Turn ${turn}: the reply could not be read as a step.`);
-      if (parseFailures >= 3) {
+      if (emptyTurns >= 3) {
         finish(run, "The model kept returning a reply I could not read. Try again or pick another model.", "error");
         return;
       }
-      continue;
+    } else if (sawCommand) {
+      emptyTurns = 0;
     }
-    parseFailures = 0;
-
-    if (step.action === "done") {
-      finish(run, shorten(step.text.trim() || "Done.", 600), "done");
-      return;
-    }
-    if (step.action === "ask") {
-      finish(run, shorten(step.text.trim() || "I need one more detail to continue.", 400), "info");
-      return;
-    }
-
-    let intent: LiveIntent;
-    try {
-      intent = resolveModelStep(step, obs.targets, screen);
-    } catch (error) {
-      const message = errorMessage(error);
-      feedback.push(message);
-      history.push(`Turn ${turn}: I rejected the step (${shorten(message, 160)}).`);
-      continue;
-    }
-    if (mode === "guide") intent = guideIntent(intent) as LiveIntent;
-
-    const key = intentKey(intent);
-    if (key === lastKey) {
-      repeats += 1;
-      const allowance = intent.action === "scroll" || intent.action === "wait" || intent.action === "move" ? 3 : 1;
-      if (repeats >= allowance) {
-        finish(run, "The planner repeated a step, so I stopped to avoid a loop.", "error");
-        return;
-      }
-    } else {
-      repeats = 0;
-    }
-    lastKey = key;
-
-    const reason = step.reason.trim();
-    history.push(`Turn ${turn}: ${reason ? `${shorten(reason, 140)} → ` : ""}${intentSummary(intent)}`);
-    trajectory.push(`Turn ${turn}: ${intentSummary(intent)}${reason ? ` (${shorten(reason, 120)})` : ""}`);
-    addEntry("plan", intentSummary(intent), { detail: reason || undefined, ms: planMs });
-
-    const reviewNeeded = !dryRun && needsReview(intent, mode, false);
-    setState({ phase: "working" });
-    const startedAct = performance.now();
-    await annotateIntent(intent, screen, reviewNeeded);
-    if (activeRun !== run) return;
-
-    if (reviewNeeded) {
-      if (routinePaused(run, intentSummary(intent))) return;
-      if (!isRoutineHeadless(run)) {
-        const allowed = await requestApproval(
-          run,
-          intent,
-          reason || "This step changes your screen. Allow it once?",
-        );
-        if (activeRun !== run) return;
-        if (!allowed) {
-          finish(run, "Cancelled. Nothing was changed.", "info");
-          return;
-        }
-      }
-    }
-
-    let actMs = 0;
-    if (intent.action === "wait") {
-      if (!dryRun) await sleep(700, run.controller.signal);
-      if (activeRun !== run) return;
-      actMs = performance.now() - startedAct;
-      completed.push(intentSummary(intent));
-      addEntry("action", dryRun ? "Would wait for the screen" : "Waited for the screen", { ms: actMs });
-      lastWasInput = false;
-    } else if (intent.action === "clear") {
-      await clearAnnotations();
-      if (activeRun !== run) return;
-      actMs = performance.now() - startedAct;
-      completed.push("Cleared marks");
-      addEntry("mark", "Cleared marks", { ms: actMs });
-      lastWasInput = false;
-    } else if (dryRun) {
-      if (isInputAction(intent.action)) {
-        addEntry("plan", `Would ${lowerFirst(intentSummary(intent))}`, {
-          detail: reason || undefined,
-        });
-        completed.push(`Planned (dry run): ${intentSummary(intent)}`);
-      } else {
-        addEntry("mark", intentSummary(intent), { detail: reason || undefined });
-        completed.push(intentSummary(intent));
-      }
-      lastWasInput = false;
-      await sleep(160, run.controller.signal);
-      if (activeRun !== run) return;
-    } else {
-      try {
-        await performIntent(intent, screen);
-        if (activeRun !== run) return;
-        actMs = performance.now() - startedAct;
-        lastWasInput = isInputAction(intent.action);
-        addEntry(
-          isInputAction(intent.action) ? "action" : "mark",
-          intentSummary(intent),
-          { detail: reason || undefined, ms: actMs },
-        );
-        completed.push(intentSummary(intent));
-        if (intent.action === "open") await sleep(700, run.controller.signal);
-        else if (lastWasInput) await sleep(220, run.controller.signal);
-        if (activeRun !== run) return;
-      } catch (error) {
-        if (activeRun !== run) return;
-        const message = errorMessage(error);
-        actMs = performance.now() - startedAct;
-        addEntry("error", message);
-        feedback.push(`The last step failed: ${message}`);
-        history.push(`Turn ${turn}: the step failed (${shorten(message, 160)}).`);
-        lastWasInput = false;
-      }
-    }
-    if (activeRun !== run) return;
-    run.steps.push({
-      observe: Math.round(observeMs),
-      plan: Math.round(planMs),
-      act: Math.round(actMs),
-    });
+    run.steps.push({ observe: Math.round(observeMs), plan: Math.round(planMs), act: Math.round(actMs) });
     setState({ steps: [...run.steps] });
   }
 
   if (activeRun !== run) return;
   finish(
     run,
-    completed.length
-      ? `I ran ${completed.length} step${completed.length === 1 ? "" : "s"} but did not confirm the task finished.`
+    st.ran
+      ? `I ran ${st.ran} step${st.ran === 1 ? "" : "s"} but did not confirm the task finished.`
       : "I couldn't find a step to take.",
     "info",
   );
@@ -2345,6 +2803,42 @@ export async function startLive(
   if (parsed.commands.length > 0 && parsed.rejected.length === 0 && parsed.prose.length === 0) {
     await runLineCommands(run, parsed.commands, screen);
     return run.outcome ?? { status: "ok", reply: state.reply ?? "" };
+  }
+
+  // Freefall instant commands: a small English grammar matched before any
+  // model call, planned into the same command lines and safety gate.
+  const shortRequest = goal.length <= 120 && !goal.includes("\n");
+  const frontTree = shortRequest ? await readScreenTree().catch(() => null) : null;
+  const instant = shortRequest
+    ? matchInstant(goal, {
+        lastScroll,
+        now: Date.now() / 1000,
+        platform: "macos",
+        app: frontTree?.app ?? null,
+      })
+    : null;
+  if (instant) {
+    try {
+      const pointer = await screenPointer();
+      const relative = pointer ? { x: pointer.x - screen.x, y: pointer.y - screen.y } : null;
+      const lines = planInstant(instant, screen.width, screen.height, relative);
+      const planned = parseCommands(lines.join("\n"), {
+        width: screen.width,
+        height: screen.height,
+        space: "pixels",
+      });
+      if (planned.commands.length > 0) {
+        addEntry("info", "Instant command");
+        await runLineCommands(run, planned.commands, screen);
+        return run.outcome ?? { status: "ok", reply: state.reply ?? "" };
+      }
+    } catch (error) {
+      if (error instanceof InstantError) {
+        if (activeRun === run) finish(run, error.message, "error");
+        return run.outcome ?? { status: "error", reply: error.message };
+      }
+      /* fall through to the planner */
+    }
   }
 
   // OpenSkydive spoken fast path: explicit commands need no model call.

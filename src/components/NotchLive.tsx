@@ -80,6 +80,8 @@ const EXAMPLES = [
   "Circle the address bar",
   "Explain what’s on my screen",
   "Scroll down",
+  "Next tab",
+  "Open Safari",
   "Open TextEdit then press command+n",
 ];
 

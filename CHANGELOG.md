@@ -2,6 +2,26 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.22.0 — 19 December 2026
+
+### Added
+
+- **Freefall's screen agent in Live.** The model now plans the Freefall way: it streams plain command lines and each line runs as soon as it arrives, through the same safety gate. Bad lines go back to the model with the reason; risky ones still ask. Clicks, double clicks, right clicks, drags, scrolls, moves, typing, key presses, combos, `hold`/`release`, waits, `inspect`, `say`, `done`, `note` and `task` all work as streamed lines.
+- **Instant commands.** Short orders run with no model call: “scroll down”, “scroll up half a page”, “scroll down 2”, “page up”, “page down”, “next tab”, “previous tab”, “zoom in”, “zoom out”, “undo”, “press command+t” with any combo, “type hello”, “open Safari”, “open amazon.com”, “open my Downloads folder”, “click”, “double click”, “right click”, and “again”, “a little more” or “another page” after a scroll. “find”, “go back”, “go forward”, “reload” and “new tab” run locally only in a known browser.
+- **Drawings and pointing.** Freefall's drawing commands draw over every app while the model works: `box`, `circle`, `arrow`, `highlight`, `line`, `step`, `label`, `card`, `text`, `answer`, `stroke`, `pen`, `erase`, `clear` and `ink …`, with `color=`, `keep`, `@id`, `r=`, `w=`, `dash=` and `size=` options. `point X Y “label”` and `point “the Save button”` mark a place. A draw budget caps how many marks a run can make.
+- **Controls by number.** The planner can act on the front window's controls by number: `press #3`, `type #2 “text”`, `focus #4`, `point #3 “label”`, `box #3 “label”`, `answer #3 “text”` and `inspect #3`. Disabled or missing controls are refused.
+- **Safe links.** `open` accepts apps, folders and web links. Links must be http(s), mailto or a bare domain like `amazon.com`. `javascript:`, `file:` and other schemes are refused, and mailto queries may only set subject and body.
+- **Esc twice stops a run.** Pressing Esc twice while Live runs stops it and releases held keys and mouse buttons.
+
+### Changed
+
+- **Assist is the default Live mode.** Safe steps run as they stream in and risky ones ask first. Review asks before every input step; Guide and Dry run are unchanged.
+- **Freefall source in the repository.** Freefall's MIT source is copied into `vendor/freefall/` with its licence and the commit it came from; the TypeScript and Rust ports sit beside it.
+
+### Notes
+
+- Freefall's `copy` verb (image to clipboard) is not ported because Lantas has no native clipboard-image command yet.
+
 ## 1.21.0 — 15 December 2026
 
 ### Added

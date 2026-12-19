@@ -156,6 +156,60 @@ export function targetPoint(target: LiveTarget, screen: ScreenRect): { x: number
 }
 
 /**
+ * Freefall element table lines: `#2 button "Search" @734,144`, where the
+ * point is the element centre in screenshot pixels. Element ids are the
+ * target ids the parser resolves (#N) and the screen points are global.
+ */
+export function elementRows(targets: LiveTarget[], screen?: ScreenRect): Array<Record<string, any>> {
+  const rows: Array<Record<string, any>> = [];
+  for (const target of targets) {
+    const role = String(target.role ?? "").replace(/^AX/, "").toLowerCase() || "element";
+    const cx = Math.round(target.x + target.w / 2 - (screen?.x ?? 0));
+    const cy = Math.round(target.y + target.h / 2 - (screen?.y ?? 0));
+    rows.push({
+      id: target.id,
+      role,
+      title: target.label,
+      label: target.label,
+      x: cx,
+      y: cy,
+      w: Math.round(target.w),
+      h: Math.round(target.h),
+      enabled: true,
+      target: { x: target.x, y: target.y, w: target.w, h: target.h, label: target.label },
+    });
+  }
+  return rows;
+}
+
+/** Freefall ElementTable.lines: compact prompt lines for the model. */
+export function describeElements(targets: LiveTarget[], limit = 150, screen?: ScreenRect): string[] {
+  const rows = elementRows(targets, screen).slice(0, Math.max(0, limit));
+  return rows.map((row) => {
+    const name = String(row.title ?? "").slice(0, 60);
+    let line = `#${row.id} ${row.role}`;
+    if (name) line += ` ${JSON.stringify(name)}`;
+    return `${line} @${row.x},${row.y}`;
+  });
+}
+
+/** The element table the line parser checks #N ids against. */
+export function elementTable(targets: LiveTarget[], screen?: ScreenRect, name?: string): {
+  table: string;
+  get(n: number): Record<string, any> | null;
+} {
+  const rows = elementRows(targets, screen);
+  const byId = new Map<number, Record<string, any>>();
+  for (const row of rows) byId.set(Number(row.id), row);
+  return {
+    table: name ?? `targets-${Date.now().toString(36)}`,
+    get(n: number) {
+      return byId.get(n) ?? null;
+    },
+  };
+}
+
+/**
  * OpenSkydive's Scene.resolve: a 0..1000 grid point becomes a global screen
  * point over the display's bounds. Values outside the grid, or a display with
  * no size, are rejected rather than clamped to a wrong place.

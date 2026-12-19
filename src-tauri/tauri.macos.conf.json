@@ -3,8 +3,12 @@
     "resources": {
       "../chrome-extension/": "chrome-extension/",
       "../cli/": "cli/",
-      "resources/mediaremote/": "mediaremote/",
-      "boring-notch/Boring Notch.app": "BoringNotch.app"
+      "resources/mediaremote/": "mediaremote/"
+    },
+    "macOS": {
+      "files": {
+        "Resources/BoringNotch.app": "boring-notch/Boring Notch.app"
+      }
     }
   }
 }

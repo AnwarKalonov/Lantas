@@ -20,7 +20,15 @@ OUT_APP="$OUT_DIR/LantasLive.app"
 VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
 
 echo "Building Lantas Live ${VERSION} (release, Apple Silicon)..."
-swift build -c release --package-path "$VENDOR" --scratch-path "$SCRATCH"
+mkdir -p "$SCRATCH"
+BUILD_LOG="$SCRATCH/lantas-live-build.log"
+if ! swift build -c release --package-path "$VENDOR" --scratch-path "$SCRATCH" >"$BUILD_LOG" 2>&1; then
+  # Keep the CI log short enough to read: errors first, then the last lines.
+  grep -E "error:" "$BUILD_LOG" | head -80 || true
+  echo "--- last lines of the build log ---"
+  tail -40 "$BUILD_LOG"
+  exit 1
+fi
 
 BIN="$SCRATCH/release/Lantas"
 if [ ! -f "$BIN" ]; then

@@ -1,98 +1,119 @@
 {
-  "version": "1.29.0",
-  "label": "Lantas 1.29.0 development build",
+  "version": "1.30.0",
+  "label": "Lantas 1.30.0 development build",
   "dev": true,
-  "builtAt": "2026-12-20T09:49:25Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.29.0-arm64.dmg",
+  "builtAt": "2026-12-20T20:14:25Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.30.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.29.0-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.29.0-arm64.dmg",
-      "size": 46180538,
-      "sha256": "0c7e72e5f1e9be309ec60be439a9aa45e59f4520d2003d6c2ecc28b6d4fe89a2"
+      "file": "Lantas-1.30.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.30.0-arm64.dmg",
+      "size": 54815815,
+      "sha256": "7fa84e1a133e7e80ef33e8979c2bb5b507aa8e05073a368ee6c8a788202d84d0"
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.29.0-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.29.0-x64-setup.exe",
-      "size": 7260255,
-      "sha256": "9c292964d59e0621126938994cd8d2248215b4eb0560c58711c6addfccd063db"
+      "file": "Lantas-1.30.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.30.0-x64-setup.exe",
+      "size": 16276449,
+      "sha256": "002dc6388c4a8c93766a04feee0545ec6589742e0f5e68e56db794d0fa2bb76a"
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.29.0-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.29.0-amd64.AppImage",
-      "size": 88259064,
-      "sha256": "5dd9637ba6e3bf3a7d6c8de11e55e6c921d7c6ba2298522fcfe436656f60cc32"
+      "file": "Lantas-1.30.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.30.0-amd64.AppImage",
+      "size": 97147384,
+      "sha256": "589bbd6ca2974d0c90faa2a704a45c0e2c712635464cd2cd0ec56c8e2b4c5e71"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.29.0-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.29.0-amd64.deb",
-      "size": 10358278,
-      "sha256": "7ed4855a50361b09251f308bedc2baaedcce232e7f061988ea26d607eebbf08b"
+      "file": "Lantas-1.30.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.30.0-amd64.deb",
+      "size": 19241798,
+      "sha256": "669efbef5ad8df7aaae019e5c4a59ad1a7990d72ea51c8c12e8e6065aacf7cf5"
     }
   },
   "sections": [
     {
-      "title": "Talk to it, and control your Mac with your own model",
+      "title": "Compare is /compare",
       "items": [
-        "The microphone button in the composer is now Talk. Click it, speak, and stop: your words become a message, it sends by itself, and the answer is read aloud with a natural, free voice from your Mac.",
-        "Pick the voice, speaking speed, pitch and listening language in Settings > Voice. For the most natural voices, download an Enhanced or Premium voice in System Settings > Accessibility > Spoken Content > System Voice > Manage Voices.",
-        "One Computer button opens Lantas Live. The separate cursor button and the side chat panel are gone.",
-        "Lantas Live uses the same provider, key and model as Lantas, read again on every turn. Every model you connected works: Anthropic, OpenAI, OpenRouter, Google, Groq, NVIDIA, Ollama, local models and custom endpoints.",
-        "Lantas Live has a simpler, more Lantas look: a compact graphite and soft blue panel with the synced model, voice switches and real permission rows."
+        "Type /compare in the composer to compare two models side by side. The Compare button is gone."
       ]
     },
     {
-      "title": "A short welcome intro",
+      "title": "A new welcome",
       "items": [
-        "Lantas now opens with a brief animated welcome before the first-run pages: mascot, name, tagline and a slim progress line. Continue skips it."
+        "The first-run intro is a short animated 3D scene, then permissions, API keys, Composio and a tour of Lantas.",
+        "Permissions have Allow and Test buttons; keys and Composio save right on the page. Next and Skip always work.",
+        "Existing users see the intro once after updating. Run it again from Settings > About."
       ]
     },
     {
-      "title": "Documents that look good, and PDF editing",
+      "title": "Voices with Kokoro",
       "items": [
-        "PDFs use a real layout engine with an embedded Lato font: cover header, clean headings, lists, quotes, styled tables, code panels and Page X of Y.",
-        "New PDF tool: inspect a PDF, then rotate, delete, reorder, split, merge, insert blank pages, add text, add a watermark or change metadata. Every edit arrives as a Download card and can also be saved to your folder.",
-        "Word, Excel and PowerPoint output was rebuilt with proper styles, tables, filters and designed slides. Any other file type is delivered as written."
+        "Settings > Voice now speaks with Kokoro-82M and 28 English voices, with a Play sample button. The model downloads once and stays cached on your Mac.",
+        "The engine switch keeps the system voices for offline use. Lantas Live uses the macOS voice by default, or the Kokoro voice you pick when a local Kokoro bridge (LANTAS_KOKORO_URL, default http://127.0.0.1:8765/tts) is running."
       ]
     },
     {
-      "title": "Everything, live, in the markets",
+      "title": "Lantas Live, simpler",
       "items": [
-        "The MCP market loads the Official MCP Registry live: thousands of servers with search, categories and Load more, plus featured picks. Local npx, uvx and Docker servers now really run in the desktop app.",
-        "Skills has a new Market tab with the live skills.sh catalog: All time, Trending, search and one-click Add."
+        "The top bar shows only the Lantas mascot, and it talks while Lantas speaks.",
+        "No menu-bar icon, no helper popover and no API-key setup window in Lantas Live. Its settings live in Lantas: Settings > Lantas Live, or the small gear in the composer.",
+        "Set the wake word, voice and instant commands there: say a phrase to open an app, open a link or run a Shortcut. These run before the model, so they cost no tokens.",
+        "Lantas Live picks up changes from Lantas without a restart."
       ]
     },
     {
-      "title": "A cleaner look",
+      "title": "Notch and Coucou fixes",
       "items": [
-        "Settings > Appearance: Theme, six Accent colours, chat text size and Reduce motion. Every option works at once. Mascots live only in their own tab.",
-        "Compare shows each model as its own chip with an A or B tag, provider and model, so long names never clump.",
-        "Artifact cards and Download buttons now match the Light theme.",
-        "The home composer has fewer buttons: attach, agent, model, Compare, Talk and Computer. The Compare button above Settings is gone."
+        "Settings buttons in Lantas Notch now open Lantas on the Notch page instead of showing a permission error. The notch helper no longer draws a menu-bar item.",
+        "Coucou shows running Lantas sessions, steps and diffs again, and Open Lantas works."
+      ]
+    },
+    {
+      "title": "A live side studio",
+      "items": [
+        "Files, downloads and 3D models open on the right: HTML preview, Markdown, code with line numbers, PDF pages, Word/Excel/PowerPoint, ZIP, images and STL.",
+        "Edit HTML, Markdown/PDF, SVG, OpenSCAD and ZIP files in the panel and watch the file rebuild live. Save or download the new version.",
+        "Select text in a preview or editor and choose Ask Lantas about this to add it to your message as context.",
+        "Code files in your workspace stay in step with VS Code and other tools, warn you when the file changes on disk while you have unsaved edits, and open in VS Code from the panel."
+      ]
+    },
+    {
+      "title": "3D models",
+      "items": [
+        "Ask Lantas for a 3D model or an OpenSCAD shape. It writes the .scad file, builds an STL in the app with OpenSCAD and shows it in the Workbench viewer.",
+        "If you installed Microsoft TRELLIS on your Mac, Lantas can also turn an image into a 3D model. TRELLIS is not bundled."
+      ]
+    },
+    {
+      "title": "Smaller fixes",
+      "items": [
+        "Screen and file checks no longer block read-only look, view and inspect actions by mistake, and a real block names the file or app that was blocked.",
+        "Settings groups remember whether they are open, and the long General, Voice and Lantas Live pages have foldable blocks.",
+        "Settings has a cleaner glass look."
       ]
     },
     {
       "title": "Notes",
       "items": [
-        "Lantas Live needs macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11. Restart Lantas after you allow Screen Recording.",
-        "Voice chat uses the Mac's built-in speech recognizer and voices. No account or key is needed, and it works offline.",
-        "Local MCP servers need Node (npx), Python (uvx) or Docker on your Mac."
+        "The Kokoro voices download the model on first use and need a network connection for that first download.",
+        "OpenSCAD is built into Lantas. TRELLIS is not installed by Lantas, and needs an NVIDIA CUDA setup to run.",
+        "Lantas Live needs macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11."
       ]
     }
   ],
-  "size": 46180538,
-  "sha256": "0c7e72e5f1e9be309ec60be439a9aa45e59f4520d2003d6c2ecc28b6d4fe89a2"
+  "size": 54815815,
+  "sha256": "7fa84e1a133e7e80ef33e8979c2bb5b507aa8e05073a368ee6c8a788202d84d0"
 }

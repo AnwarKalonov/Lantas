@@ -1,6 +1,125 @@
 {
   "builds": [
     {
+      "version": "1.30.0",
+      "label": "Lantas 1.30.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-20T20:14:25Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.30.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.30.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.30.0-arm64.dmg",
+          "size": 54815815,
+          "sha256": "7fa84e1a133e7e80ef33e8979c2bb5b507aa8e05073a368ee6c8a788202d84d0"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.30.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.30.0-x64-setup.exe",
+          "size": 16276449,
+          "sha256": "002dc6388c4a8c93766a04feee0545ec6589742e0f5e68e56db794d0fa2bb76a"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.30.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.30.0-amd64.AppImage",
+          "size": 97147384,
+          "sha256": "589bbd6ca2974d0c90faa2a704a45c0e2c712635464cd2cd0ec56c8e2b4c5e71"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.30.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.30.0-amd64.deb",
+          "size": 19241798,
+          "sha256": "669efbef5ad8df7aaae019e5c4a59ad1a7990d72ea51c8c12e8e6065aacf7cf5"
+        }
+      },
+      "sections": [
+        {
+          "title": "Compare is /compare",
+          "items": [
+            "Type /compare in the composer to compare two models side by side. The Compare button is gone."
+          ]
+        },
+        {
+          "title": "A new welcome",
+          "items": [
+            "The first-run intro is a short animated 3D scene, then permissions, API keys, Composio and a tour of Lantas.",
+            "Permissions have Allow and Test buttons; keys and Composio save right on the page. Next and Skip always work.",
+            "Existing users see the intro once after updating. Run it again from Settings > About."
+          ]
+        },
+        {
+          "title": "Voices with Kokoro",
+          "items": [
+            "Settings > Voice now speaks with Kokoro-82M and 28 English voices, with a Play sample button. The model downloads once and stays cached on your Mac.",
+            "The engine switch keeps the system voices for offline use. Lantas Live uses the macOS voice by default, or the Kokoro voice you pick when a local Kokoro bridge (LANTAS_KOKORO_URL, default http://127.0.0.1:8765/tts) is running."
+          ]
+        },
+        {
+          "title": "Lantas Live, simpler",
+          "items": [
+            "The top bar shows only the Lantas mascot, and it talks while Lantas speaks.",
+            "No menu-bar icon, no helper popover and no API-key setup window in Lantas Live. Its settings live in Lantas: Settings > Lantas Live, or the small gear in the composer.",
+            "Set the wake word, voice and instant commands there: say a phrase to open an app, open a link or run a Shortcut. These run before the model, so they cost no tokens.",
+            "Lantas Live picks up changes from Lantas without a restart."
+          ]
+        },
+        {
+          "title": "Notch and Coucou fixes",
+          "items": [
+            "Settings buttons in Lantas Notch now open Lantas on the Notch page instead of showing a permission error. The notch helper no longer draws a menu-bar item.",
+            "Coucou shows running Lantas sessions, steps and diffs again, and Open Lantas works."
+          ]
+        },
+        {
+          "title": "A live side studio",
+          "items": [
+            "Files, downloads and 3D models open on the right: HTML preview, Markdown, code with line numbers, PDF pages, Word/Excel/PowerPoint, ZIP, images and STL.",
+            "Edit HTML, Markdown/PDF, SVG, OpenSCAD and ZIP files in the panel and watch the file rebuild live. Save or download the new version.",
+            "Select text in a preview or editor and choose Ask Lantas about this to add it to your message as context.",
+            "Code files in your workspace stay in step with VS Code and other tools, warn you when the file changes on disk while you have unsaved edits, and open in VS Code from the panel."
+          ]
+        },
+        {
+          "title": "3D models",
+          "items": [
+            "Ask Lantas for a 3D model or an OpenSCAD shape. It writes the .scad file, builds an STL in the app with OpenSCAD and shows it in the Workbench viewer.",
+            "If you installed Microsoft TRELLIS on your Mac, Lantas can also turn an image into a 3D model. TRELLIS is not bundled."
+          ]
+        },
+        {
+          "title": "Smaller fixes",
+          "items": [
+            "Screen and file checks no longer block read-only look, view and inspect actions by mistake, and a real block names the file or app that was blocked.",
+            "Settings groups remember whether they are open, and the long General, Voice and Lantas Live pages have foldable blocks.",
+            "Settings has a cleaner glass look."
+          ]
+        },
+        {
+          "title": "Notes",
+          "items": [
+            "The Kokoro voices download the model on first use and need a network connection for that first download.",
+            "OpenSCAD is built into Lantas. TRELLIS is not installed by Lantas, and needs an NVIDIA CUDA setup to run.",
+            "Lantas Live needs macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11."
+          ]
+        }
+      ],
+      "size": 54815815,
+      "sha256": "7fa84e1a133e7e80ef33e8979c2bb5b507aa8e05073a368ee6c8a788202d84d0"
+    },
+    {
       "version": "1.29.0",
       "label": "Lantas 1.29.0 development build",
       "dev": true,

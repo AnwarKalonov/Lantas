@@ -1,14 +1,16 @@
 /* ==========================================================================
-   Boring Notch settings page (Settings → Notch)
-   Ported from TheBoredTeam/boring.notch (GPL-3.0). The layout keeps Boring
-   Notch's two-pane settings: a section rail and a form of grouped cards.
+   Notch settings (Settings → Notch)
+   The sections are entries in the Lantas settings bar; the body keeps grouped
+   cards with switches, select rows and sliders.
    ========================================================================== */
 
-.bn-settings .bn-head {
-  margin-bottom: 14px;
+.bn-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
-.bn-settings .bn-head h2 {
+.bn-settings > h2 {
   margin: 0 0 4px;
   color: var(--text);
   font-size: 18px;
@@ -16,50 +18,8 @@
   letter-spacing: -0.01em;
 }
 
-.bn-layout {
-  display: grid;
-  grid-template-columns: 152px minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
-}
-
-.bn-nav {
-  position: sticky;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: linear-gradient(180deg, var(--sel), transparent 120px), var(--surface);
-}
-
-.bn-nav-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 9px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.bn-nav-btn:hover {
-  background: var(--accent-soft);
-  color: var(--text);
-}
-
-.bn-nav-btn.is-active {
-  background: var(--accent-soft);
-  color: var(--text);
-  font-weight: 550;
+.bn-settings .settings-lede {
+  margin-bottom: 4px;
 }
 
 .bn-body {

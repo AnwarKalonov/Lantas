@@ -13,11 +13,18 @@ import {
   inTauri,
   isMacDesktop,
   notchBoringApply,
+  notchBridgePush,
   notchSetEnabled,
   notchSetShortcut,
   showScreenAssistant,
 } from "./lib/native";
-import { NOTCH_BUS, agentsFromSessions, writeAgentSnapshot } from "./lib/notch";
+import { resolveAvatar } from "./lib/mascot";
+import {
+  NOTCH_BUS,
+  agentsFromSessions,
+  writeAgentSnapshot,
+  type NotchAgent,
+} from "./lib/notch";
 import { openCliInTerminal } from "./lib/terminal";
 import { agentClick, agentEnter, agentScroll, agentType } from "./lib/browserAgent";
 import {
@@ -1041,8 +1048,8 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notchEnabled, notchShortcut]);
 
-  // Settings → Notch is Boring Notch's own settings page. Push each change
-  // into Boring Notch's defaults so the real notch applies it.
+  // Settings → Notch values live in the Lantas store. Push each change into
+  // the notch helper's defaults so the notch applies it.
   const boringNotchSettings = state.settings.notch?.boring;
   useEffect(() => {
     if (!isMacDesktop() || !boringNotchSettings) return;
@@ -1051,6 +1058,37 @@ export function App() {
     }, 700);
     return () => window.clearTimeout(timer);
   }, [boringNotchSettings]);
+
+  // The Coucou tab in the notch helper reads the live agents, the chosen
+  // Lantas character and the Characters switch from ~/.lantas/notch/bridge.json.
+  const agentsRef = useRef<NotchAgent[]>([]);
+  const pushNotchBridge = useCallback(
+    (agents: NotchAgent[]) => {
+      if (!isMacDesktop()) return;
+      const avatarId = state.settings.avatar ?? "cloud";
+      const av = resolveAvatar(avatarId, state.settings.customAvatars ?? []);
+      const colors = state.settings.avatarColors?.[avatarId] ?? av.colors;
+      void notchBridgePush({
+        characters: state.settings.notch?.characters ?? true,
+        avatar: {
+          id: avatarId,
+          body: colors?.body ?? null,
+          ink: colors?.ink ?? null,
+          shadow: colors?.shadow ?? null,
+        },
+        agents,
+      });
+    },
+    [
+      state.settings.avatar,
+      state.settings.customAvatars,
+      state.settings.avatarColors,
+      state.settings.notch?.characters,
+    ],
+  );
+  useEffect(() => {
+    pushNotchBridge(agentsRef.current);
+  }, [pushNotchBridge]);
 
   const lastAgentsKey = useRef("");
   useEffect(() => {
@@ -1071,12 +1109,14 @@ export function App() {
     if (key === lastAgentsKey.current) return;
     lastAgentsKey.current = key;
     const agents = agentsFromSessions(state.sessions);
+    agentsRef.current = agents;
     writeAgentSnapshot(agents);
+    pushNotchBridge(agents);
     if (!("BroadcastChannel" in window)) return;
     const bus = new BroadcastChannel(NOTCH_BUS);
     bus.postMessage({ type: "agents", agents });
     bus.close();
-  }, [state.sessions]);
+  }, [state.sessions, pushNotchBridge]);
 
   // A browser call can begin while the user is in Code, where BrowserView is
   // unmounted. Switch to the Browser tab and carry the address with it so the

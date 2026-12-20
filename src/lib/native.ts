@@ -154,11 +154,26 @@ export async function notchSetEnabled(enabled: boolean): Promise<void> {
 }
 
 /**
- * Copies Settings → Notch values into Boring Notch's own defaults and restarts
- * the Boring Notch app so the real notch uses them. No-op outside macOS.
+ * Copies Settings → Notch values into the notch helper's defaults and restarts
+ * the helper app so the notch uses them. No-op outside macOS.
  */
 export async function notchBoringApply(settings: unknown): Promise<void> {
   await command("notch_boring_apply", { settings });
+}
+
+/**
+ * Sends the live notch state to the helper's Coucou tab: agents with their
+ * steps, changed files and diffs, plus the chosen Lantas character and the
+ * Characters switch. The helper reads it from ~/.lantas/notch/bridge.json.
+ * No-op outside macOS.
+ */
+export async function notchBridgePush(state: unknown): Promise<void> {
+  if (!isMacDesktop()) return;
+  try {
+    await command("notch_bridge_push", { state });
+  } catch {
+    /* The helper bridge is best effort. */
+  }
 }
 
 /** Re-registers the global shortcut that opens the side chat. False when the system rejects it. */

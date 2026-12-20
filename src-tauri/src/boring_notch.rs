@@ -1,17 +1,19 @@
-//! Runs the real Boring Notch app inside Lantas on macOS.
+//! Runs the notch helper app inside Lantas on macOS.
 //!
-//! Boring Notch's unmodified source lives in `vendor/boringnotch/` and is
-//! built from its own Xcode project (`scripts/build-boringnotch.sh`) into
-//! `BoringNotch.app`, which is bundled under `Lantas.app/Contents/Resources`.
-//! Lantas starts that app as a child process and stops it on quit; Lantas's
-//! own webview notch is not created.
+//! The helper is built from the vendored source in `vendor/boringnotch/`
+//! with its own Xcode project (`scripts/build-boringnotch.sh`) into
+//! `Lantas Notch.app`, which is bundled under `Lantas.app/Contents/Resources`
+//! as `LantasNotch.app`. Lantas starts it as a child process and stops it on
+//! quit; Lantas's own webview notch is not created.
 //!
-//! Settings → Notch in Lantas shows Boring Notch's settings page. Each change
-//! is written into Boring Notch's UserDefaults domain
-//! (`theboringteam.boringnotch`) and the helper restarts so the real notch
-//! picks up the values.
+//! Settings → Notch in Lantas holds the notch settings. Each change is written
+//! into the helper's UserDefaults domain and the helper restarts so the notch
+//! picks up the values. Live agent state (for the Coucou tab), the chosen
+//! Lantas avatar and the Characters switch go to `~/.lantas/notch/bridge.json`,
+//! which the helper polls.
 //!
-//! Boring Notch is GPL-3.0; see THIRD_PARTY_NOTICES.md.
+//! The vendored source is GPL-3.0; see THIRD_PARTY_NOTICES.md and
+//! `vendor/boringnotch/VENDOR.md`.
 
 use serde_json::Value;
 use tauri::AppHandle;
@@ -26,18 +28,18 @@ mod mac {
 
     static HELPER: Mutex<Option<Child>> = Mutex::new(None);
     const DOMAIN: &str = "theboringteam.boringnotch";
-    const EXECUTABLE: &str = "Boring Notch";
+    const EXECUTABLE: &str = "Lantas Notch";
 
     fn helper_candidates(app: &AppHandle) -> Vec<PathBuf> {
         let mut out = Vec::new();
         if let Ok(dir) = app.path().resource_dir() {
-            out.push(dir.join("BoringNotch.app"));
+            out.push(dir.join("LantasNotch.app"));
         }
         if cfg!(debug_assertions) {
             out.push(
                 PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                     .join("boring-notch")
-                    .join("Boring Notch.app"),
+                    .join("LantasNotch.app"),
             );
         }
         out
@@ -79,14 +81,15 @@ mod mac {
             return Ok(());
         }
         let binary = helper_binary(app).ok_or_else(|| {
-            "Boring Notch is missing from this build (BoringNotch.app was not bundled).".to_string()
+            "The notch helper is missing from this build (LantasNotch.app was not bundled)."
+                .to_string()
         })?;
         let child = Command::new(&binary)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|error| format!("could not start Boring Notch: {error}"))?;
+            .map_err(|error| format!("could not start the notch helper: {error}"))?;
         *HELPER.lock().unwrap_or_else(|error| error.into_inner()) = Some(child);
         Ok(())
     }
@@ -131,8 +134,8 @@ mod mac {
         Ok(())
     }
 
-    /// Writes a list of raw values: `map` turns the Lantas value into Boring
-    /// Notch's stored value; a value with no entry is written unchanged.
+    /// Writes a list of raw values: `map` turns the Lantas value into the
+    /// helper's stored value; a value with no entry is written unchanged.
     fn pick_key(
         settings: &Value,
         react: &str,
@@ -150,8 +153,8 @@ mod mac {
         Ok(())
     }
 
-    /// Writes the settings page values into Boring Notch's defaults. Keys that
-    /// Boring Notch stores as JSON (custom colour, visualizer list, shortcut
+    /// Writes the settings page values into the helper's defaults. Keys that
+    /// the helper stores as JSON (custom colour, visualizer list, shortcut
     /// records) are left alone so its own stored form is never damaged.
     pub fn apply(settings: &Value) -> Result<(), String> {
         let bools: &[(&str, &str)] = &[
@@ -282,7 +285,31 @@ mod mac {
     }
 }
 
-/// Starts Boring Notch when the Lantas switch says the notch is on.
+/// Writes the live notch state (agents, steps, diffs, Lantas avatar and the
+/// Characters switch) to `~/.lantas/notch/bridge.json` for the helper's Coucou
+/// tab. Writes a temp file and renames it so the helper never reads half a file.
+pub fn bridge_push(state: &Value) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var("HOME").map_err(|error| error.to_string())?;
+        let dir = std::path::PathBuf::from(home)
+            .join(".lantas")
+            .join("notch");
+        std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+        let text = serde_json::to_string(state).map_err(|error| error.to_string())?;
+        let temp = dir.join("bridge.json.tmp");
+        std::fs::write(&temp, text).map_err(|error| error.to_string())?;
+        std::fs::rename(&temp, dir.join("bridge.json")).map_err(|error| error.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = state;
+        Ok(())
+    }
+}
+
+/// Starts the notch helper when the Lantas switch says the notch is on.
 pub fn startup(app: &AppHandle) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
@@ -327,9 +354,9 @@ pub fn toggle(app: &AppHandle) -> Result<(), String> {
     }
 }
 
-/// Called by the settings page whenever a Boring Notch setting changes. Writes
-/// the value into Boring Notch's defaults and restarts it so the notch shows
-/// the change.
+/// Called by the settings page whenever a notch setting changes. Writes the
+/// value into the helper's defaults and restarts it so the notch shows the
+/// change.
 #[tauri::command]
 pub fn notch_boring_apply(app: AppHandle, settings: Value) -> Result<(), String> {
     #[cfg(target_os = "macos")]
@@ -345,4 +372,10 @@ pub fn notch_boring_apply(app: AppHandle, settings: Value) -> Result<(), String>
         let _ = (&app, &settings);
     }
     Ok(())
+}
+
+/// Called by the main window when agents, diffs or the Lantas character change.
+#[tauri::command]
+pub fn notch_bridge_push(state: Value) -> Result<(), String> {
+    bridge_push(&state)
 }

@@ -27,6 +27,7 @@ import { AvatarStudio } from "./AvatarStudio";
 import { Icon, type IconName } from "./Icons";
 import { Mascot } from "./Mascot";
 import { NotchSettings } from "./NotchSettings";
+import type { NotchSectionId } from "./NotchBoringSettings";
 import { shortcutLabel } from "../lib/notch";
 import { McpManager } from "./McpManager";
 import "../styles-settings.css";
@@ -43,15 +44,53 @@ export type SettingsTab =
   | "appearance"
   | "studio"
   | "notch"
+  | "notch-appearance"
+  | "notch-media"
+  | "notch-calendar"
+  | "notch-hud"
+  | "notch-battery"
+  | "notch-shelf"
+  | "notch-shortcuts"
+  | "notch-advanced"
+  | "notch-about"
   | "keybinds"
   | "about";
 
 const NAV_GROUPS: Array<{ label: string; tabs: SettingsTab[] }> = [
-  { label: "App", tabs: ["general", "appearance", "studio", "notch", "keybinds"] },
+  { label: "App", tabs: ["general", "appearance", "studio", "keybinds"] },
+  {
+    label: "Notch",
+    tabs: [
+      "notch",
+      "notch-appearance",
+      "notch-media",
+      "notch-calendar",
+      "notch-hud",
+      "notch-battery",
+      "notch-shelf",
+      "notch-shortcuts",
+      "notch-advanced",
+      "notch-about",
+    ],
+  },
   { label: "Model", tabs: ["providers", "models", "agents"] },
   { label: "Workspace", tabs: ["permissions", "skills", "commands", "integrations"] },
   { label: "", tabs: ["about"] },
 ];
+
+/** Which notch settings section each Lantas settings-bar entry shows. */
+const NOTCH_TAB_SECTIONS: Partial<Record<SettingsTab, NotchSectionId>> = {
+  notch: "general",
+  "notch-appearance": "appearance",
+  "notch-media": "media",
+  "notch-calendar": "calendar",
+  "notch-hud": "hud",
+  "notch-battery": "battery",
+  "notch-shelf": "shelf",
+  "notch-shortcuts": "shortcuts",
+  "notch-advanced": "advanced",
+  "notch-about": "about",
+};
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
   { id: "general", label: "General", icon: "settings" },
@@ -64,7 +103,16 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
   { id: "integrations", label: "Integrations", icon: "plug" },
   { id: "appearance", label: "Appearance", icon: "palette" },
   { id: "studio", label: "Mascot", icon: "smile" },
-  { id: "notch", label: "Notch", icon: "monitor" },
+  { id: "notch", label: "General", icon: "settings" },
+  { id: "notch-appearance", label: "Appearance", icon: "eye" },
+  { id: "notch-media", label: "Media", icon: "play" },
+  { id: "notch-calendar", label: "Calendar", icon: "calendar" },
+  { id: "notch-hud", label: "HUDs", icon: "sun" },
+  { id: "notch-battery", label: "Battery", icon: "battery" },
+  { id: "notch-shelf", label: "Shelf", icon: "tray" },
+  { id: "notch-shortcuts", label: "Shortcuts", icon: "keyboard" },
+  { id: "notch-advanced", label: "Advanced", icon: "wrench" },
+  { id: "notch-about", label: "About", icon: "smile" },
   { id: "keybinds", label: "Keybinds", icon: "keyboard" },
   { id: "about", label: "About", icon: "frame" },
 ];
@@ -335,6 +383,7 @@ export function SettingsModal({
   const [freeOnly, setFreeOnly] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const settings = state.settings;
+  const notchSection = NOTCH_TAB_SECTIONS[tab];
 
   useEffect(() => subscribeAudit(() => setAudit(getAuditLog())), []);
 
@@ -1306,7 +1355,7 @@ export function SettingsModal({
             </section>
           )}
 
-          {tab === "notch" && <NotchSettings />}
+          {notchSection && <NotchSettings section={notchSection} />}
 
           {tab === "keybinds" && (
             <section className="settings-section">

@@ -7,7 +7,7 @@
     },
     "macOS": {
       "files": {
-        "Resources/BoringNotch.app": "boring-notch/Boring Notch.app"
+        "Resources/LantasNotch.app": "boring-notch/LantasNotch.app"
       }
     }
   }

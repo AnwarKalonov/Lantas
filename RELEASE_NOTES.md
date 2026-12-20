@@ -1,4 +1,16 @@
-Lantas 1.25.0
+Lantas 1.26.0
+
+The notch is Lantas now
+- The notch helper no longer shows the old upstream name anywhere you see it: its windows, menu bar item, welcome screen and settings window say Lantas Notch, and it builds and bundles as LantasNotch.app. Attribution and licences stay in THIRD_PARTY_NOTICES.md.
+- Notch settings moved onto the Lantas settings bar. A Notch group in Settings lists General, Appearance, Media, Calendar, HUDs, Battery, Shelf, Shortcuts, Advanced and About; each opens that section directly in the Lantas layout. The old rail inside the page is gone.
+- New Coucou tab in the open notch, beside Home and Shelf. It shows the sessions that are running, the live steps (Read, Edit, Bash, Search, Done, with a spinner on the running step) and the newest changed file as a small code diff with line numbers and file tabs. When nothing is running it shows a quiet card with an Open Lantas button.
+- The Lantas character lives in the Coucou tab and the welcome screen. It draws your chosen Lantas avatar (Cloud, Face or any mascot from the library, with your colours) and changes its face with the session state; with Characters off it shows a plain face. Lantas sends the agent snapshot, the avatar and the Characters switch to the helper through ~/.lantas/notch/bridge.json.
+- Coucou's notch source, licence and asset notice are restored in vendor/coucou/. No Coucou character, image, icon or sound is used.
+
+Needs macOS 14 or newer
+- The notch helper needs macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11.
+
+Lantas 1.25.0 (previous)
 
 The notch is Boring Notch now
 - The notch is no longer drawn by Lantas. Lantas builds Boring Notch's own macOS app from the unmodified source in vendor/boringnotch (its Xcode project and Package.resolved) and bundles it inside Lantas.app as BoringNotch.app.

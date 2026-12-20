@@ -41,8 +41,8 @@ case "$(uname -s)" in
       exit 1
     fi
 
-    if [ ! -d "$APP/Contents/Resources/BoringNotch.app" ]; then
-      echo "::error::BoringNotch.app is missing from Lantas.app; run scripts/build-boringnotch.sh before npm run tauri build"
+    if [ ! -d "$APP/Contents/Resources/LantasNotch.app" ]; then
+      echo "::error::LantasNotch.app is missing from Lantas.app; run scripts/build-boringnotch.sh before npm run tauri build"
       exit 1
     fi
 
@@ -63,10 +63,10 @@ case "$(uname -s)" in
       echo "Signing Lantas.app with \"$MACOS_SIGNING_IDENTITY\""
       xattr -cr "$APP" 2>/dev/null || true
 
-      # The notch is the real Boring Notch app, nested whole under Resources.
-      # Sign it inside out with the same identity, keeping the sandbox and
+      # The notch helper is a full app nested whole under Resources. Sign it
+      # inside out with the same identity, keeping the sandbox and
       # temporary-exception entitlements Xcode gave it.
-      BN_APP="$APP/Contents/Resources/BoringNotch.app"
+      BN_APP="$APP/Contents/Resources/LantasNotch.app"
       sign_keep() {
         if [ -n "${MACOS_SIGNING_KEYCHAIN:-}" ]; then
           codesign --force --keychain "$MACOS_SIGNING_KEYCHAIN" \
@@ -76,7 +76,7 @@ case "$(uname -s)" in
             --sign "$MACOS_SIGNING_IDENTITY" "$@"
         fi
       }
-      echo "Signing nested BoringNotch.app"
+      echo "Signing nested LantasNotch.app"
       xattr -cr "$BN_APP" 2>/dev/null || true
       # Sparkle's helper apps live inside its framework: sign them first.
       while IFS= read -r -d '' INNER; do
@@ -95,12 +95,12 @@ case "$(uname -s)" in
         fi
       done < <(find "$BN_APP/Contents" -type f \
         ! -path '*.framework/*' ! -path '*.xpc/*' ! -path '*.app/*' \
-        ! -path "$BN_APP/Contents/MacOS/Boring Notch" -print0)
+        ! -path "$BN_APP/Contents/MacOS/Lantas Notch" -print0)
       # The app bundle last: signs the main executable with its entitlements.
       sign_keep "$BN_APP"
       if ! BN_VERIFY="$(codesign --verify --deep --strict --verbose=2 "$BN_APP" 2>&1)"; then
         echo "$BN_VERIFY"
-        echo "::error::BoringNotch.app signature failed verification: $(printf '%s' "$BN_VERIFY" | tr '\n' ' ')"
+        echo "::error::LantasNotch.app signature failed verification: $(printf '%s' "$BN_VERIFY" | tr '\n' ' ')"
         exit 1
       fi
 

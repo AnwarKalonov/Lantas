@@ -2,6 +2,23 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.26.0 — 20 December 2026
+
+### Changed
+
+- **The notch wears Lantas's name.** The notch helper no longer shows the old upstream name in its windows, menu bar item, welcome screen or settings window, and it builds and bundles as `LantasNotch.app`. The full attribution and the GPL-3.0 notices stay in `THIRD_PARTY_NOTICES.md` and `vendor/boringnotch/VENDOR.md`.
+- **Notch settings sit in the Lantas settings bar.** The notch settings sections are now entries under a Notch group in the Lantas settings bar: General, Appearance, Media, Calendar, HUDs, Battery, Shelf, Shortcuts, Advanced and About. Each opens that section directly in the Lantas settings layout; the second rail inside the page and the old heading are gone.
+- **A Coucou tab in the open notch.** The notch has a third tab, Coucou, beside Home and Shelf. It shows the running sessions with their live steps (Read, Edit, Bash, Search, Done) and the newest changed file as a small code diff with line numbers and file tabs. When no agent is running it shows an empty card with an Open Lantas button.
+- **The Lantas character in the notch.** The Coucou tab and the welcome screen draw the chosen Lantas avatar from the app's mascot library, with its silhouette, colours and a face that follows the session state. With Characters off the tab shows a plain face. No Coucou character or image is used.
+- **Live bridge.** Lantas writes the agents, steps, diffs, the chosen avatar and the Characters switch to `~/.lantas/notch/bridge.json` (`notch_bridge_push`); the helper polls that file.
+- **Coucou source restored.** `vendor/coucou/` with Coucou's notch source, licence and asset notice is back in the repository; the MIT and asset notices are updated in `THIRD_PARTY_NOTICES.md`.
+
+### Notes
+
+- The notch helper still needs macOS 14 (Sonoma) or newer. Lantas still builds for macOS 11.
+- The helper's internal bundle identifier, defaults domain and XPC service name are unchanged, so saved settings keep working.
+
+
 ## 1.25.0 — 19 December 2026
 
 ### Changed

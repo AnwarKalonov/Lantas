@@ -1,5 +1,12 @@
 /**
- * Settings → Notch. Lantas shows Boring Notch's settings page here, inside the
- * Lantas settings window; see NotchBoringSettings.tsx.
+ * Settings → Notch. Renders one section of the notch settings page; the
+ * Lantas settings bar lists every section (see SettingsModal.tsx).
  */
-export { NotchBoringSettings as NotchSettings } from "./NotchBoringSettings";
+import {
+  NotchBoringSettings,
+  type NotchSectionId,
+} from "./NotchBoringSettings";
+
+export function NotchSettings({ section = "general" }: { section?: NotchSectionId }) {
+  return <NotchBoringSettings section={section} />;
+}

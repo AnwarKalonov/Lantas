@@ -41,6 +41,7 @@ if [ -f "$ICON" ]; then
 fi
 
 cp -R "$VENDOR/Resources/LICENSES/." "$CONTENTS/Resources/LICENSES/"
+cp "$VENDOR/LICENSE" "$CONTENTS/Resources/LICENSES/BENSON-LICENSE.txt"
 if [ -d "$VENDOR/Resources/Earlybird" ]; then
   cp -R "$VENDOR/Resources/Earlybird/." "$CONTENTS/Resources/Earlybird/"
 fi

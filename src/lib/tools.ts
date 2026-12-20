@@ -1,4 +1,6 @@
 import { artifactFromBytes, buildArtifact, stashArtifact } from "./artifacts";
+import { compileScadToStl, ScadCompileError } from "./openScad";
+import { imageTo3d } from "./trellis";
 import { describePdfInfo, editPdf, pdfInfo } from "./pdfEdit";
 import type {
   AgentId,
@@ -152,6 +154,9 @@ export interface ToolCall {
 /** Screen actions that read or change files, so they need the File grant. */
 const SCREEN_FILE_ACTIONS = new Set([
   "apps",
+  "look",
+  "view",
+  "peek",
   "list_apps",
   "installed_apps",
   "create",
@@ -174,6 +179,10 @@ const SCREEN_FILE_ACTIONS = new Set([
   "find_files",
   "search_files",
 ]);
+
+/** Actions that read a file only when they carry a path. */
+const SCREEN_PATH_FILE_ACTIONS = new Set(["read", "read_file", "cat", "look", "view", "peek"]);
+
 
 export interface ToolOutcome {
   ok: boolean;
@@ -214,6 +223,7 @@ export const TOOL_NAMES = [
   "ask_user",
   "integrations",
   "deliver",
+  "model3d",
   "pdf",
   "cli",
   "screen",
@@ -239,6 +249,7 @@ export const TOOL_LABELS: Record<string, string> = {
   ask_user: "Ask you",
   integrations: "Connected apps",
   deliver: "Deliver file",
+  model3d: "3D model",
   pdf: "PDF tools",
   cli: "CLI-Anything",
   screen: "Screen",
@@ -397,6 +408,11 @@ export function toolResource(call: ToolCall): string {
   if (call.name === "pdf") {
     const action = String(call.args.action ?? "info");
     const target = call.args.out ?? call.args.path ?? "";
+    return `${action} ${String(target)}`.trim();
+  }
+  if (call.name === "model3d") {
+    const action = String(call.args.action ?? "openscad").trim().toLowerCase();
+    const target = call.args.name ?? call.args.path ?? call.args.image ?? call.args.save ?? "";
     return `${action} ${String(target)}`.trim();
   }
   if (call.name === "screen") return String(call.args.action ?? "snapshot");
@@ -609,7 +625,7 @@ export async function runTool(
       resource: toolResource(call),
     });
     if (
-      ["read", "glob", "grep", "write", "edit", "semantic_search", "pdf"].includes(call.name) &&
+      ["read", "glob", "grep", "write", "edit", "semantic_search", "pdf", "model3d"].includes(call.name) &&
       !grants.files
     ) {
       return denied(
@@ -1327,17 +1343,17 @@ export async function runTool(
         // file through the screen tool must respect it, or turning the grant
         // off would still leave every file reachable.
         const screenAction = String(call.args.action ?? "snapshot").toLowerCase();
-        const readsOrWritesFile =
-          SCREEN_FILE_ACTIONS.has(screenAction) &&
-          (screenAction !== "read" ||
-            Boolean(call.args.path ?? call.args.file ?? call.args.from));
+        const hasScreenPath = Boolean(call.args.path ?? call.args.file ?? call.args.from);
+        const readsOrWritesFile = SCREEN_PATH_FILE_ACTIONS.has(screenAction)
+          ? hasScreenPath
+          : SCREEN_FILE_ACTIONS.has(screenAction);
         if (readsOrWritesFile && context.grants?.files === false) {
           return {
             ok: false,
-            summary: "File access is off",
+            summary: `File access is off · screen ${screenAction}`,
             content:
               "File access is off in Settings › Permissions, so Lantas cannot read, create, move or delete files. Ask the user to turn File access on; opening an app still works.",
-            resource: "screen",
+            resource: toolResource(call),
           };
         }
         const result = await runScreenAction(call.args, {
@@ -1346,6 +1362,230 @@ export async function runTool(
           task: context.task,
         });
         return result;
+      }
+
+      case "model3d": {
+        if (context.agent !== "build") {
+          return {
+            ok: false,
+            summary: "Read-only agent",
+            content: "This agent is read-only. Switch to Build to create a 3D model or STL file.",
+            resource: toolResource(call),
+          };
+        }
+        const actionRaw = String(call.args.action ?? "openscad").trim().toLowerCase();
+        const action =
+          actionRaw === "trellis" || actionRaw === "image" || actionRaw === "image_to_3d" || actionRaw === "image-to-3d"
+            ? "trellis"
+            : "openscad";
+
+        if (action === "openscad") {
+          let code = typeof call.args.code === "string" ? call.args.code : "";
+          const sourcePath = typeof call.args.path === "string" ? call.args.path.trim() : "";
+          if (!code.trim() && sourcePath) {
+            const normalized = normalizePath(sourcePath);
+            if (isAbsolutePath(sourcePath)) {
+              code = (context.readAbsoluteFile ? await context.readAbsoluteFile(normalized) : null) ?? "";
+            } else {
+              const found = findFile(files, normalized);
+              if (found && !found.binary && found.text) {
+                code = found.text;
+              } else if (context.readBytes) {
+                const bytes = await context.readBytes(normalized);
+                if (bytes) code = new TextDecoder().decode(bytes);
+              }
+            }
+            if (!code.trim()) {
+              return {
+                ok: false,
+                summary: `No OpenSCAD source at ${sourcePath}`,
+                content: `Could not read ${sourcePath}. Pass the OpenSCAD source in "code", or check the path.`,
+                resource: toolResource(call),
+              };
+            }
+          }
+          if (!code.trim()) {
+            return {
+              ok: false,
+              summary: "No OpenSCAD source",
+              content:
+                'Pass OpenSCAD source in "code" (or a .scad file in "path"), e.g. {"action":"openscad","code":"cube([20,20,10], center=true);","name":"box","save":true}.',
+              resource: toolResource(call),
+            };
+          }
+
+          let stl: Uint8Array;
+          try {
+            stl = await compileScadToStl(code);
+          } catch (error) {
+            const message =
+              error instanceof ScadCompileError || error instanceof Error
+                ? error.message
+                : String(error);
+            return {
+              ok: false,
+              summary: "OpenSCAD could not compile the model",
+              content: [
+                message,
+                "Fix the OpenSCAD source and call model3d openscad again. Common causes: a typo in a parameter name, a missing module, or $fn too high.",
+              ].join("\n"),
+              resource: toolResource(call),
+            };
+          }
+
+          const rawName =
+            (typeof call.args.name === "string" && call.args.name.trim()) ||
+            (sourcePath ? sourcePath.split("/").filter(Boolean).pop() ?? "" : "") ||
+            "model";
+          const baseName = rawName
+            .replace(/\.(stl|scad)$/i, "")
+            .replace(/[^a-zA-Z0-9._-]+/g, "-")
+            .replace(/^-+|-+$/g, "") || "model";
+          const filename = `${baseName}.stl`;
+
+          // Triangle count for a quick, honest summary.
+          let triangles = 0;
+          try {
+            if (stl.length >= 84) {
+              const view = new DataView(stl.buffer, stl.byteOffset, stl.byteLength);
+              const candidate = view.getUint32(80, true);
+              if (84 + candidate * 50 === stl.length) triangles = candidate;
+            }
+            if (!triangles) {
+              const ascii = new TextDecoder().decode(stl);
+              triangles = (ascii.match(/facet\s+normal/g) ?? []).length;
+            }
+          } catch {
+            /* triangle count is informational only */
+          }
+
+          const built = artifactFromBytes(filename, stl, "stl");
+          const id = stashArtifact(built);
+          const kb = stl.length >= 1024 ? `${(stl.length / 1024).toFixed(1)} KB` : `${stl.length} bytes`;
+
+          // Optionally save the STL and its OpenSCAD source into the workspace
+          // (or an absolute path) so the file shows up in the file tree and
+          // opens in the side Workbench.
+          let savedStl = "";
+          let savedScad = "";
+          let saveNote = "";
+          const saveArg = call.args.save;
+          let stlTarget = "";
+          if (typeof saveArg === "string" && saveArg.trim()) {
+            stlTarget = saveArg.trim();
+          } else if (saveArg === true) {
+            stlTarget = sourcePath
+              ? `${sourcePath.replace(/\.scad$/i, "")}.stl`
+              : `${baseName}.stl`;
+          }
+          if (stlTarget) {
+            if (!/\.stl$/i.test(stlTarget)) stlTarget = `${stlTarget}.stl`;
+            const scadTarget = `${stlTarget.replace(/\.stl$/i, "")}.scad`;
+            const stlWritten = context.writeBytes ? await context.writeBytes(stlTarget, stl) : false;
+            let scadWritten = false;
+            if (isAbsolutePath(scadTarget)) {
+              scadWritten = context.writeAbsoluteFile
+                ? await context.writeAbsoluteFile(scadTarget, code)
+                : false;
+            } else {
+              scadWritten = await context.saveFile(scadTarget, code);
+            }
+            if (stlWritten) savedStl = stlTarget;
+            if (scadWritten) savedScad = scadTarget;
+            if (!stlWritten) {
+              saveNote =
+                "The STL is attached as an artifact card, but it could not be written to disk. Open a workspace folder, or allow File access in Settings → Permissions.";
+            }
+          }
+
+          const contentLines = [
+            `Compiled ${filename} with OpenSCAD WASM — ${triangles} triangles, ${kb}.`,
+            "The STL is attached to the conversation as an artifact card. The user can press Open on it to view the 3D model and download it in the side Workbench.",
+          ];
+          if (savedStl) {
+            contentLines.push(
+              `Saved the STL to ${savedStl}${savedScad ? ` and the OpenSCAD source to ${savedScad}` : ""}. The user can open the .scad or .stl file in the side Workbench.`,
+            );
+          }
+          if (saveNote) contentLines.push(saveNote);
+          if (!stlTarget) {
+            contentLines.push(
+              'To keep the model in the workspace, call model3d openscad again with "save": true (or "save":"path/model.stl").',
+            );
+          }
+          contentLines.push("Mention the filename and one sentence about the model. Do not paste the SCAD code or STL text into the reply.");
+
+          return {
+            ok: true,
+            summary: `Compiled ${filename} · ${triangles} triangles`,
+            content: contentLines.join("\n"),
+            resource: filename,
+            artifact: { id, name: filename, format: "stl", bytes: stl.length },
+          };
+        }
+
+        // TRELLIS image-to-3D, local only.
+        const image = String(call.args.image ?? call.args.path ?? call.args.imagePath ?? "").trim();
+        if (!image) {
+          return {
+            ok: false,
+            summary: "No image for TRELLIS",
+            content:
+              'Pass an image file path: {"action":"trellis","image":"photo.png","name":"toy"}. If TRELLIS is not installed, use model3d openscad instead.',
+            resource: toolResource(call),
+          };
+        }
+        const outputDir =
+          typeof call.args.outputDir === "string" && call.args.outputDir.trim()
+            ? call.args.outputDir.trim()
+            : context.root || undefined;
+        const requestedName =
+          (typeof call.args.name === "string" && call.args.name.trim()) ||
+          image.split("/").filter(Boolean).pop()?.replace(/\.[a-z0-9]+$/i, "") ||
+          "model";
+        const safeName = requestedName.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "model";
+        const seed = Number.isFinite(Number(call.args.seed)) ? Number(call.args.seed) : undefined;
+        const result = await imageTo3d({
+          imagePath: image,
+          outputDir,
+          name: safeName,
+          seed,
+        });
+        if (!result.ok) {
+          return {
+            ok: false,
+            summary: "TRELLIS is not ready",
+            content: [
+              result.message,
+              "TRELLIS needs a local CUDA Python setup. If it is not available, build the model procedurally with model3d openscad (cube, cylinder, sphere, hull, difference, union) and compile it to STL there. Do not tell the user files cannot be created.",
+            ].join("\n\n"),
+            resource: toolResource(call),
+          };
+        }
+        const stlPath = result.stlPath || "";
+        let artifactLine: { id: string; name: string; format: string; bytes: number } | null = null;
+        if (stlPath && context.readBytes) {
+          const bytes = await context.readBytes(stlPath);
+          if (bytes && bytes.length > 0) {
+            const filename = stlPath.split("/").filter(Boolean).pop() || `${safeName}.stl`;
+            const built = artifactFromBytes(filename, bytes, "stl");
+            const id = stashArtifact(built);
+            artifactLine = { id, name: filename, format: "stl", bytes: bytes.length };
+          }
+        }
+        return {
+          ok: true,
+          summary: `TRELLIS built ${safeName}`,
+          content: [
+            `TRELLIS built the 3D model${result.glbPath ? ` (GLB: ${result.glbPath})` : ""}${stlPath ? ` (STL: ${stlPath})` : ""}.`,
+            stlPath
+              ? "The STL is attached as an artifact card and the saved STL opens in the side Workbench. GLB also contains the texture."
+              : "TRELLIS saved a GLB, but the STL conversion did not finish. Tell the user the GLB path.",
+            "Say what was made in one or two sentences. Do not paste file contents into chat.",
+          ].join("\n"),
+          resource: stlPath || result.glbPath || safeName,
+          ...(artifactLine ? { artifact: artifactLine } : {}),
+        };
       }
 
       case "ask_user": {
@@ -3016,6 +3256,7 @@ export const TOOL_MANUAL = [
   "- inbox reads up to 300 messages by paging Composio's cursor, and search_email the same. When the user asks what is in their mail, ask for enough: limit 50 to 100 covers a normal day, 200 when they say everything or a whole week. Never summarize from a single page of 10 if the question is about what needs attention; read broadly, then group the results.",
   '- Finding mail from one person: call search_email with just their name or address, limit 100. The app builds from:/to: itself. If that returns nothing, call inbox with {"query":"in:anywhere <their name>","limit":200} before saying there is no mail; search only the inbox and you will miss archived threads, which is the most common false negative.',
   '- deliver {"name","format?","content?","files?"} — build a file the user can download. Built-in formats: txt, md, csv, json, html, svg, pdf, zip (pass files: [{"name","content"}] for a zip), docx, xlsx, pptx, png, jpeg. Any other extension (.gcode, .stl, .obj, .scad, .tex, .py, .ics, .srt …) is kept exactly as written and delivered as UTF-8 text. The format is inferred from the name when omitted. pdf and docx take rich Markdown: a leading # is the document title, ## and ### are headings, **bold** and *italic* and `code` are inline, - and 1. are ordered/bullet lists, > is a quote, ``` fenced blocks are code panels, | pipe | tables | become real tables, --- is a rule. pdf embeds a modern font, sets a cover header with the date, and adds page numbers. xlsx takes CSV, one row per line (the first row becomes a styled header with filters and frozen panes). pptx takes slides separated by a line of ---, each starting with # Title and following lines as bullets; the first slide becomes a title slide. png and jpeg take SVG markup as content and are rasterised at the SVG\'s own size. Use it for any "make me a …", "export", "write a report" or "bundle these files" request instead of pasting the whole thing into chat. To change an existing PDF, use the pdf tool with action edit instead.',
+  '- model3d {"action","code?","path?","name?","save?","image?","outputDir?","seed?"} — build a real 3D model the user can preview and print. action "openscad": compile real OpenSCAD source (in "code", or read from a .scad file in "path") to a binary STL inside the app. It returns an STL artifact card that opens in the side Workbench with a 3D viewer. Pass "save": true to also write <name>.stl and <name>.scad into the open workspace, or "save":"path/model.stl" for a specific folder. action "trellis": image-to-3D from a local image path through a local CUDA TRELLIS install (returns GLB + STL). If TRELLIS is not set up it returns setup steps; fall back to model3d openscad for procedural shapes. Use openscad for printable parts, brackets, boxes, toys and parametric models. Write valid OpenSCAD (cube, cylinder, sphere, difference(), union(), linear_extrude()) and use $fn sparingly. Never paste STL/SCAD/G-code text into chat when the model is saved or attached.',
   '- pdf {"action","path","ops?","out?"} — inspect or edit an existing PDF. info {"path"} returns page count, page sizes and metadata. edit applies ops in order: rotate {"op":"rotate","pages":"all|1|1-3","degrees":90}; delete {"op":"delete","pages":"2"}; reorder {"op":"reorder","order":[3,1,2]}; insert_blank {"op":"insert_blank","after":1,"count":1,"size?":"letter|a4|[w,h]"}; extract {"op":"extract","pages":"1-2"} (keeps only those pages); merge {"op":"merge","paths":["appendix.pdf"]}; add_text {"op":"add_text","text":"Paid","page":1,"x":420,"y":40,"size":14,"color":"#3f6fd1","position?":"top-left|top-center|top-right|bottom-left|bottom-center|bottom-right|center","width?":200}; watermark {"op":"watermark","text":"DRAFT","opacity":0.12,"position?":"center|tile","angle?":45}; metadata {"op":"metadata","title?","author?","subject?","keywords?"}. x/y are points from the page\'s top-left corner unless from:"bottom". Every edit attaches the new PDF as a download card; add "out":"path.pdf" to also write it to the workspace (or an absolute path). Read an existing PDF with pdf info before editing it.',
   "",
   "Rules:",
@@ -3025,8 +3266,9 @@ export const TOOL_MANUAL = [
   "- Keep edits minimal and in the project's existing style.",
   "- When you change a web app, start its preview and check the page it opens before saying it works. The preview stays in front of the user.",
   "- When the user asks about their mail, use integrations; ask for a search query rather than assuming the mailbox is only six messages.",
-  "- You can create files: when the user asks for a document, spreadsheet, slide deck, image, printable model, export or bundle, call deliver. Never reply that you cannot make files or downloads. To change a PDF that already exists, call pdf with action edit (and action info first when unsure). To put a plain text file, folder or app on the Mac itself, use screen create/list/rename/copy/move with a real path such as ~/Desktop/notes.md.",
+  "- You can create files: when the user asks for a document, spreadsheet, slide deck, image, printable model, export or bundle, call deliver. Never reply that you cannot make files or downloads. To change a PDF that already exists, call pdf with action edit (and action info first when unsure). To create project files use write, deliver or model3d; use screen create/list/rename/copy/move only for files in Mac apps or folders such as ~/Desktop/notes.md. For G-code or any other text file in the workspace, call write directly with the full file content.",
   "- Never paste a page's whole contents into the chat as a code block. Code the user asked for belongs on disk: call write to create it, then edit to change it, and tell them which file you wrote. A wall of code in the reply is not a saved change.",
   "- If there is no workspace folder open, you can still read or create an absolute path the user names. Otherwise say in one line that a folder is needed; do not dump a file into the chat as a substitute.",
+  "- For a 3D model or STL request, call model3d with action openscad (write real OpenSCAD code and compile it). Never reply that you cannot create files or paste the STL in chat. If model3d is blocked, name the blocked action; do not fall back to pasting the file.",
   "- Finish with a short answer that states what you changed and what you verified. If you could not verify something, say so.",
 ].join("\n");

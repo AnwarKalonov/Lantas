@@ -67,6 +67,11 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     // Reading a PDF's page count and details changes nothing. Editing it
     // follows the same approval as writing a file.
     { tool: "pdf", pattern: "info*", effect: "allow" },
+    // OpenSCAD compiles models locally in the app; that is local compute with
+    // no outside effect. TRELLIS builds a local 3D model from an image.
+    { tool: "model3d", pattern: "openscad*", effect: "allow" },
+    { tool: "model3d", pattern: "scad*", effect: "allow" },
+    { tool: "model3d", pattern: "compile*", effect: "allow" },
     // Settings are reversible and app-local: theme, quiet toggles, the model
     // picker, a settings panel. Nothing outside the window changes.
     { tool: "settings", pattern: "*", effect: "allow" },
@@ -123,6 +128,7 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
       { tool: "write", pattern: "*", effect: "deny" },
       { tool: "edit", pattern: "*", effect: "deny" },
       { tool: "pdf", pattern: "edit*", effect: "deny" },
+      { tool: "model3d", pattern: "*", effect: "deny" },
       { tool: "terminal", pattern: "*", effect: "deny" },
       { tool: "cli", pattern: "*", effect: "deny" },
       { tool: "git", pattern: "*", effect: "deny" },
@@ -162,6 +168,18 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
       { tool: "screen", pattern: "highlight", effect: "allow" },
       { tool: "screen", pattern: "show", effect: "allow" },
       { tool: "screen", pattern: "point", effect: "allow" },
+      // Read-only aliases models use for looking at the screen or a file.
+      { tool: "screen", pattern: "look*", effect: "allow" },
+      { tool: "screen", pattern: "view*", effect: "allow" },
+      { tool: "screen", pattern: "peek*", effect: "allow" },
+      { tool: "screen", pattern: "see*", effect: "allow" },
+      { tool: "screen", pattern: "inspect*", effect: "allow" },
+      { tool: "screen", pattern: "cat*", effect: "allow" },
+      { tool: "screen", pattern: "ls*", effect: "allow" },
+      { tool: "screen", pattern: "screens*", effect: "allow" },
+      { tool: "screen", pattern: "apps*", effect: "allow" },
+      { tool: "screen", pattern: "list*", effect: "allow" },
+      { tool: "screen", pattern: "installed_apps*", effect: "allow" },
       { tool: "integrations", pattern: "run*", effect: "deny" },
     );
     return rules;
@@ -172,6 +190,8 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "write", pattern: "*", effect: write },
     { tool: "edit", pattern: "*", effect: write },
     { tool: "pdf", pattern: "edit*", effect: write },
+    { tool: "model3d", pattern: "trellis*", effect: mode === "auto" ? "allow" : "ask" },
+    { tool: "model3d", pattern: "image*", effect: mode === "auto" ? "allow" : "ask" },
     // A command can touch anything the app can reach, so it follows the same
     // approval mode as writes rather than silently running on Auto.
     { tool: "terminal", pattern: "*", effect: mode === "auto" ? "allow" : "ask" },
@@ -194,6 +214,21 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "screen", pattern: "highlight", effect: "allow" },
     { tool: "screen", pattern: "show", effect: "allow" },
     { tool: "screen", pattern: "point", effect: "allow" },
+    // Read-only aliases models use for looking at the screen or a file.
+    { tool: "screen", pattern: "look*", effect: "allow" },
+    { tool: "screen", pattern: "view*", effect: "allow" },
+    { tool: "screen", pattern: "peek*", effect: "allow" },
+    { tool: "screen", pattern: "see*", effect: "allow" },
+    { tool: "screen", pattern: "inspect*", effect: "allow" },
+    { tool: "screen", pattern: "cat*", effect: "allow" },
+    { tool: "screen", pattern: "ls*", effect: "allow" },
+    { tool: "screen", pattern: "desktop*", effect: "allow" },
+    { tool: "screen", pattern: "screens*", effect: "allow" },
+    { tool: "screen", pattern: "all_windows*", effect: "allow" },
+    { tool: "screen", pattern: "apps*", effect: "allow" },
+    { tool: "screen", pattern: "list*", effect: "allow" },
+    { tool: "screen", pattern: "read_file*", effect: "allow" },
+    { tool: "screen", pattern: "installed_apps*", effect: "allow" },
     { tool: "browser", pattern: "*", effect: mode === "auto" ? "allow" : "ask" },
     { tool: "browser", pattern: "snapshot", effect: "allow" },
     { tool: "browser", pattern: "extract", effect: "allow" },
@@ -217,6 +252,8 @@ export function describeAction(tool: string, resource: string): string {
       return `Edit ${resource}`;
     case "pdf":
       return `PDF: ${resource}`;
+    case "model3d":
+      return `3D model: ${resource}`;
     case "terminal":
       return `Run in the terminal: ${resource}`;
     case "git":

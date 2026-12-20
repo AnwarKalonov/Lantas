@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AGENTS, KEYBINDS, PROVIDERS } from "../lib/data";
 import {
   getProvider,
@@ -25,7 +25,6 @@ import type {
   ThemeMode,
 } from "../lib/types";
 import { cx, uid } from "../lib/util";
-import { loadVoices, speak, stopSpeaking, type VoiceInfo } from "../lib/voice";
 import { AvatarStudio } from "./AvatarStudio";
 import { Icon, type IconName } from "./Icons";
 import { Mascot } from "./Mascot";
@@ -33,11 +32,15 @@ import { NotchSettings } from "./NotchSettings";
 import type { NotchSectionId } from "./NotchBoringSettings";
 import { shortcutLabel } from "../lib/notch";
 import { McpManager } from "./McpManager";
+import { VoicePanel } from "./VoicePanel";
+import { LiveSettingsPanel } from "./LiveSettingsPanel";
 import { MacPermissions } from "./MacPermissions";
 import "../styles-settings.css";
+import "../styles-live.css";
 
 export type SettingsTab =
   | "general"
+  | "live"
   | "voice"
   | "providers"
   | "models"
@@ -63,6 +66,7 @@ export type SettingsTab =
 
 const NAV_GROUPS: Array<{ label: string; tabs: SettingsTab[] }> = [
   { label: "App", tabs: ["general", "voice", "appearance", "studio", "keybinds"] },
+  { label: "Lantas Live", tabs: ["live"] },
   {
     label: "Notch",
     tabs: [
@@ -99,6 +103,7 @@ const NOTCH_TAB_SECTIONS: Partial<Record<SettingsTab, NotchSectionId>> = {
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
   { id: "general", label: "General", icon: "settings" },
+  { id: "live", label: "Lantas Live", icon: "sparkle" },
   { id: "voice", label: "Voice", icon: "mic" },
   { id: "providers", label: "Providers", icon: "key" },
   { id: "models", label: "Models", icon: "cpu" },
@@ -144,6 +149,34 @@ function Toggle({
         <span className="switch-knob" />
       </span>
     </button>
+  );
+}
+
+/** A collapsible glass block inside a settings page. */
+function Fold({
+  title,
+  hint,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section className={cx("glass-block", open && "is-open")}>
+      <button type="button" className="glass-block-head" onClick={onToggle} aria-expanded={open}>
+        <span className="glass-block-title">{title}</span>
+        {hint && <span className="glass-block-hint">{hint}</span>}
+        <span className="glass-block-chevron" aria-hidden="true">
+          <Icon name={open ? "chevronDown" : "chevronRight"} size={13} />
+        </span>
+      </button>
+      {open && <div className="glass-block-body">{children}</div>}
+    </section>
   );
 }
 
@@ -383,224 +416,6 @@ const ACCENTS: Array<{ id: AccentId; label: string }> = [
   { id: "mono", label: "Mono" },
 ];
 
-const VOICE_LANGUAGES: Array<{ id: string; label: string }> = [
-  { id: "en-US", label: "English (United States)" },
-  { id: "en-GB", label: "English (United Kingdom)" },
-  { id: "en-AU", label: "English (Australia)" },
-  { id: "es-ES", label: "Spanish (Spain)" },
-  { id: "es-MX", label: "Spanish (Mexico)" },
-  { id: "fr-FR", label: "French" },
-  { id: "de-DE", label: "German" },
-  { id: "it-IT", label: "Italian" },
-  { id: "pt-BR", label: "Portuguese (Brazil)" },
-  { id: "nl-NL", label: "Dutch" },
-  { id: "pl-PL", label: "Polish" },
-  { id: "ru-RU", label: "Russian" },
-  { id: "tr-TR", label: "Turkish" },
-  { id: "hi-IN", label: "Hindi" },
-  { id: "ar-SA", label: "Arabic" },
-  { id: "ja-JP", label: "Japanese" },
-  { id: "ko-KR", label: "Korean" },
-  { id: "zh-CN", label: "Chinese (Simplified)" },
-  { id: "zh-TW", label: "Chinese (Traditional)" },
-];
-
-/**
- * Voice settings: spoken replies, the free system voice, speed, pitch and
- * listening language. The same voice and tuning go to Lantas Live.
- */
-function VoicePanel({
-  settings,
-  setSettings,
-  notify,
-}: {
-  settings: Settings;
-  setSettings: (patch: Partial<Settings>) => void;
-  notify: (text: string, tone?: "default" | "error") => void;
-}) {
-  const voice = settings.voice;
-  const [voices, setVoices] = useState<VoiceInfo[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [testing, setTesting] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    void loadVoices()
-      .then((list) => {
-        if (alive) setVoices(list);
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-      void stopSpeaking();
-    };
-  }, []);
-
-  const patchVoice = (patch: Partial<Settings["voice"]>) =>
-    setSettings({ voice: { ...voice, ...patch } });
-
-  const preview = async () => {
-    setTesting(true);
-    const ok = await speak("Hi, I am Lantas. This is how I sound when we talk.", {
-      voice: voice.voiceId,
-      rate: voice.rate,
-      pitch: voice.pitch,
-    });
-    if (!ok) notify("This device has no voice to play. Pick another voice.", "error");
-    window.setTimeout(() => setTesting(false), 1200);
-  };
-
-  const natural = voices.filter((entry) => entry.quality !== "default").length;
-  const installed = !voice.voiceId || voices.some((entry) => entry.id === voice.voiceId);
-
-  return (
-    <section className="settings-section voice-settings">
-      <h2>Voice</h2>
-      <p className="settings-lede">
-        Talk to Lantas with the Talk button in the composer. Your words become a message, and the
-        reply is read aloud. It uses the voices already on this Mac: free, offline, and no account
-        needed.
-      </p>
-
-      <Toggle
-        label="Speak replies in voice chat"
-        description="Read the answer aloud when the message came from the microphone."
-        checked={voice.speakReplies}
-        onChange={(next) => patchVoice({ speakReplies: next })}
-      />
-      <Toggle
-        label="Send when I stop talking"
-        description="Off: your words stay in the box so you can edit them before sending."
-        checked={voice.autoSend}
-        onChange={(next) => patchVoice({ autoSend: next })}
-      />
-
-      <div className="settings-field">
-        <span className="field-label">Voice</span>
-        {loading ? (
-          <span className="field-help">Looking for installed voices…</span>
-        ) : (
-          <select
-            className="settings-select"
-            value={voice.voiceId}
-            onChange={(event) => patchVoice({ voiceId: event.target.value })}
-            aria-label="Voice"
-          >
-            <option value="">Automatic · best installed voice</option>
-            {!installed && (
-              <option value={voice.voiceId}>{voice.voiceId} (not installed)</option>
-            )}
-            {voices.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.name} · {entry.language}
-                {entry.quality === "premium"
-                  ? " · Premium"
-                  : entry.quality === "enhanced"
-                    ? " · Enhanced"
-                    : ""}
-              </option>
-            ))}
-          </select>
-        )}
-        <span className="field-help">
-          {voices.length > 0
-            ? `${voices.length} voices installed · ${natural} natural (Enhanced or Premium).`
-            : "No voice list was found. The system voice still speaks."}{" "}
-          For more natural voices, open System Settings → Accessibility → Spoken Content → System
-          Voice → Manage Voices and download an Enhanced or Premium voice.
-        </span>
-      </div>
-
-      <div className="settings-field">
-        <span className="field-label">Speaking speed</span>
-        <div className="settings-inline">
-          <input
-            className="settings-range"
-            type="range"
-            min={0.5}
-            max={1.7}
-            step={0.05}
-            value={voice.rate}
-            onChange={(event) => patchVoice({ rate: Number(event.target.value) })}
-            aria-label="Speaking speed"
-          />
-          <span className="settings-mono-value">{voice.rate.toFixed(2)}×</span>
-        </div>
-      </div>
-
-      <div className="settings-field">
-        <span className="field-label">Pitch</span>
-        <div className="settings-inline">
-          <input
-            className="settings-range"
-            type="range"
-            min={0.5}
-            max={2}
-            step={0.05}
-            value={voice.pitch}
-            onChange={(event) => patchVoice({ pitch: Number(event.target.value) })}
-            aria-label="Voice pitch"
-          />
-          <span className="settings-mono-value">{voice.pitch.toFixed(2)}</span>
-        </div>
-      </div>
-
-      <div className="settings-field">
-        <span className="field-label">Listening language</span>
-        <select
-          className="settings-select"
-          value={voice.language || "en-US"}
-          onChange={(event) => patchVoice({ language: event.target.value })}
-          aria-label="Listening language"
-        >
-          {VOICE_LANGUAGES.some((entry) => entry.id === voice.language) ? null : (
-            <option value={voice.language}>{voice.language}</option>
-          )}
-          {VOICE_LANGUAGES.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.label}
-            </option>
-          ))}
-        </select>
-        <span className="field-help">Used when the microphone turns your speech into text.</span>
-      </div>
-
-      <div className="voice-actions">
-        <button type="button" className="button-primary small" onClick={() => void preview()}>
-          {testing ? "Playing…" : "Test voice"}
-        </button>
-        <button
-          type="button"
-          className="button-quiet small"
-          onClick={() => {
-            void stopSpeaking();
-            setTesting(false);
-          }}
-        >
-          Stop
-        </button>
-        <button
-          type="button"
-          className="button-quiet small"
-          onClick={() => {
-            patchVoice({ voiceId: "", rate: 1, pitch: 1 });
-            notify("Voice tuning reset");
-          }}
-        >
-          Reset tuning
-        </button>
-      </div>
-      <p className="field-help">
-        Lantas Live (computer control) uses the same model and voice from Lantas, and reads them
-        again every time it starts a task.
-      </p>
-    </section>
-  );
-}
-
 export function SettingsModal({
   open,
   initialTab = "general",
@@ -610,6 +425,25 @@ export function SettingsModal({
   const { state, setSettings, updateSkill, setView, setCommands, recoverSession, notify } =
     useStore();
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
+    // Only the group that holds the open page starts expanded; the rest stay
+    // folded so the rail reads as a short list of sections.
+    const defaults: Record<string, boolean> = { Notch: true, Model: true, Workspace: true };
+    try {
+      const saved = JSON.parse(localStorage.getItem("lantas.settings.groups.v1") ?? "{}");
+      return saved && typeof saved === "object"
+        ? { ...defaults, ...(saved as Record<string, boolean>) }
+        : defaults;
+    } catch {
+      return defaults;
+    }
+  });
+  const [folds, setFolds] = useState<Record<string, boolean>>({
+    generalComposer: true,
+    generalCues: false,
+    generalDefaults: true,
+    generalWorkspace: true,
+  });
   const [audit, setAudit] = useState(getAuditLog);
   const [draft, setDraft] = useState({ name: "", description: "", template: "" });
   const [modelQuery, setModelQuery] = useState("");
@@ -617,6 +451,23 @@ export function SettingsModal({
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const settings = state.settings;
   const notchSection = NOTCH_TAB_SECTIONS[tab];
+  const groupKeyForTab = (id: SettingsTab) =>
+    NAV_GROUPS.find((group) => group.tabs.includes(id))?.label || "about";
+  const saveCollapsedGroups = (next: Record<string, boolean>) => {
+    setCollapsedGroups(next);
+    try {
+      localStorage.setItem("lantas.settings.groups.v1", JSON.stringify(next));
+    } catch {
+      /* the nav still works for this session */
+    }
+  };
+  const toggleGroup = (key: string) =>
+    saveCollapsedGroups({ ...collapsedGroups, [key]: !collapsedGroups[key] });
+  const toggleFold = (key: string) => setFolds((prev) => ({ ...prev, [key]: !prev[key] }));
+  const replayTour = useCallback(() => {
+    window.dispatchEvent(new CustomEvent("lantas:onboarding"));
+    onClose();
+  }, [onClose]);
 
   useEffect(() => subscribeAudit(() => setAudit(getAuditLog())), []);
 
@@ -635,6 +486,18 @@ export function SettingsModal({
   useEffect(() => {
     if (open) setTab(initialTab);
   }, [open, initialTab]);
+
+  // The group that owns the active page always opens, so a collapsed rail
+  // never hides where you are.
+  useEffect(() => {
+    if (!open) return;
+    const key = groupKeyForTab(tab);
+    if (collapsedGroups[key]) {
+      saveCollapsedGroups({ ...collapsedGroups, [key]: false });
+    }
+    // Only react to page/open changes; collapsing a group by hand must stick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -736,27 +599,50 @@ export function SettingsModal({
           </div>
 
           <nav className="settings-nav-list" aria-label="Settings sections">
-            {NAV_GROUPS.map((group) => (
-              <div className="settings-group" key={group.label || "about"}>
-                {group.label && <span className="settings-group-label">{group.label}</span>}
-                {group.tabs.map((id) => {
-                  const item = TABS.find((entry) => entry.id === id);
-                  if (!item) return null;
-                  return (
+            {NAV_GROUPS.map((group) => {
+              const key = group.label || "about";
+              const collapsed = Boolean(group.label && collapsedGroups[key]);
+              const hasActive = group.tabs.includes(tab);
+              return (
+                <div
+                  className={cx("settings-group", collapsed && "is-collapsed", hasActive && "has-active")}
+                  key={key}
+                >
+                  {group.label ? (
                     <button
-                      key={item.id}
                       type="button"
-                      className={cx("settings-tab", tab === item.id && "is-active")}
-                      onClick={() => setTab(item.id)}
-                      aria-current={tab === item.id ? "page" : undefined}
+                      className="settings-group-label"
+                      onClick={() => toggleGroup(key)}
+                      aria-expanded={!collapsed}
+                      title={collapsed ? `Show ${group.label}` : `Hide ${group.label}`}
                     >
-                      <Icon name={item.icon} size={14} />
-                      <span>{item.label}</span>
+                      <span>{group.label}</span>
+                      <Icon name={collapsed ? "chevronRight" : "chevronDown"} size={11} />
                     </button>
-                  );
-                })}
-              </div>
-            ))}
+                  ) : null}
+                  {!collapsed && (
+                    <div className="settings-group-items">
+                      {group.tabs.map((id) => {
+                        const item = TABS.find((entry) => entry.id === id);
+                        if (!item) return null;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className={cx("settings-tab", tab === item.id && "is-active")}
+                            onClick={() => setTab(item.id)}
+                            aria-current={tab === item.id ? "page" : undefined}
+                          >
+                            <Icon name={item.icon} size={14} />
+                            <span>{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </nav>
 
           <div className="settings-rail-foot">
@@ -768,136 +654,175 @@ export function SettingsModal({
         <div className="settings-body">
           <div className="settings-pane" key={tab}>
           {tab === "general" && (
-            <section className="settings-section">
-              <h2>General</h2>
-              <p className="settings-lede">How the composer and the app behave.</p>
+            <section className="settings-section glass-settings">
+              <header className="settings-head">
+                <div>
+                  <h2>General</h2>
+                  <p className="settings-lede">How the composer, cues and files behave.</p>
+                </div>
+              </header>
 
-              <Toggle
-                label="Send on Enter"
-                description="Shift+Enter adds a new line. ⌘Enter always sends."
-                checked={settings.sendOnEnter}
-                onChange={(next) => setSettings({ sendOnEnter: next })}
-              />
-              <Toggle
-                label="Reduce motion"
-                description="Turns off the streaming caret and panel transitions."
-                checked={settings.reduceMotion}
-                onChange={(next) => setSettings({ reduceMotion: next })}
-              />
-              <Toggle
-                label="Chimes"
-                description="A cue when a turn finishes, fails, or needs an answer from you."
-                checked={settings.sound}
-                onChange={(next) => {
-                  setSettings({ sound: next });
-                  if (next) playChime(settings.chimeDone, "done");
-                }}
-              />
-              {settings.sound && (
-                <div className="settings-field chime-field">
-                  <span className="field-label">Which sound, for what</span>
-                  {(
-                    [
-                      { kind: "done" as ChimeKind, label: "Turn finishes", key: "chimeDone" as const },
-                      { kind: "error" as ChimeKind, label: "Something fails", key: "chimeError" as const },
-                      { kind: "ask" as ChimeKind, label: "Lantas needs you", key: "chimeAsk" as const },
-                    ]
-                  ).map((row) => (
-                    <div className="chime-row" key={row.kind}>
-                      <span className="chime-row-label">{row.label}</span>
-                      <select
-                        className="settings-select"
-                        value={settings[row.key]}
-                        onChange={(event) => {
-                          const next = event.target.value as ChimePreset;
-                          setSettings({ [row.key]: next });
-                          playChime(next, row.kind);
-                        }}
-                        aria-label={`Sound when ${row.label.toLowerCase()}`}
-                      >
-                        {CHIME_PRESETS.map((preset) => (
-                          <option key={preset.id} value={preset.id}>
-                            {preset.label}
-                          </option>
-                        ))}
-                      </select>
+              <Fold
+                title="Composer"
+                hint="Sending and motion"
+                open={folds.generalComposer}
+                onToggle={() => toggleFold("generalComposer")}
+              >
+                <Toggle
+                  label="Send on Enter"
+                  description="Shift+Enter adds a new line. ⌘Enter always sends."
+                  checked={settings.sendOnEnter}
+                  onChange={(next) => setSettings({ sendOnEnter: next })}
+                />
+                <Toggle
+                  label="Reduce motion"
+                  description="Turns off the streaming caret and panel transitions."
+                  checked={settings.reduceMotion}
+                  onChange={(next) => setSettings({ reduceMotion: next })}
+                />
+              </Fold>
+
+              <Fold
+                title="Sounds"
+                hint={settings.sound ? "On" : "Off"}
+                open={folds.generalCues}
+                onToggle={() => toggleFold("generalCues")}
+              >
+                <Toggle
+                  label="Chimes"
+                  description="A cue when a turn finishes, fails, or needs an answer from you."
+                  checked={settings.sound}
+                  onChange={(next) => {
+                    setSettings({ sound: next });
+                    if (next) playChime(settings.chimeDone, "done");
+                  }}
+                />
+                {settings.sound && (
+                  <div className="settings-field chime-field">
+                    <span className="field-label">Which sound, for what</span>
+                    {(
+                      [
+                        { kind: "done" as ChimeKind, label: "Turn finishes", key: "chimeDone" as const },
+                        { kind: "error" as ChimeKind, label: "Something fails", key: "chimeError" as const },
+                        { kind: "ask" as ChimeKind, label: "Lantas needs you", key: "chimeAsk" as const },
+                      ]
+                    ).map((row) => (
+                      <div className="chime-row" key={row.kind}>
+                        <span className="chime-row-label">{row.label}</span>
+                        <select
+                          className="settings-select"
+                          value={settings[row.key]}
+                          onChange={(event) => {
+                            const next = event.target.value as ChimePreset;
+                            setSettings({ [row.key]: next });
+                            playChime(next, row.kind);
+                          }}
+                          aria-label={`Sound when ${row.label.toLowerCase()}`}
+                        >
+                          {CHIME_PRESETS.map((preset) => (
+                            <option key={preset.id} value={preset.id}>
+                              {preset.label}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="button-quiet small chime-play"
+                          onClick={() => playChime(settings[row.key], row.kind)}
+                          disabled={settings[row.key] === "none"}
+                        >
+                          Play
+                        </button>
+                      </div>
+                    ))}
+                    <span className="field-help">
+                      Each cue is synthesised locally. “Silent” keeps the event quiet without turning
+                      the others off.
+                    </span>
+                  </div>
+                )}
+              </Fold>
+
+              <Fold
+                title="Defaults"
+                hint={`${settings.defaultAgent.charAt(0).toUpperCase()}${settings.defaultAgent.slice(1)} agent`}
+                open={folds.generalDefaults}
+                onToggle={() => toggleFold("generalDefaults")}
+              >
+                <div className="settings-field glass-field">
+                  <span className="field-label">Default agent</span>
+                  <div className="segmented">
+                    {(["build", "plan", "chat"] as AgentId[]).map((agent) => (
                       <button
+                        key={agent}
                         type="button"
-                        className="button-quiet small chime-play"
-                        onClick={() => playChime(settings[row.key], row.kind)}
-                        disabled={settings[row.key] === "none"}
+                        className={cx(settings.defaultAgent === agent && "is-active")}
+                        onClick={() => setSettings({ defaultAgent: agent })}
                       >
-                        Play
+                        {agent.charAt(0).toUpperCase() + agent.slice(1)}
                       </button>
-                    </div>
-                  ))}
-                  <span className="field-help">
-                    Each cue is synthesised locally. “Silent” keeps the event quiet without turning
-                    the others off.
-                  </span>
+                    ))}
+                  </div>
                 </div>
-              )}
-              <Toggle
-                label="Usage telemetry"
-                description="Off. This build sends nothing anywhere."
-                checked={settings.telemetry}
-                onChange={(next) => {
-                  setSettings({ telemetry: next });
-                  if (next) notify("Nothing is collected in this build");
-                }}
-              />
+                <Toggle
+                  label="Usage telemetry"
+                  description="Off. This build sends nothing anywhere."
+                  checked={settings.telemetry}
+                  onChange={(next) => {
+                    setSettings({ telemetry: next });
+                    if (next) notify("Nothing is collected in this build");
+                  }}
+                />
+              </Fold>
 
-              <div className="settings-field">
-                <span className="field-label">Default agent</span>
-                <div className="segmented">
-                  {(["build", "plan", "chat"] as AgentId[]).map((agent) => (
+              <Fold
+                title="Workspace & backup"
+                hint={state.workspaceRoot ? "Folder open" : "No folder"}
+                open={folds.generalWorkspace}
+                onToggle={() => toggleFold("generalWorkspace")}
+              >
+                <div className="settings-field glass-field">
+                  <span className="field-label">Workspace</span>
+                  <div className="settings-inline">
+                    <span className="settings-muted mono">
+                      {state.workspaceRoot || "No folder open"}
+                    </span>
                     <button
-                      key={agent}
                       type="button"
-                      className={cx(settings.defaultAgent === agent && "is-active")}
-                      onClick={() => setSettings({ defaultAgent: agent })}
+                      className="button-quiet"
+                      onClick={() => void openWorkspaceInCode()}
+                      disabled={!state.workspaceRoot}
                     >
-                      {agent.charAt(0).toUpperCase() + agent.slice(1)}
+                      <Icon name="external" size={13} />
+                      Open in VS Code
                     </button>
-                  ))}
+                  </div>
                 </div>
-              </div>
 
-              <div className="settings-field">
-                <span className="field-label">Workspace</span>
-                <div className="settings-inline">
-                  <span className="settings-muted mono">
-                    {state.workspaceRoot || "No folder open"}
-                  </span>
-                  <button
-                    type="button"
-                    className="button-quiet"
-                    onClick={() => void openWorkspaceInCode()}
-                    disabled={!state.workspaceRoot}
-                  >
-                    <Icon name="external" size={13} />
-                    Open in VS Code
-                  </button>
+                <div className="settings-field glass-field">
+                  <span className="field-label">Session backup</span>
+                  <div className="settings-inline">
+                    <span className="settings-muted settings-note">
+                      Lantas saves to a disk file after every turn. Restore it if browser storage
+                      was cleared or corrupted.
+                    </span>
+                    <button
+                      type="button"
+                      className="button-quiet"
+                      onClick={() => void recoverSession()}
+                    >
+                      <Icon name="refresh" size={13} />
+                      Restore from disk
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </Fold>
 
-              <div className="settings-field">
-                <span className="field-label">Session backup</span>
-                <div className="settings-inline">
-                  <span className="settings-muted settings-note">
-                    The desktop app saves to a disk file after every turn. Restore it if
-                    browser storage was cleared or corrupted.
-                  </span>
-                  <button
-                    type="button"
-                    className="button-quiet"
-                    onClick={() => void recoverSession()}
-                  >
-                    <Icon name="refresh" size={13} />
-                    Restore from disk
-                  </button>
-                </div>
-              </div>
+              <p className="glass-note">
+                <button type="button" className="text-button" onClick={replayTour}>
+                  Replay the welcome tour
+                </button>
+              </p>
             </section>
           )}
 
@@ -1461,7 +1386,11 @@ export function SettingsModal({
           )}
 
           {tab === "voice" && (
-            <VoicePanel settings={settings} setSettings={setSettings} notify={notify} />
+            <VoicePanel onOpenLive={() => setTab("live")} />
+          )}
+
+          {tab === "live" && (
+            <LiveSettingsPanel onOpenVoice={() => setTab("voice")} onOpenTour={replayTour} />
           )}
 
           {tab === "studio" && (
@@ -1511,6 +1440,14 @@ export function SettingsModal({
                 <div className="kv">
                   <span className="kv-key">Version</span>
                   <span className="kv-val mono">{APP_VERSION}</span>
+                </div>
+                <div className="kv">
+                  <span className="kv-key">Welcome</span>
+                  <span className="kv-val">
+                    <button type="button" className="text-button" onClick={replayTour}>
+                      Replay welcome tour
+                    </button>
+                  </span>
                 </div>
                 <div className="kv">
                   <span className="kv-key">Updates</span>

@@ -1,6 +1,30 @@
 # Changelog
 
-Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
+Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
+
+## 1.30.0 — 20 December 2026
+
+### Added
+- **Compare is a slash command.** Type `/compare` to open the two-model view. The Compare button in the composer is gone.
+- **New animated first-run intro.** A 3D scene opens the welcome page, then four guided pages: permissions (Allow and Test for Screen Recording, Accessibility, Microphone and Speech Recognition), API keys for the providers you use, Composio, and a short tour of Lantas. Every page has **Next** and **Skip**; keys and permissions are saved on the page. Existing users see the intro once after updating; replay it from Settings → About.
+- **Kokoro voices.** Settings → Voice speaks with Kokoro-82M (28 English voices), with a sample button, an engine switch and a system voice list for offline use. The quantised model downloads on first use and is cached on the Mac. Spoken replies in Lantas use the chosen voice. Lantas Live uses the macOS system voice by default, or the chosen Kokoro voice when a local Kokoro bridge is running (`LANTAS_KOKORO_URL`, default `http://127.0.0.1:8765/tts`); without it, it speaks with the system voice.
+- **Lantas Live settings inside Lantas.** Settings → Lantas Live sets the wake word, voice engine and Kokoro voice, and custom instant commands: when I say a phrase, open an app, open a URL or run a Shortcut. Commands run locally before any model call, so they cost no tokens. A small gear on the composer opens this page.
+- **Live Workbench on the right.** Files, downloads and 3D models open in a side studio: live HTML preview, Markdown and code view with line numbers, PDF pages with selectable text, DOCX/XLSX/PPTX and ZIP previews, images and an interactive STL viewer. Source can be edited in the panel and rebuilt live for HTML, Markdown/PDF, SVG, `.scad` and ZIP files. Select text in a preview or editor and choose **Ask Lantas about this** to add it as quoted context in the composer. Workspace code files stay in sync with changes made in VS Code or another tool while clean, save back to disk, and have an **Open in VS Code** button.
+- **3D models in Lantas.** A new `model3d` tool writes and edits OpenSCAD (`.scad`) models and compiles them to STL in the app with bundled OpenSCAD WASM; the STL opens in the Workbench viewer. An optional Microsoft TRELLIS bridge can turn an image into a 3D model when the user has installed TRELLIS locally.
+- **Collapsible settings.** Settings navigation groups fold open and closed and remember whether they are open. The long General, Voice and Lantas Live pages have collapsible blocks.
+
+### Changed
+- **Clean liquid-glass settings.** The settings window has a calmer glass surface, grouped navigation and fewer boxes, with the Lantas Live page in the same style.
+- **Lantas Live top bar is the mascot.** The ready, typing and working bars show only the Lantas mascot; its mouth and bob animate while Lantas speaks. The microphone, cursor and orb icons are removed from these bars.
+- **Lantas Live reads the synced settings.** It picks up a changed wake word, voice and instant commands from `~/.lantas/live/config.json` without a relaunch, and opens Lantas on Settings → Lantas Live for any settings button.
+- **Lantas Notch settings open Lantas correctly.** The helper reads and writes the real `~/.lantas/notch/` folder (with a home-relative sandbox entitlement), so the gear and context menus no longer fail with a permission error, and Coucou's **Open Lantas** uses `NSWorkspace.openApplication`.
+- **Coucou shows Lantas work again.** The live bridge in the real home folder brings running sessions, steps and diffs back into the notch tab.
+- **Screen/file permission checks fixed.** Read-only screen inspection no longer trips a permission block for look/view/peek/inspect commands; a real denial message now names the blocked resource.
+
+### Removed
+- The Compare button in the composer (use `/compare`).
+- The menu-bar icon and settings popover in Lantas Live, and the API-key onboarding window in Lantas Live; setup lives in Lantas.
+- The menu-bar item in Lantas Notch; its gear, extras menu and context menu open Lantas settings.
 
 ## 1.29.0 — 20 December 2026
 

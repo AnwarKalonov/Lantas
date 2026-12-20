@@ -5,6 +5,7 @@ import type { Message, Part, Session, StagedChange } from "../lib/types";
 import { cx } from "../lib/util";
 import { PATH_RE, looksLikePath, maskUrls, pathFrom } from "../lib/paths";
 import { formatBytes, saveArtifact } from "../lib/artifacts";
+import { openWorkbenchArtifact } from "../lib/workbenchBus";
 import { DiffViewer } from "./DiffViewer";
 import { Icon, type IconName } from "./Icons";
 import { BrandMark } from "./BrandMark";
@@ -844,6 +845,15 @@ function ArtifactBlock({ part }: { part: Extract<Part, { kind: "artifact" }> }) 
           {part.format.toUpperCase()} · {formatBytes(part.bytes)}
         </span>
       </span>
+      <button
+        type="button"
+        className="artifact-save artifact-open"
+        onClick={() => openWorkbenchArtifact(part.artifactId, part.name, part.format)}
+        title={`Open ${part.name} in the side Workbench`}
+      >
+        <Icon name="eye" size={13} />
+        Open
+      </button>
       <button
         type="button"
         className="artifact-save"

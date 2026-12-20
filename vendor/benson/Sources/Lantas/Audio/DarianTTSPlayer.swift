@@ -149,6 +149,12 @@ public final class DarianTTSPlayer {
     private var activeDarianSentence: String?
     /// Set when the Darian helper produced no audio, so the rest of the reply uses the system voice.
     private var forceSystemVoiceForReply: Bool = false
+    /// Kokoro bridge path: Lantas picks the voice; a missing local bridge falls back to system speech.
+    private var kokoroTask: Task<Void, Never>?
+    private var kokoroPlayer: AVAudioPlayer?
+    private var kokoroFinishBridge: AudioFinishBridge?
+    private var activeKokoroSentence: String?
+    private var isKokoroPlaying: Bool = false
     /// Upper bound on characters spoken per reply, applied at sentence boundaries so a reply is
     /// never cut mid-sentence.
     public nonisolated static let maxSpokenCharsPerReply = 600
@@ -156,6 +162,7 @@ public final class DarianTTSPlayer {
     public var isSpeaking: Bool {
         isStreamPlaying || (player?.isPlaying ?? false) || activeSynthTask != nil
             || systemVoice.isSpeaking || isSentenceActive || !pendingSentences.isEmpty
+            || isKokoroPlaying || (kokoroPlayer?.isPlaying ?? false)
     }
 
     private init() {}
@@ -287,6 +294,16 @@ public final class DarianTTSPlayer {
     private func startNextSentenceIfIdle() {
         guard !isSentenceActive, !pendingSentences.isEmpty else { return }
         let sentence = pendingSentences.removeFirst()
+        // Lantas chooses Kokoro for spoken replies. Try the local bridge first;
+        // if it is not running, the sentence is spoken again with the system voice.
+        let syncedConfig = LiveSyncConfig.loadAny()
+        if !forceSystemVoiceForReply, queueVoice != .off, syncedConfig?.resolvedVoiceEngine == "kokoro" {
+            beginSpeechSession(allowBargeIn: false)
+            isSentenceActive = true
+            activeKokoroSentence = sentence
+            startKokoroSentence(sentence, config: syncedConfig)
+            return
+        }
         let engine: ReplyVoiceEngine = forceSystemVoiceForReply ? .systemVoice : Self.resolvedEngine(for: queueVoice)
         switch engine {
         case .silent:
@@ -311,6 +328,60 @@ public final class DarianTTSPlayer {
             activeDarianSentence = sentence
             startDarianSentence(sentence, binaryURL: binaryURL)
         }
+    }
+
+    private func startKokoroSentence(_ sentence: String, config: LiveSyncConfig?) {
+        generation += 1
+        let gen = generation
+        let voice = config?.trimmedKokoroVoice ?? "af_heart"
+        let rate = Float(min(2.0, max(0.5, config?.voiceRate ?? 1.0)))
+        kokoroTask?.cancel()
+        kokoroTask = Task { @MainActor [weak self] in
+            let audio = await KokoroSpeechClient.shared.synthesize(text: sentence, voice: voice, rate: rate)
+            guard let self, !Task.isCancelled, self.generation == gen else { return }
+            self.kokoroTask = nil
+            if let audio, let player = try? AVAudioPlayer(data: audio) {
+                let bridge = AudioFinishBridge { [weak self] in
+                    Task { @MainActor in
+                        self?.handleKokoroFinished(expectedGen: gen)
+                    }
+                }
+                self.kokoroPlayer = player
+                self.kokoroFinishBridge = bridge
+                player.delegate = bridge
+                player.prepareToPlay()
+                if player.play() {
+                    self.isKokoroPlaying = true
+                    return
+                }
+            }
+            self.handleKokoroUnavailable(expectedGen: gen)
+        }
+    }
+
+    private func handleKokoroFinished(expectedGen: Int) {
+        guard generation == expectedGen else { return }
+        isKokoroPlaying = false
+        kokoroPlayer = nil
+        kokoroFinishBridge = nil
+        activeKokoroSentence = nil
+        handleSentenceFinished(expectedGen: expectedGen, didPlayAudio: true)
+    }
+
+    private func handleKokoroUnavailable(expectedGen: Int) {
+        guard generation == expectedGen else { return }
+        isKokoroPlaying = false
+        kokoroPlayer = nil
+        kokoroFinishBridge = nil
+        let failed = activeKokoroSentence
+        activeKokoroSentence = nil
+        forceSystemVoiceForReply = true
+        isSentenceActive = false
+        if let failed, !failed.isEmpty {
+            pendingSentences.insert(failed, at: 0)
+            AppState.shared.appendLog("Kokoro voice is not reachable; using the system voice")
+        }
+        handleSentenceFinished(expectedGen: expectedGen, didPlayAudio: false)
     }
 
     /// Gates the microphone once per reply (not once per sentence, which would reset the
@@ -391,14 +462,21 @@ public final class DarianTTSPlayer {
 
     public func stop(unmuteImmediately: Bool = true, skipEchoTail: Bool = false) {
         let wasAudiblyPlaying = isStreamPlaying || (activePlayerNode?.isPlaying ?? false) || (player?.isPlaying ?? false)
-            || systemVoice.isSpeaking
+            || systemVoice.isSpeaking || isKokoroPlaying || (kokoroPlayer?.isPlaying ?? false)
         generation += 1
         let gen = generation
         pendingSentences.removeAll()
         isSentenceActive = false
         isStreamingReply = false
         activeDarianSentence = nil
+        activeKokoroSentence = nil
         forceSystemVoiceForReply = false
+        kokoroTask?.cancel()
+        kokoroTask = nil
+        kokoroPlayer?.stop()
+        kokoroPlayer = nil
+        kokoroFinishBridge = nil
+        isKokoroPlaying = false
         replyChunker.reset()
         systemVoice.stop()
         activeSynthTask?.cancel()

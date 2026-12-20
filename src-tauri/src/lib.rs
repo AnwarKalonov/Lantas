@@ -9,6 +9,7 @@ mod notch;
 mod opencode;
 mod permissions;
 mod terminal;
+mod trellis;
 mod vscode;
 mod workspace;
 
@@ -1735,6 +1736,7 @@ pub fn run() {
             live_speech_stop_speaking,
             voice_list,
             lantas_live::live_sync_config,
+            trellis::trellis_image_to_3d,
             mcp_stdio::mcp_stdio_call,
             control::file_search,
             control::file_write,

@@ -1,4 +1,40 @@
-Lantas 1.29.0
+Lantas 1.30.0
+A calmer welcome, real voices, a live side studio and 3D models.
+Compare is /compare
+- Type /compare in the composer to compare two models side by side. The Compare button is gone.
+A new welcome
+- The first-run intro is a short animated 3D scene, then permissions, API keys, Composio and a tour of Lantas.
+- Permissions have Allow and Test buttons; keys and Composio save right on the page. Next and Skip always work.
+- Existing users see the intro once after updating. Run it again from Settings > About.
+Voices with Kokoro
+- Settings > Voice now speaks with Kokoro-82M and 28 English voices, with a Play sample button. The model downloads once and stays cached on your Mac.
+- The engine switch keeps the system voices for offline use. Lantas Live uses the macOS voice by default, or the Kokoro voice you pick when a local Kokoro bridge is running.
+Lantas Live, simpler
+- The top bar shows only the Lantas mascot, and it talks while Lantas speaks.
+- No menu-bar icon, no helper popover and no API-key setup window in Lantas Live. Its settings live in Lantas: Settings > Lantas Live, or the small gear in the composer.
+- Set the wake word, voice and instant commands there: say a phrase to open an app, open a link or run a Shortcut. These run before the model, so they cost no tokens.
+- Lantas Live picks up changes from Lantas without a restart.
+Notch and Coucou fixes
+- Settings buttons in Lantas Notch now open Lantas on the Notch page instead of showing a permission error.
+- Coucou shows running Lantas sessions, steps and diffs again, and Open Lantas works.
+A live side studio
+- Files, downloads and 3D models open on the right: HTML preview, Markdown, code with line numbers, PDF pages, Word/Excel/PowerPoint, ZIP, images and STL.
+- Edit HTML, Markdown/PDF, SVG, OpenSCAD and ZIP files in the panel and watch the file rebuild live. Save or download the new version.
+- Select text in a preview or editor and choose Ask Lantas about this to add it to your message as context.
+- Code files in your workspace stay in step with VS Code and other tools, save back to disk, and open in VS Code from the panel.
+3D models
+- Ask Lantas for a 3D model or an OpenSCAD shape. It writes the .scad file, builds an STL in the app with OpenSCAD and shows it in the Workbench viewer.
+- If you installed Microsoft TRELLIS on your Mac, Lantas can also turn an image into a 3D model.
+Smaller fixes
+- Screen and file checks no longer block read-only look, view and inspect actions by mistake, and a real block names the file or app that was blocked.
+- Settings groups remember whether they are open, and the long General, Voice and Lantas Live pages have foldable blocks.
+- Settings has a cleaner glass look.
+Notes
+- The Kokoro voices download the model on first use and need a network connection for that first download.
+- Lantas Live needs a local Kokoro bridge (LANTAS_KOKORO_URL, default http://127.0.0.1:8765/tts) for neural speech; without one it uses the system voice.
+- OpenSCAD is built into Lantas. TRELLIS is not installed by Lantas, and needs an NVIDIA CUDA setup to run.
+- Lantas Live needs macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11.
+Lantas 1.29.0 (previous)
 Talk to it. Build anything. Control your Mac with the model you already use.
 - The microphone button is now Talk. Click it, speak, and stop: your words become a message, it sends by itself, and the answer is read aloud with a natural, free voice from your Mac. Pick the voice, speed, pitch and language in Settings > Voice. For the most natural voices, download an Enhanced or Premium voice in System Settings > Accessibility > Spoken Content > System Voice > Manage Voices.
 - One Computer button opens Lantas Live. There is no cursor button and no floating side chat any more. Lantas Live uses the same provider, key and model as Lantas, read again on every turn, so every model you connected works: Anthropic, OpenAI, OpenRouter, Google, Groq, NVIDIA, Ollama, local models and custom endpoints.

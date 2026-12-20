@@ -202,6 +202,8 @@ export const DEFAULT_SETTINGS: Settings = {
   chatSize: "default",
   voice: {
     speakReplies: true,
+    engine: "kokoro",
+    kokoroVoice: "af_heart",
     voiceId: "",
     rate: 1,
     pitch: 1,
@@ -263,6 +265,14 @@ export const DEFAULT_SETTINGS: Settings = {
     showTimer: false,
     boring: BORING_DEFAULTS,
   },
+  live: {
+    wakeWord: "lantas",
+    // The macOS system voice works everywhere. Kokoro in Lantas Live needs the
+    // optional local bridge; the Settings page says so when Kokoro is picked.
+    voiceEngine: "system",
+    kokoroVoice: "af_heart",
+    commands: [],
+  },
 };
 
 export const AGENTS: AgentMeta[] = [
@@ -311,6 +321,7 @@ export const SUGGESTIONS = [
 
 export const SLASH_COMMANDS = [
   { command: "/new", label: "Start a fresh thread" },
+  { command: "/compare", label: "Compare models side by side" },
   { command: "/code", label: "Open the Code tab" },
   { command: "/chat", label: "Back to the thread" },
   { command: "/attach", label: "Attach files to this turn" },

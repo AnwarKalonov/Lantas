@@ -5,6 +5,7 @@ import { isConfigured, isFreeModel, prettyModel } from "../lib/providers";
 import { fileKind } from "../lib/workspace";
 import { inTauri } from "../lib/native";
 import { openComputer } from "../lib/liveSync";
+import { COMPOSER_CONTEXT_EVENT, type SelectionContext } from "../lib/workbenchBus";
 import {
   cancelListening,
   isVoiceSupported,
@@ -79,6 +80,39 @@ export function Composer({
     listeningRef.current = next;
     setListening(next);
   };
+
+  // A highlight from the side Workbench lands in the draft as quoted context,
+  // so the next request knows which file, page or element it refers to.
+  useEffect(() => {
+    const onContext = (event: Event) => {
+      const detail = (event as CustomEvent<SelectionContext>).detail;
+      const snippet = detail?.text?.trim();
+      if (!snippet) return;
+      const source = detail?.source?.trim() || "the side panel";
+      const rawLabel = detail?.label?.trim();
+      const label =
+        rawLabel && rawLabel !== source && !rawLabel.startsWith(`${source} `) ? ` · ${rawLabel}` : "";
+      const quote = snippet
+        .split(/\r?\n/)
+        .map((line) => `> ${line}`)
+        .join("\n");
+      setText((current) => {
+        const head = current.trimEnd();
+        const prefix = head ? `${head}\n\n` : "";
+        return `${prefix}Context from ${source}${label}:\n${quote}\n\n`;
+      });
+      onTyping?.(true);
+      notify(`Selection added from ${source}`);
+      requestAnimationFrame(() => {
+        const field = textareaRef.current;
+        if (!field) return;
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);
+      });
+    };
+    window.addEventListener(COMPOSER_CONTEXT_EVENT, onContext);
+    return () => window.removeEventListener(COMPOSER_CONTEXT_EVENT, onContext);
+  }, [notify, onTyping]);
 
   const agentMeta = AGENTS.find((item) => item.id === agent) ?? AGENTS[0];
   const providerMeta = PROVIDERS.find((item) => item.id === provider) ?? PROVIDERS[0];
@@ -505,16 +539,6 @@ export function Composer({
               <Icon name="chevronDown" size={12} />
             </button>
 
-            <button
-              type="button"
-              className="bar-pill bar-compare"
-              onClick={() => window.dispatchEvent(new CustomEvent("lantas:compare"))}
-              title="Ask two models the same question, side by side"
-            >
-              <Icon name="diff" size={12} />
-              Compare
-            </button>
-
             <span className="bar-divider" />
 
             <button
@@ -541,6 +565,17 @@ export function Composer({
             >
               <Icon name="screen" size={13} />
               Computer
+            </button>
+            <button
+              type="button"
+              className="bar-icon bar-live-settings"
+              onClick={() =>
+                window.dispatchEvent(new CustomEvent("lantas:settings", { detail: { tab: "live" } }))
+              }
+              title="Lantas Live settings"
+              aria-label="Lantas Live settings"
+            >
+              <Icon name="settings" size={14} />
             </button>
           </div>
 

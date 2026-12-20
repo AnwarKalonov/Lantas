@@ -6,8 +6,9 @@
 //
 
 import AppKit
-import Foundation
 import Combine
+import Darwin
+import Foundation
 
 struct LantasAvatar: Codable, Equatable {
     let id: String?
@@ -78,10 +79,22 @@ struct LantasBridgeState: Codable {
 final class LantasBridge: ObservableObject {
     static let shared = LantasBridge()
 
+    /// The real user home, not the sandbox container home. Inside the app
+    /// sandbox `FileManager.default.homeDirectoryForCurrentUser` points at
+    /// ~/Library/Containers/..., so bridge.json and settings-request.json used
+    /// to be written where Lantas never looks. Lantas writes to the real home
+    /// (~/.lantas/notch); the home-relative entitlement lets us read it there.
+    static var realHomeDirectory: URL {
+        if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
+            return URL(fileURLWithPath: String(cString: dir), isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+    }
+
     /// Folder shared with Lantas for small requests (the live bridge and the
     /// settings request).
     static var folder: URL {
-        FileManager.default.homeDirectoryForCurrentUser
+        realHomeDirectory
             .appendingPathComponent(".lantas")
             .appendingPathComponent("notch")
     }
@@ -104,27 +117,47 @@ final class LantasBridge: ObservableObject {
     }
 
     /// Brings the Lantas app forward, or opens it when it is not running.
+    /// Sandboxed apps may not use `NSWorkspace.open` on an app bundle (macOS
+    /// reports "does not have permission to open (null)"); `openApplication`
+    /// is the supported way to launch another app from a sandbox.
     static func openLantasApp() {
-        // The helper sits at Lantas.app/Contents/Resources/LantasNotch.app.
-        var url = Bundle.main.bundleURL
-        for _ in 0..<6 {
-            url.deleteLastPathComponent()
-            if url.pathExtension == "app",
-               url.lastPathComponent != "LantasNotch.app",
-               FileManager.default.fileExists(atPath: url.path) {
-                NSWorkspace.shared.open(url)
-                return
-            }
-        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        configuration.createsNewApplicationInstance = false
+
         if let running = NSWorkspace.shared.runningApplications.first(where: {
             $0.bundleIdentifier == "app.lantas.desktop"
         }) {
+            if let url = running.bundleURL ?? lantasAppURL() {
+                NSWorkspace.shared.openApplication(at: url, configuration: configuration, completionHandler: nil)
+            }
             running.activate(options: [.activateAllWindows])
             return
         }
-        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "app.lantas.desktop") {
-            NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+
+        if let appURL = lantasAppURL() {
+            NSWorkspace.shared.openApplication(at: appURL, configuration: configuration, completionHandler: nil)
+            return
         }
+        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "app.lantas.desktop") {
+            NSWorkspace.shared.openApplication(at: appURL, configuration: configuration, completionHandler: nil)
+        }
+    }
+
+    /// The helper sits at Lantas.app/Contents/Resources/LantasNotch.app, so
+    /// walk up to the containing app and check its bundle id.
+    private static func lantasAppURL() -> URL? {
+        var url = Bundle.main.bundleURL
+        for _ in 0..<6 {
+            url.deleteLastPathComponent()
+            guard url.pathExtension == "app", FileManager.default.fileExists(atPath: url.path) else {
+                continue
+            }
+            if Bundle(url: url)?.bundleIdentifier == "app.lantas.desktop" {
+                return url
+            }
+        }
+        return nil
     }
 
     @Published private(set) var state = LantasBridgeState(characters: true, avatar: nil, agents: [])

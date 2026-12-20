@@ -8,6 +8,15 @@ import Foundation
 /// Nothing is cached and no secret is stored here: the file lives inside the
 /// user's home folder and is written by the Lantas desktop app, which already
 /// holds the key in its own local settings.
+/// One offline command from Lantas → Lantas Live settings. Matched locally so
+/// common actions never spend model tokens.
+struct LiveCommandSpec: Decodable, Equatable, Sendable {
+    var id: String?
+    var phrase: String
+    var action: String
+    var target: String
+}
+
 struct LiveSyncConfig: Decodable, Equatable, Sendable {
     var provider: String?
     var kind: String?
@@ -19,11 +28,18 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
     var speakReplies: Bool?
     var voiceRate: Double?
     var voicePitch: Double?
+    var wakeWord: String?
+    var voiceEngine: String?
+    var kokoroVoice: String?
+    var commands: [LiveCommandSpec]?
+    var onboardingDone: Bool?
     var updatedAt: Double?
 
     private enum CodingKeys: String, CodingKey {
         case provider, kind, baseUrl, base_url, apiKey, api_key, model, models, voice
         case speakReplies, speak_replies, voiceRate, voice_rate, voicePitch, voice_pitch
+        case wakeWord, wake_word, voiceEngine, voice_engine, kokoroVoice, kokoro_voice
+        case commands, onboardingDone, onboarding_done
         case updatedAt, updated_at
     }
 
@@ -54,6 +70,29 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
         if voicePitch == nil {
             voicePitch = try c.decodeIfPresent(Double.self, forKey: .voice_pitch)
         }
+        wakeWord = try c.decodeIfPresent(String.self, forKey: .wakeWord)
+        if wakeWord == nil {
+            wakeWord = try c.decodeIfPresent(String.self, forKey: .wake_word)
+        }
+        voiceEngine = try c.decodeIfPresent(String.self, forKey: .voiceEngine)
+        if voiceEngine == nil {
+            voiceEngine = try c.decodeIfPresent(String.self, forKey: .voice_engine)
+        }
+        kokoroVoice = try c.decodeIfPresent(String.self, forKey: .kokoroVoice)
+        if kokoroVoice == nil {
+            kokoroVoice = try c.decodeIfPresent(String.self, forKey: .kokoro_voice)
+        }
+        // Decode commands leniently: one malformed row from a newer Lantas
+        // must not make the whole synced config unreadable.
+        if let list = try? c.decodeIfPresent([LiveCommandSpec].self, forKey: .commands) {
+            commands = list
+        } else {
+            commands = nil
+        }
+        onboardingDone = try c.decodeIfPresent(Bool.self, forKey: .onboardingDone)
+        if onboardingDone == nil {
+            onboardingDone = try c.decodeIfPresent(Bool.self, forKey: .onboarding_done)
+        }
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt)
         if updatedAt == nil {
             updatedAt = try c.decodeIfPresent(Double.self, forKey: .updated_at)
@@ -68,15 +107,48 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
             .appendingPathComponent("config.json")
     }
 
-    /// The file when it exists and names a usable model and key; nil otherwise
-    /// so the helper falls back to its own saved provider.
-    static func load() -> LiveSyncConfig? {
+    /// The file decoded, even when no model key is set yet. Used for the wake
+    /// word, local commands and voice selection, which work without a model.
+    static func loadAny() -> LiveSyncConfig? {
         guard let data = try? Data(contentsOf: fileURL),
-              let config = try? JSONDecoder().decode(LiveSyncConfig.self, from: data),
-              config.isUsable else {
+              let config = try? JSONDecoder().decode(LiveSyncConfig.self, from: data) else {
             return nil
         }
         return config
+    }
+
+    /// The file when it exists and names a usable model and key; nil otherwise
+    /// so the helper falls back to its own saved provider.
+    static func load() -> LiveSyncConfig? {
+        guard let config = loadAny(), config.isUsable else { return nil }
+        return config
+    }
+
+    /// The wake word from Lantas, lowercased, or "lantas" when unset.
+    var trimmedWakeWord: String {
+        let clean = (wakeWord ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return clean.isEmpty ? "lantas" : String(clean.prefix(32))
+    }
+
+    /// "kokoro" when Lantas chose the neural voice, otherwise "system".
+    var resolvedVoiceEngine: String {
+        (voiceEngine ?? "system").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "kokoro"
+            ? "kokoro" : "system"
+    }
+
+    var trimmedKokoroVoice: String {
+        let clean = (kokoroVoice ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? "af_heart" : clean
+    }
+
+    /// Valid local commands with a phrase, a known action and a target.
+    var localCommands: [LiveCommandSpec] {
+        (commands ?? []).filter { spec in
+            let action = spec.action.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return !spec.phrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && !spec.target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && ["open_app", "open_url", "shortcut"].contains(action)
+        }
     }
 
     var trimmedModel: String {

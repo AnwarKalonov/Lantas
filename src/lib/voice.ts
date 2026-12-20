@@ -1,3 +1,19 @@
+import type { VoiceEngine, VoiceSettings } from "./types";
+import {
+  DEFAULT_KOKORO_VOICE,
+  KOKORO_VOICES,
+  isKokoroVoice,
+  kokoroVoice,
+  loadKokoro,
+  speakWithKokoro,
+  stopKokoroPlayback,
+  subscribeKokoroStatus,
+  getKokoroStatus,
+  kokoroIsBusy,
+  KOKORO_MODEL,
+  type KokoroStatus,
+  type KokoroVoice,
+} from "./kokoro";
 import {
   inTauri,
   listVoices,
@@ -22,6 +38,18 @@ import {
 
 export type { VoiceInfo };
 export type VoiceQuality = VoiceInfo["quality"];
+export {
+  DEFAULT_KOKORO_VOICE,
+  KOKORO_VOICES,
+  KOKORO_MODEL,
+  isKokoroVoice,
+  kokoroVoice,
+  loadKokoro,
+  subscribeKokoroStatus,
+  getKokoroStatus,
+  kokoroIsBusy,
+};
+export type { KokoroStatus, KokoroVoice };
 
 export interface VoiceEvent {
   type:
@@ -41,12 +69,16 @@ export interface VoiceEvent {
 }
 
 export interface SpeakOptions {
-  /** A voice id from `loadVoices()`. Empty picks the best default voice. */
+  /** A system voice id from `loadVoices()`, or a Kokoro voice id. */
   voice?: string;
   /** 1.0 is normal speed; clamped to 0.5–1.7. */
   rate?: number;
   /** 1.0 is the voice's normal pitch; clamped to 0.5–2.0. */
   pitch?: number;
+  /** Kokoro (local neural speech) or the macOS system voice. */
+  engine?: VoiceEngine;
+  /** Kokoro voice id, e.g. "af_heart". */
+  kokoroVoice?: string;
 }
 
 const RATE_MIN = 0.5;
@@ -430,9 +462,25 @@ export async function cancelListening(): Promise<void> {
  * Speaks a reply. The Markdown is cleaned first so the voice reads words, not
  * asterisks and code. Returns false when nothing could be spoken.
  */
-export async function speak(text: string, options: SpeakOptions = {}): Promise<boolean> {
-  const clean = speechTextFromMarkdown(text);
-  if (!clean) return false;
+function cancelSystemSpeech(): void {
+  if (inTauri()) {
+    try {
+      void liveSpeechStopSpeaking().catch(() => undefined);
+    } catch {
+      /* nothing is speaking */
+    }
+    return;
+  }
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+async function speakWithSystem(clean: string, options: SpeakOptions): Promise<boolean> {
   const voice = options.voice?.trim() || undefined;
   const rate = clampRate(options.rate);
   const pitch = clampPitch(options.pitch);
@@ -471,8 +519,54 @@ export async function speak(text: string, options: SpeakOptions = {}): Promise<b
   }
 }
 
+/**
+ * Speaks a reply. The Markdown is cleaned first so the voice reads words, not
+ * asterisks and code. Kokoro is used when selected; if the model cannot load
+ * or the audio cannot play, the system voice takes over. Returns false only
+ * when nothing could be spoken.
+ */
+export async function speak(text: string, options: SpeakOptions = {}): Promise<boolean> {
+  const clean = speechTextFromMarkdown(text);
+  if (!clean) return false;
+  const engine: VoiceEngine =
+    options.engine ?? (options.voice && !isKokoroVoice(options.voice) ? "system" : "kokoro");
+
+  if (engine === "kokoro") {
+    const chosen = options.kokoroVoice?.trim();
+    const voice =
+      chosen && isKokoroVoice(chosen)
+        ? chosen
+        : isKokoroVoice(options.voice)
+          ? (options.voice as string)
+          : DEFAULT_KOKORO_VOICE;
+    cancelSystemSpeech();
+    const result = await speakWithKokoro(clean, {
+      voice,
+      speed: clampRate(options.rate),
+    });
+    if (result === "ok" || result === "interrupted") return true;
+    // Fall through to the system voice when Kokoro failed.
+  }
+  return speakWithSystem(clean, options);
+}
+
+/** Speaks using the engine chosen in Settings → Voice. */
+export async function speakFromSettings(
+  text: string,
+  voice: Pick<VoiceSettings, "engine" | "voiceId" | "kokoroVoice" | "rate" | "pitch">,
+): Promise<boolean> {
+  return speak(text, {
+    engine: voice.engine,
+    voice: voice.voiceId,
+    kokoroVoice: voice.kokoroVoice,
+    rate: voice.rate,
+    pitch: voice.pitch,
+  });
+}
+
 /** Stops a spoken reply in progress. */
 export async function stopSpeaking(): Promise<void> {
+  stopKokoroPlayback();
   if (inTauri()) {
     try {
       await liveSpeechStopSpeaking();

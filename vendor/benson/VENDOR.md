@@ -37,8 +37,24 @@ Changes from the upstream commit:
   (model synced from Lantas, voice switches, real permission rows) instead of
   the upstream wall of cards. `StatusPillController.swift` uses the Lantas
   graphite and soft blue palette for the top bar.
-- With a synced config the helper needs no provider setup of its own, so its
-  onboarding opens on the permission page and finishes there.
+- Lantas Live has no onboarding, API-key prompt, menu-bar item or settings
+  popover. The ready, typing and working top bars show only the Lantas mascot
+  (`StatusPillController.swift`, `MascotSpeakingModel`), and the mascot opens
+  its mouth and bobs while `DarianTTSPlayer.shared.isSpeaking` is true.
+- `LiveSyncConfig.swift`, `LiveSyncRuntime.swift` and `LiveCommandRouter.swift`:
+  the helper reads the wake word, voice engine, Kokoro voice and custom local
+  commands from `~/.lantas/live/config.json`. The wake word is applied without
+  a relaunch (polled with the command-bar request), and a matched command runs
+  before any model call: open app, open URL or run a Shortcut.
+- `Audio/KokoroSpeechClient.swift` and `Audio/DarianTTSPlayer.swift`: spoken
+  replies try the optional local Kokoro bridge at `LANTAS_KOKORO_URL` (default
+  `http://127.0.0.1:8765/tts`) with the synced voice and fall back to the
+  macOS system voice when the bridge is not reachable.
+- All helper settings buttons (including the reply-card Add Key action) write
+  `settings-request.json` and open Settings in the Lantas app (`live` or
+  `providers`), using `NSWorkspace.openApplication`.
+- `UI/OnboardingWindowController.swift`: `show()` is a no-op; the old window
+  code is kept only as an unused legacy method.
 
 The upstream README is kept unchanged for reference and describes Benson, not
 Lantas Live. Attribution and the MIT licence text are in

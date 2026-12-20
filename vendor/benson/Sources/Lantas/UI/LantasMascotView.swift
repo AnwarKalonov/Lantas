@@ -190,18 +190,28 @@ extension Color {
 
 /// The Lantas character, drawn from the same silhouettes and face shapes the
 /// Lantas app uses. Mood picks the face: idle looks around, working is wide
-/// eyed, done smiles.
+/// eyed, done smiles. `isTalking` animates the mouth and a small bob while a
+/// spoken reply is playing.
 struct LantasMascotView: View {
     var palette: LantasMascotPalette?
     var characters: Bool = true
     /// "idle", "working" or "success".
     var mood: String = "idle"
     var size: CGFloat = 44
+    /// True while Lantas is speaking aloud; drives the animated mouth.
+    var isTalking: Bool = false
 
     var body: some View {
         Group {
             if characters {
-                mascot
+                if isTalking {
+                    TimelineView(.animation(minimumInterval: 1.0 / 14.0)) { context in
+                        let phase = Int(context.date.timeIntervalSinceReferenceDate * 10.0) % 2 == 0
+                        mascot(talkingOpen: phase)
+                    }
+                } else {
+                    mascot(talkingOpen: false)
+                }
             } else {
                 neutralFace
             }
@@ -213,14 +223,24 @@ struct LantasMascotView: View {
         LantasMascotLibrary.spec(palette?.id ?? "cloud")
     }
 
-    private var mascot: some View {
+    private func mascot(talkingOpen: Bool) -> some View {
         let spec = self.spec
         let box = spec?.viewBox ?? [0, 0, 100, 100]
         let bodyColor = Color(hex: palette?.body) ?? Color(hex: spec?.colors.body) ?? Color(hex: "#ece9df") ?? .white
         let inkColor = Color(hex: palette?.ink) ?? Color(hex: spec?.colors.ink) ?? Color(hex: "#11110e") ?? .black
         let shadowColor = Color(hex: palette?.shadow).map { $0.opacity(0.5) } ?? Color.black.opacity(0.42)
-        let eyeShape = mood == "working" ? "wide" : (mood == "success" ? "happy" : "open")
-        let mouthShape = mood == "success" ? "grin" : (mood == "working" ? "tiny" : "smile")
+        let eyeShape: String
+        if isTalking {
+            eyeShape = talkingOpen ? "happy" : "open"
+        } else {
+            eyeShape = mood == "working" ? "wide" : (mood == "success" ? "happy" : "open")
+        }
+        let mouthShape: String
+        if isTalking {
+            mouthShape = talkingOpen ? "grin" : "tiny"
+        } else {
+            mouthShape = mood == "success" ? "grin" : (mood == "working" ? "tiny" : "smile")
+        }
         let eyes = spec?.eyes[eyeShape] ?? []
         let mouth = spec?.mouths[mouthShape] ?? ""
         return ZStack {
@@ -236,7 +256,10 @@ struct LantasMascotView: View {
             }
             LantasPathShape(data: mouth, viewBox: box)
                 .fill(inkColor)
+                .scaleEffect(x: 1.0, y: talkingOpen ? 1.12 : 0.92, anchor: .center)
         }
+        .scaleEffect(y: isTalking && talkingOpen ? 1.04 : 1.0, anchor: .bottom)
+        .offset(y: isTalking && talkingOpen ? -0.6 : 0.0)
     }
 
     private var neutralFace: some View {
@@ -246,10 +269,10 @@ struct LantasMascotView: View {
             HStack(spacing: size * 0.16) {
                 Capsule()
                     .fill(Color.black.opacity(0.85))
-                    .frame(width: size * 0.1, height: size * 0.2)
+                    .frame(width: size * 0.1, height: isTalking ? size * 0.28 : size * 0.2)
                 Capsule()
                     .fill(Color.black.opacity(0.85))
-                    .frame(width: size * 0.1, height: size * 0.2)
+                    .frame(width: size * 0.1, height: isTalking ? size * 0.28 : size * 0.2)
             }
         }
     }

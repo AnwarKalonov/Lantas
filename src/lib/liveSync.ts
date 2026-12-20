@@ -1,7 +1,7 @@
 import { PROVIDERS } from "./data";
 import { apiKeyOf, getProvider, resolveBase } from "./providers";
 import { inTauri, openLiveWindow } from "./native";
-import type { ProviderId, Settings } from "./types";
+import type { LiveCommand, ProviderId, Settings } from "./types";
 
 /**
  * Lantas Live (the helper app built from the vendored Benson source) uses the
@@ -20,6 +20,13 @@ export interface LiveConfig {
   voiceRate: number;
   voicePitch: number;
   speakReplies: boolean;
+  /** Lantas Live reads these fields. Older helpers ignore them. */
+  wakeWord: string;
+  voiceEngine: "kokoro" | "system";
+  kokoroVoice: string;
+  /** Instant offline commands: phrase -> local action. */
+  commands: LiveCommand[];
+  onboardingDone: boolean;
   updatedAt: number;
 }
 
@@ -56,6 +63,11 @@ export function buildLiveConfig(settings: Settings, overrides?: { provider?: Pro
     voiceRate: settings.voice.rate,
     voicePitch: settings.voice.pitch,
     speakReplies: settings.voice.speakReplies,
+    wakeWord: settings.live.wakeWord || "lantas",
+    voiceEngine: settings.live.voiceEngine,
+    kokoroVoice: settings.live.kokoroVoice,
+    commands: settings.live.commands as LiveCommand[],
+    onboardingDone: settings.onboardingDone,
     updatedAt: Date.now(),
   };
 }

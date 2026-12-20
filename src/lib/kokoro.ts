@@ -1,0 +1,307 @@
+import type { KokoroTTS } from "kokoro-js";
+
+/**
+ * Kokoro (https://github.com/hexgrad/kokoro) local neural speech.
+ *
+ * Kokoro 82M runs in this app through kokoro-js and Transformers.js (WASM).
+ * The model downloads once from Hugging Face and is cached by the webview.
+ * No key, no account, and no audio leaves the machine.
+ */
+
+export const KOKORO_MODEL = "onnx-community/Kokoro-82M-v1.0-ONNX";
+export const DEFAULT_KOKORO_VOICE = "af_heart";
+
+export interface KokoroVoice {
+  id: string;
+  name: string;
+  /** BCP-47-ish language used for grouping, e.g. "en-US". */
+  language: string;
+  languageLabel: string;
+  gender: "Female" | "Male";
+}
+
+/**
+ * The voices supported by kokoro-js 1.2.1 (Kokoro v1.0, American and British
+ * English). The list is ordered best first so the picker opens on the natural
+ * voices. Other language bins ship in the package but the library has no
+ * phonemizer mapping for them in this version.
+ */
+export const KOKORO_VOICES: KokoroVoice[] = [
+  { id: "af_heart", name: "Heart", language: "en-US", languageLabel: "American English", gender: "Female" },
+  { id: "af_bella", name: "Bella", language: "en-US", languageLabel: "American English", gender: "Female" },
+  { id: "af_nicole", name: "Nicole", language: "en-US", languageLabel: "American English", gender: "Female" },
+  { id: "af_aoede", name: "Aoede", language: "en-US", languageLabel: "American English", gender: "Female" },
+  { id: "af_kore", name: "Kore", language: "en-US", languageLabel: "American English", gender: "Female" },
+  { id: "af_sarah", name: "Sarah", language: "en-US", languageLabel: "American English", gender: "Female" },
+  { id: "af_alloy", name: "Alloy", language: "en-US", languageLabel: "American English", gender: "Female" },
+  { id: "af_nova", name: "Nova", language: "en-US", languageLabel: "American English", gender: "Female" },
+  { id: "af_sky", name: "Sky", language: "en-US", languageLabel: "American English", gender: "Female" },
+  { id: "af_jessica", name: "Jessica", language: "en-US", languageLabel: "American English", gender: "Female" },
+  { id: "af_river", name: "River", language: "en-US", languageLabel: "American English", gender: "Female" },
+  { id: "am_fenrir", name: "Fenrir", language: "en-US", languageLabel: "American English", gender: "Male" },
+  { id: "am_michael", name: "Michael", language: "en-US", languageLabel: "American English", gender: "Male" },
+  { id: "am_puck", name: "Puck", language: "en-US", languageLabel: "American English", gender: "Male" },
+  { id: "am_onyx", name: "Onyx", language: "en-US", languageLabel: "American English", gender: "Male" },
+  { id: "am_echo", name: "Echo", language: "en-US", languageLabel: "American English", gender: "Male" },
+  { id: "am_eric", name: "Eric", language: "en-US", languageLabel: "American English", gender: "Male" },
+  { id: "am_liam", name: "Liam", language: "en-US", languageLabel: "American English", gender: "Male" },
+  { id: "am_adam", name: "Adam", language: "en-US", languageLabel: "American English", gender: "Male" },
+  { id: "am_santa", name: "Santa", language: "en-US", languageLabel: "American English", gender: "Male" },
+  { id: "bf_emma", name: "Emma", language: "en-GB", languageLabel: "British English", gender: "Female" },
+  { id: "bf_isabella", name: "Isabella", language: "en-GB", languageLabel: "British English", gender: "Female" },
+  { id: "bf_alice", name: "Alice", language: "en-GB", languageLabel: "British English", gender: "Female" },
+  { id: "bf_lily", name: "Lily", language: "en-GB", languageLabel: "British English", gender: "Female" },
+  { id: "bm_george", name: "George", language: "en-GB", languageLabel: "British English", gender: "Male" },
+  { id: "bm_fable", name: "Fable", language: "en-GB", languageLabel: "British English", gender: "Male" },
+  { id: "bm_lewis", name: "Lewis", language: "en-GB", languageLabel: "British English", gender: "Male" },
+  { id: "bm_daniel", name: "Daniel", language: "en-GB", languageLabel: "British English", gender: "Male" },
+];
+
+const KOKORO_IDS = new Set(KOKORO_VOICES.map((voice) => voice.id));
+
+export function isKokoroVoice(id: string | undefined | null): boolean {
+  return Boolean(id && KOKORO_IDS.has(id));
+}
+
+export function kokoroVoice(id: string | undefined | null): KokoroVoice {
+  return KOKORO_VOICES.find((voice) => voice.id === id) ?? KOKORO_VOICES[0];
+}
+
+export interface KokoroStatus {
+  state: "idle" | "loading" | "ready" | "error";
+  /** 0–100 while the model downloads. */
+  progress: number;
+  message: string;
+}
+
+let kokoroStatus: KokoroStatus = {
+  state: "idle",
+  progress: 0,
+  message: "Kokoro loads when you first speak.",
+};
+const kokoroStatusHandlers = new Set<(status: KokoroStatus) => void>();
+
+function setKokoroStatus(patch: Partial<KokoroStatus>): void {
+  kokoroStatus = { ...kokoroStatus, ...patch };
+  for (const handler of Array.from(kokoroStatusHandlers)) {
+    try {
+      handler(kokoroStatus);
+    } catch {
+      /* a broken listener must not stop speech */
+    }
+  }
+}
+
+/** Live loading/download state for the Voice settings page. */
+export function subscribeKokoroStatus(handler: (status: KokoroStatus) => void): () => void {
+  kokoroStatusHandlers.add(handler);
+  handler(kokoroStatus);
+  return () => {
+    kokoroStatusHandlers.delete(handler);
+  };
+}
+
+export function getKokoroStatus(): KokoroStatus {
+  return kokoroStatus;
+}
+
+let kokoroModel: Promise<KokoroTTS> | null = null;
+
+/** Loads Kokoro once, with one download for the whole app session. */
+export async function loadKokoro(): Promise<KokoroTTS> {
+  if (!kokoroModel) {
+    setKokoroStatus({
+      state: "loading",
+      progress: 0,
+      message: "Loading Kokoro… the first run downloads about 80 MB, then it works offline.",
+    });
+    kokoroModel = (async () => {
+      const { KokoroTTS } = await import("kokoro-js");
+      let lastPercent = -1;
+      const tts = await KokoroTTS.from_pretrained(KOKORO_MODEL, {
+        dtype: "q8",
+        device: "wasm",
+        progress_callback: (event: {
+          status?: string;
+          file?: string;
+          progress?: number;
+          loaded?: number;
+          total?: number;
+        }) => {
+          if (event?.status !== "progress") return;
+          const file = String(event.file ?? "");
+          const percent =
+            typeof event.progress === "number" && Number.isFinite(event.progress)
+              ? Math.max(0, Math.min(100, Math.round(event.progress)))
+              : typeof event.loaded === "number" && typeof event.total === "number" && event.total > 0
+                ? Math.round((event.loaded / event.total) * 100)
+                : 0;
+          if (percent === lastPercent && percent < 100) return;
+          lastPercent = percent;
+          const which = /model/i.test(file)
+            ? "Voice model"
+            : /tokenizer|vocab|config/i.test(file)
+              ? "Vocabulary"
+              : "Voice files";
+          setKokoroStatus({
+            state: "loading",
+            progress: percent,
+            message: `${which} · ${percent}%`,
+          });
+        },
+      });
+      setKokoroStatus({ state: "ready", progress: 100, message: "Kokoro is ready." });
+      return tts;
+    })().catch((error) => {
+      kokoroModel = null;
+      setKokoroStatus({
+        state: "error",
+        progress: 0,
+        message:
+          "Kokoro could not load. Lantas will use the system voice. Check the connection for the first model download.",
+      });
+      throw error;
+    });
+  }
+  return kokoroModel;
+}
+
+let kokoroAudio: HTMLAudioElement | null = null;
+let kokoroObjectUrl: string | null = null;
+let kokoroRun = 0;
+let kokoroPlayResolve: (() => void) | null = null;
+
+function releaseKokoroAudio(): void {
+  const audio = kokoroAudio;
+  kokoroAudio = null;
+  if (audio) {
+    audio.onended = null;
+    audio.onerror = null;
+    try {
+      audio.pause();
+      audio.src = "";
+    } catch {
+      /* ignore */
+    }
+  }
+  if (kokoroObjectUrl) {
+    try {
+      URL.revokeObjectURL(kokoroObjectUrl);
+    } catch {
+      /* ignore */
+    }
+    kokoroObjectUrl = null;
+  }
+}
+
+/** Stops Kokoro audio and anything still generating. */
+export function stopKokoroPlayback(): void {
+  kokoroRun += 1;
+  releaseKokoroAudio();
+  const resolve = kokoroPlayResolve;
+  kokoroPlayResolve = null;
+  resolve?.();
+}
+
+/** Splits a long reply into sentences so playback starts before all audio is made. */
+function splitForSpeech(text: string): string[] {
+  const pieces = text
+    .split(/(?<=[.!?…])["')\]\u201d\u2019]*\s+|\n+/)
+    .map((piece) => piece.trim())
+    .filter(Boolean);
+  const chunks: string[] = [];
+  let current = "";
+  for (const piece of pieces) {
+    if (piece.length > 260) {
+      if (current) {
+        chunks.push(current);
+        current = "";
+      }
+      for (let index = 0; index < piece.length; index += 240) {
+        chunks.push(piece.slice(index, index + 240).trim());
+      }
+      continue;
+    }
+    if (current && `${current} ${piece}`.length > 240) {
+      chunks.push(current);
+      current = piece;
+    } else {
+      current = current ? `${current} ${piece}` : piece;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.filter(Boolean);
+}
+
+function playAudioBlob(blob: Blob, run: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (run !== kokoroRun) {
+      resolve();
+      return;
+    }
+    releaseKokoroAudio();
+    const url = URL.createObjectURL(blob);
+    kokoroObjectUrl = url;
+    const audio = new Audio(url);
+    kokoroAudio = audio;
+    kokoroPlayResolve = () => resolve();
+    const finish = () => {
+      if (run !== kokoroRun) {
+        resolve();
+        return;
+      }
+      kokoroPlayResolve = null;
+      releaseKokoroAudio();
+      resolve();
+    };
+    audio.onended = finish;
+    audio.onerror = finish;
+    audio.play().catch(() => finish());
+  });
+}
+
+/**
+ * Speaks with Kokoro. Returns "ok", "interrupted" when the user stopped it,
+ * or "failed" so the caller can fall back to the system voice.
+ */
+export async function speakWithKokoro(
+  clean: string,
+  options: { voice: string; speed: number },
+): Promise<"ok" | "interrupted" | "failed"> {
+  stopKokoroPlayback();
+  const run = kokoroRun;
+  try {
+    const tts = await loadKokoro();
+    if (run !== kokoroRun) return "interrupted";
+    const chunks = splitForSpeech(clean);
+    if (chunks.length === 0) return "ok";
+    const voice = isKokoroVoice(options.voice) ? options.voice : DEFAULT_KOKORO_VOICE;
+    const speed = Math.min(2, Math.max(0.5, options.speed));
+    let pending: Promise<{ toBlob: () => Blob }> = tts.generate(chunks[0], {
+      voice: voice as never,
+      speed,
+    });
+    for (let index = 0; index < chunks.length; index += 1) {
+      let audio: { toBlob: () => Blob };
+      try {
+        audio = await pending;
+      } catch {
+        return run === kokoroRun ? "failed" : "interrupted";
+      }
+      if (run !== kokoroRun) return "interrupted";
+      if (index + 1 < chunks.length) {
+        pending = tts.generate(chunks[index + 1], { voice: voice as never, speed });
+      }
+      await playAudioBlob(audio.toBlob(), run);
+      if (run !== kokoroRun) return "interrupted";
+    }
+    return "ok";
+  } catch {
+    return run === kokoroRun ? "failed" : "interrupted";
+  }
+}
+
+/** True when a stopped build of Kokoro can still be generating audio. */
+export function kokoroIsBusy(): boolean {
+  return kokoroStatus.state === "loading";
+}

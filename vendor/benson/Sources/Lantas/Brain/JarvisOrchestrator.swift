@@ -1578,7 +1578,10 @@ public final class LantasOrchestrator {
         }
 
         // Ignore tiny 1-word open-mic breath/filler fragments ("or", "um", bare "Lantas") at $0!
-        if fromOpenSession && !untrustedOrigin && WakeAndSTTManager.isTrivialOpenSessionNoise(trimmed, wakeWord: AppState.shared.wakeWord) {
+        // A configured local command (even a one-word phrase) must still run.
+        if fromOpenSession && !untrustedOrigin
+            && LiveCommandRouter.match(trimmed) == nil
+            && WakeAndSTTManager.isTrivialOpenSessionNoise(trimmed, wakeWord: AppState.shared.wakeWord) {
             return
         }
 
@@ -4428,6 +4431,19 @@ public final class LantasOrchestrator {
         let strippedRaw = Self.stripLeadingFillersAndPoliteLead(raw)
         let cleanedRaw = strippedRaw.trimmingCharacters(in: edgeTrim)
         let low = cleanedRaw.isEmpty ? rawLow : cleanedRaw.lowercased()
+
+        // Custom local commands from Lantas → Lantas Live settings run before
+        // any model call: phrase -> open app / URL / shortcut, zero tokens.
+        let commandProbe = cleanedRaw.isEmpty ? raw : cleanedRaw
+        if let custom = LiveCommandRouter.match(commandProbe) ?? LiveCommandRouter.match(raw) {
+            if let confirmation = await LiveCommandRouter.execute(custom) {
+                recordTier0SessionExchange(
+                    command: raw,
+                    summary: "live_command \(custom.action) \(custom.target)"
+                )
+                return (confirmation, nil)
+            }
+        }
 
         if WakeAndSTTManager.looksLikeThirdPersonOrHypothetical(rawLow)
             || WakeAndSTTManager.looksLikeThirdPersonOrHypothetical(low) {

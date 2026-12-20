@@ -205,9 +205,14 @@ private struct RestingTypeBarView: View {
             VStack(spacing: 0) {
                 Color.clear.frame(height: model.notchHeight + model.topBleed)
                 HStack(spacing: 7) {
-                    Image(systemName: "keyboard")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(isHovered ? 0.72 : 0.46))
+                    LantasMascotView(
+                        palette: nil,
+                        characters: true,
+                        mood: "idle",
+                        size: 18,
+                        isTalking: false
+                    )
+                    .opacity(isHovered ? 1.0 : 0.78)
                     Text("Type to Lantas")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color.white.opacity(isHovered ? 0.84 : 0.54))

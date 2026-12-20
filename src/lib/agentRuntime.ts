@@ -782,7 +782,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         recordAudit({ tool: call.name, resource, decision: "denied" });
         const outcome: ToolOutcome = {
           ok: false,
-          summary: `${call.name} is blocked by a permission rule`,
+          summary: `${call.name}${resource && resource !== "*" ? ` (${resource})` : ""} is blocked by a permission rule`,
           content: `Permission denied for ${call.name} on ${resource}. The current agent or settings do not allow it. Explain this to the user instead of retrying.`,
           resource,
         };

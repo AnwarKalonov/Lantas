@@ -1087,292 +1087,104 @@ public final class StatusPillController: NSObject, NSWindowDelegate {
     }
 }
 
-// MARK: - Live Voice Indicator (Isolated 20 Hz Subview Inside Ready / Open-Mic Bar)
+// MARK: - Lantas Mascot Bar Control (One Consistent Face For Every State)
 
-/// Isolated ~20 Hz voice-reactive mic / audio-bars control observing ONLY `VoiceMeterState.shared`,
-/// so live audio bars inside the ready bar redraw strictly this 24x24 button at 0% idle cost when silent.
-private struct UnifiedVoiceIndicatorButton: View {
-    let isOpenMic: Bool
-    let isListeningEnabled: Bool
-    let isPausedForLock: Bool
-    let isBarVisible: Bool
-    let onTap: () -> Void
+/// Polls the spoken-reply player at 15 Hz so the bar mascot opens its mouth and
+/// bobs only while audio is actually playing. Idle cost is one boolean check.
+@MainActor
+private final class MascotSpeakingModel: ObservableObject {
+    static let shared = MascotSpeakingModel()
+    @Published private(set) var isSpeaking: Bool = false
+    private var cancellable: AnyCancellable?
 
-    @ObservedObject private var voiceMeter = VoiceMeterState.shared
-    @State private var isHovered: Bool = false
-    @State private var openMicPulse: Bool = false
-
-    private var audioLevel: CGFloat {
-        isOpenMic ? CGFloat(voiceMeter.level) : 0
-    }
-
-    private var isSpeaking: Bool {
-        isOpenMic && audioLevel >= 0.04
-    }
-
-    private var skyBlue: Color {
-        Color(red: 0.36, green: 0.78, blue: 1.0)
-    }
-
-    var body: some View {
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let micAvailable = isListeningEnabled && !isPausedForLock
-        Button(action: onTap) {
-            ZStack {
-                Circle()
-                    .fill(
-                        isOpenMic
-                            ? skyBlue.opacity(isSpeaking ? 0.24 : (isHovered ? 0.24 : 0.16))
-                            : Color.white.opacity(isHovered ? 0.15 : 0.08)
-                    )
-                    .overlay(
-                        Circle()
-                            .strokeBorder(
-                                isOpenMic ? skyBlue.opacity(isSpeaking ? 0.72 : 0.44) : Color.clear,
-                                lineWidth: 0.9
-                            )
-                    )
-                    .frame(width: 24, height: 24)
-                    .scaleEffect(isOpenMic && !isSpeaking && !reduceMotion && openMicPulse ? 1.06 : 1.0)
-
-                if isSpeaking {
-                    HStack(spacing: 1.8) {
-                        ForEach(0..<3, id: \.self) { idx in
-                            let weight: CGFloat = (idx == 1) ? 1.0 : 0.68
-                            let baseH: CGFloat = (idx == 1) ? 5.0 : 3.5
-                            let h = min(12.5, baseH + audioLevel * 8.5 * weight)
-                            Capsule()
-                                .fill(Color(red: 0.56, green: 0.88, blue: 1.0))
-                                .frame(width: 2.1, height: h)
-                        }
-                    }
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.07), value: audioLevel)
-                } else {
-                    Image(systemName: micAvailable ? "mic.fill" : "mic.slash.fill")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(
-                            isOpenMic
-                                ? Color(red: 0.48, green: 0.84, blue: 1.0)
-                                : Color.white.opacity(micAvailable ? (isHovered ? 0.92 : 0.64) : 0.36)
-                        )
+    private init() {
+        Timer.publish(every: 1.0 / 15.0, on: .main, in: .common)
+            .autoconnect()
+            .sink { [weak self] _ in
+                let speaking = DarianTTSPlayer.shared.isSpeaking
+                guard let self else { return }
+                if self.isSpeaking != speaking {
+                    self.isSpeaking = speaking
                 }
             }
-            .frame(width: 28, height: 28)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .onAppear { syncPulse(active: isOpenMic && isBarVisible && !reduceMotion) }
-        .onChange(of: isOpenMic) { _, awake in
-            syncPulse(active: awake && isBarVisible && !reduceMotion)
-        }
-        .onChange(of: isBarVisible) { _, visible in
-            syncPulse(active: isOpenMic && visible && !reduceMotion)
-        }
-        .help(
-            isOpenMic
-                ? "Listening for follow-ups. Click to sleep."
-                : (micAvailable ? "Click to speak to Lantas" : "Microphone listening is off. Click to enable.")
-        )
-        .accessibilityLabel(
-            isOpenMic
-                ? "Listening for follow-ups"
-                : (micAvailable ? "Start voice command" : "Microphone off")
-        )
-        .accessibilityHint(isOpenMic ? "Stops open-mic listening" : "Starts listening immediately")
-    }
-
-    private func syncPulse(active: Bool) {
-        if active {
-            openMicPulse = false
-            withAnimation(.easeInOut(duration: 1.35).repeatForever(autoreverses: true)) {
-                openMicPulse = true
-            }
-        } else {
-            var tx = Transaction(animation: nil)
-            tx.disablesAnimations = true
-            withTransaction(tx) {
-                openMicPulse = false
-            }
-        }
+            .store(in: &cancellable)
     }
 }
 
-// MARK: - Inline Luminous Voice-Reactive Orb
-
-/// Isolated ~20 Hz voice-reactive luminous 5-petal glass orb observing ONLY `VoiceMeterState.shared`,
-/// scaled cleanly to fit inline inside Lantas's single compact top bar.
-private struct VoiceReactiveOrbView: View {
+/// The single indicator used across the ready, typing and working bars: the
+/// Lantas mascot. It looks around when idle, widens its eyes while listening or
+/// working, and talks (animated mouth + small bob) while Lantas speaks. No
+/// microphone, cursor or orb icons swap in and out.
+@MainActor
+private struct UnifiedBarMascot: View {
     let phase: LantasPhase
-    let isRecording: Bool
-    let isActive: Bool
+    let isOpenMic: Bool
+    let isWorking: Bool
     var isError: Bool = false
     var isPaused: Bool = false
+    var size: CGFloat = 24
+    var onTap: (() -> Void)? = nil
+
     @ObservedObject private var voiceMeter = VoiceMeterState.shared
+    @StateObject private var speech = MascotSpeakingModel.shared
+    @State private var isHovered: Bool = false
 
-    @State private var orbitAngle: Double = 0
-    @State private var breatheScale: CGFloat = 1.0
-    @State private var isOrbitRunning: Bool = false
+    private var isSpeaking: Bool { speech.isSpeaking }
+    private var isListening: Bool { phase == .listening || (isOpenMic && voiceMeter.level >= 0.04) }
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    private var isListening: Bool { phase == .listening }
-    private var audioLevel: CGFloat { isListening ? CGFloat(voiceMeter.level) : 0 }
-
-    private var orbColors: (outer: Color, core: Color, rim: Color) {
-        if isError {
-            return (
-                Color(red: 1.0, green: 0.52, blue: 0.40),
-                Color(red: 0.90, green: 0.30, blue: 0.22),
-                Color(red: 1.0, green: 0.86, blue: 0.80)
-            )
-        }
-        if isRecording {
-            return (
-                Color(red: 1.0, green: 0.36, blue: 0.38),
-                Color(red: 0.90, green: 0.16, blue: 0.22),
-                Color(red: 1.0, green: 0.80, blue: 0.82)
-            )
-        }
-        if isPaused {
-            return (
-                Color(red: 1.0, green: 0.72, blue: 0.32),
-                Color(red: 0.95, green: 0.52, blue: 0.14),
-                Color(red: 1.0, green: 0.92, blue: 0.76)
-            )
-        }
-        switch phase {
-        case .listening:
-            return (
-                Color(red: 0.50, green: 0.64, blue: 0.88),
-                Color(red: 0.32, green: 0.47, blue: 0.78),
-                Color(red: 0.86, green: 0.91, blue: 0.98)
-            )
-        case .thinking:
-            return (
-                Color(red: 0.56, green: 0.66, blue: 0.90),
-                Color(red: 0.40, green: 0.50, blue: 0.80),
-                Color(red: 0.88, green: 0.91, blue: 0.98)
-            )
-        case .acting:
-            return (
-                Color(red: 0.48, green: 0.64, blue: 0.88),
-                Color(red: 0.30, green: 0.48, blue: 0.78),
-                Color(red: 0.85, green: 0.91, blue: 0.98)
-            )
-        case .confirming:
-            return (
-                Color(red: 1.0, green: 0.72, blue: 0.32),
-                Color(red: 0.95, green: 0.52, blue: 0.14),
-                Color(red: 1.0, green: 0.92, blue: 0.76)
-            )
-        default:
-            return (
-                Color(red: 0.52, green: 0.64, blue: 0.87),
-                Color(red: 0.34, green: 0.47, blue: 0.77),
-                Color(red: 0.86, green: 0.91, blue: 0.98)
-            )
-        }
+    private var mood: String {
+        if isWorking || isListening { return "working" }
+        return "idle"
     }
 
-    private var baseGlowOpacity: Double {
-        if isRecording { return 0.48 }
-        switch phase {
-        case .listening: return 0.42
-        case .thinking: return 0.46
-        case .acting: return 0.38
-        case .confirming: return 0.50
-        default: return 0.34
+    private var ringColor: Color {
+        if isError { return Color(red: 1.0, green: 0.42, blue: 0.42) }
+        if isPaused { return Color(red: 1.0, green: 0.72, blue: 0.32) }
+        if isSpeaking { return Color(red: 0.56, green: 0.80, blue: 1.0) }
+        if isListening { return Color(red: 0.40, green: 0.74, blue: 1.0) }
+        if isWorking { return Color(red: 0.541, green: 0.706, blue: 0.973) }
+        return Color.white.opacity(0.14)
+    }
+
+    private var helpText: String {
+        if isSpeaking { return "Lantas is speaking" }
+        if isListening || isOpenMic { return "Lantas is listening. Click to sleep or wake." }
+        if isWorking { return "Lantas is working. Click to steer." }
+        if isError { return "Something went wrong. Click for details." }
+        return "Lantas is ready"
+    }
+
+    private var core: some View {
+        ZStack {
+            Circle()
+                .fill(Color.white.opacity(isSpeaking || isListening || isWorking ? 0.10 : 0.055))
+            Circle()
+                .strokeBorder(ringColor.opacity(isSpeaking ? 0.85 : (isListening || isWorking ? 0.55 : 0.9)), lineWidth: 1.0)
+            LantasMascotView(
+                palette: nil,
+                characters: true,
+                mood: mood,
+                size: size,
+                isTalking: isSpeaking
+            )
         }
+        .frame(width: size + 9, height: size + 9)
+        .scaleEffect(isHovered && onTap != nil ? (reduceMotion ? 1.0 : 1.05) : 1.0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isSpeaking)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .help(helpText)
+        .accessibilityLabel(helpText)
     }
 
     var body: some View {
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let glowOpacity = min(0.80, baseGlowOpacity + Double(audioLevel) * 0.32)
-        let petalOffset: CGFloat = 3.8 + (reduceMotion ? 0 : audioLevel * 1.4)
-        let reactiveBoost: CGFloat = reduceMotion ? 1.0 : (1.0 + audioLevel * 0.08)
-
-        ZStack {
-            Circle()
-                .fill(orbColors.outer.opacity(glowOpacity))
-                .frame(width: 26, height: 26)
-                .blur(radius: 4.5)
-                .animation(.easeInOut(duration: 0.25), value: phase)
-                .animation(.easeOut(duration: 0.08), value: audioLevel)
-
-            ZStack {
-                ZStack {
-                    ForEach(0..<5, id: \.self) { i in
-                        let rad = Double(i) * (360.0 / 5.0) * .pi / 180.0
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [orbColors.rim.opacity(0.92), orbColors.outer.opacity(0.88), orbColors.core.opacity(0.75)],
-                                    center: .center,
-                                    startRadius: 1,
-                                    endRadius: 9
-                                )
-                            )
-                            .frame(width: 13.5, height: 13.5)
-                            .offset(x: CGFloat(cos(rad)) * petalOffset, y: CGFloat(sin(rad)) * petalOffset)
-                    }
-                }
-                .rotationEffect(.degrees(orbitAngle))
-
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [orbColors.rim.opacity(0.95), orbColors.outer.opacity(0.92), orbColors.core],
-                            center: .topLeading,
-                            startRadius: 1.5,
-                            endRadius: 12
-                        )
-                    )
-                    .frame(width: 17, height: 17)
-            }
-            .scaleEffect(breatheScale)
-            .scaleEffect(reactiveBoost)
-            .animation(.easeOut(duration: 0.08), value: audioLevel)
-
-            OrbPointerEmblem(isListening: isListening, level: audioLevel)
-                .frame(width: 9, height: 9)
-                .shadow(color: Color.white.opacity(0.45), radius: 1.5, y: 0.5)
-        }
-        .frame(width: 26, height: 26)
-        .onAppear { syncOrbit(active: isActive && !isError && !isPaused) }
-        .onChange(of: isActive) { _, active in
-            syncOrbit(active: active && !isError && !isPaused)
-        }
-        .onChange(of: isError) { _, err in
-            syncOrbit(active: isActive && !err && !isPaused)
-        }
-        .onChange(of: isPaused) { _, paused in
-            syncOrbit(active: isActive && !isError && !paused)
-        }
-    }
-
-    private func syncOrbit(active: Bool) {
-        let shouldRun = active && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        guard shouldRun != isOrbitRunning else { return }
-        isOrbitRunning = shouldRun
-        if shouldRun {
-            var resetTx = Transaction(animation: nil)
-            resetTx.disablesAnimations = true
-            withTransaction(resetTx) {
-                orbitAngle = 0
-                breatheScale = 1.0
-            }
-            withAnimation(.linear(duration: 8.5).repeatForever(autoreverses: false)) {
-                orbitAngle = 360
-            }
-            withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
-                breatheScale = 1.06
-            }
+        if let onTap {
+            Button(action: onTap) { core }
+                .buttonStyle(.plain)
         } else {
-            var stopTx = Transaction(animation: nil)
-            stopTx.disablesAnimations = true
-            withTransaction(stopTx) {
-                orbitAngle = 0
-                breatheScale = 1.0
-            }
+            core
         }
     }
 }
@@ -1716,11 +1528,13 @@ private struct UnifiedTopBarView: View {
 
     private func readyRow(isOpenMic: Bool) -> some View {
         HStack(spacing: 8) {
-            UnifiedVoiceIndicatorButton(
+            UnifiedBarMascot(
+                phase: appState.phase,
                 isOpenMic: isOpenMic,
-                isListeningEnabled: appState.isWakeListeningEnabled,
-                isPausedForLock: appState.isListeningPausedForLock,
-                isBarVisible: barState.isVisible,
+                isWorking: false,
+                isError: isErrorState,
+                isPaused: appState.isListeningPausedForLock,
+                size: 24,
                 onTap: {
                     StatusPillController.shared.handleVoiceIndicatorTap(isOpenMic: isOpenMic)
                 }
@@ -1777,13 +1591,13 @@ private struct UnifiedTopBarView: View {
     private func typingRow(isSteering: Bool) -> some View {
         let trimmedEmpty = barState.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return HStack(spacing: 10) {
-            Image(systemName: isSteering ? "arrow.triangle.turn.up.right.diamond.fill" : "waveform")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(
-                    isSteering
-                        ? Color(red: 0.36, green: 0.88, blue: 0.54)
-                        : Color(red: 0.35, green: 0.78, blue: 1.0)
-                )
+            UnifiedBarMascot(
+                phase: appState.phase,
+                isOpenMic: false,
+                isWorking: isSteering,
+                isError: isErrorState,
+                size: 20
+            )
 
             TextField(isSteering ? "Steer Lantas…" : barState.placeholder, text: $barState.inputText)
                 .accessibilityLabel(isSteering ? "Steer Lantas" : "Command for Lantas")
@@ -1802,19 +1616,6 @@ private struct UnifiedTopBarView: View {
                     StatusPillController.shared.navigateHistoryDown()
                     return .handled
                 }
-
-            Button {
-                StatusPillController.shared.switchTypingToVoice()
-            } label: {
-                Image(systemName: "mic.fill")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.72))
-                    .frame(width: 28, height: 28)
-                    .background(Color.white.opacity(0.09), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .help("Switch to voice listening")
-            .accessibilityLabel("Switch to voice")
 
             Button {
                 StatusPillController.shared.submitTypedCommand(barState.inputText)
@@ -1841,14 +1642,17 @@ private struct UnifiedTopBarView: View {
         let canSteer = (appState.phase == .thinking || appState.phase == .acting)
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let rowWidth: CGFloat = appState.pausedByUserTakeover ? 344 : readyBarWidth
+        let steerTap: (() -> Void)? = canSteer ? { StatusPillController.shared.showCommandBar() } : nil
 
         return HStack(spacing: 8) {
-            VoiceReactiveOrbView(
+            UnifiedBarMascot(
                 phase: appState.phase,
-                isRecording: isRecActive,
-                isActive: barState.isVisible && displayMode == .working,
+                isOpenMic: false,
+                isWorking: true,
                 isError: isErrorState,
-                isPaused: appState.pausedByUserTakeover
+                isPaused: appState.pausedByUserTakeover,
+                size: 26,
+                onTap: steerTap
             )
 
             HStack(spacing: 6) {
@@ -2234,44 +2038,6 @@ private struct UnifiedTopBarView: View {
             .opacity(confirmReady ? 1.0 : 0.70)
             .animation(.easeOut(duration: 0.12), value: confirmReady)
             .accessibilityLabel("Confirm and run now")
-        }
-    }
-}
-
-private struct OrbPointerEmblem: View {
-    let isListening: Bool
-    var level: CGFloat = 0
-
-    var body: some View {
-        if isListening {
-            HStack(spacing: 1.4) {
-                ForEach(0..<3, id: \.self) { idx in
-                    let weight: CGFloat = (idx == 1) ? 1.0 : 0.65
-                    let baseH: CGFloat = (idx == 1) ? 4.2 : 2.8
-                    let h = min(8.8, baseH + level * 5.8 * weight)
-                    Capsule()
-                        .fill(Color(red: 0.075, green: 0.075, blue: 0.085))
-                        .frame(width: 1.7, height: h)
-                }
-            }
-            .animation(
-                NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeOut(duration: 0.08),
-                value: level
-            )
-        } else {
-            // Sleek tilted pointer triangle inside the luminous blue orb
-            GeometryReader { geo in
-                let sx = geo.size.width / 15.0
-                let sy = geo.size.height / 15.0
-                Path { p in
-                    p.move(to: CGPoint(x: 2.5 * sx, y: 1.8 * sy))
-                    p.addLine(to: CGPoint(x: 13.4 * sx, y: 6.4 * sy))
-                    p.addLine(to: CGPoint(x: 8.6 * sx, y: 8.5 * sy))
-                    p.addLine(to: CGPoint(x: 6.2 * sx, y: 13.4 * sy))
-                    p.closeSubpath()
-                }
-                .fill(Color(red: 0.09, green: 0.09, blue: 0.10))
-            }
         }
     }
 }

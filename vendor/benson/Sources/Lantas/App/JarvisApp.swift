@@ -24,6 +24,7 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
     public func applicationDidFinishLaunching(_ notification: Notification) {
         let state = AppState.shared
 
+        LiveSyncRuntime.refreshIfNeeded(force: true)
         setupMenuBarAndPopover()
         HUDOverlayController.shared.start(appState: state)
         GeneratedImagePanelController.shared.start(appState: state)
@@ -123,50 +124,12 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
             state.permissions.screenRecording = ScreenVisionEngine.shared.hasScreenRecordingPermission()
             state.refreshMemoryUsage()
 
-            // Lantas writes the provider, key and model to
-            // ~/.lantas/live/config.json. When that file is there, Lantas Live
-            // needs no provider setup of its own: only its macOS permissions
-            // are left, so setup opens on the permission page and finishes there.
-            let syncedModel = LiveSyncConfig.load() != nil
-            let needsSetup = !syncedModel && Self.needsSetup(
-                providerChoice: state.providerChoice,
-                hasAnthropicKey: state.hasAnthropicKey,
-                hasOpenAIKey: state.hasOpenAIKey,
-                hasCustomKey: state.hasCustomKey,
-                hasOpenRouterKey: state.hasOpenRouterKey,
-                customBaseURL: state.customBaseURL,
-                customModelID: state.customModelID,
-                hasAccessibility: state.permissions.accessibility,
-                hasScreenRecording: state.permissions.screenRecording
-            )
-            let needsVoicePack = !syncedModel && OnboardingWindowController.needsVoicePack(
-                sttMode: state.sttMode,
-                isParakeetInstalled: state.isParakeetInstalled,
-                isSileroVADInstalled: state.isSileroVADInstalled,
-                useSileroVAD: state.useSileroVAD
-            )
-            let startStep: Int?
-            if syncedModel {
-                startStep = state.hasCompletedOnboarding ? nil : 2
-            } else {
-                startStep = OnboardingWindowController.autoPresentStep(
-                    hasCompletedOnboarding: state.hasCompletedOnboarding,
-                    needsSetup: needsSetup,
-                    needsVoicePack: needsVoicePack
-                )
-            }
-            if let startStep = startStep {
-                try? await Task.sleep(nanoseconds: 250_000_000)
-                OnboardingWindowController.shared.show(startStep: startStep)
-            } else {
-                if !state.hasCompletedOnboarding && !needsSetup && !needsVoicePack {
-                    state.hasCompletedOnboarding = true
-                }
-                if needsSetup {
-                    try? await Task.sleep(nanoseconds: 250_000_000)
-                    self.showPopover()
-                }
-            }
+            // Lantas Live has no setup window or API-key prompt of its own. The
+            // provider, key, model, wake word, voice and commands are written by
+            // the Lantas app to ~/.lantas/live/config.json during its own intro
+            // and Settings → Lantas Live.
+            LiveSyncRuntime.refreshIfNeeded(force: true)
+            state.hasCompletedOnboarding = true
         }
 
         state.$phase
@@ -572,8 +535,8 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showPopover()
-        return true
+        // Lantas Live is a background helper: it has no windows or popovers.
+        false
     }
 
     // MARK: - Direct Menu-Bar Popover (No Intermediate Gray Menu)
@@ -588,9 +551,11 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
             .appendingPathComponent("live")
             .appendingPathComponent("command-bar.request")
         let timer = Timer(timeInterval: 0.4, repeats: true) { _ in
-            guard FileManager.default.fileExists(atPath: file.path) else { return }
-            try? FileManager.default.removeItem(at: file)
             Task { @MainActor in
+                // Pick up a changed wake word, voice or command list without a relaunch.
+                LiveSyncRuntime.refreshIfNeeded()
+                guard FileManager.default.fileExists(atPath: file.path) else { return }
+                try? FileManager.default.removeItem(at: file)
                 NSApp.activate(ignoringOtherApps: true)
                 NotchCommandBarController.shared.show()
             }
@@ -599,91 +564,21 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
         lantasLiveRequestTimer = timer
     }
 
+    /// Lantas Live has no menu-bar item and no settings popover. Its one
+    /// settings surface is inside the Lantas app (Settings → Lantas Live),
+    /// written by the intro and edited there.
     private func setupMenuBarAndPopover() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.isVisible = true
-        if let button = item.button {
-            button.target = self
-            button.action = #selector(handleStatusBarClick(_:))
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        }
-        self.statusItem = item
-
-        let pop = NSPopover()
-        pop.behavior = .transient
-        pop.animates = true
-        pop.delegate = self
-        let rootView = SettingsView(
-            appState: AppState.shared,
-            onOpenNotchBar: { [weak self] in
-                let prior = self?.appBeforePopover
-                self?.closePopover()
-                NotchCommandBarController.shared.show(preferredPreviousApp: prior)
-            },
-            onRerunSetup: { [weak self] in
-                self?.closePopover()
-                OnboardingWindowController.shared.show(startStep: 0)
-            },
-            onQuit: { [weak self] in
-                self?.quitApp()
-            }
-        )
-        let host = NSHostingController(rootView: rootView)
-        pop.contentViewController = host
-        pop.contentSize = NSSize(width: 420, height: 556)
-        self.popover = pop
         PopoverMetricsState.shared.onRequestCloseSettingsPopover = { [weak self] in
             self?.closePopoverAndYieldFocus()
         }
         PopoverMetricsState.shared.onRequestOpenSettingsPopover = { [weak self] in
             self?.openSettingsFromExternal()
         }
-
-        refreshMenuBarAppearance()
     }
 
-    private func refreshMenuBarAppearance() {
-        guard let button = statusItem?.button else { return }
-        let state = AppState.shared
-        let symbolName: String
-        switch state.phase {
-        case .sleeping:
-            if state.activeWatcherSummary != nil {
-                symbolName = "eye.circle.fill"
-            } else if state.micFailureNote != nil {
-                symbolName = "mic.slash.circle.fill"
-            } else if !state.isWakeListeningEnabled || state.isListeningPausedForLock {
-                symbolName = "waveform.slash"
-            } else {
-                symbolName = state.isSessionAwake ? "waveform.circle.fill" : "waveform.circle"
-            }
-        case .listening: symbolName = "mic.circle.fill"
-        case .thinking: symbolName = "sparkles"
-        case .acting: symbolName = "cursorarrow.click.2"
-        case .confirming: symbolName = "exclamationmark.triangle.fill"
-        case .error: symbolName = "xmark.circle.fill"
-        }
-        if let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Lantas") {
-            img.isTemplate = true
-            button.image = img
-            button.imagePosition = .imageLeading
-        }
-        // A small arrow marks an available update without the user having to open Settings.
-        button.title = state.availableUpdateTag == nil ? " Lantas" : " Lantas ↑"
-        button.toolTip = Self.menuBarTooltip(
-            watcher: state.activeWatcherSummary,
-            micFailure: state.micFailureNote,
-            lastError: state.lastErrorSummary,
-            lastErrorAt: state.lastErrorAt,
-            updateTag: state.availableUpdateTag,
-            pausedForLock: state.isListeningPausedForLock,
-            openMicActive: state.isSessionAwake && state.phase == .sleeping,
-            voicePackProgress: state.isParakeetDownloading
-                ? (state.parakeetStatusNote.isEmpty ? "Downloading the voice pack" : state.parakeetStatusNote)
-                : nil
-        )
-        button.setAccessibilityLabel(Self.menuBarAccessibilityLabel(phase: state.phase, listening: state.isWakeListeningEnabled))
-    }
+    /// Compatibility no-op: the helper no longer draws a menu-bar icon, so
+    /// there is no status symbol to refresh.
+    private func refreshMenuBarAppearance() {}
 
     /// Tooltip lines for the menu-bar item, most urgent first. Nil when there is nothing to say.
     public nonisolated static func menuBarTooltip(
@@ -878,31 +773,72 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
         }
     }
 
-    /// Opens the menu-bar Settings popover programmatically (e.g. from a reply-card "Add Key" button).
+    /// Opens Lantas on the page that owns this helper's settings (for a
+    /// reply-card "Add Key" action this is Providers).
     public func openSettingsFromExternal() {
-        showPopover()
+        openLantasSettings(tab: "providers")
     }
 
+    /// There is no helper popover any more. Any old caller that asked for it
+    /// opens Lantas Live settings in the main Lantas app instead.
     private func showPopover() {
-        guard let button = statusItem?.button, let popover else { return }
-        if !popover.isShown {
-            let front = NSWorkspace.shared.frontmostApplication
-            if front?.bundleIdentifier != Bundle.main.bundleIdentifier {
-                appBeforePopover = front
+        openLantasSettings(tab: "live")
+    }
+
+    /// Writes a settings request next to the live bridge, then brings Lantas
+    /// forward. The main app polls the request and opens the matching tab.
+    private func openLantasSettings(tab: String) {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let dir = home
+            .appendingPathComponent(".lantas")
+            .appendingPathComponent("notch")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let payload: [String: Any] = ["tab": tab, "at": Date().timeIntervalSince1970]
+        if let data = try? JSONSerialization.data(withJSONObject: payload) {
+            try? data.write(
+                to: dir.appendingPathComponent("settings-request.json"),
+                options: .atomic
+            )
+        }
+        openLantasApp()
+    }
+
+    /// Opens Lantas.app, or brings the running copy forward. The helper lives
+    /// inside Lantas.app/Contents/Resources/LantasLive.app, so walk up to find
+    /// it; Launch Services is the fallback.
+    private func openLantasApp() {
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        if let running = NSWorkspace.shared.runningApplications.first(where: {
+            $0.bundleIdentifier == "app.lantas.desktop"
+        }) {
+            if let url = running.bundleURL ?? lantasAppURL() {
+                NSWorkspace.shared.openApplication(at: url, configuration: config, completionHandler: nil)
             }
-            NSApp.activate(ignoringOtherApps: true)
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            if let win = popover.contentViewController?.view.window {
-                win.makeKey()
-                win.makeFirstResponder(nil)
+            running.activate(options: [.activateAllWindows])
+            return
+        }
+        if let url = lantasAppURL() {
+            NSWorkspace.shared.openApplication(at: url, configuration: config, completionHandler: nil)
+            return
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "app.lantas.desktop") {
+            NSWorkspace.shared.openApplication(at: url, configuration: config, completionHandler: nil)
+        }
+    }
+
+    private func lantasAppURL() -> URL? {
+        var url = Bundle.main.bundleURL
+        for _ in 0..<6 {
+            url.deleteLastPathComponent()
+            guard url.pathExtension == "app", FileManager.default.fileExists(atPath: url.path) else {
+                continue
             }
-            // AppKit's popover key-view loop can auto-focus the first TextField on the next runloop tick;
-            // clear it so no input box is pre-selected when opening the menu.
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 30_000_000)
-                self?.popover?.contentViewController?.view.window?.makeFirstResponder(nil)
+            if Bundle(url: url)?.bundleIdentifier == "app.lantas.desktop" {
+                return url
             }
         }
+        return nil
     }
 
     private func closePopover() {
@@ -912,7 +848,6 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
     private func closePopoverAndYieldFocus() {
         popover?.performClose(nil)
         PopoverMetricsState.shared.setPopoverVisible(false, cgFrame: nil)
-        NSApp.deactivate()
     }
 
     private func showQuickContextMenu() {
@@ -972,13 +907,9 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 5), in: button)
     }
 
-    /// Opens the standard SwiftUI Settings window (the `Settings` scene in `LantasApp`),
-    /// per the macOS convention of a real settings window distinct from the quick-status popover.
+    /// The helper has no settings window; its settings live in Lantas.
     @objc private func menuOpenSettings() {
-        NSApp.activate(ignoringOtherApps: true)
-        if !NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
-            NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
-        }
+        openLantasSettings(tab: "live")
     }
 
     @objc private func menuOpenUpdate() {
@@ -1057,8 +988,11 @@ public struct LantasApp: App {
     public init() {}
 
     public var body: some Scene {
+        // Lantas Live is a background helper. All of its settings — wake word,
+        // voice, commands — live in the Lantas app, so no Settings window is
+        // offered here.
         Settings {
-            SettingsView(appState: AppState.shared)
+            EmptyView()
         }
     }
 }

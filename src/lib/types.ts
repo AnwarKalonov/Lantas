@@ -20,10 +20,17 @@ export type AccentId = "blue" | "violet" | "green" | "amber" | "rose" | "mono";
 /** Chat text size in the thread and the composer. */
 export type ChatSize = "small" | "default" | "large";
 
-/** The free voice for chat: system voices, tuned by the user. */
+/** Local neural speech (Kokoro) or the macOS system voice. */
+export type VoiceEngine = "kokoro" | "system";
+
+/** The voice for chat: Kokoro neural voices or system voices, tuned by the user. */
 export interface VoiceSettings {
   /** Speak replies that answer a spoken (microphone) message. */
   speakReplies: boolean;
+  /** Kokoro runs in the app with no key; system uses macOS speech. */
+  engine: VoiceEngine;
+  /** Kokoro voice id, e.g. af_heart. */
+  kokoroVoice: string;
   /** AVSpeechSynthesisVoice identifier, or empty for the best default voice. */
   voiceId: string;
   /** 1.0 is normal speed; 0.5 to 1.7. */
@@ -487,6 +494,25 @@ export interface Project {
   created: number;
 }
 
+/** One offline voice command for Lantas Live. No model tokens are used. */
+export interface LiveCommand {
+  id: string;
+  /** What the user says, e.g. "open app" or "start focus". */
+  phrase: string;
+  /** What Lantas Live does. */
+  action: "open_app" | "open_url" | "shortcut";
+  /** App name, URL, or shortcut name. */
+  target: string;
+}
+
+/** Lantas Live helper: wake word, local voice and instant commands. */
+export interface LiveSettings {
+  wakeWord: string;
+  voiceEngine: VoiceEngine;
+  kokoroVoice: string;
+  commands: LiveCommand[];
+}
+
 export interface Settings {
   theme: ThemeMode;
   /** Accent ink for buttons, focus rings and highlights. */
@@ -531,6 +557,7 @@ export interface Settings {
   providers: Record<ProviderId, ProviderConfig>;
   editor: EditorSettings;
   notch: NotchSettings;
+  live: LiveSettings;
 }
 
 export interface AppState {

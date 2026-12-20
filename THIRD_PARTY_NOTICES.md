@@ -17,6 +17,10 @@ Contents:
 - Boring Notch (GPL-3.0)
 - Lato font (SIL OFL 1.1)
 - Document libraries: pdf-lib, @pdf-lib/fontkit, docx and pptxgenjs (MIT)
+- PDF.js (Apache-2.0)
+- Kokoro and kokoro-js (Apache-2.0)
+- OpenSCAD WASM (GPL-3.0-or-later; bundled OpenSCAD and support libraries)
+- Microsoft TRELLIS (MIT, optional external install)
 
 ## Lato font
 
@@ -45,6 +49,82 @@ The PDF page operations and layout take their feature ideas from GenOffice
 and file cards follow the approach of the Vercel AI SDK UI artifacts
 (https://github.com/vercel/ai). No source code from those projects is copied
 or vendored here.
+
+## PDF.js
+
+- Project: PDF.js — https://github.com/mozilla/pdf.js
+- Copyright Mozilla Foundation and PDF.js contributors
+- License: Apache License 2.0 (full text below)
+
+Lantas bundles `pdfjs-dist` (6.5.438) to draw PDF pages and selectable text in
+the Workbench PDF preview (`src/components/PdfPreview.tsx`). The worker script
+is bundled with the app.
+
+## Kokoro and kokoro-js
+
+- Kokoro model: https://github.com/hexgrad/kokoro (Kokoro-82M, Apache-2.0)
+- kokoro-js: https://github.com/hexgrad/kokoro/tree/main/kokoro.js (Apache-2.0)
+- License: Apache License 2.0 (full text below)
+
+Lantas uses the `kokoro-js` package (1.2.1) to speak with the Kokoro-82M
+neural voice model in the app and Settings → Voice (`src/lib/kokoro.ts`). The
+model weights are not bundled: the app downloads the quantised ONNX model from
+the Hugging Face model repository on first use and caches it on the Mac.
+Lantas Live can speak with the same voice through an optional local HTTP
+bridge (`LANTAS_KOKORO_URL`); without a bridge it uses the macOS system voice.
+
+## OpenSCAD WASM
+
+- Package: @loumalouomega/openscad-wasm — https://github.com/loumalouomega/openscad-wasm
+- Copyright (C) 2026 Vicente Mataix Ferrándiz and openscad-wasm contributors
+- License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
+
+Lantas bundles this package (0.3.1) in the renderer through `src/lib/openScad.ts`
+to compile `.scad` models to STL in the browser and the Workbench; the
+package's WebAssembly binary statically links OpenSCAD and the support
+libraries listed in its notices. The package's complete licence text, NOTICE
+and third-party notice table (OpenSCAD GPL-2.0-or-later with the CGAL link
+exception, Manifold Apache-2.0, Clipper2 BSL-1.0, CGAL GPL-3.0-or-later /
+LGPL-3.0-or-later, lib3mf BSD-2-Clause and others) are copied in
+`vendor/openscad-wasm/` (`LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`).
+Corresponding source for the package and its pinned dependencies is available
+from the upstream repository and the links in those files.
+
+## Microsoft TRELLIS
+
+- Project: TRELLIS — https://github.com/microsoft/TRELLIS
+- Copyright (c) 2024 Microsoft Corporation
+- License: MIT
+
+Lantas includes an optional image-to-3D bridge (`scripts/trellis_image_to_3d.py`,
+`src/lib/trellis.ts`, `src-tauri/src/trellis.rs`) that can call an installation
+of Microsoft TRELLIS on the user's own Mac. TRELLIS is not bundled and is not
+downloaded by Lantas; the user installs it separately. When installed, the
+bridge is used under the MIT terms:
+
+```text
+MIT License
+
+Copyright (c) 2024 Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Boring Notch
 
@@ -198,22 +278,25 @@ SOFTWARE.
 The MIT-licensed Benson source is copied into `vendor/benson/` with its
 `LICENSE` and `VENDOR.md` (commit 7db3641638b46d0b4b8b736768ed0eaa9414633d):
 the macOS Swift app (Sources, Resources, Tests, Package.swift, Package.resolved,
-build scripts). Lantas modifies that copy for this release, as listed in
-`vendor/benson/VENDOR.md`: the product becomes Lantas Live (`LantasLive.app`,
+build scripts). Lantas modifies that copy for this
+release, as listed in `vendor/benson/VENDOR.md`: the product becomes Lantas Live (`LantasLive.app`,
 bundle id `app.lantas.live`), visible strings, menus and settings say Lantas,
-the top command-bar cursor is drawn as the Lantas cloud avatar
-(`LantasMascotView.swift`, `LantasMascotData.swift`), the onboarding pages
-show the Lantas avatar and add a real test per macOS permission
-(`PermissionTester.swift`), and the update checker points at this repository.
-Lantas also adds `LiveSyncConfig.swift`: the helper reads the model, provider,
-key and voice the user chose in Lantas from `~/.lantas/live/config.json` (written
-by `src-tauri/src/lantas_live.rs`, command `live_sync_config`) on every turn,
-and `SettingsView.swift` is rewritten as a shorter Lantas-style panel.
+the top bars use the talking Lantas mascot (`StatusPillController.swift`,
+`LantasMascotView.swift`), the helper has no menu-bar item, popover or
+onboarding window of its own, and the update checker points at this repository.
+Lantas also adds `LiveSyncConfig.swift`, `LiveSyncRuntime.swift` and
+`LiveCommandRouter.swift`: the helper reads the model, provider, key, voice,
+wake word and custom local commands the user chose in Lantas from
+`~/.lantas/live/config.json` (written by `src-tauri/src/lantas_live.rs`, command
+`live_sync_config`). `KokoroSpeechClient.swift` adds the optional Kokoro bridge
+with system-voice fallback, and `SettingsView.swift` is rewritten as a shorter
+Lantas-style panel; helper settings buttons open Settings → Lantas Live in
+Lantas.
 Lantas builds the app on macOS (`scripts/build-lantas-live.sh`), bundles
 `LantasLive.app` inside `Lantas.app/Contents/Resources/`
 (`src-tauri/tauri.macos.conf.json`) and starts it on demand from
-`src-tauri/src/lantas_live.rs` (command `open_live_window`, menu bar item
-"Lantas Live" or the composer microphone button). The voice loop, screen
+`src-tauri/src/lantas_live.rs` (command `open_live_window` or the Lantas Live
+control in the composer). The voice loop, screen
 understanding, command bar, HUD overlay, hands, onboarding and settings are
 Benson's own code.
 

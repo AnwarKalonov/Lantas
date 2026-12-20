@@ -1306,10 +1306,25 @@ export async function runScreenAction(
   args: Record<string, unknown>,
   options: { vision: boolean; mode: "control" | "read" | "files"; task?: string },
 ): Promise<ScreenResult> {
-  const action = String(args.action ?? "snapshot").trim().toLowerCase();
-  const resource = `screen ${action}`;
+  let action = String(args.action ?? "snapshot").trim().toLowerCase();
+  const requestedAction = action;
+  // Models often ask to "look", "view", "peek" or "inspect" a screen or a
+  // file. Those are plain reads: a path reads that file, no path looks at the
+  // whole screen. Treating them as unknown actions made them fall through to
+  // "Unknown screen action" or trip the permission deny-all rule.
+  const hasFilePath = Boolean(args.path ?? args.file ?? args.from);
+  if (action === "look" || action === "view" || action === "peek") {
+    action = hasFilePath ? "read" : "snapshot";
+  } else if (action === "inspect" && hasFilePath) {
+    action = "read";
+  }
+  const resource = `screen ${requestedAction}`;
   const readOnly = [
     "snapshot",
+    "see",
+    "look",
+    "view",
+    "peek",
     "windows",
     "wait",
     "info",

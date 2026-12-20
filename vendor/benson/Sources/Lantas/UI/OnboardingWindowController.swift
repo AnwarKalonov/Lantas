@@ -74,6 +74,12 @@ public final class OnboardingWindowController: NSObject, NSWindowDelegate {
     }
 
     public func show(startStep: Int = 0) {
+        // Lantas Live has no onboarding or API-key prompt of its own.
+        // Everything the user needs to set up lives in the Lantas app intro.
+        _ = startStep
+    }
+
+    private func legacyShow(startStep: Int = 0) {
         if let existing = window {
             existing.delegate = nil
             existing.close()

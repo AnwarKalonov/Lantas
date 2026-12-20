@@ -11,14 +11,13 @@ import { consumeGoogleHash, getGoogleToken } from "./lib/google";
 import {
   inTauri,
   isMacDesktop,
-  openInVsCode,
   notchBoringApply,
   notchBridgePush,
   notchSetEnabled,
   notchSetShortcut,
 } from "./lib/native";
 import { openComputer, syncLiveConfig } from "./lib/liveSync";
-import { speak as speakReply, stopSpeaking as stopVoiceSpeaking } from "./lib/voice";
+import { speakFromSettings, stopSpeaking as stopVoiceSpeaking } from "./lib/voice";
 import { resolveAvatar } from "./lib/mascot";
 import {
   NOTCH_BUS,
@@ -95,7 +94,12 @@ import { setEngineModel } from "./lib/browserSidecar";
 import { CommandPalette } from "./components/CommandPalette";
 import { CompareView } from "./components/CompareView";
 import type { CompareSetupProps } from "./components/CompareSetup";
-import { ContextPanel } from "./components/ContextPanel";
+import { Workbench } from "./components/Workbench";
+import {
+  WORKBENCH_EVENT,
+  openWorkbenchFile,
+  rememberPendingWorkbenchOpen,
+} from "./lib/workbenchBus";
 import { Home } from "./components/Home";
 import { IntegrationsView } from "./components/IntegrationsView";
 import { SessionView } from "./components/SessionView";
@@ -150,6 +154,8 @@ const PROMPT_COMMANDS: Record<string, string> = {
     "Explain how this part of the codebase works, top-down, with the real file and line references. No speculation.",
 };
 
+const INTRO_SEEN_KEY = "lantas.intro.v130";
+
 export function App() {
   const {
     state,
@@ -177,11 +183,16 @@ export function App() {
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   /** ?onboarding=1 replays the first-run pages without clearing local data. */
-  const [onboardingOpen, setOnboardingOpen] = useState(
-    () =>
-      !state.settings.onboardingDone ||
-      new URLSearchParams(window.location.search).get("onboarding") === "1",
-  );
+  const [onboardingOpen, setOnboardingOpen] = useState(() => {
+    if (new URLSearchParams(window.location.search).get("onboarding") === "1") return true;
+    if (!state.settings.onboardingDone) return true;
+    // The new cinematic intro plays once for people who used an older build.
+    try {
+      return localStorage.getItem(INTRO_SEEN_KEY) !== "1";
+    } catch {
+      return false;
+    }
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [helpOpen, setHelpOpen] = useState(false);
@@ -249,16 +260,21 @@ export function App() {
   const finishOnboarding = useCallback(
     (passed: Record<"screen" | "accessibility" | "microphone" | "speech", boolean>) => {
       setOnboardingOpen(false);
+      try {
+        localStorage.setItem(INTRO_SEEN_KEY, "1");
+      } catch {
+        /* private mode: the tour just shows again next launch */
+      }
       setSettings({
         onboardingDone: true,
         permissionsReviewed: true,
-        fileAccess: true,
-        terminalAccess: true,
-        screenAccess: passed.screen,
-        computerControl: passed.accessibility,
+        // Skipping a permission keeps the current setting; granting one turns
+        // it on. Files and commands are chosen on the same page.
+        screenAccess: passed.screen || state.settings.screenAccess,
+        computerControl: passed.accessibility || state.settings.computerControl,
       });
     },
-    [setSettings],
+    [setSettings, state.settings.computerControl, state.settings.screenAccess],
   );
 
   useEffect(() => {
@@ -794,6 +810,14 @@ export function App() {
           createSession();
           setMode("chat");
           return true;
+        case "/compare":
+          // Compare is a slash command, not a button in the composer.
+          setMode("chat");
+          setView("chats");
+          setCompareOpen(false);
+          setCompareStart(null);
+          setCompareArmed(true);
+          return true;
         case "/clear":
           if (session) updateSession(session.id, (current) => ({ ...current, messages: [] }));
           return true;
@@ -951,7 +975,11 @@ export function App() {
       redo,
       setMode,
       setBrowserUrl,
+      setCompareArmed,
+      setCompareOpen,
+      setCompareStart,
       setSettings,
+      setView,
       state.settings.favoriteModels,
       state.settings.providers,
       state.skills,
@@ -966,6 +994,27 @@ export function App() {
   useEffect(() => {
     if (inTauri()) document.documentElement.classList.add("tauri");
   }, []);
+
+  // The welcome tour can be replayed, and opening a file in the Workbench
+  // brings the right panel back if it was hidden.
+  useEffect(() => {
+    const onTour = () => {
+      setSettingsOpen(false);
+      setOnboardingOpen(true);
+    };
+    const onWorkbench = (event: Event) => {
+      if (state.panelOpen) return;
+      // Remember the tab before the panel mounts, so the click is not lost.
+      rememberPendingWorkbenchOpen((event as CustomEvent).detail);
+      togglePanel();
+    };
+    window.addEventListener("lantas:onboarding", onTour);
+    window.addEventListener(WORKBENCH_EVENT, onWorkbench);
+    return () => {
+      window.removeEventListener("lantas:onboarding", onTour);
+      window.removeEventListener(WORKBENCH_EVENT, onWorkbench);
+    };
+  }, [state.panelOpen, togglePanel]);
 
   useEffect(() => {
     if (consumeGoogleHash()) notify("Gmail connected");
@@ -2068,11 +2117,7 @@ export function App() {
           // A spoken turn (started from the microphone) reads its answer back
           // with the chosen voice. Typed turns stay quiet.
           if (options.spoken && state.settings.voice.speakReplies) {
-            void speakReply(streamed, {
-              voice: state.settings.voice.voiceId,
-              rate: state.settings.voice.rate,
-              pitch: state.settings.voice.pitch,
-            });
+            void speakFromSettings(streamed, state.settings.voice);
           }
         } else {
           const providerName =
@@ -2323,24 +2368,27 @@ export function App() {
   }, [state.mode, state.view, activeSession]);
 
   const openFile = useCallback(
-    async (path: string, _line?: number) => {
+    async (path: string, line?: number) => {
       const clean = path.replace(/^\.\//, "").replace(/^\/+/, "");
       // A word in a sentence is not a file. Make sure the path is real in
-      // this folder before handing it to the editor.
+      // this folder before opening it in the side Workbench.
       if (!looksLikePath(clean)) return;
       const root = state.workspaceRoot;
       if (root) {
-        const text = await readWorkspacePath(root, clean).catch(() => null);
-        if (text === null) {
-          notify(`${clean} is not in this folder`);
-          return;
+        const known = state.workspace.some(
+          (file) => !file.dir && (file.path === clean || file.id === clean),
+        );
+        if (!known) {
+          const text = await readWorkspacePath(root, clean).catch(() => null);
+          if (text === null) {
+            notify(`${clean} is not in this folder`);
+            return;
+          }
         }
       }
-      const full = root ? `${root.replace(/\/+$/, "")}/${clean}` : clean;
-      const ok = await openInVsCode(full);
-      if (!ok) notify(`Open ${clean} in your editor — VS Code was not found`);
+      openWorkbenchFile(clean, { line });
     },
-    [notify, state.workspaceRoot],
+    [notify, state.workspace, state.workspaceRoot],
   );
 
   const openCli = useCallback(() => {
@@ -2518,8 +2566,7 @@ export function App() {
         {/* The context panel belongs to a thread. On Skills, Integrations and the
             other library pages it would only squeeze the page it sits beside. */}
         {state.panelOpen && state.view === "chats" && (
-          <ContextPanel
-            session={activeSession}
+          <Workbench
             onOpenSettings={() => openSettings("providers")}
             onOpenFile={openFile}
           />

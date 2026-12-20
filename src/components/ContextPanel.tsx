@@ -5,7 +5,7 @@ import { useStore } from "../lib/store";
 import { cx, formatCost, formatTokens } from "../lib/util";
 import { Icon } from "./Icons";
 
-export function ContextPanel({
+export function ContextPanelContent({
   session,
   onOpenSettings,
   onOpenFile,
@@ -14,7 +14,7 @@ export function ContextPanel({
   onOpenSettings: () => void;
   onOpenFile?: (path: string, line?: number) => void;
 }) {
-  const { state, setSettings, updateSession, updateMcp, togglePanel, setView, notify } = useStore();
+  const { state, setSettings, updateSession, updateMcp, setView, notify } = useStore();
   const settings = state.settings;
   const agent = session ? AGENTS.find((item) => item.id === session.agent) : null;
   const provider = session ? getProvider(session.provider) : null;
@@ -35,20 +35,7 @@ export function ContextPanel({
   };
 
   return (
-    <aside className="context-panel">
-      <div className="panel-head">
-        <span className="panel-title">Context</span>
-        <button
-          className="icon-button"
-          type="button"
-          onClick={togglePanel}
-          aria-label="Hide context panel"
-          title="Hide panel (⌘⇧B)"
-        >
-          <Icon name="close" size={14} />
-        </button>
-      </div>
-
+    <>
       <div className="panel-scroll">
         {session ? (
           <>
@@ -349,6 +336,36 @@ export function ContextPanel({
           </button>
         </div>
       </div>
+    </>
+  );
+}
+
+/** The old Context panel, kept for direct use; the Workbench shows the body in a tab. */
+export function ContextPanel({
+  session,
+  onOpenSettings,
+  onOpenFile,
+}: {
+  session: Session | null;
+  onOpenSettings: () => void;
+  onOpenFile?: (path: string, line?: number) => void;
+}) {
+  const { togglePanel } = useStore();
+  return (
+    <aside className="context-panel">
+      <div className="panel-head">
+        <span className="panel-title">Context</span>
+        <button
+          className="icon-button"
+          type="button"
+          onClick={togglePanel}
+          aria-label="Hide context panel"
+          title="Hide panel (⌘⇧B)"
+        >
+          <Icon name="close" size={14} />
+        </button>
+      </div>
+      <ContextPanelContent session={session} onOpenSettings={onOpenSettings} onOpenFile={onOpenFile} />
     </aside>
   );
 }

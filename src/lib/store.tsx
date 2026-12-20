@@ -11,6 +11,7 @@ import {
 import type {
   CustomCommand,
   AgentId,
+  LiveCommand,
   AppState,
   McpServer,
   Message,
@@ -157,6 +158,32 @@ function normalizeProjects(raw: any, sessions: Session[]): Project[] {
   return projects;
 }
 
+function normalizeLive(raw: any): Settings["live"] {
+  const base = DEFAULT_SETTINGS.live;
+  const commands = Array.isArray(raw?.commands)
+    ? raw.commands
+        .filter((item: any) => item && typeof item.phrase === "string" && typeof item.target === "string")
+        .map((item: any) => ({
+          id: typeof item.id === "string" && item.id ? item.id : uid("lcmd"),
+          phrase: item.phrase.trim(),
+          action:
+            item.action === "open_url" || item.action === "shortcut" ? item.action : "open_app",
+          target: item.target.trim(),
+        }))
+        .filter((item: LiveCommand) => item.phrase && item.target)
+    : [];
+  return {
+    wakeWord:
+      typeof raw?.wakeWord === "string" && raw.wakeWord.trim()
+        ? raw.wakeWord.trim().toLowerCase().slice(0, 32)
+        : base.wakeWord,
+    voiceEngine: raw?.voiceEngine === "system" ? "system" : base.voiceEngine,
+    kokoroVoice:
+      typeof raw?.kokoroVoice === "string" && raw.kokoroVoice ? raw.kokoroVoice : base.kokoroVoice,
+    commands,
+  };
+}
+
 function normalizeSettings(raw: any): Settings {
   const merged = {
     ...DEFAULT_SETTINGS,
@@ -170,6 +197,11 @@ function normalizeSettings(raw: any): Settings {
       : DEFAULT_SETTINGS.chatSize,
     voice: {
       speakReplies: raw?.voice?.speakReplies ?? DEFAULT_SETTINGS.voice.speakReplies,
+      engine: raw?.voice?.engine === "system" ? "system" : DEFAULT_SETTINGS.voice.engine,
+      kokoroVoice:
+        typeof raw?.voice?.kokoroVoice === "string" && raw.voice.kokoroVoice
+          ? raw.voice.kokoroVoice
+          : DEFAULT_SETTINGS.voice.kokoroVoice,
       voiceId: typeof raw?.voice?.voiceId === "string" ? raw.voice.voiceId : "",
       rate:
         typeof raw?.voice?.rate === "number" && Number.isFinite(raw.voice.rate)
@@ -220,6 +252,7 @@ function normalizeSettings(raw: any): Settings {
           : DEFAULT_SETTINGS.notch.autoCollapse,
       boring: normalizeBoringNotch(raw?.notch?.boring),
     },
+    live: normalizeLive(raw?.live),
   } as Settings;
   // The Liquid Glass theme was removed; stored state falls back to dark.
   if ((merged.theme as string) === "glass") merged.theme = "dark";

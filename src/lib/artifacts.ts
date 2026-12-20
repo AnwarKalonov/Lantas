@@ -57,6 +57,9 @@ export type ArtifactFormat =
   | "pptx"
   | "png"
   | "jpeg"
+  | "stl"
+  | "glb"
+  | "scad"
   /** Any other extension, kept as written and delivered as UTF-8 text. */
   | "file";
 
@@ -74,6 +77,9 @@ export const ARTIFACT_FORMATS: ArtifactFormat[] = [
   "pptx",
   "png",
   "jpeg",
+  "stl",
+  "glb",
+  "scad",
 ];
 
 const MIME: Record<ArtifactFormat, string> = {
@@ -90,6 +96,9 @@ const MIME: Record<ArtifactFormat, string> = {
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   png: "image/png",
   jpeg: "image/jpeg",
+  stl: "model/stl",
+  glb: "model/gltf-binary",
+  scad: "text/plain;charset=utf-8",
   file: "application/octet-stream",
 };
 
@@ -116,6 +125,10 @@ const EXTENSION: Record<string, ArtifactFormat> = {
   png: "png",
   jpg: "jpeg",
   jpeg: "jpeg",
+  stl: "stl",
+  glb: "glb",
+  gltf: "glb",
+  scad: "scad",
 };
 
 /** Extensions that are plain text even though they are not in the table above. */
@@ -152,6 +165,15 @@ export interface BuiltArtifact {
   format: ArtifactFormat;
   mime: string;
   bytes: Uint8Array;
+  /** Original editable text for a generated document (markdown, csv, html…). */
+  source?: string;
+  /** Original entries for a zip, kept so the side panel can list and edit them. */
+  entries?: ArtifactEntry[];
+}
+
+export interface ArtifactSource {
+  content?: string;
+  entries?: ArtifactEntry[];
 }
 
 /** `report.PDF` -> `pdf`; unknown extensions fall back to text. */
@@ -944,24 +966,24 @@ export async function buildArtifact(input: {
   const stem = filename.replace(/\.[a-z0-9]+$/i, "");
 
   if (format === "docx") {
-    return { filename, format, mime: MIME.docx, bytes: await docxFromText(stem, content) };
+    return { filename, format, mime: MIME.docx, bytes: await docxFromText(stem, content), source: content };
   }
 
   if (format === "xlsx") {
-    return { filename, format, mime: MIME.xlsx, bytes: xlsxFromCsv(content, stem) };
+    return { filename, format, mime: MIME.xlsx, bytes: xlsxFromCsv(content, stem), source: content };
   }
 
   if (format === "pptx") {
-    return { filename, format, mime: MIME.pptx, bytes: await pptxFromText(stem, content) };
+    return { filename, format, mime: MIME.pptx, bytes: await pptxFromText(stem, content), source: content };
   }
 
   if (format === "png" || format === "jpeg") {
-    return { filename, format, mime: MIME[format], bytes: await rasterizeSvg(content, format) };
+    return { filename, format, mime: MIME[format], bytes: await rasterizeSvg(content, format), source: content };
   }
 
   if (format === "file") {
     const mime = TEXT_MIME[namedExt || requested || ""] ?? MIME.file;
-    return { filename, format, mime, bytes: strToU8(content) };
+    return { filename, format, mime, bytes: strToU8(content), source: content };
   }
 
   if (format === "zip") {
@@ -980,7 +1002,13 @@ export async function buildArtifact(input: {
       used.add(unique);
       archive[unique] = strToU8(file.content ?? "");
     });
-    return { filename, format, mime: MIME.zip, bytes: zipSync(archive, { level: 6 }) };
+    return {
+      filename,
+      format,
+      mime: MIME.zip,
+      bytes: zipSync(archive, { level: 6 }),
+      entries: list.map((file) => ({ name: file.name, content: file.content ?? "" })),
+    };
   }
 
   if (format === "pdf") {
@@ -989,10 +1017,11 @@ export async function buildArtifact(input: {
       format,
       mime: MIME.pdf,
       bytes: await pdfFromText(friendlyTitle(stem), content),
+      source: content,
     };
   }
 
-  return { filename, format, mime: MIME[format], bytes: strToU8(content) };
+  return { filename, format, mime: MIME[format], bytes: strToU8(content), source: content };
 }
 
 /**
@@ -1031,12 +1060,18 @@ interface Held {
   filename: string;
   format: ArtifactFormat;
   bytes: number;
+  source?: string;
+  entries?: ArtifactEntry[];
 }
 
 const held = new Map<string, Held>();
 
 /** Keep the bytes for this session and return the id the transcript renders. */
-export function stashArtifact(built: BuiltArtifact, existingId?: string): string {
+export function stashArtifact(
+  built: BuiltArtifact,
+  existingId?: string,
+  source?: ArtifactSource,
+): string {
   const id = existingId ?? `art_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   held.set(id, {
     // The Uint8Array is an ArrayBufferView, which Blob accepts directly.
@@ -1044,8 +1079,32 @@ export function stashArtifact(built: BuiltArtifact, existingId?: string): string
     filename: built.filename,
     format: built.format,
     bytes: built.bytes.length,
+    source: source?.content ?? built.source,
+    entries: source?.entries ?? built.entries,
   });
   return id;
+}
+
+/** The editable source kept beside a generated artifact (markdown, CSV, HTML…). */
+export function artifactSource(id: string): ArtifactSource | null {
+  const item = held.get(id);
+  if (!item) return null;
+  if (item.source === undefined && item.entries === undefined) return null;
+  return { content: item.source, entries: item.entries };
+}
+
+/** Replace an artifact's bytes under the same id after an edit in the Workbench. */
+export function updateArtifact(id: string, built: BuiltArtifact, source?: ArtifactSource): boolean {
+  if (!held.has(id)) return false;
+  held.set(id, {
+    blob: new Blob([built.bytes as unknown as BlobPart], { type: built.mime }),
+    filename: built.filename,
+    format: built.format,
+    bytes: built.bytes.length,
+    source: source?.content ?? built.source,
+    entries: source?.entries ?? built.entries,
+  });
+  return true;
 }
 
 export function hasArtifact(id: string): boolean {
@@ -1055,6 +1114,13 @@ export function hasArtifact(id: string): boolean {
 export function artifactMeta(id: string): { filename: string; format: ArtifactFormat; bytes: number } | null {
   const item = held.get(id);
   return item ? { filename: item.filename, format: item.format, bytes: item.bytes } : null;
+}
+
+/** A blob URL for previews. Caller should revoke it when finished. */
+export function artifactObjectUrl(id: string): string | null {
+  const item = held.get(id);
+  if (!item) return null;
+  return URL.createObjectURL(item.blob);
 }
 
 /** The bytes of a file delivered earlier in this session, for follow-up edits. */

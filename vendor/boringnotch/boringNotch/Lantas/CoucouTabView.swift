@@ -440,18 +440,7 @@ struct CoucouTabView: View {
     // MARK: - Helpers
 
     private func openLantas() {
-        // The helper sits at Lantas.app/Contents/Resources/LantasNotch.app.
-        var url = Bundle.main.bundleURL
-        for _ in 0..<3 { url.deleteLastPathComponent() }
-        if url.pathExtension == "app", FileManager.default.fileExists(atPath: url.path) {
-            NSWorkspace.shared.open(url)
-            return
-        }
-        if let running = NSWorkspace.shared.runningApplications.first(where: {
-            $0.bundleIdentifier == "app.lantas.desktop"
-        }) {
-            running.activate(options: [.activateAllWindows])
-        }
+        LantasBridge.openLantasApp()
     }
 
     private func agentNumber(_ agent: LantasAgent) -> Int {

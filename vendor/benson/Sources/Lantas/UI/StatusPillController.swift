@@ -1098,7 +1098,7 @@ private final class MascotSpeakingModel: ObservableObject {
     private var cancellable: AnyCancellable?
 
     private init() {
-        Timer.publish(every: 1.0 / 15.0, on: .main, in: .common)
+        cancellable = Timer.publish(every: 1.0 / 15.0, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
                 let speaking = DarianTTSPlayer.shared.isSpeaking
@@ -1107,7 +1107,6 @@ private final class MascotSpeakingModel: ObservableObject {
                     self.isSpeaking = speaking
                 }
             }
-            .store(in: &cancellable)
     }
 }
 

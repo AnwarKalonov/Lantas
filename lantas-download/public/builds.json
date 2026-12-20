@@ -1,6 +1,93 @@
 {
   "builds": [
     {
+      "version": "1.28.0",
+      "label": "Lantas 1.28.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-20T05:49:12Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.28.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.28.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.28.0-arm64.dmg",
+          "size": 44977282,
+          "sha256": "f0260fc231f861366e8343e02f213e01f39bcf8df690e61773fa5c4b1ed855f1"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.28.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.28.0-x64-setup.exe",
+          "size": 5470523,
+          "sha256": "ef01953c68eb574578cd1f99c9c1ef2429512f84f468f4ab31fa0c7ae427d7ce"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.28.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.28.0-amd64.AppImage",
+          "size": 86469112,
+          "sha256": "ef6bb3ea355d854bb8b67b9a310273496a59a9b204c6aac80e0d26452e19b1c7"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.28.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.28.0-amd64.deb",
+          "size": 8574264,
+          "sha256": "30d7ebbc69858498d9d82e70e10ca24cfba896241e07124b7e7a862553f2354a"
+        }
+      },
+      "sections": [
+        {
+          "title": "Lantas Live, built from Benson",
+          "items": [
+            "The computer-control window is now a native Swift helper app, LantasLive.app (macOS 14 or newer), built from Benson's source and bundled inside Lantas. Open it from the menu bar item Lantas Live or the microphone button in the composer.",
+            "Its name, menus, settings and voice wake word say Lantas. Nothing you see says Benson; credit stays in THIRD_PARTY_NOTICES.md.",
+            "The pointer that sits on top while Lantas Live works is the Lantas avatar. It bobs, blinks, squashes on a click and smiles when the step lands."
+          ]
+        },
+        {
+          "title": "First-run permissions, tested for you",
+          "items": [
+            "A welcome page, then one page for Screen Recording, Accessibility, Microphone and Speech Recognition.",
+            "Each row has Allow and Test. A green Passed badge appears only when the test really works: a capture, event posting, the audio engine, a recognizer.",
+            "Lantas runs the test by itself when you turn a switch on. You can skip and change this later in Settings > Permissions."
+          ]
+        },
+        {
+          "title": "A smoother, cleaner Lantas",
+          "items": [
+            "Spring motion on sheets, popovers and settings, hover and press feedback everywhere, and a soft blue ring on the composer. Reduce motion turns it off.",
+            "The dark theme is neutral graphite with a soft blue accent, like Google AI Studio. No brown tint. The light theme stays the same.",
+            "Settings has a new Lantas header, grouped navigation, animated panes and rounded fields. Lantas Live has its own settings window in the Lantas style."
+          ]
+        },
+        {
+          "title": "The IDE is removed",
+          "items": [
+            "The Code surface, editor, terminal and git panels and the Code tab are gone. Chat still writes files in the folder you open.",
+            "Freefall is gone: its source and the old Live window are deleted."
+          ]
+        },
+        {
+          "title": "Needs macOS 14 or newer",
+          "items": [
+            "Lantas Live needs macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11. Restart Lantas after you allow Screen Recording."
+          ]
+        }
+      ],
+      "size": 44977282,
+      "sha256": "f0260fc231f861366e8343e02f213e01f39bcf8df690e61773fa5c4b1ed855f1"
+    },
+    {
       "version": "1.27.0",
       "label": "Lantas 1.27.0 development build",
       "dev": true,

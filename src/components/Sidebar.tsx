@@ -61,13 +61,9 @@ export function Sidebar({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
-  // Chats holds every conversation that is not tied to a project, including
-  // browser threads — clicking one opens the Browser surface. Code threads
-  // live in the editor, not here.
-  const surfaceSessions = useMemo(
-    () => state.sessions.filter((session) => (session.surface ?? "chat") !== "code"),
-    [state.sessions],
-  );
+  // Chats holds every conversation, including browser threads — clicking a
+  // browser thread opens the Browser surface.
+  const surfaceSessions = state.sessions;
 
   const wanted = query.trim().toLowerCase();
   const matched = useMemo(
@@ -536,11 +532,7 @@ export function Sidebar({
               ) : (
                 <>
                   <p>
-                    {state.mode === "browser"
-                      ? "No browser chats yet"
-                      : state.mode === "code"
-                        ? "No code chats yet"
-                        : "No chats yet"}
+                    {state.mode === "browser" ? "No browser chats yet" : "No chats yet"}
                   </p>
                   <button className="text-button" onClick={() => createSession()} type="button">
                     Start one

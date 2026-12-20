@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { AVATARS } from "../lib/mascot";
 import {
   arrowHead,
   callout,
@@ -284,6 +285,7 @@ export function ScreenOverlay() {
       const startY = cursor.fromY * height;
       const x = startX + (targetX - startX) * eased;
       const y = startY + (targetY - startY) * eased;
+      const avatar = AVATARS.cloud;
 
       // A soft blue halo so the pointer reads on dark and light windows.
       const halo = context.createRadialGradient(x, y, 2, x, y, 54);
@@ -342,25 +344,69 @@ export function ScreenOverlay() {
         context.restore();
       }
 
-      // The pointer itself: the same shape as a cursor, in Lantas blue.
+      // The pointer is the Lantas avatar: the same cloud mascot as the app.
+      // It bobs while it works, squashes on a click, blinks, and smiles wider
+      // once the step lands on its target.
+      const bob = Math.sin(now / 300) * 2.2;
+      const press = cursor.downAt && now - cursor.downAt < 170 ? 0.92 : 1;
+      const look = Math.sin(flight * Math.PI) * 7;
+      const blink = (now + 400) % 3400 < 150 ? 0.16 : 1;
+      const landed = lasso >= 1;
       context.save();
-      context.translate(x, y);
-      context.scale(1.22, 1.22);
-      context.beginPath();
-      context.moveTo(0, 0);
-      context.lineTo(0, 19);
-      context.lineTo(5.4, 15);
-      context.lineTo(8.9, 22.6);
-      context.lineTo(12.4, 20.9);
-      context.lineTo(9.1, 13.5);
-      context.lineTo(14.8, 13.1);
-      context.closePath();
-      context.fillStyle = `rgba(76, 140, 255, ${alpha})`;
-      context.fill();
-      context.lineWidth = 1.4;
-      context.strokeStyle = `rgba(235, 244, 255, ${alpha})`;
-      context.stroke();
+      context.globalAlpha = alpha;
+      context.translate(x, y + bob);
+      context.scale((46 / 272) * press, (46 / 272) * press);
+      context.translate(-249.5, -158);
+      // Soft shadow under the body.
+      context.save();
+      context.translate(13, 5);
+      context.fillStyle = "rgba(6, 10, 20, 0.32)";
+      context.fill(new Path2D(avatar.body));
       context.restore();
+      // Cloud body in soft Lantas blue, with a crisp outline for any wallpaper.
+      const body = new Path2D(avatar.body);
+      const fill = context.createLinearGradient(100, 80, 140, 220);
+      fill.addColorStop(0, "#f4f8ff");
+      fill.addColorStop(1, "#b7d0ff");
+      context.fillStyle = fill;
+      context.fill(body);
+      context.lineWidth = 8;
+      context.lineJoin = "round";
+      context.strokeStyle = "#4c8cff";
+      context.stroke(body);
+      // Eyes with a small highlight; they squint on a click and look ahead.
+      for (const [ex, ey] of avatar.eyes) {
+        context.fillStyle = "#14223d";
+        context.beginPath();
+        context.ellipse(ex + look, ey + 2, 11, 15 * blink, 0, 0, Math.PI * 2);
+        context.fill();
+        if (blink > 0.5) {
+          context.fillStyle = "rgba(255, 255, 255, 0.9)";
+          context.beginPath();
+          context.arc(ex + look + 3.4, ey - 4, 3.8, 0, Math.PI * 2);
+          context.fill();
+        }
+      }
+      // Mouth: a small smile that opens wider when the click lands.
+      const [mx, my] = avatar.mouth;
+      context.beginPath();
+      if (landed) {
+        context.fillStyle = "#14223d";
+        context.ellipse(mx + look * 0.4, my + 2, 13, 9, 0, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = "#ff8fa8";
+        context.beginPath();
+        context.ellipse(mx + look * 0.4, my + 6, 7, 4.5, 0, 0, Math.PI * 2);
+        context.fill();
+      } else {
+        context.arc(mx + look * 0.4, my - 8, 12, 0.18 * Math.PI, 0.82 * Math.PI);
+        context.lineWidth = 7;
+        context.lineCap = "round";
+        context.strokeStyle = "#14223d";
+        context.stroke();
+      }
+      context.restore();
+      context.globalAlpha = 1;
 
       // A click leaves a short blue ripple where it landed.
       const clickAge = now - cursor.downAt;
@@ -379,8 +425,8 @@ export function ScreenOverlay() {
       const textWidth = context.measureText(text).width;
       const boxW = textWidth + 18;
       const boxH = 23;
-      const boxX = Math.min(Math.max(8, x + 16), width - boxW - 8);
-      const boxY = y + 26 + boxH > height ? y - 28 - boxH : y + 26;
+      const boxX = Math.min(Math.max(8, x + 22), width - boxW - 8);
+      const boxY = y + 30 + boxH > height ? y - 30 - boxH : y + 30;
       context.fillStyle = `rgba(12, 20, 38, ${0.9 * alpha})`;
       context.beginPath();
       if (typeof context.roundRect === "function") {

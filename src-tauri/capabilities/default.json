@@ -7,8 +7,7 @@
     "screen-overlay",
     "screen-assistant",
     "notch",
-    "notch-chat",
-    "lantas-live"
+    "notch-chat"
   ],
   "permissions": [
     "core:default",

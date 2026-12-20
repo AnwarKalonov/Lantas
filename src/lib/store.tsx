@@ -112,7 +112,7 @@ function normalizeSession(raw: any): Session {
     ...raw,
     provider: (raw.provider as ProviderId) ?? (raw.model === "gpt" ? "openai" : "anthropic"),
     model: legacy[model] ?? model,
-    surface: raw.surface === "browser" || raw.surface === "code" ? raw.surface : "chat",
+    surface: raw.surface === "browser" ? "browser" : "chat",
     project: typeof raw.project === "string" && raw.project ? raw.project : undefined,
   } as Session;
 }
@@ -200,6 +200,7 @@ function normalizeSettings(raw: any): Settings {
   } as Settings;
   // The Liquid Glass theme was removed; stored state falls back to dark.
   if ((merged.theme as string) === "glass") merged.theme = "dark";
+  merged.onboardingDone = raw?.onboardingDone === true;
   return merged;
 }
 
@@ -236,7 +237,7 @@ function stateFromStored(parsed: Partial<AppState> | null, fallback: AppState): 
     projects: normalizeProjects((parsed as Partial<AppState>).projects, sessions),
     activeId,
     view: (parsed.view as ViewId) ?? "chats",
-    mode: (parsed.mode as Mode) ?? "chat",
+    mode: parsed.mode === "browser" ? "browser" : "chat",
     browserUrl: typeof parsed.browserUrl === "string" ? parsed.browserUrl : "https://example.com",
     workspace: [],
     workspaceName: workspaceRoot ? parsed.workspaceName ?? "" : "",

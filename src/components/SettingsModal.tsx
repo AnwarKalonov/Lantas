@@ -490,7 +490,9 @@ export function SettingsModal({
             <span className="settings-brand-mark" aria-hidden="true">
               <Icon name="settings" size={13} />
             </span>
-            <span>Settings</span>
+            <span className="settings-brand-name">
+              Lantas <em>Settings</em>
+            </span>
             <button
               type="button"
               className="settings-close"
@@ -532,6 +534,7 @@ export function SettingsModal({
         </aside>
 
         <div className="settings-body">
+          <div className="settings-pane" key={tab}>
           {tab === "general" && (
             <section className="settings-section">
               <h2>General</h2>
@@ -1422,6 +1425,7 @@ export function SettingsModal({
               </button>
             </section>
           )}
+          </div>
         </div>
       </div>
     </div>

@@ -9,6 +9,8 @@ src-tauri/target
 src-tauri/gen
 # Boring Notch.app built from vendor/boringnotch by scripts/build-boringnotch.sh
 src-tauri/boring-notch
+# Lantas Live.app built from vendor/benson by scripts/build-lantas-live.sh
+src-tauri/lantas-live
 
 # Local logs & scratch
 .cdp.pid

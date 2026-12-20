@@ -214,6 +214,7 @@ export const DEFAULT_SETTINGS: Settings = {
   screenAccess: false,
   computerControl: true,
   permissionsReviewed: false,
+  onboardingDone: false,
   allowedRules: [],
   telemetry: false,
   notifications: true,

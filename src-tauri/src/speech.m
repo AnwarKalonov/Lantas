@@ -332,3 +332,29 @@ void lantas_permission_speech_request(void) {
         (void)status;
     }];
 }
+
+/** Opens the microphone for one moment: 1 when the audio engine starts, 0 when not. */
+int lantas_permission_mic_test(void) {
+    if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] !=
+        AVAuthorizationStatusAuthorized) {
+        return 0;
+    }
+    AVAudioEngine *engine = [[AVAudioEngine alloc] init];
+    AVAudioInputNode *input = engine.inputNode;
+    AVAudioFormat *format = [input outputFormatForBus:0];
+    if (format == nil || format.channelCount == 0 || format.sampleRate <= 0) return 0;
+    NSError *error = nil;
+    if (![engine startAndReturnError:&error]) return 0;
+    [engine stop];
+    return 1;
+}
+
+/** 1 when speech recognition is allowed and a recognizer can be created. */
+int lantas_permission_speech_test(void) {
+    if ([SFSpeechRecognizer authorizationStatus] != SFSpeechRecognizerAuthorizationStatusAuthorized) {
+        return 0;
+    }
+    SFSpeechRecognizer *recognizer =
+        [[SFSpeechRecognizer alloc] initWithLocale:[NSLocale localeWithLocaleIdentifier:@"en-US"]];
+    return recognizer != nil ? 1 : 0;
+}

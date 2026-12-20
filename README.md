@@ -271,7 +271,7 @@ The grants are enforced in the tool layer, not just in the interface: `read`, `g
 
 Screen Recording, Accessibility, Microphone and Speech Recognition are also granted by macOS. The macOS permission window (**Settings → Permissions**, and the first-run sheet) shows the live status of each one, with one **Allow** button per row that asks macOS once and then opens the exact System Settings pane, a one-frame capture test and a control test, and **Reset** to clear a stale grant. Only the user can flip a macOS switch; Screen Recording takes effect after a relaunch.
 
-**Lantas Live** is the computer-control window. Open it from the menu bar item or the microphone button in the composer. It has Agent, Routines and Activity views, speaks and listens when you ask it to, and press Esc twice to stop at once and release every held key and mouse button.
+**Lantas Live** is the computer-control helper app (`LantasLive.app`, built from Benson, macOS 14 or newer). Open it from the menu bar item **Lantas Live** or the microphone button in the composer. The Lantas avatar sits on top while it works; press Esc twice to stop at once and release every held key and mouse button. On first launch, Lantas shows a welcome page and one page that lets you allow and test Screen Recording, Accessibility, Microphone and Speech Recognition; a permission shows **Passed** only when its real test works. Lantas Live has its own Lantas-style settings window.
 
 On top of the grants, tool calls are checked against ordered rules. **Settings → Agents** controls whether Build asks before every write and command or runs automatically. Destructive actions and arbitrary connected-app calls ask. Plan and Chat cannot write.
 
@@ -282,7 +282,7 @@ The source is public for transparency, but it remains under the source-available
 ## Project layout
 
 ```text
-src/            React app: Chat, Code, Browser, settings, sessions
+src/            React app: Chat, Browser, settings, sessions
 src/lib/        store, providers, agent loop, tools, browser, git, search
 src/components/ UI, Monaco, diff viewer, browser chrome, title bar
 src-tauri/      Tauri 2 shell: macOS window, terminal, HTTP bridge, updater

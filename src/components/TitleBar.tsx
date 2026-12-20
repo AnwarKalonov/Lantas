@@ -30,7 +30,7 @@ export function TitleBar({
   const mood = last?.streaming ? liveMood(last) : null;
 
   return (
-    <header className={cx("titlebar", mode === "code" && "is-code")} data-tauri-drag-region>
+    <header className="titlebar" data-tauri-drag-region>
       <div className="titlebar-left" data-tauri-drag-region>
         <Mascot
           expression={mood?.expression ?? "idle"}
@@ -47,12 +47,9 @@ export function TitleBar({
       <div className="mode-tabs" role="tablist" aria-label="Workspace mode">
         {(
           [
-            // Chat sits in the middle on purpose: it is the app's home, and
-            // the switcher reads symmetrically from either side of it.
-            { id: "code", label: "Code", icon: "terminal" },
             { id: "chat", label: "Chat", icon: "message" },
             { id: "browser", label: "Browser", icon: "compass" },
-          ] as Array<{ id: Mode; label: string; icon: "message" | "terminal" | "compass" }>
+          ] as Array<{ id: Mode; label: string; icon: "message" | "compass" }>
         ).map((item) => (
           <button
             key={item.id}
@@ -106,28 +103,24 @@ export function TitleBar({
         >
           <Icon name={state.settings.theme === "light" ? "moon" : "sun"} size={15} />
         </button>
-        {mode !== "code" && (
-          <>
-            <button
-              className={`icon-button ${state.sidebarOpen ? "is-on" : ""}`}
-              onClick={toggleSidebar}
-              title="Toggle sidebar (⌘B)"
-              aria-label="Toggle sidebar"
-              type="button"
-            >
-              <Icon name="panelLeft" size={16} />
-            </button>
-            <button
-              className={`icon-button ${state.panelOpen ? "is-on" : ""}`}
-              onClick={togglePanel}
-              title="Toggle context panel (⌘⇧B)"
-              aria-label="Toggle context panel"
-              type="button"
-            >
-              <Icon name="panelRight" size={16} />
-            </button>
-          </>
-        )}
+        <button
+          className={`icon-button ${state.sidebarOpen ? "is-on" : ""}`}
+          onClick={toggleSidebar}
+          title="Toggle sidebar (⌘B)"
+          aria-label="Toggle sidebar"
+          type="button"
+        >
+          <Icon name="panelLeft" size={16} />
+        </button>
+        <button
+          className={`icon-button ${state.panelOpen ? "is-on" : ""}`}
+          onClick={togglePanel}
+          title="Toggle context panel (⌘⇧B)"
+          aria-label="Toggle context panel"
+          type="button"
+        >
+          <Icon name="panelRight" size={16} />
+        </button>
         <button
           className="icon-button"
           onClick={onOpenSettings}

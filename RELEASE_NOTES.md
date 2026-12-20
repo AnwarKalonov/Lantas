@@ -1,4 +1,24 @@
-Lantas 1.27.0
+Lantas 1.28.0
+Lantas Live, built from Benson
+- The computer-control window is now a native Swift helper app, LantasLive.app, built from Benson's code and bundled inside Lantas. Open it from the menu bar item "Lantas Live" or the microphone button in the composer.
+- Its name, menus, settings and voice wake word say Lantas. Nothing you see says Benson; credit stays in THIRD_PARTY_NOTICES.md.
+- The pointer that sits on top while Lantas Live works is now the Lantas avatar. It bobs, blinks, squashes on a click and smiles when the step lands.
+First-run permissions, tested for you
+- A welcome page, then one page for Screen Recording, Accessibility, Microphone and Speech Recognition.
+- Each row has Allow and Test. A green Passed badge appears only when the test really works: a capture, event posting, the audio engine, a recognizer.
+- Lantas runs the test by itself when you turn a switch on. You can skip and change this later in Settings > Permissions.
+A smoother, cleaner Lantas
+- Spring motion on sheets, popovers and settings, hover and press feedback everywhere, and a soft blue ring on the composer. Reduce motion turns it off.
+- The dark theme is neutral graphite with a soft blue accent, like Google AI Studio. No brown tint. The light theme stays the same.
+- Settings has a new Lantas header, grouped navigation, animated panes and rounded fields.
+- Lantas Live has its own settings window in the Lantas style.
+The IDE is removed
+- The Code surface, editor, terminal and git panels and the Code tab are gone. Chat still writes files in the folder you open.
+- Freefall is gone: its source and the old Live window are deleted.
+Notes
+- Lantas Live needs macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11.
+- Restart Lantas after you allow Screen Recording.
+Lantas 1.27.0 (previous)
 Lantas Live, computer control in its own window
 - Lantas Live opens from the menu bar item "Lantas Live" or the microphone button in the composer. It has Agent, Routines and Activity views; speak or type a task, pick the model and dry run, watch the steps, and press Esc twice to stop at once and release every held key and mouse button.
 - Freefall's computer-control stack is copied in full to vendor/freefall/ as the reference; nothing you see says Freefall. The visible product says Lantas and the attribution stays in THIRD_PARTY_NOTICES.md.

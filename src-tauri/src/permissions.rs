@@ -32,6 +32,10 @@ mod imp {
         pub fn lantas_permission_mic_request();
         pub fn lantas_permission_speech_status() -> i32;
         pub fn lantas_permission_speech_request();
+        pub fn lantas_permission_mic_test() -> i32;
+        pub fn lantas_permission_speech_test() -> i32;
+        /// True when this app may post input events (Accessibility).
+        pub fn CGPreflightPostEventAccess() -> bool;
     }
 }
 
@@ -90,6 +94,80 @@ pub fn permissions_request(kind: String) -> Result<Value, String> {
             other => return Err(format!("Unknown permission: {other}")),
         }
         Ok(permissions_status())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = kind;
+        Err("macOS permissions are only on a Mac.".to_string())
+    }
+}
+
+/// Runs a real check for one permission and reports whether it passed.
+///
+/// Accessibility preflights event posting, Screen Recording takes a real
+/// capture, the Microphone starts the audio engine for a moment, and Speech
+/// Recognition confirms a recognizer can be created. The first-run page uses
+/// this so the user sees Passed only when the permission truly works.
+#[tauri::command]
+pub fn permissions_test(kind: String) -> Result<Value, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (passed, message) = match kind.as_str() {
+            "accessibility" => {
+                let ok = crate::control::screen_control_permission()
+                    && unsafe { imp::CGPreflightPostEventAccess() };
+                (
+                    ok,
+                    if ok {
+                        "Accessibility works. Lantas can click and type in other apps."
+                    } else {
+                        "Accessibility is off. Turn Lantas on in the Accessibility list, then test again."
+                    },
+                )
+            }
+            "screen" => {
+                let ok = crate::screen_permission().unwrap_or(false)
+                    && crate::screen_capture()
+                        .map(|data| !data.is_empty())
+                        .unwrap_or(false);
+                (
+                    ok,
+                    if ok {
+                        "Screen Recording works. Lantas can see the screen."
+                    } else {
+                        "Screen Recording is off. Turn Lantas on under Screen Recording, then quit and reopen Lantas."
+                    },
+                )
+            }
+            "microphone" => {
+                let ok = unsafe { imp::lantas_permission_mic_test() } == 1;
+                (
+                    ok,
+                    if ok {
+                        "Microphone works. Lantas can hear you."
+                    } else {
+                        "Microphone is off. Allow Lantas in Microphone, then test again."
+                    },
+                )
+            }
+            "speech" => {
+                let ok = unsafe { imp::lantas_permission_speech_test() } == 1;
+                (
+                    ok,
+                    if ok {
+                        "Speech Recognition works. Lantas can turn your voice into text."
+                    } else {
+                        "Speech Recognition is off. Allow Lantas in Speech Recognition, then test again."
+                    },
+                )
+            }
+            other => return Err(format!("Unknown permission: {other}")),
+        };
+        Ok(json!({
+            "passed": passed,
+            "message": message,
+            "status": permissions_status(),
+        }))
     }
     #[cfg(not(target_os = "macos"))]
     {

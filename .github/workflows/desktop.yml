@@ -23,8 +23,36 @@ env:
   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
 jobs:
+  # Lantas Live is the native voice and screen helper, built from the vendored
+  # Benson source in vendor/benson (MIT). It needs Swift 6.2, so it builds on
+  # macos-latest and the macOS build job unpacks the app before Tauri bundles it.
+  lantas-live:
+    name: Lantas Live helper (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Print Swift version
+        run: swift --version
+
+      - name: Build Lantas Live from vendor/benson
+        run: bash scripts/build-lantas-live.sh
+
+      - name: Pack the helper for upload
+        run: ditto -c -k --keepParent src-tauri/lantas-live/LantasLive.app "$RUNNER_TEMP/LantasLive.app.zip"
+
+      - name: Upload Lantas Live helper
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lantas-Live-macOS
+          path: ${{ runner.temp }}/LantasLive.app.zip
+          if-no-files-found: error
+          retention-days: 7
+
   build:
     name: ${{ matrix.label }}
+    needs: lantas-live
     strategy:
       fail-fast: false
       matrix:
@@ -130,6 +158,20 @@ jobs:
       - name: Build Boring Notch
         if: runner.os == 'macOS'
         run: bash scripts/build-boringnotch.sh
+
+      - name: Download Lantas Live helper
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@v4
+        with:
+          name: Lantas-Live-macOS
+          path: helper-zip
+
+      - name: Unpack Lantas Live helper
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p src-tauri/lantas-live
+          ditto -x -k helper-zip/LantasLive.app.zip src-tauri/lantas-live
+          test -x "src-tauri/lantas-live/LantasLive.app/Contents/MacOS/LantasLive"
 
       - name: Build
         shell: bash

@@ -3,6 +3,7 @@ mod boring_notch;
 mod bridge;
 mod control;
 mod git;
+mod lantas_live;
 mod notch;
 mod opencode;
 mod permissions;
@@ -836,42 +837,12 @@ fn overlay_hide(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Opens Lantas Live, the voice and screen agent window (ported from Freefall).
-///
-/// One window, kept beside the main app: close it and it comes back with the
-/// same state, because the Live session lives in the page's shared module.
+/// Opens Lantas Live, the voice and screen agent built from the vendored
+/// Benson source. It lives in its own helper app (LantasLive.app): this asks
+/// it to show its command bar and starts it when it is not running.
 #[tauri::command]
 fn open_live_window(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("lantas-live") {
-        window.show().map_err(|error| error.to_string())?;
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-        return Ok(());
-    }
-    let monitor = app
-        .primary_monitor()
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "No display is available.".to_string())?;
-    let scale = monitor.scale_factor();
-    let size = monitor.size().to_logical::<f64>(scale);
-    let width = 580.0_f64.min(size.width - 32.0);
-    let height = 720.0_f64.min(size.height - 96.0);
-    let window = tauri::WebviewWindowBuilder::new(
-        &app,
-        "lantas-live",
-        WebviewUrl::App("index.html".into()),
-    )
-    .initialization_script("window.__lantasLive = true;")
-    .title("Lantas Live")
-    .inner_size(width, height)
-    .min_inner_size(420.0, 520.0)
-    .resizable(true)
-    .center()
-    .build()
-    .map_err(|error| format!("Lantas Live: {error}"))?;
-    window.show().map_err(|error| error.to_string())?;
-    let _ = window.set_focus();
-    Ok(())
+    lantas_live::open_lantas_live(app)
 }
 
 /// The screen assistant as its own floating window.
@@ -1804,6 +1775,7 @@ pub fn run() {
             permissions::permissions_status,
             permissions::permissions_request,
             permissions::permissions_reset,
+            permissions::permissions_test,
             boring_notch::notch_take_settings_request,
             screen_assistant_show,
             screen_assistant_top,

@@ -12,6 +12,7 @@ import {
   hideScreenAssistant,
   inTauri,
   isMacDesktop,
+  openInVsCode,
   notchBoringApply,
   notchBridgePush,
   notchSetEnabled,
@@ -91,7 +92,6 @@ import { BrowserActivityDock } from "./components/BrowserActivityDock";
 import { ScreenShare } from "./components/ScreenShare";
 import { AgentQuestion } from "./components/AgentQuestion";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { IdeView } from "./components/IdeView";
 import { setEngineModel } from "./lib/browserSidecar";
 import { CommandPalette } from "./components/CommandPalette";
 import { CompareView } from "./components/CompareView";
@@ -100,6 +100,7 @@ import { ContextPanel } from "./components/ContextPanel";
 import { Home } from "./components/Home";
 import { IntegrationsView } from "./components/IntegrationsView";
 import { SessionView } from "./components/SessionView";
+import { Onboarding } from "./components/Onboarding";
 import { PermissionsSheet } from "./components/PermissionsSheet";
 import { ApprovalCard } from "./components/ApprovalCard";
 import {
@@ -176,15 +177,15 @@ export function App() {
   } = useStore();
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  /** ?onboarding=1 replays the first-run pages without clearing local data. */
+  const [onboardingOpen, setOnboardingOpen] = useState(
+    () =>
+      !state.settings.onboardingDone ||
+      new URLSearchParams(window.location.search).get("onboarding") === "1",
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [helpOpen, setHelpOpen] = useState(false);
-  const [fileRequest, setFileRequest] = useState<{
-    path: string;
-    line?: number;
-    nonce: number;
-  } | null>(null);
-  const [cliRequest, setCliRequest] = useState(0);
   /** A page the agent opened beside the current surface, not in a new tab. */
   const [miniPreview, setMiniPreview] = useState<MiniPreview | null>(null);
   const [compareOpen, setCompareOpen] = useState(false);
@@ -237,10 +238,29 @@ export function App() {
     setSettingsOpen(true);
   }, []);
 
-  // Ask once, before a capability is used, instead of assuming consent.
+  // The first run shows the onboarding pages, which grant and test the macOS
+  // permissions. The older consent sheet only appears after that, and never
+  // on top of the onboarding.
   useEffect(() => {
-    if (!state.settings.permissionsReviewed) setPermissionsOpen(true);
-  }, [state.settings.permissionsReviewed]);
+    if (state.settings.onboardingDone && !state.settings.permissionsReviewed) {
+      setPermissionsOpen(true);
+    }
+  }, [state.settings.onboardingDone, state.settings.permissionsReviewed]);
+
+  const finishOnboarding = useCallback(
+    (passed: Record<"screen" | "accessibility" | "microphone" | "speech", boolean>) => {
+      setOnboardingOpen(false);
+      setSettings({
+        onboardingDone: true,
+        permissionsReviewed: true,
+        fileAccess: true,
+        terminalAccess: true,
+        screenAccess: passed.screen,
+        computerControl: passed.accessibility,
+      });
+    },
+    [setSettings],
+  );
 
   useEffect(() => {
     const query = window.matchMedia("(prefers-color-scheme: light)");
@@ -837,9 +857,6 @@ export function App() {
           return true;
         case "/copy":
           copyTranscript(session);
-          return true;
-        case "/code":
-          setMode("code");
           return true;
         case "/chat":
           setMode("chat");
@@ -1631,10 +1648,7 @@ export function App() {
               control: state.settings.computerControl,
             },
             mcpServers: state.mcpServers,
-            readFile: async (path) =>
-              state.mode === "code"
-                ? null
-                : readWorkspacePath(state.workspaceRoot, path),
+            readFile: async (path) => readWorkspacePath(state.workspaceRoot, path),
             // “Any file” means an absolute path is not a dead end: read and
             // write through the FS plugin, which the capability allows across
             // the home folder. A refusal becomes a plain tool error.
@@ -1730,15 +1744,9 @@ export function App() {
               };
               if (index >= 0) toolFiles[index] = entry;
               else toolFiles.push(entry);
-              // Every assistant edit is reviewable in place, in Chat and in
-              // the IDE. Chat writes immediately so a following command or
-              // test sees the file; Keep clears the review, Discard restores
-              // the before state. In the IDE nothing touches disk until Keep.
-              if (state.mode === "code") {
-                stageChange(path, content);
-                patchWorkspaceFile(path, content);
-                return true;
-              }
+              // Every assistant edit is reviewable in place. The file is
+              // written immediately so a following command or test sees it;
+              // Keep clears the review, Discard restores the before state.
               stageChange(path, content);
               patchWorkspaceFile(path, content);
               try {
@@ -1997,14 +2005,13 @@ export function App() {
           });
 
           // A model that answers a change request with prose has not done the
-          // work. In Code, nudge it once to apply the edit with a real tool
-          // instead of making the user copy the answer into files by hand.
+          // work. Nudge it once to apply the edit with a real tool instead of
+          // making the user copy the answer into files by hand.
           const askedForChange =
             /\b(add|build|change|convert|create|delete|edit|fix|implement|improve|make|move|refactor|remove|rename|replace|restyle|update|write)\b/i.test(
               text,
             );
           if (
-            state.mode === "code" &&
             agent === "build" &&
             editedFiles === 0 &&
             askedForChange &&
@@ -2262,9 +2269,7 @@ export function App() {
         createSession();
         return;
       }
-      // In Code the workspace owns plain Cmd+B for its own rail, so handling it
-      // here as well toggled two panels on one keypress.
-      if (event.key.toLowerCase() === "b" && (event.shiftKey || state.mode !== "code")) {
+      if (event.key.toLowerCase() === "b") {
         event.preventDefault();
         if (event.shiftKey) togglePanel();
         else toggleSidebar();
@@ -2278,7 +2283,7 @@ export function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [createSession, togglePanel, toggleSidebar, openSettings, state.mode]);
+  }, [createSession, togglePanel, toggleSidebar, openSettings]);
 
   const changeModel = (sessionId: string, provider: ProviderId, model: string) => {
     const local = PROVIDERS.find((item) => item.id === provider)?.local;
@@ -2293,18 +2298,16 @@ export function App() {
 
   const title = useMemo(() => {
     if (state.mode === "browser") return "Lantas Browser";
-    if (state.mode === "code") return state.workspaceName || "Code";
     if (state.view === "skills") return "Skills";
     if (state.view === "integrations") return "Marketplace";
     return activeSession?.title ?? "Home";
-  }, [state.mode, state.view, activeSession, state.workspaceName]);
+  }, [state.mode, state.view, activeSession]);
 
   const openFile = useCallback(
-    async (path: string, line?: number) => {
+    async (path: string, _line?: number) => {
       const clean = path.replace(/^\.\//, "").replace(/^\/+/, "");
-      // A word in a sentence is not a file. Before switching the whole app to
-      // the editor, make sure the path is real in this folder; otherwise the
-      // click only explains why nothing opened.
+      // A word in a sentence is not a file. Make sure the path is real in
+      // this folder before handing it to the editor.
       if (!looksLikePath(clean)) return;
       const root = state.workspaceRoot;
       if (root) {
@@ -2314,22 +2317,18 @@ export function App() {
           return;
         }
       }
-      setMode("code");
-      setFileRequest({ path: clean, line, nonce: Date.now() });
+      const full = root ? `${root.replace(/\/+$/, "")}/${clean}` : clean;
+      const ok = await openInVsCode(full);
+      if (!ok) notify(`Open ${clean} in your editor — VS Code was not found`);
     },
-    [notify, setMode, state.workspaceRoot],
+    [notify, state.workspaceRoot],
   );
 
   const openCli = useCallback(() => {
-    // Desktop: the terminal button opens the user's own Terminal.app, already
-    // running `lantas` in the open folder. The web build has no Terminal.app,
-    // so there the in-app CLI tab is the same surface.
     if (inTauri()) {
       void openCliInTerminal(state.workspaceRoot || "")
         .then(() => notify("Lantas CLI opened in Terminal"))
         .catch((error) => {
-          setMode("code");
-          setCliRequest((value) => value + 1);
           notify(
             error instanceof Error ? error.message : "Terminal did not open",
             "error",
@@ -2337,9 +2336,8 @@ export function App() {
         });
       return;
     }
-    setMode("code");
-    setCliRequest((value) => value + 1);
-  }, [notify, setMode, state.workspaceRoot]);
+    notify("The Lantas CLI opens from the desktop app on a Mac");
+  }, [notify, state.workspaceRoot]);
 
   // Compare is reachable from the composer, the thread header and the rail.
   // It lives in Chat, so open that surface first if the user came from another
@@ -2420,120 +2418,96 @@ export function App() {
         onOpenCli={openCli}
       />
 
-      {state.mode === "code" ? (
-        <div className="code-shell">
-          <ErrorBoundary label="Code">
-          <IdeView
-            onExit={() => changeMode("chat")}
-            onOpenFolder={() => void openFolder()}
-            onAddFolder={() => void addFolder()}
-            onOpenSettings={() => openSettings("general")}
-            onOpenSkills={() => {
-              setMode("chat");
-              setView("skills");
-            }}
-            onAsk={(text, files) => void handleSend(text, files ?? [], { agent: "build" })}
-            session={activeSession}
-            defaultModel={state.settings.defaultModel}
-            streaming={streaming}
-            onStop={handleStop}
-            openRequest={fileRequest}
-            cliRequest={cliRequest}
-          />
-          </ErrorBoundary>
-        </div>
-      ) : (
-        <div className="workspace">
-          <Sidebar
-            onOpenSettings={() => openSettings("general")}
-            onNewProject={() => void newProject()}
-            onOpenProject={(root) => void openProjectRoot(root)}
-            historyCollapsed={!state.sidebarOpen}
-          />
+      <div className="workspace">
+        <Sidebar
+          onOpenSettings={() => openSettings("general")}
+          onNewProject={() => void newProject()}
+          onOpenProject={(root) => void openProjectRoot(root)}
+          historyCollapsed={!state.sidebarOpen}
+        />
 
-          <main className="main">
-            <div
-              className={`browser-holder${state.mode === "browser" ? "" : " is-hidden"}`}
-              aria-hidden={state.mode !== "browser"}
-            >
-              <BrowserView
-                visible={state.mode === "browser" && !overlayOpen}
-                miniVisible={state.mode === "chat" && !overlayOpen && !compareOpen}
-                onOpenFile={openFile}
-              />
-            </div>
-
-            {state.mode === "chat" && (
-              <>
-                {state.view === "skills" && <SkillsView />}
-                {state.view === "integrations" && <IntegrationsView />}
-                {state.view === "chats" &&
-                  (compareOpen ? (
-                    <ErrorBoundary label="Compare">
-                      <CompareView
-                        session={activeSession}
-                        seed={compareStart?.question ?? compareSeed}
-                        initialSides={compareStart?.sides}
-                        autoAsk={Boolean(compareStart)}
-                        onClose={() => {
-                          setCompareOpen(false);
-                          setCompareStart(null);
-                        }}
-                      />
-                    </ErrorBoundary>
-                  ) : activeSession && activeSession.messages.length > 0 ? (
-                    <ErrorBoundary key={activeSession.id} label="Chat">
-                      <SessionView
-                        session={activeSession}
-                        streaming={streaming}
-                        onSend={handleSend}
-                        onStop={handleStop}
-                        onOpenFile={openFile}
-                        onAgentChange={(agent: AgentId) =>
-                          updateSession(activeSession.id, (session) => ({ ...session, agent }))
-                        }
-                        onModelChange={(provider, model) =>
-                          changeModel(activeSession.id, provider, model)
-                        }
-                        onOpenProviders={() => openSettings("providers")}
-                        onScreenToggle={handleScreenToggle}
-                        onApprovePlan={() => approvePlan(activeSession.id)}
-                        onEditMessage={(messageId, text) =>
-                          editMessage(activeSession.id, messageId, text)
-                        }
-                        onRetryMessage={(messageId) =>
-                          retryMessage(activeSession.id, messageId)
-                        }
-                        onDeleteMessage={(messageId) =>
-                          deleteMessage(activeSession.id, messageId)
-                        }
-                        compare={compareSetup}
-                      />
-                    </ErrorBoundary>
-                  ) : (
-                    <Home
-                      onSend={handleSend}
-                      onOpenSettings={() => openSettings("providers")}
-                      onScreenToggle={handleScreenToggle}
-                      compare={compareSetup}
-                    />
-                  ))}
-              </>
-            )}
-
-          </main>
-
-          {/* The context panel belongs to a thread. On Skills, Integrations and the
-              other library pages it would only squeeze the page it sits beside. */}
-          {state.panelOpen && state.view === "chats" && (
-            <ContextPanel
-              session={activeSession}
-              onOpenSettings={() => openSettings("providers")}
+        <main className="main">
+          <div
+            className={`browser-holder${state.mode === "browser" ? "" : " is-hidden"}`}
+            aria-hidden={state.mode !== "browser"}
+          >
+            <BrowserView
+              visible={state.mode === "browser" && !overlayOpen}
+              miniVisible={state.mode === "chat" && !overlayOpen && !compareOpen}
               onOpenFile={openFile}
             />
+          </div>
+
+          {state.mode === "chat" && (
+            <>
+              {state.view === "skills" && <SkillsView />}
+              {state.view === "integrations" && <IntegrationsView />}
+              {state.view === "chats" &&
+                (compareOpen ? (
+                  <ErrorBoundary label="Compare">
+                    <CompareView
+                      session={activeSession}
+                      seed={compareStart?.question ?? compareSeed}
+                      initialSides={compareStart?.sides}
+                      autoAsk={Boolean(compareStart)}
+                      onClose={() => {
+                        setCompareOpen(false);
+                        setCompareStart(null);
+                      }}
+                    />
+                  </ErrorBoundary>
+                ) : activeSession && activeSession.messages.length > 0 ? (
+                  <ErrorBoundary key={activeSession.id} label="Chat">
+                    <SessionView
+                      session={activeSession}
+                      streaming={streaming}
+                      onSend={handleSend}
+                      onStop={handleStop}
+                      onOpenFile={openFile}
+                      onAgentChange={(agent: AgentId) =>
+                        updateSession(activeSession.id, (session) => ({ ...session, agent }))
+                      }
+                      onModelChange={(provider, model) =>
+                        changeModel(activeSession.id, provider, model)
+                      }
+                      onOpenProviders={() => openSettings("providers")}
+                      onScreenToggle={handleScreenToggle}
+                      onApprovePlan={() => approvePlan(activeSession.id)}
+                      onEditMessage={(messageId, text) =>
+                        editMessage(activeSession.id, messageId, text)
+                      }
+                      onRetryMessage={(messageId) =>
+                        retryMessage(activeSession.id, messageId)
+                      }
+                      onDeleteMessage={(messageId) =>
+                        deleteMessage(activeSession.id, messageId)
+                      }
+                      compare={compareSetup}
+                    />
+                  </ErrorBoundary>
+                ) : (
+                  <Home
+                    onSend={handleSend}
+                    onOpenSettings={() => openSettings("providers")}
+                    onScreenToggle={handleScreenToggle}
+                    compare={compareSetup}
+                  />
+                ))}
+            </>
           )}
-        </div>
-      )}
+
+        </main>
+
+        {/* The context panel belongs to a thread. On Skills, Integrations and the
+            other library pages it would only squeeze the page it sits beside. */}
+        {state.panelOpen && state.view === "chats" && (
+          <ContextPanel
+            session={activeSession}
+            onOpenSettings={() => openSettings("providers")}
+            onOpenFile={openFile}
+          />
+        )}
+      </div>
 
       {state.mode === "chat" && !compareOpen && (
         <BrowserActivityDock
@@ -2581,7 +2555,11 @@ export function App() {
         }}
       />
 
-      {permissionsOpen && <PermissionsSheet onClose={() => setPermissionsOpen(false)} />}
+      {onboardingOpen && <Onboarding onDone={finishOnboarding} />}
+
+      {permissionsOpen && state.settings.onboardingDone && (
+        <PermissionsSheet onClose={() => setPermissionsOpen(false)} />
+      )}
 
       {helpOpen && (
         <div className="overlay" onMouseDown={() => setHelpOpen(false)}>

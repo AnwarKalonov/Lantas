@@ -2,6 +2,24 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.28.0 — 20 December 2026
+
+### Added
+- **Lantas Live, built from Benson.** The computer-control window is now a native Swift helper app (`LantasLive.app`, bundle id `app.lantas.live`, macOS 14 or newer) built from Benson's source in `vendor/benson/` and bundled inside Lantas. It opens on demand from the menu bar item **Lantas Live** or the microphone button in the composer. Its visible name, menus, settings and voice wake word say Lantas; attribution stays in `THIRD_PARTY_NOTICES.md`.
+- **Lantas avatar on top.** The cursor that sits on the screen while Lantas Live works is the Lantas cloud avatar: it bobs, blinks, squashes on a click and smiles when the step lands. In the main app, the pointer on the floating screen card is the same Lantas avatar.
+- **First-run welcome and permission test pages.** On the first launch, Lantas shows a welcome page, then one page for Screen Recording, Accessibility, Microphone and Speech Recognition. Each row has **Allow**, **Test** and a **Passed** badge that appears only when a real test works (one capture, event posting preflight, audio engine start, recognizer creation). Lantas tests a permission by itself when its switch turns on. You can skip and allow later in Settings → Permissions.
+- **New native command** `permissions_test` (kind) and `speech.m` microphone and speech self-tests.
+
+### Changed
+- **Smoother, cleaner interface.** A new top style layer adds spring motion on sheets, popovers and settings, hover and press transitions across buttons, sidebar and suggestions, a soft blue focus ring on the composer, and a staggered entrance on the home page. Motion turns off with Reduce motion.
+- **Neutral dark theme.** The dark theme is now neutral graphite like Google AI Studio: near-black fields, grey cards and one soft blue accent, with no brown or warm tint. Light theme is unchanged.
+- **Settings restyled.** The settings window has a Lantas header, grouped navigation with a blue active state, animated tab panes, rounded fields with blue focus rings and more space.
+- **IDE removed.** The Code surface, editor, terminal and git panels, extensions and the Code tab in the title bar are gone. Chat keeps writing files in the open folder, and `/code` is removed.
+- **Lantas Live has its own settings window**, in the Lantas style.
+
+### Removed
+- Freefall is no longer vendored or used; `vendor/freefall/` and the Lantas Live React window are deleted. The screen annotations and floating screen card remain, built on OpenSkydive code.
+
 ## 1.27.0 — 20 December 2026
 
 ### Added

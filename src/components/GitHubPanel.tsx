@@ -105,8 +105,7 @@ export function GitHubPanel() {
     try {
       const files = await loadRepo(target.full_name, target.default_branch);
       setWorkspace(`${target.name} · ${target.default_branch}`, files);
-      setMode("code");
-      notify(`${files.length} files from ${target.full_name}`);
+      notify(`${files.length} files from ${target.full_name} are ready in this workspace`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {

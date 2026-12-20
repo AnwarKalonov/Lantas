@@ -524,7 +524,20 @@ export async function resetMacPermission(
   return command<MacPermissionsStatus>("permissions_reset", { kind });
 }
 
-/** Opens the Lantas Live window (the voice and screen agent). */
+export interface MacPermissionTestResult {
+  passed: boolean;
+  message: string;
+  status: MacPermissionsStatus;
+}
+
+/** Runs a real check for one macOS permission (a capture, the audio engine, event posting). */
+export async function testMacPermission(
+  kind: MacPermissionKind,
+): Promise<MacPermissionTestResult | null> {
+  return command<MacPermissionTestResult>("permissions_test", { kind });
+}
+
+/** Opens Lantas Live (the voice and screen helper app built from Benson). */
 export async function openLiveWindow(): Promise<boolean> {
   await command("open_live_window", {});
   return lastNativeOk;

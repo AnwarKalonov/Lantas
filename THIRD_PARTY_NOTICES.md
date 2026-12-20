@@ -8,7 +8,7 @@ Contents:
 
 - OpenSkydive (MIT)
 - Opensky (MIT)
-- Freefall (MIT)
+- Benson (MIT)
 - Agent-S (Apache-2.0)
 - UI-TARS Desktop (Apache-2.0)
 - Open Interpreter (Apache-2.0)
@@ -159,74 +159,38 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Freefall
+## Benson
 
-- Project: Freefall — https://github.com/walidboulanouar/freefall
-- Copyright (c) 2026 Freefall contributors
+- Project: Benson — https://github.com/kenveroworks/benson
+- Copyright (c) 2026 Kenvero
 - License: MIT
 
-The MIT-licensed Freefall source is copied into `vendor/freefall/` with its
-`LICENSE` and `VENDOR.md` (commit 67d375713405aab12cea4bc5eadab121d822af71):
-the full computer-control stack — the macOS app (`app/`), the Python brain
-(`src/freefall/`), the Rust clients (`clients/`), the protocol, the build
-scripts, tests and benchmarks. Brand art, marketing pages and CI files are
-not copied. Lantas's visible product carries no Freefall name: the computer
-control is Lantas Live, and the permission window is macOS permissions inside
-Lantas. Lantas ports Freefall's screen agent to TypeScript and Rust:
+The MIT-licensed Benson source is copied into `vendor/benson/` with its
+`LICENSE` and `VENDOR.md` (commit 7db3641638b46d0b4b8b736768ed0eaa9414633d):
+the macOS Swift app (Sources, Resources, Tests, Package.swift, Package.resolved,
+build scripts). Lantas modifies that copy for this release, as listed in
+`vendor/benson/VENDOR.md`: the product becomes Lantas Live (`LantasLive.app`,
+bundle id `app.lantas.live`), visible strings, menus and settings say Lantas,
+the top command-bar cursor is drawn as the Lantas cloud avatar
+(`LantasMascotView.swift`, `LantasMascotData.swift`), the onboarding pages
+show the Lantas avatar and add a real test per macOS permission
+(`PermissionTester.swift`), and the update checker points at this repository.
+Lantas builds the app on macOS (`scripts/build-lantas-live.sh`), bundles
+`LantasLive.app` inside `Lantas.app/Contents/Resources/`
+(`src-tauri/tauri.macos.conf.json`) and starts it on demand from
+`src-tauri/src/lantas_live.rs` (command `open_live_window`, menu bar item
+"Lantas Live" or the composer microphone button). The voice loop, screen
+understanding, command bar, HUD overlay, hands, onboarding and settings are
+Benson's own code.
 
-- `src/lib/live/openLinks.ts`: link normalisation, bare-domain detection and
-  refused schemes (`src/freefall/open_links.py`).
-- `src/lib/live/instant.ts`: the instant English command grammar, app
-  shortcuts, pointer clicks and scroll repeats (`src/freefall/instant.py`).
-- `src/lib/live/draw.ts`: drawing verbs, options, mark budgets and
-  overdraw-to-mark conversion (`src/freefall/draw.py`).
-- `src/lib/live/safety.ts`: `ruleCheck`, `needsRiskCheck`, risk scoring,
-  deny text, confirm combos, safe keys and combos (`src/freefall/safety/gate.py`,
-  `src/freefall/decide/local.py`).
-- `src/lib/live/commands.ts`: line-command grammar, key normalisation, combo
-  parsing, coordinate spaces, tasks, notes, wait and pointer verbs
-  (`commands.py`, `act/keys.py`).
-- `src/lib/live/session.ts`: dry run, line-command execution, notes, tasks,
-  `say` and `done` commands, held-input tracking, hold/release steps and
-  automatic release when a run finishes, stops or fails.
-- `src-tauri/src/control.rs`, `src/lib/screenControl.ts`: native hold and
-  release for keys and mouse buttons, held modifier flags, mouse-button hold
-  and release-all (`commands.py`, `act/events.py`, `act/keys.py`,
-  `act/executor.py`, `HeldState`).
-- `src/lib/live/prompts.ts`: safety wording, hold/release instructions and
-  the dry-run instruction (`src/freefall/brain/prompt.py`).
-- `src/components/LantasLive.tsx`, `src/components/LiveActivity.tsx`,
-  `src/components/LiveRoutines.tsx`, `src/styles-notch2.css`,
-  `src/styles-live.css`: the Lantas Live window (the Freefall-derived voice and
-  screen agent), dry-run and Stop controls, task strip, held-input indicator
-  and the task list.
-- `src-tauri/src/permissions.rs`, `src/components/MacPermissions.tsx`,
-  `src-tauri/src/speech.m`: the permission window — live Accessibility, Screen
-  Recording, Microphone and Speech Recognition status, one request per switch,
-  Open Settings and Reset — adapted from Freefall's onboarding permission page
-  (`app/Sources/FreefallApp/OnboardingView.swift`,
-  `app/Sources/FreefallApp/AppState.swift`) and Boring Notch's permission
-  request pages (`components/Onboarding/PermissionsRequestView.swift`).
-- `src/lib/live/commands.ts`: element-by-number lines (`press #3`,
-  `type #2`, `focus #4`, `point #3`, `box #3`, `answer #3`), drawing verbs,
-  `point`, `ink …`, `open` link rules and the streaming `LineParser`.
-- `src/lib/live/labels.ts`: numbered element table rows and descriptions
-  (`brain/observe.py`, `brain/prompt.py`).
-- `src/lib/live/safety.ts`: risky verbs for element typing and presses.
-- `src/lib/live/prompts.ts`: the streaming line-planner system prompt,
-  context and guide prompt (`brain/prompt.py`).
-- `src/lib/live/session.ts`: streaming planner loop, line gate and line
-  executor, draw budget, instant-command fast path and the Esc-twice stop
-  (`brain/loop.py`, `brain/prompt.py`, `act/executor.py`).
-- `src-tauri/src/control.rs`, `src/lib/screenControl.ts`: `screen_pointer`,
-  the native pointer position (`screen/`).
-- `src/components/LantasLive.tsx` (formerly `NotchApp.tsx` / `NotchLive.tsx`):
-  Esc twice stops a running Live run.
+The Lantas Live window is a modified version of Benson and is distributed
+under the MIT license below. Its full license text is also bundled inside
+`LantasLive.app/Contents/Resources/`.
 
 ```text
 MIT License
 
-Copyright (c) 2026 Freefall contributors
+Copyright (c) 2026 Kenvero
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

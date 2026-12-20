@@ -1,62 +1,64 @@
 /* ==========================================================================
    Lantas — the system
-   One warm black lacquer, paper ink, New York for the few display moments and
-   SF for the interface. Loaded last: it owns the tokens and the primitives, so
-   every earlier stylesheet reads in this language instead of its own.
+   One neutral graphite ramp, soft blue accent, New York for the few display
+   moments and SF for the interface. Loaded last: it owns the tokens and the
+   primitives, so every earlier stylesheet reads in this language instead of
+   its own.
    ========================================================================== */
 
 :root,
 [data-theme="dark"] {
-  /* Claude's charcoal, warmed: paper ink on soft black, never a cold #000. */
-  --bg: #191816;
-  --surface: #1e1c1a;
-  --raised: #252320;
-  --raised-2: #2e2c28;
-  --overlay: #242220;
+  /* Neutral graphite, like Google AI Studio: near-black fields, grey cards,
+     one soft blue accent. No brown or warm tint anywhere in the dark ramp. */
+  --bg: #0f0f10;
+  --surface: #131314;
+  --raised: #1c1d1f;
+  --raised-2: #25272a;
+  --overlay: #17181a;
 
-  --line: rgba(245, 241, 231, 0.09);
-  --line-strong: rgba(245, 241, 231, 0.17);
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.14);
 
-  --text: #f3f0e7;
-  --text-2: #b7b2a6;
-  --text-3: #8d887c;
-  --text-4: #666157;
+  --text: #ececee;
+  --text-2: #a3a6ab;
+  --text-3: #7c7f85;
+  --text-4: #5a5d63;
 
-  --accent: #ece8dd;
-  --accent-ink: #191816;
-  --brand: #d97757;
-  --brand-ink: #2b1209;
-  --accent-soft: rgba(236, 232, 221, 0.12);
-  --sel: rgba(245, 241, 231, 0.06);
+  --accent: #ececee;
+  --accent-ink: #101012;
+  --brand: #8ab4f8;
+  --brand-ink: #0b1a33;
+  --accent-soft: rgba(236, 236, 238, 0.10);
+  --sel: rgba(255, 255, 255, 0.055);
 
-  --ok: #a9a69d;
-  --warn: #d8a25e;
-  --err: #d2736a;
+  --ok: #7fd18b;
+  --warn: #e3b26f;
+  --err: #ef8f87;
 
-  --add-bg: rgba(120, 168, 128, 0.08);
-  --add-fg: #b8cfb9;
-  --del-bg: rgba(200, 110, 104, 0.08);
-  --del-fg: #d9b3ae;
-  --code-bg: rgba(244, 242, 235, 0.055);
-  --code-fg: #d8d5cb;
-  --term-bg: #141311;
-  --mono-ink: #bfbcb1;
+  --add-bg: rgba(126, 201, 143, 0.10);
+  --add-fg: #a9dcb4;
+  --del-bg: rgba(230, 128, 120, 0.10);
+  --del-fg: #f0b0aa;
+  --code-bg: rgba(255, 255, 255, 0.055);
+  --code-fg: #d7d9dd;
+  --term-bg: #0c0c0d;
+  --mono-ink: #c3c6cc;
 
-  --logo-ink: #f2f0e9;
-  --logo-shadow: #3a3933;
-  --logo-line: #8f8d84;
+  --logo-ink: #f1f1f3;
+  --logo-shadow: #3a3b3f;
+  --logo-line: #8e9196;
 
   --shadow-float: 0 24px 60px -18px rgba(0, 0, 0, 0.7), 0 2px 10px rgba(0, 0, 0, 0.28);
   --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
 
-  --rail-bg: #171614;
-  --nav-bg: #1b1a18;
-  --chat-bg: #191816;
-  --card-bg: #1e1c1a;
-  --card-line: rgba(245, 241, 231, 0.11);
-  --pill-bg: #252320;
-  --pill-line: rgba(245, 241, 231, 0.12);
-  --thread-active: #252320;
+  --rail-bg: #121213;
+  --nav-bg: #131314;
+  --chat-bg: #0f0f10;
+  --card-bg: #17181a;
+  --card-line: rgba(255, 255, 255, 0.08);
+  --pill-bg: #1f2124;
+  --pill-line: rgba(255, 255, 255, 0.12);
+  --thread-active: #1e2023;
 
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
     system-ui, sans-serif;

@@ -40,7 +40,7 @@ export interface CustomAvatar {
   createdAt: number;
 }
 export type ViewId = "chats" | "skills" | "integrations";
-export type Mode = "chat" | "code" | "browser";
+export type Mode = "chat" | "browser";
 
 export interface Attachment {
   id: string;
@@ -348,7 +348,7 @@ export interface Session {
   provider: ProviderId;
   model: string;
   /**
-   * Which surface owns this thread. Chat, browser and code keep separate
+   * Which surface owns this thread. Chat and browser keep separate
    * histories, so a browser task never overwrites the chat you were writing.
    */
   surface?: Mode;
@@ -489,6 +489,8 @@ export interface Settings {
   computerControl: boolean;
   /** The consent sheet has been shown, so it is not shown on every launch. */
   permissionsReviewed: boolean;
+  /** The first-run welcome and permission test pages are finished. */
+  onboardingDone: boolean;
   telemetry: boolean;
   notifications: boolean;
   /** A cue when a reply finishes; the presets below choose which one. */

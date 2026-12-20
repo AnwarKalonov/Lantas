@@ -46,6 +46,11 @@ case "$(uname -s)" in
       exit 1
     fi
 
+    if [ ! -d "$APP/Contents/Resources/LantasLive.app" ]; then
+      echo "::error::LantasLive.app is missing from Lantas.app; run scripts/build-lantas-live.sh before npm run tauri build"
+      exit 1
+    fi
+
     # A stable identity keeps the designated requirement (identifier + leaf
     # certificate) the same on every build, so macOS keeps the Screen
     # Recording grant and its child screencapture sessions across updates.
@@ -104,13 +109,23 @@ case "$(uname -s)" in
         exit 1
       fi
 
+      echo "Signing nested LantasLive.app"
+      LV_APP="$APP/Contents/Resources/LantasLive.app"
+      xattr -cr "$LV_APP" 2>/dev/null || true
+      sign_keep "$LV_APP"
+      if ! LV_VERIFY="$(codesign --verify --deep --strict --verbose=2 "$LV_APP" 2>&1)"; then
+        echo "$LV_VERIFY"
+        echo "::error::LantasLive.app signature failed verification: $(printf '%s' "$LV_VERIFY" | tr '\n' ' ')"
+        exit 1
+      fi
+
       # Sign nested code inside out first. The MediaRemote adapter is a
       # framework stored under Contents/Resources, which codesign --deep on
       # the outer app does not always reach; an ad-hoc child would then fail
       # strict verification.
       while IFS= read -r -d '' NESTED; do
         case "$NESTED" in
-          "$BN_APP"/*) continue ;;
+          "$BN_APP"/*|"$LV_APP"/*) continue ;;
         esac
         echo "Signing nested framework $NESTED"
         xattr -cr "$NESTED" 2>/dev/null || true
@@ -122,7 +137,7 @@ case "$(uname -s)" in
       done < <(find "$APP/Contents" -type d -name '*.framework' -print0)
       while IFS= read -r -d '' NESTED; do
         case "$NESTED" in
-          "$BN_APP"/*) continue ;;
+          "$BN_APP"/*|"$LV_APP"/*) continue ;;
         esac
         if file -b "$NESTED" 2>/dev/null | grep -q 'Mach-O'; then
           echo "Signing nested binary $NESTED"

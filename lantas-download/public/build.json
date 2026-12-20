@@ -1,69 +1,70 @@
 {
-  "version": "1.26.0",
-  "label": "Lantas 1.26.0 development build",
+  "version": "1.27.0",
+  "label": "Lantas 1.27.0 development build",
   "dev": true,
-  "builtAt": "2026-12-20T01:51:13Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.26.0-arm64.dmg",
+  "builtAt": "2026-12-20T03:44:54Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.27.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.26.0-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.26.0-arm64.dmg",
-      "size": 23937181,
-      "sha256": "b03dbdc5dd8f59988a4ab7ac36c59e957a2929adf59bf1d9fa82d0f8a67bc52b"
+      "file": "Lantas-1.27.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.27.0-arm64.dmg",
+      "size": 24002279,
+      "sha256": "ab08ce4673a5cccd8822827d74774dbe0b115703ea7928d4e4a7fc96ae8fd09b"
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.26.0-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.26.0-x64-setup.exe",
-      "size": 8098368,
-      "sha256": "346f470489e3b2cc83792de0f25613f74dfbda20d30a9579abe5bf0b5e6f99a8"
+      "file": "Lantas-1.27.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.27.0-x64-setup.exe",
+      "size": 8159384,
+      "sha256": "da8eb32d6a1d7e11bf713f10aae4f9e84a19c31cc810f27e92c5ada2b3311ffd"
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.26.0-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.26.0-amd64.AppImage",
-      "size": 89057784,
-      "sha256": "4809b0f2aeb24d34fb92ea3e9e7ff85f2e18b43b8c3cb7e470d0de6697af6491"
+      "file": "Lantas-1.27.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.27.0-amd64.AppImage",
+      "size": 89115128,
+      "sha256": "7b185112b5d2e28b53a9fc4f3fce7a8f9d469ddcf710b5d48ca7357cbd742ac8"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.26.0-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.26.0-amd64.deb",
-      "size": 11162816,
-      "sha256": "613f650f5599393bf8c253e31498a92edc254542dbbf464cbc37a0a2a1d82b26"
+      "file": "Lantas-1.27.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.27.0-amd64.deb",
+      "size": 11216188,
+      "sha256": "06fccc5aa76c33aa079b400e9e69dc8f1ba73529cb53f69213df87039ec23e53"
     }
   },
   "sections": [
     {
-      "title": "The notch is Lantas now",
+      "title": "Lantas Live, computer control in its own window",
       "items": [
-        "The notch app no longer shows the old upstream name in its windows, menu bar item, welcome screen or settings window; it builds and bundles as LantasNotch.app. Attribution and GPL-3.0 licences stay in THIRD_PARTY_NOTICES.md.",
-        "Notch settings moved onto the Lantas settings bar. A Notch group lists General, Appearance, Media, Calendar, HUDs, Battery, Shelf, Shortcuts, Advanced and About, and each one opens that section in the Lantas layout.",
-        "The Show the notch switch and the Lantas notch shortcut start or stop the notch helper. The chat shortcut still opens the side chat."
+        "Open Lantas Live from the menu bar item or the microphone button in the composer. It has Agent, Routines and Activity views; speak or type a task, pick the model and dry run, and watch the steps run.",
+        "Press Esc twice to stop a running task at once and release every held key and mouse button.",
+        "Freefall's computer-control stack is copied in full to vendor/freefall/ as the reference. Nothing you see says Freefall; attribution stays in THIRD_PARTY_NOTICES.md."
       ]
     },
     {
-      "title": "Coucou tab and the Lantas character",
+      "title": "macOS permissions in one window",
       "items": [
-        "The open notch has a Coucou tab beside Home and Shelf. It shows running sessions with their live steps and the newest changed file as a small code diff with file tabs.",
-        "The Lantas character sits in the Coucou tab and the welcome screen: your chosen Lantas avatar with its own colours, changing face with the session state.",
-        "Coucou's notch source and licence are back in vendor/coucou/. No Coucou character or image is used."
+        "The permission window shows the live status of Accessibility, Screen Recording, Microphone and Speech Recognition.",
+        "Each row has one Allow button that asks macOS once and then opens the exact System Settings pane, a test button for capture and control, and Reset.",
+        "It replaces the old Screen Recording and Accessibility buttons in the first-run sheet and Settings > Permissions."
       ]
     },
     {
-      "title": "Sources and licences",
+      "title": "The notch Settings opens Lantas Settings",
       "items": [
-        "The vendored notch source in vendor/boringnotch is modified for this release (name change, Coucou tab, Lantas character, update feed removed). It is GPL-3.0; a build that bundles it is a combined work under GPL-3.0. THIRD_PARTY_NOTICES.md lists the files."
+        "The gear in the open notch, the extras menu, the notch context menu, the menu bar item and the onboarding finish button now open the Lantas Settings window at the Notch tab.",
+        "The notch helper no longer shows its own settings window."
       ]
     },
     {
@@ -73,6 +74,6 @@
       ]
     }
   ],
-  "size": 23937181,
-  "sha256": "b03dbdc5dd8f59988a4ab7ac36c59e957a2929adf59bf1d9fa82d0f8a67bc52b"
+  "size": 24002279,
+  "sha256": "ab08ce4673a5cccd8822827d74774dbe0b115703ea7928d4e4a7fc96ae8fd09b"
 }

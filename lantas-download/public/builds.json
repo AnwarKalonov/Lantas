@@ -1,6 +1,85 @@
 {
   "builds": [
     {
+      "version": "1.27.0",
+      "label": "Lantas 1.27.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-20T03:44:54Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.27.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.27.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.27.0-arm64.dmg",
+          "size": 24002279,
+          "sha256": "ab08ce4673a5cccd8822827d74774dbe0b115703ea7928d4e4a7fc96ae8fd09b"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.27.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.27.0-x64-setup.exe",
+          "size": 8159384,
+          "sha256": "da8eb32d6a1d7e11bf713f10aae4f9e84a19c31cc810f27e92c5ada2b3311ffd"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.27.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.27.0-amd64.AppImage",
+          "size": 89115128,
+          "sha256": "7b185112b5d2e28b53a9fc4f3fce7a8f9d469ddcf710b5d48ca7357cbd742ac8"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.27.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.27.0-amd64.deb",
+          "size": 11216188,
+          "sha256": "06fccc5aa76c33aa079b400e9e69dc8f1ba73529cb53f69213df87039ec23e53"
+        }
+      },
+      "sections": [
+        {
+          "title": "Lantas Live, computer control in its own window",
+          "items": [
+            "Open Lantas Live from the menu bar item or the microphone button in the composer. It has Agent, Routines and Activity views; speak or type a task, pick the model and dry run, and watch the steps run.",
+            "Press Esc twice to stop a running task at once and release every held key and mouse button.",
+            "Freefall's computer-control stack is copied in full to vendor/freefall/ as the reference. Nothing you see says Freefall; attribution stays in THIRD_PARTY_NOTICES.md."
+          ]
+        },
+        {
+          "title": "macOS permissions in one window",
+          "items": [
+            "The permission window shows the live status of Accessibility, Screen Recording, Microphone and Speech Recognition.",
+            "Each row has one Allow button that asks macOS once and then opens the exact System Settings pane, a test button for capture and control, and Reset.",
+            "It replaces the old Screen Recording and Accessibility buttons in the first-run sheet and Settings > Permissions."
+          ]
+        },
+        {
+          "title": "The notch Settings opens Lantas Settings",
+          "items": [
+            "The gear in the open notch, the extras menu, the notch context menu, the menu bar item and the onboarding finish button now open the Lantas Settings window at the Notch tab.",
+            "The notch helper no longer shows its own settings window."
+          ]
+        },
+        {
+          "title": "Needs macOS 14 or newer",
+          "items": [
+            "The notch helper needs macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11."
+          ]
+        }
+      ],
+      "size": 24002279,
+      "sha256": "ab08ce4673a5cccd8822827d74774dbe0b115703ea7928d4e4a7fc96ae8fd09b"
+    },
+    {
       "version": "1.26.0",
       "label": "Lantas 1.26.0 development build",
       "dev": true,

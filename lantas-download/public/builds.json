@@ -1,6 +1,114 @@
 {
   "builds": [
     {
+      "version": "1.31.0",
+      "label": "Lantas 1.31.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-20T22:28:59Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.31.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.31.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.31.0-arm64.dmg",
+          "size": 129502965,
+          "sha256": "266abd7250a17563c6507ead344d7c44950018d4f4b9ffdaf90d86d5e61c4834"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.31.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.31.0-x64-setup.exe",
+          "size": 91003272,
+          "sha256": "2660d6542d6c0a563f5a212c4abbf0d8fb3d3821288703bc821639be4fb5e347"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.31.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.31.0-amd64.AppImage",
+          "size": 171059704,
+          "sha256": "6ca1760fe1269db2c9865949b9e1903c27407a5f8f0fc1f44fd8c642836b7187"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.31.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.31.0-amd64.deb",
+          "size": 93210206,
+          "sha256": "3b1dba30864dbd944e334e8c1c0933e153f816a9afa528176a915a6be1b3f02d"
+        }
+      },
+      "sections": [
+        {
+          "title": "Kokoro on your Mac",
+          "items": [
+            "Kokoro-82M now ships inside Lantas with 28 English voices and its ONNX runtime. No API key, no first-use download and no network request.",
+            "Lantas Live speaks through the Lantas app's on-device Kokoro voice. If Lantas is closed it falls back to the macOS voice. Stop or talk over it and the voice stops."
+          ]
+        },
+        {
+          "title": "More API providers",
+          "items": [
+            "Settings > Providers now has 22 providers, including NVIDIA NIM, xAI, DeepSeek, Mistral, Together, Fireworks, Cerebras, SambaNova, Perplexity, Moonshot and GitHub Models.",
+            "Search providers or tap a quick chip. Custom endpoints and every new provider host work in the desktop app."
+          ]
+        },
+        {
+          "title": "Instant time and date",
+          "items": [
+            "Ask for the time, date or day of the week in Lantas, the notch or Lantas Live. The answer comes from your Mac at once, with no model call."
+          ]
+        },
+        {
+          "title": "Lantas Local",
+          "items": [
+            "Settings > Local models reads your computer's memory and GPU, shows which models fit and how fast they should feel, and lets you download, run and delete models with one click.",
+            "Lantas installs the llama.cpp engine when you ask, then runs the model only on this computer at 127.0.0.1:1337. The model picker and Lantas Live use it too."
+          ]
+        },
+        {
+          "title": "Voice control in the notch",
+          "items": [
+            "The Lantas tab of Lantas Notch has a live panel: computer control on/off, the synced model picker, a command field, status and voice.",
+            "Turn computer control on and it lives in your collapsed notch with a compact status. Lantas Live's separate top bars stay hidden while the notch helper is running.",
+            "Pick a model in the notch and Lantas, Settings and Lantas Live all switch to it."
+          ]
+        },
+        {
+          "title": "Live documents",
+          "items": [
+            "PDFs open in a live editor where every block is yours to change: fonts, size, colour, bold, italic, alignment, add, delete and reorder, with a live PDF preview beside it.",
+            "Save PDF builds the latest edits first, and justify, table alignment and inline styling now match the editor."
+          ]
+        },
+        {
+          "title": "Memory and fixes",
+          "items": [
+            "Chat history sends the whole thread up to a large limit. The summary covers exactly the older turns that did not fit, and local models get an 8K context window.",
+            "3D model creation with OpenSCAD is allowed again in every agent, even after saved permission rules.",
+            "Settings > About has Erase everything: all chats, settings, keys, models, voice caches, helper files and Lantas Live Keychain entries are removed, and the app restarts like a fresh install."
+          ]
+        },
+        {
+          "title": "Notes",
+          "items": [
+            "The bundled Kokoro files add about 125 MB to the download.",
+            "Lantas Local downloads the llama.cpp engine and models only when you press Install or Download, and stores them in ~/.lantas.",
+            "Lantas Live needs macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11."
+          ]
+        }
+      ],
+      "size": 129502965,
+      "sha256": "266abd7250a17563c6507ead344d7c44950018d4f4b9ffdaf90d86d5e61c4834"
+    },
+    {
       "version": "1.30.0",
       "label": "Lantas 1.30.0 development build",
       "dev": true,

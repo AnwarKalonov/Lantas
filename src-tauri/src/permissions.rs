@@ -15,6 +15,7 @@
 use serde_json::{json, Value};
 
 /// 0 = not asked, 1 = restricted, 2 = denied, 3 = allowed.
+#[cfg(target_os = "macos")]
 fn state_name(code: i32) -> &'static str {
     match code {
         3 => "authorized",

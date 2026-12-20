@@ -110,7 +110,7 @@ fn probe_screen_access() -> bool {
 /// whether macOS granted access immediately; when it returns false the switch
 /// is waiting in System Settings for the user.
 #[tauri::command]
-pub(crate) fn screen_request_permission() -> Result<bool, String> {
+fn screen_request_permission() -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     {
         let asked = unsafe { CGRequestScreenCaptureAccess() };
@@ -128,7 +128,7 @@ pub(crate) fn screen_request_permission() -> Result<bool, String> {
 
 /// Whether this process can capture the screen right now.
 #[tauri::command]
-pub(crate) fn screen_permission() -> Result<bool, String> {
+fn screen_permission() -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     {
         let preflight = unsafe { CGPreflightScreenCaptureAccess() };
@@ -147,7 +147,7 @@ pub(crate) fn screen_permission() -> Result<bool, String> {
 /// the old switch can stay on while the new copy is refused. Resetting the
 /// entry gives macOS a clean switch for the copy that is running now.
 #[tauri::command]
-pub(crate) fn screen_reset_permission() -> Result<bool, String> {
+fn screen_reset_permission() -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     {
         let bundle_id = option_env!("LANTAS_BUNDLE_ID").unwrap_or("app.lantas.desktop");

@@ -64,6 +64,9 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "grep", pattern: "*", effect: "allow" },
     { tool: "semantic_search", pattern: "*", effect: "allow" },
     { tool: "skill", pattern: "*", effect: "allow" },
+    // Reading a PDF's page count and details changes nothing. Editing it
+    // follows the same approval as writing a file.
+    { tool: "pdf", pattern: "info*", effect: "allow" },
     // Settings are reversible and app-local: theme, quiet toggles, the model
     // picker, a settings panel. Nothing outside the window changes.
     { tool: "settings", pattern: "*", effect: "allow" },
@@ -119,6 +122,7 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     rules.push(
       { tool: "write", pattern: "*", effect: "deny" },
       { tool: "edit", pattern: "*", effect: "deny" },
+      { tool: "pdf", pattern: "edit*", effect: "deny" },
       { tool: "terminal", pattern: "*", effect: "deny" },
       { tool: "cli", pattern: "*", effect: "deny" },
       { tool: "git", pattern: "*", effect: "deny" },
@@ -167,6 +171,7 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
   rules.push(
     { tool: "write", pattern: "*", effect: write },
     { tool: "edit", pattern: "*", effect: write },
+    { tool: "pdf", pattern: "edit*", effect: write },
     // A command can touch anything the app can reach, so it follows the same
     // approval mode as writes rather than silently running on Auto.
     { tool: "terminal", pattern: "*", effect: mode === "auto" ? "allow" : "ask" },
@@ -210,6 +215,8 @@ export function describeAction(tool: string, resource: string): string {
       return `Create or overwrite ${resource}`;
     case "edit":
       return `Edit ${resource}`;
+    case "pdf":
+      return `PDF: ${resource}`;
     case "terminal":
       return `Run in the terminal: ${resource}`;
     case "git":

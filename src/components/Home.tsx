@@ -21,13 +21,16 @@ const SUGGESTION_ICONS: Record<string, IconName> = {
 };
 
 interface HomeProps {
-  onSend: (text: string, attachments?: Attachment[]) => void;
+  onSend: (
+    text: string,
+    attachments?: Attachment[],
+    options?: { spoken?: boolean },
+  ) => void;
   onOpenSettings: () => void;
-  onScreenToggle: () => void;
   compare?: CompareSetupProps | null;
 }
 
-export function Home({ onSend, onOpenSettings, onScreenToggle, compare }: HomeProps) {
+export function Home({ onSend, onOpenSettings, compare }: HomeProps) {
   const { state, setSettings } = useStore();
   const [typing, setTyping] = useState(false);
   const reduceMotion = useReducedMotion();
@@ -82,7 +85,6 @@ export function Home({ onSend, onOpenSettings, onScreenToggle, compare }: HomePr
           }
           onOpenProviders={onOpenSettings}
           onSend={onSend}
-          onScreenToggle={onScreenToggle}
           onTyping={setTyping}
           compare={compare}
         />

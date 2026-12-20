@@ -1,4 +1,5 @@
-import { buildArtifact, stashArtifact } from "./artifacts";
+import { artifactFromBytes, buildArtifact, stashArtifact } from "./artifacts";
+import { describePdfInfo, editPdf, pdfInfo } from "./pdfEdit";
 import type {
   AgentId,
   DiffLine,
@@ -82,6 +83,14 @@ export interface ToolContext {
   readAbsoluteImage?: (path: string) => Promise<ChatImage | null>;
   /** Creates or replaces any file the app can reach, by absolute path. */
   writeAbsoluteFile?: (path: string, text: string) => Promise<boolean>;
+  /**
+   * Binary file access for the `pdf` tool. Paths use the same convention as
+   * read/write: a workspace-relative path or an absolute path (including
+   * `~/...`). Undefined on surfaces without disk access.
+   */
+  readBytes?: (path: string) => Promise<Uint8Array | null>;
+  /** Writes binary bytes to the workspace or an absolute path. */
+  writeBytes?: (path: string, bytes: Uint8Array) => Promise<boolean>;
   /** Opens a local address in Lantas' own browser panel. */
   openPreview?: (url: string) => void;
   /** A live stdout/stderr line from the terminal tool. */
@@ -205,6 +214,7 @@ export const TOOL_NAMES = [
   "ask_user",
   "integrations",
   "deliver",
+  "pdf",
   "cli",
   "screen",
   "mcp",
@@ -229,6 +239,7 @@ export const TOOL_LABELS: Record<string, string> = {
   ask_user: "Ask you",
   integrations: "Connected apps",
   deliver: "Deliver file",
+  pdf: "PDF tools",
   cli: "CLI-Anything",
   screen: "Screen",
   mcp: "MCP server",
@@ -383,6 +394,11 @@ export function toolResource(call: ToolCall): string {
     return slug ? `${action} ${String(slug)}` : action;
   }
   if (call.name === "git") return `git ${String(call.args.action ?? "status")}`;
+  if (call.name === "pdf") {
+    const action = String(call.args.action ?? "info");
+    const target = call.args.out ?? call.args.path ?? "";
+    return `${action} ${String(target)}`.trim();
+  }
   if (call.name === "screen") return String(call.args.action ?? "snapshot");
   if (call.name === "preview") {
     const action = String(call.args.action ?? "open");
@@ -593,7 +609,7 @@ export async function runTool(
       resource: toolResource(call),
     });
     if (
-      ["read", "glob", "grep", "write", "edit", "semantic_search"].includes(call.name) &&
+      ["read", "glob", "grep", "write", "edit", "semantic_search", "pdf"].includes(call.name) &&
       !grants.files
     ) {
       return denied(
@@ -650,6 +666,103 @@ export async function runTool(
             format: built.format,
             bytes: built.bytes.length,
           },
+        };
+      }
+
+      case "pdf": {
+        const action = String(call.args.action ?? "info").trim().toLowerCase();
+        const requested = String(call.args.path ?? "").trim();
+        if (!requested) {
+          return {
+            ok: false,
+            summary: "No PDF path",
+            content:
+              'Pass a PDF path, e.g. {"action":"info","path":"report.pdf"} or {"action":"edit","path":"report.pdf","ops":[{"op":"rotate","pages":"all","degrees":90}]}.',
+            resource: "pdf",
+          };
+        }
+        const path = normalizePath(requested);
+        if (!context.readBytes) {
+          return {
+            ok: false,
+            summary: "Reading PDFs needs the desktop app",
+            content:
+              "This surface cannot read binary files. Open Lantas on the Mac to inspect or edit a PDF.",
+            resource: path,
+          };
+        }
+        const source = await context.readBytes(path);
+        if (!source || source.length === 0) {
+          return {
+            ok: false,
+            summary: `No PDF at ${path}`,
+            content: `Could not read ${path}. Check the path, or open the folder that holds it in Lantas so file access covers it.`,
+            resource: path,
+          };
+        }
+        if (action === "info" || action === "describe" || action === "inspect") {
+          const info = await pdfInfo(source);
+          return {
+            ok: true,
+            summary: `Read PDF info · ${path}`,
+            content: describePdfInfo(info, path),
+            resource: path,
+          };
+        }
+        if (action === "edit" || action === "apply" || action === "update") {
+          const rawOps = call.args.ops ?? call.args.operations ?? call.args.operations_list;
+          if (!Array.isArray(rawOps) || rawOps.length === 0) {
+            return {
+              ok: false,
+              summary: "No PDF operations",
+              content:
+                'Give ops as an array, e.g. [{"op":"watermark","text":"CONFIDENTIAL"}] or [{"op":"delete","pages":"2"},{"op":"rotate","pages":"1","degrees":90}]. Supported: rotate, delete, reorder, insert_blank, extract, merge, add_text, watermark, metadata.',
+              resource: path,
+            };
+          }
+          const result = await editPdf(source, rawOps, { loadFile: context.readBytes });
+          const outRaw = typeof call.args.out === "string" ? call.args.out.trim() : "";
+          let savedNote = "It is attached as a download card. Say what changed in one or two sentences; do not paste the PDF.";
+          let resource = path;
+          if (outRaw) {
+            const outPath = normalizePath(outRaw);
+            resource = outPath;
+            if (context.writeBytes) {
+              const saved = await context.writeBytes(outPath, result.bytes).catch(() => false);
+              savedNote = saved
+                ? `Saved to ${outPath} and attached as a download card.`
+                : `Could not write ${outPath}, so the edited PDF is only attached as a download card.`;
+            } else {
+              savedNote =
+                "Writing files needs the desktop app, so nothing was saved on disk; the edited PDF is attached as a download card.";
+            }
+          }
+          const baseName = (outRaw || path).replace(/\\/g, "/").split("/").pop() || "edited.pdf";
+          const filename = /\.pdf$/i.test(baseName) ? baseName : `${baseName}.pdf`;
+          const built = artifactFromBytes(filename, result.bytes, "pdf");
+          const id = stashArtifact(built);
+          return {
+            ok: true,
+            summary: `Edited PDF · ${path}`,
+            content: [
+              result.summary,
+              savedNote,
+              `The file is ${built.filename} (${built.format}, ${built.bytes.length} bytes).`,
+            ].join("\n"),
+            resource,
+            artifact: {
+              id,
+              name: built.filename,
+              format: built.format,
+              bytes: built.bytes.length,
+            },
+          };
+        }
+        return {
+          ok: false,
+          summary: `Unknown pdf action: ${action}`,
+          content: 'The pdf tool has two actions: info {"path"} and edit {"path","ops":[...],"out"?}.',
+          resource: path,
         };
       }
 
@@ -2902,7 +3015,8 @@ export const TOOL_MANUAL = [
   '- mcp {"action",...} — the MCP servers the user connected. servers lists them, tools {"server?"} lists the tools a server publishes (name, description, JSON schema), call {"server","tool","arguments"} runs one and returns its real result. Read a server\'s tool list before calling it, and pass arguments exactly as its schema asks. A local (stdio) server needs the desktop app; a remote one works here. Never say an MCP server has no tools without asking for its list first.',
   "- inbox reads up to 300 messages by paging Composio's cursor, and search_email the same. When the user asks what is in their mail, ask for enough: limit 50 to 100 covers a normal day, 200 when they say everything or a whole week. Never summarize from a single page of 10 if the question is about what needs attention; read broadly, then group the results.",
   '- Finding mail from one person: call search_email with just their name or address, limit 100. The app builds from:/to: itself. If that returns nothing, call inbox with {"query":"in:anywhere <their name>","limit":200} before saying there is no mail; search only the inbox and you will miss archived threads, which is the most common false negative.',
-  '- deliver {"name","format?","content?","files?"} — build a file the user can download. Built-in formats: txt, md, csv, json, html, svg, pdf, zip (pass files: [{"name","content"}] for a zip), docx, xlsx, pptx, png, jpeg. Any other extension (.gcode, .stl, .obj, .scad, .tex, .py, .ics, .srt …) is kept exactly as written and delivered as UTF-8 text. The format is inferred from the name when omitted. docx takes Markdown (a leading # is the title, ## and ### are headings, - is a bullet). xlsx takes CSV, one row per line. pptx takes slides separated by a line of ---, each starting with # Title and following lines as bullets. png and jpeg take SVG markup as content and are rasterised at the SVG\'s own size. Use it for any "make me a …", "export", "write a report" or "bundle these files" request instead of pasting the whole thing into chat.',
+  '- deliver {"name","format?","content?","files?"} — build a file the user can download. Built-in formats: txt, md, csv, json, html, svg, pdf, zip (pass files: [{"name","content"}] for a zip), docx, xlsx, pptx, png, jpeg. Any other extension (.gcode, .stl, .obj, .scad, .tex, .py, .ics, .srt …) is kept exactly as written and delivered as UTF-8 text. The format is inferred from the name when omitted. pdf and docx take rich Markdown: a leading # is the document title, ## and ### are headings, **bold** and *italic* and `code` are inline, - and 1. are ordered/bullet lists, > is a quote, ``` fenced blocks are code panels, | pipe | tables | become real tables, --- is a rule. pdf embeds a modern font, sets a cover header with the date, and adds page numbers. xlsx takes CSV, one row per line (the first row becomes a styled header with filters and frozen panes). pptx takes slides separated by a line of ---, each starting with # Title and following lines as bullets; the first slide becomes a title slide. png and jpeg take SVG markup as content and are rasterised at the SVG\'s own size. Use it for any "make me a …", "export", "write a report" or "bundle these files" request instead of pasting the whole thing into chat. To change an existing PDF, use the pdf tool with action edit instead.',
+  '- pdf {"action","path","ops?","out?"} — inspect or edit an existing PDF. info {"path"} returns page count, page sizes and metadata. edit applies ops in order: rotate {"op":"rotate","pages":"all|1|1-3","degrees":90}; delete {"op":"delete","pages":"2"}; reorder {"op":"reorder","order":[3,1,2]}; insert_blank {"op":"insert_blank","after":1,"count":1,"size?":"letter|a4|[w,h]"}; extract {"op":"extract","pages":"1-2"} (keeps only those pages); merge {"op":"merge","paths":["appendix.pdf"]}; add_text {"op":"add_text","text":"Paid","page":1,"x":420,"y":40,"size":14,"color":"#3f6fd1","position?":"top-left|top-center|top-right|bottom-left|bottom-center|bottom-right|center","width?":200}; watermark {"op":"watermark","text":"DRAFT","opacity":0.12,"position?":"center|tile","angle?":45}; metadata {"op":"metadata","title?","author?","subject?","keywords?"}. x/y are points from the page\'s top-left corner unless from:"bottom". Every edit attaches the new PDF as a download card; add "out":"path.pdf" to also write it to the workspace (or an absolute path). Read an existing PDF with pdf info before editing it.',
   "",
   "Rules:",
   "- Paths are relative to the workspace root. An absolute path reads or creates a file anywhere else on the machine, which the user has allowed; writes still require approval unless auto mode is on.",
@@ -2911,7 +3025,7 @@ export const TOOL_MANUAL = [
   "- Keep edits minimal and in the project's existing style.",
   "- When you change a web app, start its preview and check the page it opens before saying it works. The preview stays in front of the user.",
   "- When the user asks about their mail, use integrations; ask for a search query rather than assuming the mailbox is only six messages.",
-  "- You can create files: when the user asks for a document, spreadsheet, slide deck, image, printable model, export or bundle, call deliver. Never reply that you cannot make files or downloads. To put a plain text file, folder or app on the Mac itself, use screen create/list/rename/copy/move with a real path such as ~/Desktop/notes.md.",
+  "- You can create files: when the user asks for a document, spreadsheet, slide deck, image, printable model, export or bundle, call deliver. Never reply that you cannot make files or downloads. To change a PDF that already exists, call pdf with action edit (and action info first when unsure). To put a plain text file, folder or app on the Mac itself, use screen create/list/rename/copy/move with a real path such as ~/Desktop/notes.md.",
   "- Never paste a page's whole contents into the chat as a code block. Code the user asked for belongs on disk: call write to create it, then edit to change it, and tell them which file you wrote. A wall of code in the reply is not a saved change.",
   "- If there is no workspace folder open, you can still read or create an absolute path the user names. Otherwise say in one line that a folder is needed; do not dump a file into the chat as a substitute.",
   "- Finish with a short answer that states what you changed and what you verified. If you could not verify something, say so.",

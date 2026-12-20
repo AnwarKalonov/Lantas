@@ -836,7 +836,18 @@ public final class AppState: ObservableObject {
         self.reasoningEffort = ReasoningEffortLevel(rawValue: defaults.string(forKey: "lantas.reasoningEffort") ?? "") ?? .lowest
         self.wakeWord = defaults.string(forKey: "lantas.wakeWord") ?? "lantas"
         self.enableChimes = defaults.object(forKey: "lantas.enableChimes") as? Bool ?? true
-        self.voiceReplyChoice = DarianVoiceChoice(rawValue: defaults.string(forKey: "lantas.voiceReplyChoice") ?? "") ?? .off
+        // Spoken replies follow the Lantas voice setting on launch when it
+        // differs from the helper's own saved choice. The user can still flip
+        // the toggle in Lantas Live afterwards.
+        var savedVoiceReply = DarianVoiceChoice(rawValue: defaults.string(forKey: "lantas.voiceReplyChoice") ?? "") ?? .off
+        if let syncedSpeak = LiveSyncConfig.load()?.speakReplies {
+            if syncedSpeak && savedVoiceReply == .off {
+                savedVoiceReply = .system
+            } else if !syncedSpeak {
+                savedVoiceReply = .off
+            }
+        }
+        self.voiceReplyChoice = savedVoiceReply
         let earlybirdAvail = EarlybirdLocalSTT.isAvailableOnDisk()
         self.isEarlybirdAvailable = earlybirdAvail
         let savedSTT = STTProviderMode(rawValue: defaults.string(forKey: "lantas.sttMode") ?? "")

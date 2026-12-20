@@ -1,4 +1,32 @@
 import { strToU8, zipSync } from "fflate";
+import {
+  AlignmentType,
+  BorderStyle,
+  Document,
+  Footer,
+  Header,
+  LevelFormat,
+  Packer,
+  PageNumber,
+  Paragraph,
+  ShadingType,
+  Table,
+  TableCell,
+  TableRow,
+  TextRun,
+  WidthType,
+} from "docx";
+import PptxGenJS from "pptxgenjs";
+import {
+  parseInline,
+  parseMarkdownBlocks,
+  pdfFromText,
+  splitMarkdownTitle,
+  type Block,
+  type TextRun as InlineRun,
+} from "./pdfLayout";
+
+export { pdfFromText, renderMarkdownPdf } from "./pdfLayout";
 
 /**
  * Files the assistant can hand back to the user.
@@ -8,6 +36,11 @@ import { strToU8, zipSync } from "fflate";
  * in memory for the session and saved the moment the user presses Download:
  * the desktop build opens the native save dialog, the browser build uses a
  * blob download. Nothing is written to the workspace unless the user saves it.
+ *
+ * PDFs are typeset by `pdfLayout.ts` (embedded Lato, real page layout) and
+ * DOCX/PPTX use the maintained `docx` and `pptxgenjs` libraries. The document
+ * pipeline follows the split GenOffice (Apache-2.0) uses: PDF assembly and
+ * layout stay in the renderer instead of calling a server.
  */
 
 export type ArtifactFormat =
@@ -137,128 +170,27 @@ function sanitizeName(name: string, fallback: string): string {
   return clean || fallback;
 }
 
-/* ------------------------------------------------------------------ PDF --- */
-
-/** Helvetica only covers WinAnsi; common typography is folded, the rest is '?'. */
-function asciiText(value: string): string {
-  return value
-    .replace(/[\u2018\u2019\u201a\u201b]/g, "'")
-    .replace(/[\u201c\u201d\u201e]/g, '"')
-    .replace(/[\u2013\u2014]/g, "-")
-    .replace(/\u2026/g, "...")
-    .replace(/\u00a0/g, " ")
-    .replace(/\t/g, "  ")
-    .replace(/[^\x20-\x7e]/g, "?");
+function friendlyTitle(stem: string): string {
+  const cleaned = stem.replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!cleaned) return "Document";
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }
 
-function escapePdf(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+function formatDateLong(date: Date): string {
+  try {
+    return date.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
 }
 
-function wrapLine(text: string, maxChars: number): string[] {
-  if (!text) return [""];
-  const out: string[] = [];
-  let line = "";
-  for (const word of text.split(" ")) {
-    if (!line) {
-      line = word;
-    } else if (line.length + 1 + word.length <= maxChars) {
-      line += ` ${word}`;
-    } else {
-      out.push(line);
-      line = word;
-    }
-    while (line.length > maxChars) {
-      out.push(line.slice(0, maxChars));
-      line = line.slice(maxChars);
-    }
-  }
-  out.push(line);
-  return out;
-}
-
-interface PdfLine {
-  text: string;
-  size: number;
-  font: "F1" | "F2";
-  leading: number;
-}
-
-const PAGE_W = 612;
-const PAGE_H = 792;
-const MARGIN = 62;
-
-/**
- * A small, valid PDF 1.4 with Helvetica text and real page breaks. Enough for
- * reports, letters and exports; deliberately not a layout engine.
- */
-export function pdfFromText(title: string, body: string): Uint8Array {
-  const lines: PdfLine[] = [];
-  const heading = asciiText(title.trim()).slice(0, 120) || "Document";
-  for (const part of wrapLine(heading, 46)) {
-    lines.push({ text: part, size: 19, font: "F2", leading: 26 });
-  }
-  lines.push({ text: "", size: 11, font: "F1", leading: 16 });
-
-  for (const paragraph of asciiText(body).replace(/\r\n?/g, "\n").split("\n")) {
-    for (const part of wrapLine(paragraph, 92)) {
-      lines.push({ text: part, size: 11, font: "F1", leading: 15.5 });
-    }
-  }
-
-  const pages: string[] = [];
-  const usable = PAGE_H - MARGIN * 2;
-  let cursor = 0;
-  while (cursor < lines.length || pages.length === 0) {
-    let used = 0;
-    const page: string[] = [];
-    while (cursor < lines.length) {
-      const line = lines[cursor];
-      if (used + line.leading > usable && page.length > 0) break;
-      used += line.leading;
-      page.push(
-        `BT /${line.font} ${line.size} Tf ${MARGIN} ${PAGE_H - MARGIN - used + line.size * 0.35} Td (${escapePdf(
-          line.text,
-        )}) Tj ET`,
-      );
-      cursor += 1;
-    }
-    pages.push(page.join("\n"));
-  }
-
-  const objects: string[] = [];
-  const pageIds = pages.map((_, index) => 5 + index * 2);
-  objects.push("<< /Type /Catalog /Pages 2 0 R >>");
-  objects.push(
-    `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`,
-  );
-  objects.push(
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-  );
-  objects.push(
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
-  );
-  pages.forEach((stream, index) => {
-    const contentId = 6 + index * 2;
-    objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R >>`,
-    );
-    objects.push(`<< /Length ${strToU8(stream).length} >>\nstream\n${stream}\nendstream`);
-  });
-
-  let out = "%PDF-1.4\n";
-  const offsets: number[] = [];
-  objects.forEach((body, index) => {
-    offsets.push(strToU8(out).length);
-    out += `${index + 1} 0 obj\n${body}\nendobj\n`;
-  });
-  const xrefAt = strToU8(out).length;
-  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (const offset of offsets) {
-    out += `${String(offset).padStart(10, "0")} 00000 n \n`;
-  }
-  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
-  return strToU8(out);
+function readingMinutes(body: string): number {
+  const words = body
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[#*`>|_-]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean).length;
+  return Math.max(1, Math.round(words / 200));
 }
 
 /* ----------------------------------------------------------------- OOXML --- */
@@ -266,13 +198,8 @@ export function pdfFromText(title: string, body: string): Uint8Array {
 const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const NS_RELS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const NS_CT = "http://schemas.openxmlformats.org/package/2006/content-types";
-const NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main";
-const NS_P = "http://schemas.openxmlformats.org/presentationml/2006/main";
-const CT = "application/vnd.openxmlformats-officedocument";
 
-/** Text that is legal inside an XML text node, with the five entities escaped. */
+/** Text that is legal inside an XML text node, with XML entities escaped. */
 function xmlEscape(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -307,68 +234,340 @@ function rootRels(target: string): string {
   return [
     XML_HEAD,
     `<Relationships xmlns="${NS_RELS}">`,
-    `<Relationship Id="rId1" Type="${NS_R}/officeDocument" Target="${target}"/>`,
+    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="${target}"/>`,
     "</Relationships>",
   ].join("");
 }
 
 /* ------------------------------------------------------------------ DOCX --- */
 
-const DOCX_STYLES = `${XML_HEAD}<w:styles xmlns:w="${NS_W}">
-<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
-<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
-<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="48"/><w:szCs w:val="48"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="80"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="60"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
-</w:styles>`;
+const DOCX_ACCENT = "3F6FD1";
+const DOCX_INK = "1B1E23";
+const DOCX_BODY = "2E3239";
+const DOCX_MUTED = "636B76";
+const DOCX_PAPER_LINE = "E3E6EB";
 
-/** Markdown headings, blank lines and list dashes map onto Word paragraphs. */
-function docxFromText(body: string): Uint8Array {
-  const paragraphs: string[] = [];
-  for (const raw of (body || "Copy goes here.").replace(/\r\n?/g, "\n").split("\n")) {
-    const line = raw.trimRight();
-    if (!line.trim()) {
-      paragraphs.push("<w:p/>");
-      continue;
+function docxInline(runs: InlineRun[], options: { size?: number; color?: string; bold?: boolean; italics?: boolean } = {}): TextRun[] {
+  return runs
+    .filter((run) => run.text.length > 0)
+    .map(
+      (run) =>
+        new TextRun({
+          text: run.text,
+          bold: run.bold || options.bold || false,
+          italics: run.italic || options.italics || false,
+          strike: run.strike || false,
+          font: run.code ? "Consolas" : undefined,
+          size: run.code ? Math.round((options.size ?? 22) * 0.92) : options.size ?? 22,
+          color: run.accent ? DOCX_ACCENT : options.color ?? DOCX_BODY,
+        }),
+    );
+}
+
+function docxCodeBlock(text: string): Table {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const children = lines.map(
+    (line) =>
+      new Paragraph({
+        spacing: { after: 0, line: 240 },
+        children: [
+          new TextRun({
+            text: line.length ? line : " ",
+            font: "Consolas",
+            size: 17,
+            color: DOCX_BODY,
+          }),
+        ],
+      }),
+  );
+  return new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    rows: [
+      new TableRow({
+        children: [
+          new TableCell({
+            shading: { type: ShadingType.CLEAR, color: "auto", fill: "F5F6F8" },
+            margins: { top: 140, bottom: 140, left: 200, right: 200 },
+            borders: {
+              top: { style: BorderStyle.SINGLE, size: 4, color: "E5E8EE" },
+              bottom: { style: BorderStyle.SINGLE, size: 4, color: "E5E8EE" },
+              left: { style: BorderStyle.SINGLE, size: 4, color: "E5E8EE" },
+              right: { style: BorderStyle.SINGLE, size: 4, color: "E5E8EE" },
+            },
+            children,
+          }),
+        ],
+      }),
+    ],
+  });
+}
+
+function docxTable(block: Extract<Block, { type: "table" }>): Table {
+  const columns = Math.max(1, block.header.length);
+  const cell = (text: string, header: boolean, rowIndex: number) => {
+    const runs = parseInline(text);
+    const paragraphs = [
+      new Paragraph({
+        spacing: { after: 0, line: 260 },
+        children: docxInline(runs, {
+          size: 20,
+          bold: header,
+          color: header ? DOCX_INK : DOCX_BODY,
+        }),
+      }),
+    ];
+    return new TableCell({
+      shading: header
+        ? { type: ShadingType.CLEAR, color: "auto", fill: "EEF3FD" }
+        : rowIndex % 2 === 1
+          ? { type: ShadingType.CLEAR, color: "auto", fill: "F8F9FB" }
+          : undefined,
+      margins: { top: 90, bottom: 90, left: 130, right: 130 },
+      borders: {
+        top: { style: BorderStyle.SINGLE, size: 3, color: DOCX_PAPER_LINE },
+        bottom: { style: BorderStyle.SINGLE, size: 3, color: DOCX_PAPER_LINE },
+        left: { style: BorderStyle.SINGLE, size: 3, color: DOCX_PAPER_LINE },
+        right: { style: BorderStyle.SINGLE, size: 3, color: DOCX_PAPER_LINE },
+      },
+      children: paragraphs,
+    });
+  };
+
+  const rows: TableRow[] = [];
+  rows.push(
+    new TableRow({
+      tableHeader: true,
+      children: block.header.map((text, index) => cell(text ?? "", true, 0)),
+    }),
+  );
+  block.rows.forEach((row, rowIndex) => {
+    const cells: TableCell[] = [];
+    for (let col = 0; col < columns; col += 1) cells.push(cell(row[col] ?? "", false, rowIndex));
+    rows.push(new TableRow({ children: cells }));
+  });
+  return new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows });
+}
+
+function docxBlockChildren(block: Block): Array<Paragraph | Table> {
+  switch (block.type) {
+    case "heading": {
+      const sizes: Record<number, number> = { 1: 34, 2: 27, 3: 23, 4: 21 };
+      const before: Record<number, number> = { 1: 320, 2: 260, 3: 200, 4: 160 };
+      const after: Record<number, number> = { 1: 140, 2: 90, 3: 60, 4: 40 };
+      const level = Math.min(4, Math.max(1, block.level));
+      return [
+        new Paragraph({
+          keepNext: true,
+          spacing: { before: before[level], after: after[level], line: 280 },
+          border:
+            level === 1
+              ? {
+                  bottom: {
+                    style: BorderStyle.SINGLE,
+                    size: 10,
+                    color: DOCX_ACCENT,
+                    space: 5,
+                  },
+                }
+              : undefined,
+          children: docxInline(parseInline(block.text), {
+            size: sizes[level],
+            bold: true,
+            color: level === 4 ? DOCX_MUTED : DOCX_INK,
+          }),
+        }),
+      ];
     }
-    let style = "";
-    let text = line;
-    if (/^#\s+/.test(line)) {
-      style = "Title";
-      text = line.replace(/^#\s+/, "");
-    } else if (/^##\s+/.test(line)) {
-      style = "Heading1";
-      text = line.replace(/^##\s+/, "");
-    } else if (/^###+\s+/.test(line)) {
-      style = "Heading2";
-      text = line.replace(/^###+\s+/, "");
-    } else if (/^[-*]\s+/.test(line)) {
-      text = `\u2022 ${line.replace(/^[-*]\s+/, "")}`;
+    case "paragraph":
+      return [
+        new Paragraph({
+          spacing: { after: 160, line: 300 },
+          alignment: AlignmentType.LEFT,
+          children: docxInline(parseInline(block.text)),
+        }),
+      ];
+    case "list": {
+      const out: Paragraph[] = [];
+      let number = 0;
+      for (const item of block.items) {
+        number += 1;
+        const level = Math.max(0, Math.min(3, item.level));
+        let text = item.text;
+        const task = /^\[([ xX])\]\s+(.*)$/.exec(text);
+        let prefix: InlineRun[] = [];
+        if (task) {
+          const done = task[1].toLowerCase() === "x";
+          text = task[2];
+          prefix = [{ text: done ? "☑ " : "☐ ", accent: done }];
+        }
+        const runs = [...(prefix.length ? prefix : block.ordered ? [{ text: `${item.marker} `, bold: true, accent: true }] : []), ...parseInline(text)];
+        if (block.ordered) {
+          // Keep each item as its own numbered paragraph with the original marker
+          // so lists that start at 3 or restart stay faithful.
+          out.push(
+            new Paragraph({
+              spacing: { after: 70, line: 290 },
+              indent: { left: 520 + level * 360, hanging: 280 },
+              children: docxInline(runs),
+            }),
+          );
+        } else {
+          out.push(
+            new Paragraph({
+              bullet: { level },
+              spacing: { after: 70, line: 290 },
+              children: docxInline(runs),
+            }),
+          );
+        }
+      }
+      void number;
+      return out;
     }
-    const pPr = style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : "";
-    paragraphs.push(
-      `<w:p>${pPr}<w:r><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r></w:p>`,
+    case "code":
+      return [docxCodeBlock(block.text)];
+    case "quote":
+      return block.paragraphs.map(
+        (paragraph) =>
+          new Paragraph({
+            spacing: { after: 110, line: 290 },
+            indent: { left: 340 },
+            border: {
+              left: { style: BorderStyle.SINGLE, size: 16, color: "C3D3F3", space: 10 },
+            },
+            children: docxInline(parseInline(paragraph), {
+              italics: true,
+              color: DOCX_MUTED,
+            }),
+          }),
+      );
+    case "table":
+      return [docxTable(block)];
+    case "rule":
+      return [
+        new Paragraph({
+          spacing: { before: 140, after: 180 },
+          border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: DOCX_PAPER_LINE, space: 1 } },
+          children: [new TextRun({ text: "" })],
+        }),
+      ];
+    default:
+      return [];
+  }
+}
+
+async function docxFromText(rawTitle: string, body: string): Promise<Uint8Array> {
+  const { title, body: markdown } = splitMarkdownTitle(rawTitle, body || "");
+  const blocks = parseMarkdownBlocks(markdown);
+  const children: Array<Paragraph | Table> = [];
+
+  children.push(
+    new Paragraph({
+      spacing: { before: 60, after: 40 },
+      children: [new TextRun({ text: "▬▬", color: DOCX_ACCENT, size: 16, bold: true })],
+    }),
+    new Paragraph({
+      spacing: { after: 120, line: 320 },
+      children: [new TextRun({ text: title, size: 52, bold: true, color: DOCX_INK })],
+    }),
+    new Paragraph({
+      spacing: { after: 220 },
+      border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: DOCX_PAPER_LINE, space: 10 } },
+      children: [
+        new TextRun({
+          text: `${formatDateLong(new Date())}   ·   ${readingMinutes(markdown)} min read`,
+          size: 18,
+          color: DOCX_MUTED,
+        }),
+      ],
+    }),
+  );
+
+  let drawn = 0;
+  for (const block of blocks) {
+    if (block.type === "heading" && block.level === 1 && drawn === 0) {
+      const plain = block.text.replace(/[*`_]/g, "").trim().toLowerCase();
+      if (plain === title.trim().toLowerCase()) continue;
+    }
+    children.push(...docxBlockChildren(block));
+    drawn += 1;
+  }
+  if (!blocks.length) {
+    children.push(
+      new Paragraph({
+        children: [new TextRun({ text: "This document has no body text.", italics: true, color: DOCX_MUTED })],
+      }),
     );
   }
 
-  const document = [
-    XML_HEAD,
-    `<w:document xmlns:w="${NS_W}" xmlns:r="${NS_R}">`,
-    `<w:body>${paragraphs.join("")}`,
-    '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>',
-    "</w:body></w:document>",
-  ].join("");
-
-  return packageZip({
-    "[Content_Types].xml": contentTypes({
-      "/word/document.xml": `${CT}.wordprocessingml.document.main+xml`,
-      "/word/styles.xml": `${CT}.wordprocessingml.styles+xml`,
-    }),
-    "_rels/.rels": rootRels("word/document.xml"),
-    "word/document.xml": document,
-    "word/styles.xml": DOCX_STYLES,
-    "word/_rels/document.xml.rels": `${XML_HEAD}<Relationships xmlns="${NS_RELS}"><Relationship Id="rId1" Type="${NS_R}/styles" Target="styles.xml"/></Relationships>`,
+  const doc = new Document({
+    creator: "Lantas",
+    title,
+    description: "Document created in Lantas",
+    styles: {
+      default: {
+        document: {
+          run: { font: "Calibri", size: 22, color: DOCX_BODY },
+          paragraph: { spacing: { after: 140, line: 300 } },
+        },
+      },
+    },
+    numbering: {
+      config: [
+        {
+          reference: "lantas-ordered",
+          levels: [0, 1, 2, 3].map((level) => ({
+            level,
+            format: LevelFormat.DECIMAL,
+            text: `%${level + 1}.`,
+            alignment: AlignmentType.LEFT,
+            style: { paragraph: { indent: { left: 720 + level * 360, hanging: 360 } } },
+          })),
+        },
+      ],
+    },
+    sections: [
+      {
+        properties: {
+          page: {
+            margin: { top: 1080, right: 1080, bottom: 1080, left: 1080 },
+          },
+        },
+        headers: {
+          default: new Header({
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.LEFT,
+                spacing: { after: 60 },
+                border: { bottom: { style: BorderStyle.SINGLE, size: 4, color: DOCX_PAPER_LINE, space: 4 } },
+                children: [new TextRun({ text: title, size: 16, color: "8D95A1" })],
+              }),
+            ],
+          }),
+        },
+        footers: {
+          default: new Footer({
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.RIGHT,
+                children: [
+                  new TextRun({
+                    children: ["Page ", PageNumber.CURRENT, " of ", PageNumber.TOTAL_PAGES],
+                    size: 16,
+                    color: DOCX_MUTED,
+                  }),
+                ],
+              }),
+            ],
+          }),
+        },
+        children,
+      },
+    ],
   });
+
+  const arrayBuffer = await Packer.toArrayBuffer(doc);
+  return new Uint8Array(arrayBuffer);
 }
 
 /* ------------------------------------------------------------------ XLSX --- */
@@ -424,32 +623,83 @@ function columnName(index: number): string {
   return name;
 }
 
-function xlsxFromCsv(body: string): Uint8Array {
-  const rows = parseCsv(body);
+const XLSX_STYLES = `${XML_HEAD}<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="3">
+<font><sz val="11"/><color rgb="FF2E3239"/><name val="Calibri"/></font>
+<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+<font><sz val="11"/><color rgb="FF2E3239"/><name val="Calibri"/></font>
+</fonts>
+<fills count="3">
+<fill><patternFill patternType="none"/></fill>
+<fill><patternFill patternType="gray125"/></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF3F6FD1"/><bgColor indexed="64"/></patternFill></fill>
+</fills>
+<borders count="2">
+<border><left/><right/><top/><bottom/><diagonal/></border>
+<border><left/><right/><top/><bottom style="thin"><color rgb="FFE3E6EB"/></bottom><diagonal/></border>
+</borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="2">
+<xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyAlignment="1" applyBorder="1"><alignment vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyAlignment="1" applyBorder="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
+</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+
+function xlsxFromCsv(body: string, rawTitle: string): Uint8Array {
+  const rows = parseCsv(body || "Copy goes here.");
+  const columns = Math.max(...rows.map((row) => row.length), 1);
+  const isNumeric = (value: string) =>
+    /^-?\d+(\.\d+)?$/.test(value.trim()) && !/^0\d/.test(value.trim()) && value.trim() !== "";
   const sheetRows = rows.map((row, rowIndex) => {
-    const cells = row.map((value, columnIndex) => {
-      const ref = `${columnName(columnIndex)}${rowIndex + 1}`;
-      const numeric = /^-?\d+(\.\d+)?$/.test(value.trim()) && !/^0\d/.test(value.trim());
-      return numeric
-        ? `<c r="${ref}"><v>${value.trim()}</v></c>`
-        : `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`;
-    });
+    const header = rowIndex === 0 && rows.length > 1;
+    const cells: string[] = [];
+    for (let col = 0; col < columns; col += 1) {
+      const value = row[col] ?? "";
+      const ref = `${columnName(col)}${rowIndex + 1}`;
+      const style = header ? ' s="1"' : ' s="0"';
+      if (!header && isNumeric(value)) {
+        cells.push(`<c r="${ref}"${style}><v>${value.trim()}</v></c>`);
+      } else {
+        cells.push(
+          `<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`,
+        );
+      }
+    }
     return `<row r="${rowIndex + 1}">${cells.join("")}</row>`;
   });
-  const name = rows[0]?.[0]?.trim().slice(0, 28) || "Sheet1";
 
-  const sheet = `${XML_HEAD}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${NS_R}"><sheetData>${sheetRows.join("")}</sheetData></worksheet>`;
-  const workbook = `${XML_HEAD}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${NS_R}"><sheets><sheet name="${xmlEscape(name).replace(/[\\/?*\[\]:]/g, "-") || "Sheet1"}" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+  // Column widths follow the widest visible cell, kept readable.
+  const widths: number[] = [];
+  for (let col = 0; col < columns; col += 1) {
+    let widest = 9;
+    for (const row of rows) {
+      const value = (row[col] ?? "").replace(/\s+/g, " ");
+      widest = Math.max(widest, Math.min(46, value.length + 2));
+    }
+    widths.push(widest);
+  }
+  const cols = `<cols>${widths
+    .map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`)
+    .join("")}</cols>`;
+  const lastRef = `${columnName(columns - 1)}${rows.length}`;
+  const filter = rows.length > 1 ? `<autoFilter ref="A1:${lastRef}"/>` : "";
+  const sheetName = (rawTitle || rows[0]?.[0] || "Sheet1").replace(/[\\/?*[\]:]/g, "-").slice(0, 28) || "Sheet1";
+
+  const sheet = `${XML_HEAD}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>${cols}<sheetData>${sheetRows.join("")}</sheetData>${filter}</worksheet>`;
+  const workbook = `${XML_HEAD}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${xmlEscape(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>`;
 
   return packageZip({
     "[Content_Types].xml": contentTypes({
-      "/xl/workbook.xml": `${CT}.spreadsheetml.sheet.main+xml`,
-      "/xl/worksheets/sheet1.xml": `${CT}.spreadsheetml.worksheet+xml`,
+      "/xl/workbook.xml": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+      "/xl/worksheets/sheet1.xml": "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml",
+      "/xl/styles.xml": "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml",
     }),
     "_rels/.rels": rootRels("xl/workbook.xml"),
     "xl/workbook.xml": workbook,
-    "xl/_rels/workbook.xml.rels": `${XML_HEAD}<Relationships xmlns="${NS_RELS}"><Relationship Id="rId1" Type="${NS_R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    "xl/_rels/workbook.xml.rels": `${XML_HEAD}<Relationships xmlns="${NS_RELS}"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
     "xl/worksheets/sheet1.xml": sheet,
+    "xl/styles.xml": XLSX_STYLES,
   });
 }
 
@@ -462,7 +712,7 @@ interface Slide {
 
 /** `# Title` then bullets; a `---` line starts the next slide. */
 function parseSlides(body: string): Slide[] {
-  const chunks = (body || "# Untitled").replace(/\r\n?/g, "\n").split(/^\s*---+\s*$/m);
+  const chunks = (body || "# Untitled").replace(/\r\n?/g, "\n").split(/^\s*---+$/m);
   const slides: Slide[] = [];
   for (const chunk of chunks) {
     const lines = chunk.split("\n").map((line) => line.trim()).filter(Boolean);
@@ -470,82 +720,138 @@ function parseSlides(body: string): Slide[] {
     const first = lines[0].replace(/^#+\s*/, "");
     slides.push({
       title: first || `Slide ${slides.length + 1}`,
-      bullets: lines.slice(1).map((line) => line.replace(/^[-*]\s+/, "")),
+      bullets: lines.slice(1).map((line) => line.replace(/^[-*+]\s+/, "").replace(/^\d+[.)]\s+/, "")),
     });
   }
   return slides.length ? slides : [{ title: "Untitled", bullets: [] }];
 }
 
-const PP_GRP = '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>';
-
-function placeholderShape(
-  id: number,
-  name: string,
-  type: "title" | "body",
-  x: number,
-  y: number,
-  cx: number,
-  cy: number,
-): string {
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph${type === "title" ? ' type="title"' : ' idx="1"'}/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody></p:sp>`;
-}
-
-const PP_THEME = `${XML_HEAD}<a:theme xmlns:a="${NS_A}" name="Office Theme"><a:themeElements><a:clrScheme name="Office"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="1F3864"/></a:dk2><a:lt2><a:srgbClr val="E7E6E6"/></a:lt2><a:accent1><a:srgbClr val="2C6A4E"/></a:accent1><a:accent2><a:srgbClr val="ED7D31"/></a:accent2><a:accent3><a:srgbClr val="A5A5A5"/></a:accent3><a:accent4><a:srgbClr val="FFC000"/></a:accent4><a:accent5><a:srgbClr val="5B9BD5"/></a:accent5><a:accent6><a:srgbClr val="70AD47"/></a:accent6><a:hlink><a:srgbClr val="0563C1"/></a:hlink><a:folHlink><a:srgbClr val="954F72"/></a:folHlink></a:clrScheme><a:fontScheme name="Office"><a:majorFont><a:latin typeface="Calibri Light"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme><a:fmtScheme name="Office"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="9525" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/></a:ln><a:ln w="19050" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/></a:ln><a:ln w="25400" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>`;
-
-const PP_SLIDE_SIZE = { cx: 12192000, cy: 6858000 };
-
-function slideXml(slide: Slide): string {
-  const title = `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="3200" b="1" dirty="0"/><a:t>${xmlEscape(slide.title)}</a:t></a:r></a:p></p:txBody></p:sp>`;
-  const paragraphs = slide.bullets.length
-    ? slide.bullets
-    : [""];
-  const bodyParagraphs = paragraphs
-    .map(
-      (line) =>
-        `<a:p><a:pPr marL="285750" indent="-285750"><a:buFont typeface="Arial"/><a:buChar char="\u2022"/></a:pPr><a:r><a:rPr lang="en-US" sz="1800" dirty="0"/><a:t>${xmlEscape(line)}</a:t></a:r></a:p>`,
-    )
-    .join("");
-  const body = `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Content 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>${bodyParagraphs}</p:txBody></p:sp>`;
-  return `${XML_HEAD}<p:sld xmlns:a="${NS_A}" xmlns:r="${NS_R}" xmlns:p="${NS_P}"><p:cSld><p:spTree>${PP_GRP}${title}${body}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
-}
-
-function pptxFromText(body: string): Uint8Array {
-  const slides = parseSlides(body);
-  const titleBox = { x: 838200, y: 365125, cx: 10515600, cy: 1325563 };
-  const bodyBox = { x: 838200, y: 1825625, cx: 10515600, cy: 4351338 };
-
-  const master = `${XML_HEAD}<p:sldMaster xmlns:a="${NS_A}" xmlns:r="${NS_R}" xmlns:p="${NS_P}"><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree>${PP_GRP}${placeholderShape(2, "Title Placeholder 1", "title", titleBox.x, titleBox.y, titleBox.cx, titleBox.cy)}${placeholderShape(3, "Content Placeholder 2", "body", bodyBox.x, bodyBox.y, bodyBox.cx, bodyBox.cy)}</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr><a:defRPr sz="3200" b="1"/></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr><a:defRPr sz="1800"/></a:lvl1pPr></p:bodyStyle><p:otherStyle><a:lvl1pPr><a:defRPr sz="1800"/></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>`;
-  const layout = `${XML_HEAD}<p:sldLayout xmlns:a="${NS_A}" xmlns:r="${NS_R}" xmlns:p="${NS_P}" type="obj" preserve="1"><p:cSld name="Title and Content"><p:spTree>${PP_GRP}${placeholderShape(2, "Title 1", "title", titleBox.x, titleBox.y, titleBox.cx, titleBox.cy)}${placeholderShape(3, "Content 2", "body", bodyBox.x, bodyBox.y, bodyBox.cx, bodyBox.cy)}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`;
-
-  const parts: Record<string, string> = {};
-  const overrides: Record<string, string> = {
-    "/ppt/presentation.xml": `${CT}.presentationml.presentation.main+xml`,
-    "/ppt/slideMasters/slideMaster1.xml": `${CT}.presentationml.slideMaster+xml`,
-    "/ppt/slideLayouts/slideLayout1.xml": `${CT}.presentationml.slideLayout+xml`,
-    "/ppt/theme/theme1.xml": `${CT}.theme+xml`,
+async function pptxFromText(rawTitle: string, body: string): Promise<Uint8Array> {
+  const { title, body: markdown } = splitMarkdownTitle(rawTitle, body || "");
+  const slides = parseSlides(markdown);
+  const pptx = new PptxGenJS();
+  pptx.layout = "LAYOUT_WIDE";
+  pptx.title = title;
+  pptx.author = "Lantas";
+  pptx.company = "Lantas";
+  pptx.subject = "Presentation created in Lantas";
+  pptx.theme = {
+    headFontFace: "Aptos Display",
+    bodyFontFace: "Aptos",
   };
 
-  parts["ppt/slideMasters/slideMaster1.xml"] = master;
-  parts["ppt/slideLayouts/slideLayout1.xml"] = layout;
-  parts["ppt/theme/theme1.xml"] = PP_THEME;
-  parts["ppt/slideMasters/_rels/slideMaster1.xml.rels"] = `${XML_HEAD}<Relationships xmlns="${NS_RELS}"><Relationship Id="rId1" Type="${NS_R}/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="${NS_R}/theme" Target="../theme/theme1.xml"/></Relationships>`;
-  parts["ppt/slideLayouts/_rels/slideLayout1.xml.rels"] = `${XML_HEAD}<Relationships xmlns="${NS_RELS}"><Relationship Id="rId1" Type="${NS_R}/slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>`;
+  const INK = "1B1E23";
+  const BODY = "2E3239";
+  const MUTED = "636B76";
+  const ACCENT = "3F6FD1";
+  const RULE = "E3E6EB";
+  const bar = pptx.ShapeType.rect;
 
-  const slideIds: string[] = [];
-  slides.forEach((slide, index) => {
-    const part = `/ppt/slides/slide${index + 1}.xml`;
-    overrides[part] = `${CT}.presentationml.slide+xml`;
-    parts[`ppt/slides/slide${index + 1}.xml`] = slideXml(slide);
-    parts[`ppt/slides/_rels/slide${index + 1}.xml.rels`] = `${XML_HEAD}<Relationships xmlns="${NS_RELS}"><Relationship Id="rId1" Type="${NS_R}/slideLayout" Target="../slideLayouts/slideLayout1.xml"/></Relationships>`;
-    slideIds.push(`<p:sldId id="${256 + index}" r:id="rId${index + 2}"/>`);
+  slides.forEach((slideData, index) => {
+    const slide = pptx.addSlide();
+    slide.background = { color: index === 0 ? "F7F9FC" : "FFFFFF" };
+
+    if (index === 0 && slideData.bullets.length === 0) {
+      // Title slide: accent bar, large title, subtitle line.
+      slide.addShape(bar, { x: 0.6, y: 1.55, w: 0.95, h: 0.09, fill: { color: ACCENT }, line: { color: ACCENT, width: 0 } });
+      slide.addText(slideData.title, {
+        x: 0.6,
+        y: 1.85,
+        w: 12,
+        h: 2.1,
+        fontFace: "Aptos Display",
+        fontSize: 40,
+        bold: true,
+        color: INK,
+        valign: "top",
+        fit: "shrink",
+      });
+      slide.addText(`${formatDateLong(new Date())}   ·   Prepared with Lantas`, {
+        x: 0.62,
+        y: 4.15,
+        w: 9,
+        h: 0.4,
+        fontFace: "Aptos",
+        fontSize: 13,
+        color: MUTED,
+      });
+      slide.addShape(bar, { x: 0.6, y: 6.55, w: 12.1, h: 0.02, fill: { color: RULE }, line: { color: RULE, width: 0 } });
+      return;
+    }
+
+    // Content slide: top accent tick, title, hairline, bullets.
+    slide.addShape(bar, { x: 0.6, y: 0.42, w: 0.42, h: 0.07, fill: { color: ACCENT }, line: { color: ACCENT, width: 0 } });
+    slide.addText(slideData.title || `Slide ${index + 1}`, {
+      x: 0.6,
+      y: 0.56,
+      w: 11.9,
+      h: 0.86,
+      fontFace: "Aptos Display",
+      fontSize: 28,
+      bold: true,
+      color: INK,
+      valign: "middle",
+      fit: "shrink",
+    });
+    slide.addShape(bar, { x: 0.6, y: 1.5, w: 12.1, h: 0.014, fill: { color: RULE }, line: { color: RULE, width: 0 } });
+
+    if (slideData.bullets.length) {
+      const items = slideData.bullets.map((line) => {
+        const clean = line.replace(/\*\*/g, "").replace(/`/g, "");
+        const indent = /^  +/.test(line) ? 1 : 0;
+        return {
+          text: clean,
+          options: {
+            bullet: { code: "2022" },
+            breakLine: true,
+            indentLevel: indent,
+            paraSpaceAfter: 10,
+            color: BODY,
+            fontSize: 18,
+            fontFace: "Aptos",
+          },
+        };
+      });
+      slide.addText(items, {
+        x: 0.72,
+        y: 1.78,
+        w: 11.8,
+        h: 4.85,
+        valign: "top",
+        color: BODY,
+        fontFace: "Aptos",
+        fontSize: 18,
+        lineSpacingMultiple: 1.15,
+        fit: "shrink",
+      });
+    }
+
+    slide.addShape(bar, { x: 0.6, y: 6.94, w: 12.1, h: 0.012, fill: { color: RULE }, line: { color: RULE, width: 0 } });
+    slide.addText(title, {
+      x: 0.6,
+      y: 7.02,
+      w: 9,
+      h: 0.3,
+      fontFace: "Aptos",
+      fontSize: 10,
+      color: MUTED,
+      valign: "middle",
+    });
+    slide.addText(`${index + 1}`, {
+      x: 12,
+      y: 7.02,
+      w: 0.7,
+      h: 0.3,
+      fontFace: "Aptos",
+      fontSize: 10,
+      color: MUTED,
+      align: "right",
+      valign: "middle",
+    });
   });
 
-  parts["ppt/presentation.xml"] = `${XML_HEAD}<p:presentation xmlns:a="${NS_A}" xmlns:r="${NS_R}" xmlns:p="${NS_P}" saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>${slideIds.join("")}</p:sldIdLst><p:sldSz cx="${PP_SLIDE_SIZE.cx}" cy="${PP_SLIDE_SIZE.cy}"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`;
-  parts["ppt/_rels/presentation.xml.rels"] = `${XML_HEAD}<Relationships xmlns="${NS_RELS}"><Relationship Id="rId1" Type="${NS_R}/slideMaster" Target="slideMasters/slideMaster1.xml"/>${slides.map((_, index) => `<Relationship Id="rId${index + 2}" Type="${NS_R}/slide" Target="slides/slide${index + 1}.xml"/>`).join("")}</Relationships>`;
-  parts["[Content_Types].xml"] = contentTypes(overrides);
-  parts["_rels/.rels"] = rootRels("ppt/presentation.xml");
-
-  return packageZip(parts);
+  const data = await pptx.write({ outputType: "arraybuffer" });
+  return new Uint8Array(data as ArrayBuffer);
 }
 
 /* ------------------------------------------------------------------ Raster --- */
@@ -638,15 +944,15 @@ export async function buildArtifact(input: {
   const stem = filename.replace(/\.[a-z0-9]+$/i, "");
 
   if (format === "docx") {
-    return { filename, format, mime: MIME.docx, bytes: docxFromText(content) };
+    return { filename, format, mime: MIME.docx, bytes: await docxFromText(stem, content) };
   }
 
   if (format === "xlsx") {
-    return { filename, format, mime: MIME.xlsx, bytes: xlsxFromCsv(content) };
+    return { filename, format, mime: MIME.xlsx, bytes: xlsxFromCsv(content, stem) };
   }
 
   if (format === "pptx") {
-    return { filename, format, mime: MIME.pptx, bytes: pptxFromText(content) };
+    return { filename, format, mime: MIME.pptx, bytes: await pptxFromText(stem, content) };
   }
 
   if (format === "png" || format === "jpeg") {
@@ -678,10 +984,38 @@ export async function buildArtifact(input: {
   }
 
   if (format === "pdf") {
-    return { filename, format, mime: MIME.pdf, bytes: pdfFromText(stem, content) };
+    return {
+      filename,
+      format,
+      mime: MIME.pdf,
+      bytes: await pdfFromText(friendlyTitle(stem), content),
+    };
   }
 
   return { filename, format, mime: MIME[format], bytes: strToU8(content) };
+}
+
+/**
+ * Wraps bytes that were produced elsewhere (an edited PDF, an image decoder)
+ * into the same shape `buildArtifact` returns, so it can be stashed as a card.
+ */
+export function artifactFromBytes(
+  filename: string,
+  bytes: Uint8Array,
+  format?: ArtifactFormat,
+): BuiltArtifact {
+  const clean = sanitizeName(filename || "download", "download");
+  const ext = /\.([a-z0-9]+)$/i.exec(clean)?.[1]?.toLowerCase() ?? "";
+  const resolved = format ?? EXTENSION[ext] ?? "file";
+  const finalName = /\.[a-z0-9]+$/i.test(clean)
+    ? clean
+    : `${clean}.${resolved === "jpeg" ? "jpg" : resolved === "file" ? "bin" : resolved}`;
+  return {
+    filename: finalName,
+    format: resolved,
+    mime: MIME[resolved] ?? MIME.file,
+    bytes,
+  };
 }
 
 export function formatBytes(bytes: number): string {
@@ -721,6 +1055,17 @@ export function hasArtifact(id: string): boolean {
 export function artifactMeta(id: string): { filename: string; format: ArtifactFormat; bytes: number } | null {
   const item = held.get(id);
   return item ? { filename: item.filename, format: item.format, bytes: item.bytes } : null;
+}
+
+/** The bytes of a file delivered earlier in this session, for follow-up edits. */
+export async function artifactBytes(id: string): Promise<Uint8Array | null> {
+  const item = held.get(id);
+  if (!item) return null;
+  try {
+    return new Uint8Array(await item.blob.arrayBuffer());
+  } catch {
+    return null;
+  }
 }
 
 let cachedTauri: boolean | null = null;

@@ -1,3 +1,22 @@
+Lantas 1.29.0
+Talk to it. Build anything. Control your Mac with the model you already use.
+- The microphone button is now Talk. Click it, speak, and stop: your words become a message, it sends by itself, and the answer is read aloud with a natural, free voice from your Mac. Pick the voice, speed, pitch and language in Settings > Voice. For the most natural voices, download an Enhanced or Premium voice in System Settings > Accessibility > Spoken Content > System Voice > Manage Voices.
+- One Computer button opens Lantas Live. There is no cursor button and no floating side chat any more. Lantas Live uses the same provider, key and model as Lantas, read again on every turn, so every model you connected works: Anthropic, OpenAI, OpenRouter, Google, Groq, NVIDIA, Ollama, local models and custom endpoints.
+- Lantas Live has a simpler, more Lantas look: a compact graphite and soft blue panel with the synced model, voice switches and real permission rows.
+A short welcome intro
+- Lantas now opens with a brief animated welcome before the first-run pages: mascot, name, tagline and a slim progress line. Continue skips it.
+Documents that look good, and PDF editing
+- PDFs now use a real layout engine with an embedded Lato font: cover header, headings, lists, quotes, styled tables, code panels and Page X of Y.
+- New PDF tool: inspect a PDF, then rotate, delete, reorder, split, merge, insert blank pages, add text, add a watermark or change metadata. Every edit arrives as a Download card, and can also be saved to your folder.
+- Word, Excel and PowerPoint output was rebuilt with proper styles, tables, filters and designed slides. Any other file type is delivered as written.
+Everything, live, in the markets
+- The MCP market loads the Official MCP Registry live: thousands of servers with search, categories and Load more, plus featured picks. Local npx, uvx and Docker servers now really run in the desktop app.
+- Skills has a new Market tab with the live skills.sh catalog: All time, Trending, search and one-click Add.
+A cleaner look
+- Settings > Appearance: Theme, six Accent colours, chat text size and Reduce motion. Every option works at once. Mascots live only in their own tab.
+- Compare shows each model as its own chip with an A or B tag, provider and model, so long names never clump.
+- Artifact cards and Download buttons now match the Light theme.
+- The home composer has fewer buttons: attach, agent, model, Compare, Talk and Computer. The Compare button above Settings is gone.
 Lantas 1.28.0
 Lantas Live, built from Benson
 - The computer-control window is now a native Swift helper app, LantasLive.app, built from Benson's code and bundled inside Lantas. Open it from the menu bar item "Lantas Live" or the microphone button in the composer.

@@ -198,6 +198,16 @@ function defaultProviders(): Record<ProviderId, ProviderConfig> {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "dark",
+  accent: "blue",
+  chatSize: "default",
+  voice: {
+    speakReplies: true,
+    voiceId: "",
+    rate: 1,
+    pitch: 1,
+    language: "en-US",
+    autoSend: true,
+  },
   avatar: "cloud",
   customAvatars: [],
   avatarColors: {},

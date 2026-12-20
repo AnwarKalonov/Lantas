@@ -1,5 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AUTH_LABEL, MARKET_GROUPS, MCP_CATALOG, installNote } from "../lib/mcpCatalog";
+import type { CatalogEntry } from "../lib/mcpCatalog";
+import { fetchMcpMarket } from "../lib/mcpMarket";
+import { listMcpTools } from "../lib/mcp";
+import { inTauri } from "../lib/native";
 import { httpFetch } from "../lib/providers";
 import { useStore } from "../lib/store";
 import type { McpServer, McpTransport } from "../lib/types";
@@ -21,8 +25,36 @@ const STATUS_LABEL: Record<McpServer["status"], string> = {
   untested: "Not tested",
 };
 
-function serverName(entry: (typeof MCP_CATALOG)[number]) {
+/** Featured entries carry a marker so the card can show a Featured badge. */
+const FEATURED: CatalogEntry[] = MCP_CATALOG.map((entry) => ({
+  ...entry,
+  featured: true,
+  source: "curated" as const,
+}));
+
+function serverName(entry: CatalogEntry) {
   return entry.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+}
+
+function matchesQuery(entry: CatalogEntry, term: string) {
+  if (!term) return true;
+  return `${entry.name} ${entry.publisher} ${entry.description} ${entry.category} ${
+    entry.command ?? ""
+  } ${entry.url ?? ""}`
+    .toLowerCase()
+    .includes(term);
+}
+
+function matchesGroup(entry: CatalogEntry, group: string) {
+  const filter = MARKET_GROUPS.find((item) => item.id === group);
+  if (!filter || filter.categories.length === 0) return true;
+  return filter.categories.includes(entry.category);
+}
+
+/** Same server reached two ways (curated + registry) is listed once. */
+function targetKey(entry: CatalogEntry): string {
+  if (entry.transport === "http") return `http:${(entry.url ?? "").replace(/\/+$/, "")}`;
+  return `cmd:${(entry.command ?? "").trim()}`;
 }
 
 export function McpManager({ compact = false }: { compact?: boolean }) {
@@ -31,56 +63,154 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
   const [adding, setAdding] = useState(false);
   const [testing, setTesting] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [term, setTerm] = useState("");
   const [group, setGroup] = useState("all");
+
+  /* Live catalog from the Official MCP Registry. */
+  const [live, setLive] = useState<CatalogEntry[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [marketError, setMarketError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const requestId = useRef(0);
+
+  // Wait for typing to settle before asking the registry.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setTerm(query.trim()), 350);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    // The compact manager (Settings → Integrations) only lists the user's own
+    // servers, so it does not need to pull the public catalog.
+    if (compact) return;
+    const id = ++requestId.current;
+    let alive = true;
+    setLoading(true);
+    setMarketError(null);
+    setLive([]);
+    setCursor(null);
+    void fetchMcpMarket({ query: term, limit: 100 })
+      .then((page) => {
+        if (!alive || id !== requestId.current) return;
+        setLive(page.servers);
+        setCursor(page.nextCursor);
+      })
+      .catch((error) => {
+        if (!alive || id !== requestId.current) return;
+        setMarketError(
+          error instanceof Error
+            ? error.message
+            : "Could not reach the Official MCP Registry.",
+        );
+        setLive([]);
+        setCursor(null);
+      })
+      .finally(() => {
+        if (alive && id === requestId.current) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [term, reloadToken, compact]);
+
+  const loadMore = async () => {
+    if (!cursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await fetchMcpMarket({ query: term, cursor, limit: 100 });
+      setLive((current) => {
+        const seen = new Set(current.map((entry) => entry.id));
+        return [...current, ...page.servers.filter((entry) => !seen.has(entry.id))];
+      });
+      setCursor(page.nextCursor);
+    } catch (error) {
+      notify(
+        error instanceof Error ? error.message : "Could not load more servers",
+        "error",
+      );
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const installed = (url?: string, command?: string) =>
     state.mcpServers.some((server) =>
       url ? server.url === url : command ? server.command === command : false,
     );
 
-  const visible = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    const filter = MARKET_GROUPS.find((item) => item.id === group);
-    return MCP_CATALOG.filter((entry) => {
-      if (filter && filter.categories.length && !filter.categories.includes(entry.category)) {
-        return false;
-      }
-      if (!term) return true;
-      return `${entry.name} ${entry.publisher} ${entry.description} ${entry.category}`
-        .toLowerCase()
-        .includes(term);
+  const lowerTerm = term.toLowerCase();
+
+  const featured = useMemo(
+    () =>
+      FEATURED.filter(
+        (entry) => matchesGroup(entry, group) && matchesQuery(entry, lowerTerm),
+      ),
+    [group, lowerTerm],
+  );
+
+  const liveVisible = useMemo(() => {
+    const featuredTargets = new Set(FEATURED.map(targetKey));
+    return live.filter((entry) => {
+      if (!matchesGroup(entry, group)) return false;
+      if (featuredTargets.has(targetKey(entry))) return false;
+      // The registry only searches names for 3+ characters. For shorter
+      // queries, narrow the page Lantas already has.
+      if (lowerTerm && lowerTerm.length < 3 && !matchesQuery(entry, lowerTerm)) return false;
+      return true;
     });
-  }, [query, group]);
+  }, [live, group, lowerTerm]);
+
+  const countLabel = loading
+    ? "Loading the registry…"
+    : `${featured.length} featured · ${liveVisible.length} live${
+        cursor ? "+" : ""
+      }${term ? ` for “${term}”` : ""}`;
 
   const test = async (server: McpServer) => {
-    if (server.transport === "stdio") {
-      updateMcp(server.id, {
-        status: "error",
-        detail: "Local servers start with the desktop app. A browser tab cannot spawn one.",
-        checkedAt: Date.now(),
-      });
-      notify("Local servers start with the desktop app", "error");
-      return;
-    }
-    if (!server.url) {
-      updateMcp(server.id, { status: "error", detail: "No URL set", checkedAt: Date.now() });
-      return;
-    }
-
     setTesting(server.id);
     try {
+      if (server.transport === "stdio" && inTauri()) {
+        const tools = await listMcpTools(server);
+        const names = tools.slice(0, 3).map((tool) => tool.name);
+        const detail =
+          tools.length > 0
+            ? `${tools.length} tool${tools.length === 1 ? "" : "s"}: ${names.join(", ")}${
+                tools.length > 3 ? "…" : ""
+              }`
+            : "Connected. The server lists no tools.";
+        updateMcp(server.id, { status: "connected", detail, checkedAt: Date.now() });
+        notify(`${server.name} connected — ${detail}`);
+        return;
+      }
+      if (server.transport === "stdio") {
+        updateMcp(server.id, {
+          status: "error",
+          detail: "Local servers start in the desktop app. A browser tab cannot run one.",
+          checkedAt: Date.now(),
+        });
+        notify("Local servers need the desktop app", "error");
+        return;
+      }
+      if (!server.url) {
+        updateMcp(server.id, { status: "error", detail: "No URL set", checkedAt: Date.now() });
+        return;
+      }
+
       const response = await httpFetch(server.url, {
         method: "POST",
         headers: {
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
+          ...(server.headers ?? {}),
         },
         body: JSON.stringify({
           jsonrpc: "2.0",
           id: 1,
           method: "initialize",
           params: {
-            protocolVersion: "2024-11-05",
+            protocolVersion: "2025-06-18",
             capabilities: {},
             clientInfo: { name: "lantas", version: "0.1.0" },
           },
@@ -97,7 +227,12 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
         detail: accepted ? "Handshake accepted" : "Answered without an MCP initialize result",
         checkedAt: Date.now(),
       });
-      notify(accepted ? `${server.name} connected` : `${server.name} did not complete the handshake`, accepted ? "default" : "error");
+      notify(
+        accepted
+          ? `${server.name} connected`
+          : `${server.name} did not complete the handshake`,
+        accepted ? "default" : "error",
+      );
     } catch (error) {
       const detail =
         error instanceof TypeError
@@ -112,7 +247,7 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
     }
   };
 
-  const install = (entry: (typeof MCP_CATALOG)[number]) => {
+  const install = (entry: CatalogEntry) => {
     if (installed(entry.url, entry.command)) {
       notify(`${entry.name} is already added`);
       return;
@@ -127,7 +262,7 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
       status: "untested",
       detail:
         entry.transport === "stdio"
-          ? "Starts with the desktop app"
+          ? "Local server · runs when tested or called"
           : entry.auth === "token"
             ? `Needs ${entry.keyName ?? "an API key"}`
             : entry.auth === "oauth"
@@ -166,6 +301,45 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
     notify(`${name} added`);
   };
 
+  const renderCard = (entry: CatalogEntry) => {
+    const has = installed(entry.url, entry.command);
+    return (
+      <article className={cx("mcp-card", has && "is-added")} key={entry.id}>
+        <div className="mcp-card-head">
+          <h3 className="mcp-card-name" title={entry.name}>
+            {entry.name}
+          </h3>
+          <span className="mcp-card-pub">{entry.publisher}</span>
+        </div>
+        <p className="mcp-card-desc">{entry.description}</p>
+        <div className="mcp-card-foot">
+          {entry.featured ? (
+            <span className="mcp-badge is-featured">Featured</span>
+          ) : null}
+          <span className="mcp-badge">{entry.transport === "http" ? "Remote" : "Local"}</span>
+          <span className="mcp-badge is-quiet">{AUTH_LABEL[entry.auth]}</span>
+          {entry.version ? (
+            <span className="mcp-badge is-quiet">v{entry.version}</span>
+          ) : null}
+          <button
+            type="button"
+            className={cx("mcp-add", has ? "is-added" : "button-primary")}
+            onClick={() => install(entry)}
+            disabled={has}
+          >
+            {has ? (
+              <>
+                <Icon name="check" size={12} /> Added
+              </>
+            ) : (
+              "Add"
+            )}
+          </button>
+        </div>
+      </article>
+    );
+  };
+
   const byId = new Map(state.mcpServers.map((server) => [server.name, server]));
 
   return (
@@ -176,14 +350,12 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
             <div>
               <h2 id="market-title">MCP market</h2>
               <p className="mcp-market-lede">
-                Add a server and the model gets its tools. Remote servers sign in once. Local
-                servers run on this Mac.
+                Every server in the Official MCP Registry, plus hand-picked favourites. Remote
+                servers connect over HTTP; local servers run on this Mac.
               </p>
             </div>
-            <span className="mcp-market-count">
-              {visible.length === MCP_CATALOG.length
-                ? `${MCP_CATALOG.length} servers`
-                : `${visible.length} of ${MCP_CATALOG.length}`}
+            <span className="mcp-market-count" aria-live="polite">
+              {countLabel}
             </span>
           </div>
 
@@ -193,7 +365,7 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search the market"
+                placeholder="Search the Official MCP Registry — try “browser”"
                 spellCheck={false}
                 aria-label="Search MCP servers"
               />
@@ -223,52 +395,79 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
             </div>
           </div>
 
-          <div className="mcp-market-grid">
-            {visible.map((entry) => {
-              const has = installed(entry.url, entry.command);
-              return (
-                <article className={cx("mcp-card", has && "is-added")} key={entry.id}>
-                  <div className="mcp-card-head">
-                    <h3 className="mcp-card-name">{entry.name}</h3>
-                    <span className="mcp-card-pub">{entry.publisher}</span>
-                  </div>
-                  <p className="mcp-card-desc">{entry.description}</p>
-                  <div className="mcp-card-foot">
-                    <span className="mcp-badge">
-                      {entry.transport === "http" ? "Remote" : "Local"}
-                    </span>
-                    <span className="mcp-badge is-quiet">{AUTH_LABEL[entry.auth]}</span>
-                    <button
-                      type="button"
-                      className={cx("mcp-add", has ? "is-added" : "button-primary")}
-                      onClick={() => install(entry)}
-                      disabled={has}
-                    >
-                      {has ? (
-                        <>
-                          <Icon name="check" size={12} /> Added
-                        </>
-                      ) : (
-                        "Add"
-                      )}
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
+          {featured.length > 0 && (
+            <>
+              <div className="mcp-market-subhead">
+                <span>Featured</span>
+                <span>{featured.length}</span>
+              </div>
+              <div className="mcp-market-grid">{featured.map(renderCard)}</div>
+            </>
+          )}
+
+          <div className="mcp-market-subhead">
+            <span>Official MCP Registry</span>
+            <span>{loading ? "…" : `${liveVisible.length} shown`}</span>
           </div>
 
-          {visible.length === 0 && (
-            <p className="mcp-market-empty">
-              {MCP_CATALOG.length === 0
-                ? "No servers ship with this build. Add one by hand below."
-                : `No server matches “${query.trim()}”. Clear the search or pick another kind.`}
-            </p>
+          {marketError && (
+            <div className="mcp-market-error" role="status">
+              <span>
+                Could not reach the registry: {marketError} Featured servers still work below.
+              </span>
+              <button
+                type="button"
+                className="button-quiet small"
+                onClick={() => setReloadToken((value) => value + 1)}
+              >
+                Try again
+              </button>
+            </div>
+          )}
+
+          {loading && liveVisible.length === 0 ? (
+            <div className="mcp-market-loading" aria-label="Loading servers">
+              <span />
+              <span />
+              <span />
+              <span />
+              <span />
+              <span />
+            </div>
+          ) : (
+            <div className="mcp-market-grid">
+              {liveVisible.map(renderCard)}
+              {liveVisible.length === 0 && !loading && !marketError && (
+                <p className="mcp-market-empty">
+                  {term
+                    ? `No server in this page matches “${term}”. Try another word or Load more.`
+                    : "The registry returned no servers that fit this filter."}
+                </p>
+              )}
+            </div>
+          )}
+
+          {cursor && !loading && (
+            <div className="mcp-market-more">
+              <button
+                type="button"
+                className="button-quiet"
+                onClick={() => void loadMore()}
+                disabled={loadingMore}
+              >
+                {loadingMore ? "Loading…" : "Load more servers"}
+              </button>
+            </div>
+          )}
+
+          {!cursor && !loading && liveVisible.length > 0 && (
+            <p className="mcp-market-note">That is the end of the catalog for this search.</p>
           )}
 
           <p className="mcp-market-note">
-            Every server in this list is published by its vendor or the MCP project. A keyed
-            server needs its key in the environment before it connects.
+            Live rows come from the Official MCP Registry (CC0, run by the MCP project). Some
+            servers need an API key or a sign-in; the badge says which. Local servers need Node
+            (<code>npx</code>), Python (<code>uvx</code>) or Docker on this Mac.
           </p>
         </section>
       )}
@@ -317,7 +516,7 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
                 <button
                   type="button"
                   className="button-quiet small"
-                  onClick={() => test(server)}
+                  onClick={() => void test(server)}
                   disabled={testing === server.id}
                 >
                   {testing === server.id ? "Testing" : "Test"}

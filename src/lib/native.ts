@@ -563,9 +563,37 @@ export async function liveSpeechCancel(): Promise<void> {
   await command("live_speech_cancel", {});
 }
 
-/** Speaks a short reply with the system voice. */
-export async function liveSpeechSay(text: string): Promise<boolean> {
-  await command("live_speech_say", { text });
+/** One installed macOS voice for spoken replies. */
+export interface VoiceInfo {
+  /** AVSpeechSynthesisVoice identifier, e.g. "com.apple.voice.enhanced.en-US.Ava". */
+  id: string;
+  name: string;
+  language: string;
+  quality: "default" | "enhanced" | "premium";
+  gender?: string;
+}
+
+/** Every voice installed on this Mac, best voices for the user's language first. */
+export async function listVoices(): Promise<VoiceInfo[]> {
+  const value = await command<VoiceInfo[]>("voice_list", {});
+  return Array.isArray(value) ? value : [];
+}
+
+/**
+ * Speaks a reply with the system voice. `voice` is an id from `listVoices()`;
+ * leaving it out uses the best default voice for the user's language. `rate`
+ * and `pitch` are 1.0 multipliers.
+ */
+export async function liveSpeechSay(
+  text: string,
+  options?: { voice?: string; rate?: number; pitch?: number },
+): Promise<boolean> {
+  await command("live_speech_say", {
+    text,
+    voice: options?.voice ?? null,
+    rate: options?.rate ?? null,
+    pitch: options?.pitch ?? null,
+  });
   return lastNativeOk;
 }
 

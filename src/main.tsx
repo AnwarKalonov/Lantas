@@ -3,7 +3,6 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { NotchChat } from "./components/NotchChat";
 import { ScreenOverlay } from "./components/ScreenOverlay";
-import { ScreenShare } from "./components/ScreenShare";
 import { BitsLab } from "./components/BitsLab";
 import { LantasProvider } from "./lib/store";
 import { inTauri } from "./lib/native";
@@ -41,12 +40,6 @@ const overlay =
   (window as unknown as { __lantasOverlay?: boolean }).__lantasOverlay === true ||
   params.get("overlay") === "1";
 
-// The screen assistant is a small transparent window, not the app with a card
-// on top. It gets its own root so the main layout never renders behind it.
-const screenAssistant =
-  (window as unknown as { __lantasScreen?: boolean }).__lantasScreen === true;
-if (screenAssistant) document.documentElement.classList.add("is-screen-popup");
-
 // The chat is a second window at the right edge of the screen. It takes a
 // query parameter so the UI can be reviewed in a browser, with a mock desktop
 // behind it. The notch itself is the real Boring Notch app, not a webview.
@@ -65,10 +58,6 @@ createRoot(document.getElementById("root")!).render(
     {notchChat ? (
       <LantasProvider>
         <NotchChat />
-      </LantasProvider>
-    ) : screenAssistant ? (
-      <LantasProvider>
-        <ScreenShare standalone />
       </LantasProvider>
     ) : overlay ? (
       <ScreenOverlay />

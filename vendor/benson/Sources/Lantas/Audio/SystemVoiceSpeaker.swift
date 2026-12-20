@@ -185,6 +185,12 @@ public final class SystemVoiceSpeaker {
     }
 
     private func resolvedVoice(for preferredLanguage: String) -> AVSpeechSynthesisVoice? {
+        // The voice picked in Lantas wins when it is installed on this Mac.
+        if let synced = LiveSyncConfig.load()?.voice?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !synced.isEmpty,
+           let voice = AVSpeechSynthesisVoice(identifier: synced) {
+            return voice
+        }
         if !hasResolvedVoice || cachedVoiceLanguage != preferredLanguage {
             cachedVoiceLanguage = preferredLanguage
             cachedVoiceIdentifier = Self.pickVoiceIdentifier(
@@ -212,7 +218,11 @@ public final class SystemVoiceSpeaker {
         if let voice = resolvedVoice(for: preferred) {
             utterance.voice = voice
         }
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        let synced = LiveSyncConfig.load()
+        let rate = Float(min(max(synced?.voiceRate ?? 1.0, 0.5), 1.8))
+        let pitch = Float(min(max(synced?.voicePitch ?? 1.0, 0.5), 2.0))
+        utterance.rate = min(0.9, max(0.1, AVSpeechUtteranceDefaultSpeechRate * rate))
+        utterance.pitchMultiplier = pitch
         utterance.volume = 0.92
         utterance.preUtteranceDelay = 0
         utterance.postUtteranceDelay = 0

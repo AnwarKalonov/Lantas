@@ -162,6 +162,29 @@ function normalizeSettings(raw: any): Settings {
     ...DEFAULT_SETTINGS,
     ...(raw ?? {}),
     providers: { ...DEFAULT_SETTINGS.providers, ...(raw?.providers ?? {}) },
+    accent: ["blue", "violet", "green", "amber", "rose", "mono"].includes(raw?.accent ?? "")
+      ? (raw?.accent as Settings["accent"])
+      : DEFAULT_SETTINGS.accent,
+    chatSize: ["small", "default", "large"].includes(raw?.chatSize ?? "")
+      ? (raw?.chatSize as Settings["chatSize"])
+      : DEFAULT_SETTINGS.chatSize,
+    voice: {
+      speakReplies: raw?.voice?.speakReplies ?? DEFAULT_SETTINGS.voice.speakReplies,
+      voiceId: typeof raw?.voice?.voiceId === "string" ? raw.voice.voiceId : "",
+      rate:
+        typeof raw?.voice?.rate === "number" && Number.isFinite(raw.voice.rate)
+          ? Math.min(1.7, Math.max(0.5, raw.voice.rate))
+          : DEFAULT_SETTINGS.voice.rate,
+      pitch:
+        typeof raw?.voice?.pitch === "number" && Number.isFinite(raw.voice.pitch)
+          ? Math.min(2, Math.max(0.5, raw.voice.pitch))
+          : DEFAULT_SETTINGS.voice.pitch,
+      language:
+        typeof raw?.voice?.language === "string" && raw.voice.language
+          ? raw.voice.language
+          : DEFAULT_SETTINGS.voice.language,
+      autoSend: raw?.voice?.autoSend ?? DEFAULT_SETTINGS.voice.autoSend,
+    },
     notch: {
       enabled: raw?.notch?.enabled ?? DEFAULT_SETTINGS.notch.enabled,
       shortcut: raw?.notch?.shortcut ?? DEFAULT_SETTINGS.notch.shortcut,

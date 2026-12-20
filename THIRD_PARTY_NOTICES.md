@@ -15,6 +15,36 @@ Contents:
 - Fazm (MIT, per its README)
 - Coucou (MIT)
 - Boring Notch (GPL-3.0)
+- Lato font (SIL OFL 1.1)
+- Document libraries: pdf-lib, @pdf-lib/fontkit, docx and pptxgenjs (MIT)
+
+## Lato font
+
+- Project: Lato — https://github.com/google/fonts/tree/main/ofl/lato
+- Copyright (c) 2010-2014 tyPoland Lukasz Dziedzic
+- License: SIL Open Font License, Version 1.1
+
+Lato Regular, Bold, Italic and Bold Italic are in `public/fonts/` and are
+embedded in the PDF files Lantas builds (`src/lib/pdfLayout.ts`) so documents
+read in a modern typeface. The full licence text is in `public/fonts/OFL.txt`.
+
+## Document libraries
+
+Lantas builds and edits documents in `src/lib/artifacts.ts`,
+`src/lib/pdfLayout.ts` and `src/lib/pdfEdit.ts` with these open-source
+libraries (all MIT):
+
+- pdf-lib — https://github.com/Hopding/pdf-lib (PDF creation and page editing)
+- @pdf-lib/fontkit — https://github.com/Hopding/fontkit (font embedding)
+- docx — https://github.com/dolanmiu/docx (Word documents)
+- pptxgenjs — https://github.com/gitbrent/PptxGenJS (slide decks)
+
+The PDF page operations and layout take their feature ideas from GenOffice
+(https://github.com/genspark-ai/genoffice) and Open WebUI
+(https://github.com/open-webui/open-webui). The multi-format delivery tool
+and file cards follow the approach of the Vercel AI SDK UI artifacts
+(https://github.com/vercel/ai). No source code from those projects is copied
+or vendored here.
 
 ## Boring Notch
 
@@ -175,6 +205,10 @@ the top command-bar cursor is drawn as the Lantas cloud avatar
 (`LantasMascotView.swift`, `LantasMascotData.swift`), the onboarding pages
 show the Lantas avatar and add a real test per macOS permission
 (`PermissionTester.swift`), and the update checker points at this repository.
+Lantas also adds `LiveSyncConfig.swift`: the helper reads the model, provider,
+key and voice the user chose in Lantas from `~/.lantas/live/config.json` (written
+by `src-tauri/src/lantas_live.rs`, command `live_sync_config`) on every turn,
+and `SettingsView.swift` is rewritten as a shorter Lantas-style panel.
 Lantas builds the app on macOS (`scripts/build-lantas-live.sh`), bundles
 `LantasLive.app` inside `Lantas.app/Contents/Resources/`
 (`src-tauri/tauri.macos.conf.json`) and starts it on demand from

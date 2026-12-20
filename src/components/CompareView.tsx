@@ -340,12 +340,17 @@ export function CompareView({
       <header className="compare-top">
         <span className="compare-top-label">
           <Icon name="diff" size={13} />
-          Two chats
+          Compare
         </span>
         <div className="compare-top-models">
           {sides.map((side, index) => (
             <span className="compare-top-model" key={index}>
-              {index === 1 && <span className="compare-vs">vs</span>}
+              <span className="compare-side-tag" aria-hidden="true">
+                {index === 0 ? "A" : "B"}
+              </span>
+              <span className="compare-provider">
+                {PROVIDERS.find((meta) => meta.id === side.provider)?.name ?? side.provider}
+              </span>
               <ModelPicker
                 provider={side.provider}
                 model={side.model}
@@ -357,6 +362,7 @@ export function CompareView({
                 }}
                 onConnect={() => notify("Open Settings → Providers to connect this model", "error")}
               />
+              {index === 0 && <span className="compare-vs">vs</span>}
             </span>
           ))}
         </div>

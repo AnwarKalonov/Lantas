@@ -43,7 +43,7 @@ const ITEMS: GrantItem[] = [
   {
     key: "computerControl",
     title: "Click and type for you",
-    detail: "Lets Lantas click, type and scroll in the browser and in the floating screen card, including other apps. It stays off until you turn it on.",
+    detail: "Lets Lantas click, type and scroll in the browser and in Lantas Live, including other apps. It stays off until you turn it on.",
     note: "macOS asks for Accessibility the first time it uses the pointer.",
     icon: "cursor",
   },

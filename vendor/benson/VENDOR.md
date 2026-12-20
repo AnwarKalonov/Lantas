@@ -28,6 +28,17 @@ Changes from the upstream commit:
 - The update checker points at `AnwarKalonov/Lantas`.
 - The dark tint in `BensonGlass.swift` is neutral graphite with a soft blue
   accent instead of the upstream warm palette.
+- `Sources/Jarvis/App/LiveSyncConfig.swift`: reads `~/.lantas/live/config.json`,
+  written by the Lantas desktop app, so Lantas Live uses the same provider, key
+  and any model the user chose in Lantas (Anthropic natively; every other
+  provider through the OpenAI-compatible client). The file is read on each
+  turn, so a change in Lantas applies without a relaunch.
+- `Sources/Jarvis/App/SettingsView.swift`: rewritten as a compact Lantas panel
+  (model synced from Lantas, voice switches, real permission rows) instead of
+  the upstream wall of cards. `StatusPillController.swift` uses the Lantas
+  graphite and soft blue palette for the top bar.
+- With a synced config the helper needs no provider setup of its own, so its
+  onboarding opens on the permission page and finishes there.
 
 The upstream README is kept unchanged for reference and describes Benson, not
 Lantas Live. Attribution and the MIT licence text are in

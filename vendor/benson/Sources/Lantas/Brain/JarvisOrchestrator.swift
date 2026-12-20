@@ -1959,6 +1959,9 @@ public final class LantasOrchestrator {
                 cleaned = cleaned.replacingOccurrences(of: key, with: "[REDACTED_KEY]")
             }
         }
+        if let syncedKey = LiveSyncConfig.load()?.trimmedKey, !syncedKey.isEmpty {
+            cleaned = cleaned.replacingOccurrences(of: syncedKey, with: "[REDACTED_KEY]")
+        }
         return PrivacyRedactor.redactText(cleaned)
     }
 
@@ -8033,8 +8036,51 @@ public final class LantasOrchestrator {
         return words.contains("send")
     }
 
+    /// Lantas writes the provider, key and model the user picked to
+    /// `~/.lantas/live/config.json`. When that file is present, Lantas Live uses
+    /// it instead of its own provider choice, so every model available in
+    /// Lantas works for computer control too (Anthropic natively, every other
+    /// provider through the OpenAI-compatible client).
+    private func resolveSyncedRoute(_ config: LiveSyncConfig) -> ProviderRoute? {
+        let model = config.trimmedModel
+        guard !model.isEmpty else { return nil }
+        if config.providerKind == "anthropic" {
+            let key = config.trimmedKey
+            guard !key.isEmpty else { return nil }
+            return ProviderRoute(
+                label: config.displayProviderName,
+                apiKey: key,
+                customBaseURL: nil,
+                client: AnthropicClient.shared,
+                fastModel: model,
+                visionModel: model,
+                deepModel: model,
+                coordinateSpace: .pixels,
+                usesAnthropicClient: true
+            )
+        }
+        guard let endpoint = config.openAICompatible else { return nil }
+        return ProviderRoute(
+            label: config.displayProviderName,
+            apiKey: endpoint.apiKey,
+            customBaseURL: endpoint.baseURL,
+            client: CustomOpenAIClient.shared,
+            fastModel: endpoint.model,
+            visionModel: endpoint.model,
+            deepModel: endpoint.model,
+            coordinateSpace: ModelCoordinateSpace.auto.resolved(
+                modelID: endpoint.model,
+                baseURL: endpoint.baseURL
+            ),
+            usesAnthropicClient: false
+        )
+    }
+
     private func resolveProviderRoute() -> ProviderRoute? {
         let state = AppState.shared
+        if let synced = LiveSyncConfig.load() {
+            return resolveSyncedRoute(synced)
+        }
         let usingRouter = state.providerChoice == .openRouter
         let oaKey = usingRouter ? nil : KeychainStore.load(.openAI)
         let anKey = usingRouter ? nil : KeychainStore.load(.anthropic)

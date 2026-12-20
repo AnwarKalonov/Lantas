@@ -4,6 +4,7 @@ mod bridge;
 mod control;
 mod git;
 mod lantas_live;
+mod mcp_stdio;
 mod notch;
 mod opencode;
 mod permissions;
@@ -1732,6 +1733,9 @@ pub fn run() {
             live_speech_cancel,
             live_speech_say,
             live_speech_stop_speaking,
+            voice_list,
+            lantas_live::live_sync_config,
+            mcp_stdio::mcp_stdio_call,
             control::file_search,
             control::file_write,
             control::file_rename,
@@ -1916,8 +1920,18 @@ mod live_speech {
         fn lantas_speech_start(locale: *const c_char);
         fn lantas_speech_stop();
         fn lantas_speech_cancel();
-        fn lantas_speech_say(text: *const c_char);
+        fn lantas_speech_say(
+            text: *const c_char,
+            voice_id: *const c_char,
+            rate: f32,
+            pitch: f32,
+        );
         fn lantas_speech_stop_speaking();
+        fn lantas_speech_voices() -> *mut c_char;
+    }
+
+    extern "C" {
+        fn free(pointer: *mut std::ffi::c_void);
     }
 
     extern "C" fn speech_event(payload: *const c_char) {
@@ -1949,13 +1963,32 @@ mod live_speech {
         unsafe { lantas_speech_cancel() }
     }
 
-    pub fn say(text: &str) {
+    pub fn say(text: &str, voice: Option<&str>, rate: Option<f32>, pitch: Option<f32>) {
         let line = CString::new(text.replace('\0', " ")).unwrap_or_default();
-        unsafe { lantas_speech_say(line.as_ptr()) }
+        let voice = voice
+            .map(|value| value.trim())
+            .filter(|value| !value.is_empty())
+            .and_then(|value| CString::new(value).ok());
+        let voice_ptr = voice.as_ref().map_or(std::ptr::null(), |value| value.as_ptr());
+        unsafe { lantas_speech_say(line.as_ptr(), voice_ptr, rate.unwrap_or(1.0), pitch.unwrap_or(1.0)) }
     }
 
     pub fn stop_speaking() {
         unsafe { lantas_speech_stop_speaking() }
+    }
+
+    /// Every installed system voice as JSON. The string is owned by C, so it
+    /// is copied and freed here before it is parsed.
+    pub fn voices_json() -> String {
+        unsafe {
+            let pointer = lantas_speech_voices();
+            if pointer.is_null() {
+                return "[]".to_string();
+            }
+            let text = CStr::from_ptr(pointer).to_string_lossy().into_owned();
+            free(pointer as *mut std::ffi::c_void);
+            text
+        }
     }
 }
 
@@ -1986,16 +2019,35 @@ fn live_speech_cancel() {
 }
 
 #[tauri::command]
-fn live_speech_say(text: String) -> Result<(), String> {
+fn live_speech_say(
+    text: String,
+    voice: Option<String>,
+    rate: Option<f32>,
+    pitch: Option<f32>,
+) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        live_speech::say(&text);
+        live_speech::say(&text, voice.as_deref(), rate, pitch);
         Ok(())
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = text;
+        let _ = (text, voice, rate, pitch);
         Err("Spoken replies need macOS.".to_string())
+    }
+}
+
+/// The system voices the user can choose for spoken replies.
+#[tauri::command]
+fn voice_list() -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let text = live_speech::voices_json();
+        Ok(serde_json::from_str(&text).unwrap_or_else(|_| serde_json::Value::Array(Vec::new())))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(serde_json::Value::Array(Vec::new()))
     }
 }
 

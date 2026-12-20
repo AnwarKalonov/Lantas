@@ -511,3 +511,303 @@
     transform: none;
   }
 }
+
+/* ── Live Official MCP Registry additions ─────────────────────────────── */
+
+.mcp-market-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.mcp-market-subhead span:last-child {
+  color: var(--text-4);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.mcp-badge.is-featured {
+  border-color: color-mix(in srgb, var(--brand) 42%, transparent);
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
+  color: var(--brand);
+}
+
+.mcp-card-foot {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.mcp-market-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+  border-radius: var(--r-2);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.mcp-market-error button {
+  flex: 0 0 auto;
+}
+
+.mcp-market-more {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 2px;
+}
+
+.mcp-market-loading {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mcp-market-loading span {
+  display: block;
+  height: 124px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: linear-gradient(
+    100deg,
+    var(--surface) 30%,
+    var(--raised-2) 50%,
+    var(--surface) 70%
+  );
+  background-size: 200% 100%;
+  animation: market-shimmer 1.4s linear infinite;
+}
+
+@keyframes market-shimmer {
+  from {
+    background-position: 180% 0;
+  }
+  to {
+    background-position: -20% 0;
+  }
+}
+
+@media (max-width: 1000px) {
+  .mcp-market-loading {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .mcp-market-loading {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+html.reduce-motion .mcp-market-loading span {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mcp-market-loading span {
+    animation: none;
+  }
+}
+
+/* ── Skills market (skills.sh) ────────────────────────────────────────── */
+
+.skills-tab-live {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+  color: var(--brand);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.skills-market {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.skills-market-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.skills-market-head h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.skills-market-head p {
+  max-width: 62ch;
+  margin: 4px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.skills-market-head code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--code-bg);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.skills-market-views {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.skills-market-meta {
+  color: var(--text-4);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.skills-market-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.skills-market-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  transition: background var(--t-hover) var(--ease);
+}
+
+.skills-market-row:last-child {
+  border-bottom: 0;
+}
+
+.skills-market-row:hover {
+  background: var(--raised);
+}
+
+.skills-market-row.is-added {
+  background: transparent;
+}
+
+.skills-market-rank {
+  color: var(--text-4);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-align: right;
+}
+
+.skills-market-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.skills-market-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skills-market-source {
+  color: var(--text-4);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skills-market-installs {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.skills-market-row .mcp-add {
+  margin-left: 0;
+  min-width: 62px;
+}
+
+.skills-market-row.is-skeleton {
+  pointer-events: none;
+}
+
+.skills-market-row.is-skeleton .skills-market-rank,
+.skills-market-row.is-skeleton .skills-market-name,
+.skills-market-row.is-skeleton .skills-market-source {
+  display: block;
+  height: 10px;
+  border-radius: 4px;
+  background: linear-gradient(
+    100deg,
+    var(--raised) 30%,
+    var(--raised-2) 50%,
+    var(--raised) 70%
+  );
+  background-size: 200% 100%;
+  animation: market-shimmer 1.4s linear infinite;
+}
+
+.skills-market-row.is-skeleton .skills-market-main {
+  gap: 7px;
+}
+
+@media (max-width: 760px) {
+  .skills-market-row {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+  }
+
+  .skills-market-installs {
+    display: none;
+  }
+}
+
+html.reduce-motion .skills-market-row.is-skeleton span {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skills-market-row.is-skeleton span {
+    animation: none;
+  }
+}

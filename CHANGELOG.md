@@ -2,6 +2,26 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.29.0 — 20 December 2026
+
+### Added
+- **One Computer button, synced models.** The composer has one **Computer** button that opens Lantas Live (the computer-control helper). It writes the provider, key, model and voice you use to `~/.lantas/live/config.json`, and Lantas Live reads that file on every turn. It now works with any model connected in Lantas: Anthropic, OpenAI, OpenRouter, Google, Groq, NVIDIA, Ollama, local servers and custom endpoints, not a fixed short list. The separate cursor toggle and the screen-share button are gone.
+- **Voice chat with a natural, free voice.** The **Talk** button starts a spoken conversation: your words become a message, it sends when you stop talking, and the reply is read aloud. It uses the Mac's own voices (AVSpeechSynthesizer): no key, offline. Settings → Voice picks the voice, speaking speed (0.5–1.7×), pitch (0.5–2.0), listening language and auto-send. Enhanced and Premium voices downloaded in System Settings → Accessibility → Spoken Content sound the most natural.
+- **Lantas Live restyled.** Its settings window is now a compact 420×556 Lantas panel (graphite, soft blue, a read-only synced Model card, voice switches and real permission rows), not the old Benson cards. The top command bar uses the Lantas palette.
+- **Welcome intro.** On first launch Lantas opens with a short animated welcome (mascot, wordmark, tagline, progress line) before the welcome page.
+- **Documents that look good, and PDF editing.** New PDF layout with pdf-lib + fontkit and an embedded Lato font: cover header, clean headings, lists, quotes, real tables, code panels, rules and page numbers. New `pdf` tool reads a PDF's info and edits it: rotate, delete and reorder pages, insert blank pages, extract/split, merge, add text, watermark and change metadata. DOCX, XLSX and PPTX output is rebuilt (Word styles, tables and page numbers; Excel styled header, frozen row, filters and widths; PowerPoint title and designed content slides). Lantas can deliver any file type: built-in PDF, DOCX, XLSX, PPTX, CSV, JSON, HTML, SVG, images and ZIP, and any other text extension as written.
+- **Live MCP and Skills marketplaces.** The MCP market loads the Official MCP Registry live (thousands of servers, server-side search, category chips, Load more) beside featured picks, and local stdio servers now really run through a native JSON-RPC bridge. New **Market** tab in Skills loads the live skills.sh catalog: all-time, trending, search and one-click install of a skill's SKILL.md.
+- **Accent colours and chat text size.** Settings → Appearance now has six accents (Blue, Violet, Green, Amber, Rose, Mono) and Small/Default/Large chat text. Every option on the page changes the app at once. Mascots stay in their own Mascot tab; the non-working Editor block is gone.
+
+### Changed
+- **Compare model names fit.** Each side is a clear chip with an A/B tag, provider name and model, so long names no longer clump or squeeze; the bar wraps cleanly on narrow windows.
+- **Artifact cards and Download buttons follow the theme.** They no longer stay dark in the Light theme.
+- **Cleaner home composer.** Attach, agent, model, Compare, Talk, Computer. Typing `/` still opens slash commands. The slash button, window-attach button, screen-share button and cursor toggle are removed.
+- **Skills market starts on All time**, which surfaces established publishers first.
+
+### Removed
+- The floating screen-assistant side panel and its cursor-mode toggle. Computer control is now only Lantas Live.
+
 ## 1.28.0 — 20 December 2026
 
 ### Added

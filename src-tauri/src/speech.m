@@ -13,6 +13,8 @@
 #import <Foundation/Foundation.h>
 #import <Speech/Speech.h>
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
 
 typedef void (*LantasSpeechEvent)(const char *json);
 
@@ -267,18 +269,185 @@ void lantas_speech_cancel(void) {
     });
 }
 
-/** Speaks a short spoken reply with the system voice. */
-void lantas_speech_say(const char *text) {
+/* ------------------------------------------------------------------ *\
+ * Spoken replies
+ *
+ * The free voice uses the Mac's own AVSpeechSynthesizer voices, so it needs
+ * no key and works offline. Enhanced and Premium voices (installed by the
+ * user in System Settings > Accessibility > Spoken Content) are real neural
+ * voices; the app lists every installed voice and lets the user pick one and
+ * tune rate and pitch.
+ *\* ------------------------------------------------------------------ */
+
+/** 0 default, 1 enhanced, 2 premium (macOS 13+). */
+static NSInteger lantas_voice_quality_rank(AVSpeechSynthesisVoice *voice) {
+    if (voice == nil) return 0;
+    if (@available(macOS 13.0, *)) {
+        if (voice.quality == AVSpeechSynthesisVoiceQualityPremium) return 2;
+    }
+    if (voice.quality == AVSpeechSynthesisVoiceQualityEnhanced) return 1;
+    return 0;
+}
+
+static NSString *lantas_voice_quality_label(AVSpeechSynthesisVoice *voice) {
+    NSInteger rank = lantas_voice_quality_rank(voice);
+    if (rank >= 2) return @"premium";
+    if (rank == 1) return @"enhanced";
+    return @"default";
+}
+
+static NSString *lantas_voice_gender_label(AVSpeechSynthesisVoice *voice) {
+    if (voice == nil) return @"unspecified";
+    switch (voice.gender) {
+        case AVSpeechSynthesisVoiceGenderMale: return @"male";
+        case AVSpeechSynthesisVoiceGenderFemale: return @"female";
+        default: return @"unspecified";
+    }
+}
+
+/** The best installed voice for the user's preferred language. */
+static AVSpeechSynthesisVoice *lantas_best_default_voice(void) {
+    NSString *preferred = [NSLocale preferredLanguages].firstObject ?: @"";
+    NSString *current = [AVSpeechSynthesisVoice currentLanguageCode] ?: @"";
+    if (preferred.length == 0) preferred = current;
+    if (preferred.length == 0) preferred = @"en-US";
+    NSString *prefix = [[preferred componentsSeparatedByString:@"-"] firstObject] ?: preferred;
+    if (prefix.length == 0) prefix = preferred;
+    NSString *prefixDash = [[prefix lowercaseString] stringByAppendingString:@"-"];
+
+    AVSpeechSynthesisVoice *best = nil;
+    NSInteger bestScore = -1;
+    for (AVSpeechSynthesisVoice *voice in [AVSpeechSynthesisVoice speechVoices]) {
+        NSString *lang = voice.language ?: @"";
+        NSInteger languageScore = 0;
+        if ([lang caseInsensitiveCompare:preferred] == NSOrderedSame) {
+            languageScore = 2;
+        } else if ([[lang lowercaseString] hasPrefix:prefixDash] ||
+                   [lang caseInsensitiveCompare:prefix] == NSOrderedSame) {
+            languageScore = 1;
+        } else {
+            continue;
+        }
+        NSInteger score = languageScore * 10 + lantas_voice_quality_rank(voice);
+        if (score > bestScore) {
+            bestScore = score;
+            best = voice;
+        }
+    }
+    if (best != nil) return best;
+    AVSpeechSynthesisVoice *fallback = [AVSpeechSynthesisVoice voiceWithLanguage:preferred];
+    if (fallback != nil) return fallback;
+    return [AVSpeechSynthesisVoice voiceWithLanguage:@"en-US"];
+}
+
+/**
+ * Lists every installed voice as JSON. The returned string is malloc'd and
+ * the caller frees it with free(). Shape:
+ * [{"id","name","language","quality":"default|enhanced|premium","gender"}]
+ */
+char *lantas_speech_voices(void) {
+    NSArray<AVSpeechSynthesisVoice *> *all = [AVSpeechSynthesisVoice speechVoices];
+    NSString *preferred = [NSLocale preferredLanguages].firstObject ?: @"";
+    NSString *current = [AVSpeechSynthesisVoice currentLanguageCode] ?: @"";
+    if (preferred.length == 0) preferred = current;
+    NSString *preferredBase = [[preferred componentsSeparatedByString:@"-"] firstObject] ?: @"";
+    if (preferredBase.length == 0) preferredBase = preferred;
+    NSString *currentBase = [[current componentsSeparatedByString:@"-"] firstObject] ?: @"";
+    NSString *preferredPrefix = [preferredBase lowercaseString];
+    NSString *currentPrefix = [currentBase lowercaseString];
+
+    NSArray<AVSpeechSynthesisVoice *> *sorted = [all sortedArrayUsingComparator:^NSComparisonResult(
+        id objA, id objB) {
+        AVSpeechSynthesisVoice *a = (AVSpeechSynthesisVoice *)objA;
+        AVSpeechSynthesisVoice *b = (AVSpeechSynthesisVoice *)objB;
+        NSString *langA = a.language ?: @"";
+        NSString *langB = b.language ?: @"";
+        NSInteger rankA = 3;
+        NSInteger rankB = 3;
+        if ([langA caseInsensitiveCompare:preferred] == NSOrderedSame) rankA = 0;
+        else if (current.length > 0 && [langA caseInsensitiveCompare:current] == NSOrderedSame) rankA = 1;
+        else if (preferredPrefix.length > 0 && [[langA lowercaseString] hasPrefix:preferredPrefix]) rankA = 1;
+        else if (currentPrefix.length > 0 && [[langA lowercaseString] hasPrefix:currentPrefix]) rankA = 2;
+        if ([langB caseInsensitiveCompare:preferred] == NSOrderedSame) rankB = 0;
+        else if (current.length > 0 && [langB caseInsensitiveCompare:current] == NSOrderedSame) rankB = 1;
+        else if (preferredPrefix.length > 0 && [[langB lowercaseString] hasPrefix:preferredPrefix]) rankB = 1;
+        else if (currentPrefix.length > 0 && [[langB lowercaseString] hasPrefix:currentPrefix]) rankB = 2;
+        if (rankA != rankB) return rankA < rankB ? NSOrderedAscending : NSOrderedDescending;
+        NSInteger qualityA = lantas_voice_quality_rank(a);
+        NSInteger qualityB = lantas_voice_quality_rank(b);
+        if (qualityA != qualityB) return qualityA > qualityB ? NSOrderedAscending : NSOrderedDescending;
+        NSString *nameA = a.name ?: a.identifier ?: @"";
+        NSString *nameB = b.name ?: b.identifier ?: @"";
+        NSComparisonResult byName = [nameA localizedCaseInsensitiveCompare:nameB];
+        if (byName != NSOrderedSame) return byName;
+        NSString *idA = a.identifier ?: @"";
+        NSString *idB = b.identifier ?: @"";
+        return [idA compare:idB];
+    }];
+
+    NSMutableArray *items = [NSMutableArray arrayWithCapacity:sorted.count];
+    for (AVSpeechSynthesisVoice *voice in sorted) {
+        NSMutableDictionary *item = [NSMutableDictionary dictionary];
+        item[@"id"] = voice.identifier ?: @"";
+        item[@"name"] = voice.name ?: voice.identifier ?: @"Voice";
+        item[@"language"] = voice.language ?: @"";
+        item[@"quality"] = lantas_voice_quality_label(voice);
+        item[@"gender"] = lantas_voice_gender_label(voice);
+        [items addObject:item];
+    }
+
+    NSData *json = [NSJSONSerialization dataWithJSONObject:items options:0 error:nil];
+    if (json == nil) return strdup("[]");
+    NSString *text = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+    if (text == nil) return strdup("[]");
+    const char *utf8 = text.UTF8String;
+    if (utf8 == NULL) return strdup("[]");
+    return strdup(utf8);
+}
+
+/**
+ * Speaks a reply. voice_id may be NULL or empty for the best default voice.
+ * rate is a 1.0 multiplier (clamped 0.5..1.7), pitch is a 1.0 multiplier
+ * (clamped 0.5..2.0). A new call stops whatever is speaking right away.
+ */
+void lantas_speech_say(const char *text, const char *voice_id, float rate, float pitch) {
     if (text == NULL) return;
     NSString *line = [NSString stringWithUTF8String:text];
     if (line == nil || line.length == 0) return;
+    NSString *wanted = nil;
+    if (voice_id != NULL) {
+        NSString *raw = [NSString stringWithUTF8String:voice_id];
+        if (raw != nil && raw.length > 0) wanted = raw;
+    }
+    float speed = rate;
+    if (!(speed > 0.0f)) speed = 1.0f;
+    if (speed < 0.5f) speed = 0.5f;
+    if (speed > 1.7f) speed = 1.7f;
+    float tone = pitch;
+    if (!(tone > 0.0f)) tone = 1.0f;
+    if (tone < 0.5f) tone = 0.5f;
+    if (tone > 2.0f) tone = 2.0f;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (g_voice == nil) g_voice = [[AVSpeechSynthesizer alloc] init];
         if (g_voice.isSpeaking) {
             [g_voice stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
         }
         AVSpeechUtterance *utterance = [AVSpeechUtterance speechUtteranceWithString:line];
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate;
+        AVSpeechSynthesisVoice *voice = nil;
+        if (wanted.length > 0) {
+            voice = [AVSpeechSynthesisVoice voiceWithIdentifier:wanted];
+        }
+        if (voice == nil) voice = lantas_best_default_voice();
+        if (voice != nil) utterance.voice = voice;
+        float spokenRate = AVSpeechUtteranceDefaultSpeechRate * speed;
+        if (spokenRate < AVSpeechUtteranceMinimumSpeechRate) {
+            spokenRate = AVSpeechUtteranceMinimumSpeechRate;
+        }
+        if (spokenRate > AVSpeechUtteranceMaximumSpeechRate) {
+            spokenRate = AVSpeechUtteranceMaximumSpeechRate;
+        }
+        utterance.rate = spokenRate;
+        utterance.pitchMultiplier = tone;
         [g_voice speakUtterance:utterance];
     });
 }

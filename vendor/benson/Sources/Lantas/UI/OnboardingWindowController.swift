@@ -890,11 +890,11 @@ private struct OnboardingRootView: View {
             .padding(.bottom, 14)
 
             footerNav(
-                backStep: 1,
+                backStep: initialStep == 0 ? 1 : nil,
                 primaryTitle: allTestsPassed ? "Continue" : "Continue anyway",
                 primaryHighlighted: allTestsPassed,
                 primaryDisabled: false,
-                primaryAction: { go(to: 3) }
+                primaryAction: { finishPermissions() }
             )
         }
     }
@@ -1379,6 +1379,18 @@ private struct OnboardingRootView: View {
             return "Silero VAD + \(appState.parakeetModelChoice.shortName) ($0 offline, one-time download)."
         }
         return "\(appState.parakeetModelChoice.shortName) ($0 offline, one-time download)."
+    }
+
+    /// With a synced Lantas model there is nothing else to set up except
+    /// permissions, so the permission page finishes onboarding instead of
+    /// moving on to the voice-pack download.
+    private func finishPermissions() {
+        if LiveSyncConfig.load() != nil {
+            appState.hasCompletedOnboarding = true
+            go(to: 4)
+        } else {
+            go(to: 3)
+        }
     }
 
     private func advanceIfVoicePackFinished() {

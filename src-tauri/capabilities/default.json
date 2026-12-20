@@ -65,6 +65,24 @@
         },
         {
           "url": "https://mcp.sentry.dev/*"
+        },
+        {
+          "url": "https://registry.modelcontextprotocol.io/*"
+        },
+        {
+          "url": "https://skills.sh/*"
+        },
+        {
+          "url": "https://www.skills.sh/*"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/*"
+        },
+        {
+          "url": "https://mcphq.org/*"
+        },
+        {
+          "url": "https://clawhub.ai/*"
         }
       ]
     },
@@ -118,6 +136,24 @@
         },
         {
           "url": "https://mcp.sentry.dev/*"
+        },
+        {
+          "url": "https://registry.modelcontextprotocol.io/*"
+        },
+        {
+          "url": "https://skills.sh/*"
+        },
+        {
+          "url": "https://www.skills.sh/*"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/*"
+        },
+        {
+          "url": "https://mcphq.org/*"
+        },
+        {
+          "url": "https://clawhub.ai/*"
         }
       ]
     },

@@ -15,6 +15,26 @@ export type ProviderId =
 
 export type AgentId = "build" | "plan" | "chat";
 export type ThemeMode = "dark" | "light" | "system";
+/** The one ink colour that marks primary actions and the selected row. */
+export type AccentId = "blue" | "violet" | "green" | "amber" | "rose" | "mono";
+/** Chat text size in the thread and the composer. */
+export type ChatSize = "small" | "default" | "large";
+
+/** The free voice for chat: system voices, tuned by the user. */
+export interface VoiceSettings {
+  /** Speak replies that answer a spoken (microphone) message. */
+  speakReplies: boolean;
+  /** AVSpeechSynthesisVoice identifier, or empty for the best default voice. */
+  voiceId: string;
+  /** 1.0 is normal speed; 0.5 to 1.7. */
+  rate: number;
+  /** 1.0 is the voice's normal pitch; 0.5 to 2.0. */
+  pitch: number;
+  /** Speech language for listening, e.g. "en-US". */
+  language: string;
+  /** Send the words by themselves when the microphone stops listening. */
+  autoSend: boolean;
+}
 export type AvatarId = "cloud" | "face";
 
 /** A body / ink / shadow palette override for one mascot. */
@@ -469,6 +489,12 @@ export interface Project {
 
 export interface Settings {
   theme: ThemeMode;
+  /** Accent ink for buttons, focus rings and highlights. */
+  accent: AccentId;
+  /** Text size in chat threads and the composer. */
+  chatSize: ChatSize;
+  /** Voice conversation: listening language, spoken replies, voice and tuning. */
+  voice: VoiceSettings;
   /** A built-in avatar id, or the id of one of `customAvatars`. */
   avatar: string;
   /** Mascots designed in the avatar playground, newest at the end. */

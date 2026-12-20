@@ -14,12 +14,15 @@ import { cx } from "../lib/util";
 interface SessionViewProps {
   session: Session;
   streaming: boolean;
-  onSend: (text: string, attachments?: Attachment[]) => void;
+  onSend: (
+    text: string,
+    attachments?: Attachment[],
+    options?: { spoken?: boolean },
+  ) => void;
   onStop: () => void;
   onAgentChange: (agent: AgentId) => void;
   onModelChange: (provider: ProviderId, model: string) => void;
   onOpenProviders: () => void;
-  onScreenToggle: () => void;
   onApprovePlan: () => void;
   onOpenFile?: (path: string, line?: number) => void;
   onEditMessage?: (messageId: string, text: string) => void;
@@ -36,7 +39,6 @@ export function SessionView({
   onAgentChange,
   onModelChange,
   onOpenProviders,
-  onScreenToggle,
   onApprovePlan,
   onOpenFile,
   onEditMessage,
@@ -280,7 +282,6 @@ export function SessionView({
           onAgentChange={onAgentChange}
           onModelChange={onModelChange}
           onOpenProviders={onOpenProviders}
-          onScreenToggle={onScreenToggle}
           onTyping={setTyping}
           compare={compare}
         />

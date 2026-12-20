@@ -9,7 +9,6 @@ import { brandForTool } from "./lib/brands";
 import { getElContext, readPage, setElContext } from "./lib/el";
 import { consumeGoogleHash, getGoogleToken } from "./lib/google";
 import {
-  hideScreenAssistant,
   inTauri,
   isMacDesktop,
   openInVsCode,
@@ -17,8 +16,9 @@ import {
   notchBridgePush,
   notchSetEnabled,
   notchSetShortcut,
-  showScreenAssistant,
 } from "./lib/native";
+import { openComputer, syncLiveConfig } from "./lib/liveSync";
+import { speak as speakReply, stopSpeaking as stopVoiceSpeaking } from "./lib/voice";
 import { resolveAvatar } from "./lib/mascot";
 import {
   NOTCH_BUS,
@@ -89,7 +89,6 @@ import type {
 import { cx, titleFrom, uid } from "./lib/util";
 import { BrowserView } from "./components/BrowserView";
 import { BrowserActivityDock } from "./components/BrowserActivityDock";
-import { ScreenShare } from "./components/ScreenShare";
 import { AgentQuestion } from "./components/AgentQuestion";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { setEngineModel } from "./lib/browserSidecar";
@@ -281,6 +280,13 @@ export function App() {
   useEffect(() => {
     document.documentElement.classList.toggle("reduce-motion", state.settings.reduceMotion);
   }, [state.settings.reduceMotion]);
+
+  // Accent ink, chat text size, and the Lantas Live sync file follow settings.
+  useEffect(() => {
+    document.documentElement.dataset.accent = state.settings.accent || "blue";
+    document.documentElement.dataset.chatSize = state.settings.chatSize || "default";
+    void syncLiveConfig(state.settings);
+  }, [state.settings]);
 
   // Reopen the project from the last session. Only the path is persisted, so
   // the tree is always read fresh from disk.
@@ -480,74 +486,19 @@ export function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const startScreen = useCallback(async () => {
-    // A text-only model still gets the screen: the floating card reads it as
-    // an accessibility tree and controls it by coordinates. Only the pixels
-    // are limited to vision models.
-    // A desktop window has no getDisplayMedia. The floating card owns capture,
-    // permissions and the accessibility tree, so open it and let it show the
-    // one permission that is actually missing instead of refusing to start.
-    if (inTauri()) {
-      // Opening the screen panel is also turning on computer control: the
-      // panel can read and answer without it, but the point of the feature is
-      // to act. The cursor button in the panel turns it off again.
-      setSettings({ screenAccess: true, computerControl: true });
-      const shown = await showScreenAssistant();
-      notify(
-        shown
-          ? "Screen assistant open — it floats above every app, even full screen"
-          : "Screen access on — the screen card is ready",
-      );
+  // One Computer button, one result: Lantas Live opens (or comes forward) with
+  // the same model and key this window uses. There is no separate cursor mode.
+  const openComputerNow = useCallback(async () => {
+    if (!inTauri()) {
+      notify("Lantas Live opens in the desktop app");
       return;
     }
-    try {
-      await acquireScreen();
-      setSettings({ screenAccess: true });
-      window.dispatchEvent(new CustomEvent("lantas:screen-open"));
-      notify("Screen shared — the next turn includes a frame");
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Screen access was declined", "error");
-    }
-  }, [
-    activeSession?.model,
-    activeSession?.provider,
-    notify,
-    setSettings,
-    state.settings.defaultModel,
-    state.settings.defaultProvider,
-  ]);
-
-  const stopScreen = useCallback(() => {
-    releaseScreen();
-    setSettings({ screenAccess: false });
-    if (inTauri()) void hideScreenAssistant();
-    else window.dispatchEvent(new CustomEvent("lantas:screen-close"));
-    notify("Screen sharing stopped");
-  }, [notify, setSettings]);
-
-  const handleScreenToggle = useCallback(() => {
-    // The popup is the screen feature: sharing opens the floating window,
-    // stopping hides it. Native capture has no stream to inspect, so the
-    // setting is the truth.
-    if (state.settings.screenAccess) stopScreen();
-    else void startScreen();
-  }, [startScreen, state.settings.screenAccess, stopScreen]);
-
-  // The floating card can be closed on its own; keep the main window's screen
-  // button in step instead of leaving it lit after the share ended.
-  useEffect(() => {
-    if (!inTauri()) return;
-    let release: (() => void) | undefined;
-    void import("@tauri-apps/api/event")
-      .then(({ listen }) =>
-        listen("lantas:screen-stopped", () => setSettings({ screenAccess: false })),
-      )
-      .then((unlisten) => {
-        release = unlisten;
-      })
-      .catch(() => undefined);
-    return () => release?.();
-  }, [setSettings]);
+    const opened = await openComputer(
+      state.settings,
+      activeSession ? { provider: activeSession.provider, model: activeSession.model } : undefined,
+    );
+    notify(opened ? "Lantas Live is open" : "Could not open Lantas Live", opened ? undefined : "error");
+  }, [activeSession, notify, state.settings]);
 
   // The notch asks the main window to open a settings tab or a view, so it
   // never has to grow a second copy of those screens.
@@ -865,7 +816,7 @@ export function App() {
           notify("Use the paperclip in the composer");
           return true;
         case "/screen":
-          void startScreen();
+          void openComputerNow();
           return true;
         case "/theme": {
           const index = THEME_ORDER.indexOf(state.settings.theme as (typeof THEME_ORDER)[number]);
@@ -995,12 +946,12 @@ export function App() {
       createSession,
       exportSession,
       notify,
+      openComputerNow,
       openSettings,
       redo,
       setMode,
       setBrowserUrl,
       setSettings,
-      startScreen,
       state.settings.favoriteModels,
       state.settings.providers,
       state.skills,
@@ -1166,16 +1117,22 @@ export function App() {
   }, [state.mode]);
 
   const handleSendRef = useRef<
-    (text: string, attachments?: Attachment[], options?: { agent?: AgentId; base?: Session }) => Promise<void>
+    (
+      text: string,
+      attachments?: Attachment[],
+      options?: { agent?: AgentId; base?: Session; spoken?: boolean },
+    ) => Promise<void>
   >(async () => {});
   const handleSend = useCallback(
     async (
       raw: string,
       attachments: Attachment[] = [],
-      options: { agent?: AgentId; base?: Session } = {},
+      options: { agent?: AgentId; base?: Session; spoken?: boolean } = {},
     ) => {
       let text = raw.trim();
       if (!text && attachments.length === 0) return;
+      // A new message cuts off a reply that is still being read aloud.
+      void stopVoiceSpeaking();
 
       // Editing or retrying passes the history up to that point explicitly;
       // the store still holds the untruncated list until the state updates run.
@@ -1712,6 +1669,58 @@ export function App() {
                 return false;
               }
             },
+            // Binary files for the pdf tool: read an existing PDF, write an
+            // edited one. Paths follow the other file tools: workspace-relative,
+            // absolute, or starting with ~/.
+            readBytes: async (path) => {
+              try {
+                const fs = await import("@tauri-apps/plugin-fs");
+                const { homeDir } = await import("@tauri-apps/api/path");
+                let full = path;
+                if (full.startsWith("~/")) {
+                  full = `${(await homeDir()).replace(/\/$/, "")}/${full.slice(2)}`;
+                } else if (!full.startsWith("/")) {
+                  const root = (state.workspaceRoot || "").replace(/\/$/, "");
+                  if (!root) return null;
+                  full = `${root}/${full.replace(/^\.\//, "")}`;
+                }
+                const bytes = await fs.readFile(full);
+                return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+              } catch {
+                return null;
+              }
+            },
+            writeBytes: async (path, bytes) => {
+              try {
+                const fs = await import("@tauri-apps/plugin-fs");
+                const { homeDir } = await import("@tauri-apps/api/path");
+                let full = path;
+                if (full.startsWith("~/")) {
+                  full = `${(await homeDir()).replace(/\/$/, "")}/${full.slice(2)}`;
+                } else if (!full.startsWith("/")) {
+                  const root = (state.workspaceRoot || "").replace(/\/$/, "");
+                  if (!root) {
+                    notify(`Could not write ${path}: open a folder first`, "error");
+                    return false;
+                  }
+                  full = `${root}/${full.replace(/^\.\//, "")}`;
+                }
+                const parent = full.slice(0, full.lastIndexOf("/"));
+                if (parent) {
+                  await fs.mkdir(parent, { recursive: true }).catch(() => undefined);
+                }
+                await fs.writeFile(full, bytes);
+                return true;
+              } catch (error) {
+                notify(
+                  `Could not write ${path}: ${
+                    error instanceof Error ? error.message : String(error)
+                  }`,
+                  "error",
+                );
+                return false;
+              }
+            },
             openPreview: (url) => {
               // Open beside the thread the user is in. The Browser tab is one
               // click away, but the turn never yanks them out of Chat or Code.
@@ -2056,6 +2065,15 @@ export function App() {
             updated: Date.now(),
           }));
           if (state.settings.sound) playChime(state.settings.chimeDone, "done");
+          // A spoken turn (started from the microphone) reads its answer back
+          // with the chosen voice. Typed turns stay quiet.
+          if (options.spoken && state.settings.voice.speakReplies) {
+            void speakReply(streamed, {
+              voice: state.settings.voice.voiceId,
+              rate: state.settings.voice.rate,
+              pitch: state.settings.voice.pitch,
+            });
+          }
         } else {
           const providerName =
             PROVIDERS.find((item) => item.id === provider)?.name ?? provider;
@@ -2126,6 +2144,7 @@ export function App() {
       state.settings.defaultProvider,
       state.settings.notifications,
       state.settings.sound,
+      state.settings.voice,
       state.settings.chimeDone,
       state.settings.chimeError,
       state.settings.chimeAsk,
@@ -2471,7 +2490,6 @@ export function App() {
                         changeModel(activeSession.id, provider, model)
                       }
                       onOpenProviders={() => openSettings("providers")}
-                      onScreenToggle={handleScreenToggle}
                       onApprovePlan={() => approvePlan(activeSession.id)}
                       onEditMessage={(messageId, text) =>
                         editMessage(activeSession.id, messageId, text)
@@ -2489,7 +2507,6 @@ export function App() {
                   <Home
                     onSend={handleSend}
                     onOpenSettings={() => openSettings("providers")}
-                    onScreenToggle={handleScreenToggle}
                     compare={compareSetup}
                   />
                 ))}
@@ -2530,8 +2547,6 @@ export function App() {
           }}
         />
       )}
-
-      <ScreenShare />
 
       {/* Outside Browser mode a question floats over whatever surface is open,
           so a closed rail cannot hide it. In Browser mode the rail renders the

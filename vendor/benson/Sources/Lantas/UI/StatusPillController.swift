@@ -1503,11 +1503,13 @@ private struct UnifiedTopBarView: View {
         if appState.steeringNotedFlash {
             return Color(red: 0.30, green: 0.86, blue: 0.54).opacity(0.85)
         }
+        // Lantas blue, the one accent the helper shares with the main app.
+        let lantasBlue = Color(red: 0.541, green: 0.706, blue: 0.973)
         if case .ready(let isOpenMic) = displayMode {
             if isOpenMic {
-                return Color(red: 0.36, green: 0.78, blue: 1.0).opacity(isHoveringReady ? 0.44 : 0.30)
+                return lantasBlue.opacity(isHoveringReady ? 0.6 : 0.36)
             }
-            return Color.white.opacity(isHoveringReady ? 0.18 : 0.11)
+            return lantasBlue.opacity(isHoveringReady ? 0.34 : 0.18)
         }
         if isErrorState {
             return Color(red: 1.0, green: 0.38, blue: 0.38).opacity(0.45)
@@ -1515,7 +1517,7 @@ private struct UnifiedTopBarView: View {
         if appState.pausedByUserTakeover {
             return Color(red: 1.0, green: 0.72, blue: 0.30).opacity(0.45)
         }
-        return Color.white.opacity(0.12)
+        return lantasBlue.opacity(0.2)
     }
 
     private var topSpacerHeight: CGFloat {
@@ -1632,6 +1634,19 @@ private struct UnifiedTopBarView: View {
             .frame(height: targetRowHeight)
             .padding(.top, topSpacerHeight)
             .background(Color.black)
+            .background(alignment: .bottom) {
+                // Graphite on the visible row; the top spacer stays black so it
+                // still blends with the notch and the screen bezel.
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.118, green: 0.125, blue: 0.15),
+                        Color(red: 0.063, green: 0.066, blue: 0.078)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: targetRowHeight)
+            }
             .overlay(alignment: .bottom) {
                 if displayMode == .undoChip {
                     DrainingHairlineBar(
@@ -1712,21 +1727,27 @@ private struct UnifiedTopBarView: View {
             )
 
             HStack(spacing: 6) {
-                Text("Ask Lantas…")
+                Text("Ask Lantas anything…")
                     .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(isHoveringReady ? 0.88 : 0.58))
+                    .foregroundStyle(Color.white.opacity(isHoveringReady ? 0.92 : 0.66))
                     .lineLimit(1)
 
                 Spacer(minLength: 6)
 
                 Text(barState.hotkeyHint)
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.white.opacity(isHoveringReady ? 0.56 : 0.42))
+                    .foregroundStyle(
+                        Color(red: 0.541, green: 0.706, blue: 0.973)
+                            .opacity(isHoveringReady ? 0.95 : 0.74)
+                    )
                     .lineLimit(1)
                     .fixedSize()
                     .padding(.horizontal, 6.5)
                     .padding(.vertical, 2.5)
-                    .background(Color.white.opacity(0.08), in: Capsule())
+                    .background(
+                        Color(red: 0.541, green: 0.706, blue: 0.973).opacity(0.14),
+                        in: Capsule()
+                    )
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())

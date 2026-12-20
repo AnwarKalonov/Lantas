@@ -348,16 +348,6 @@ export function Sidebar({
         <button
           type="button"
           className="rail-button"
-          onClick={() => window.dispatchEvent(new CustomEvent("lantas:compare"))}
-          title="Compare two models"
-          aria-label="Compare two models"
-        >
-          <Icon name="diff" size={16} />
-        </button>
-
-        <button
-          type="button"
-          className="rail-button"
           onClick={onOpenSettings}
           title="Settings (⌘,)"
           aria-label="Settings"

@@ -22,7 +22,7 @@ import { Mascot } from "./Mascot";
  * Passed only when the test works. Nobody has to guess which switch is missing.
  */
 
-type Step = "welcome" | "permissions" | "ready";
+type Step = "intro" | "welcome" | "permissions" | "ready";
 type Key = MacPermissionKind;
 type TestState = "idle" | "testing" | "passed" | "failed";
 
@@ -101,7 +101,7 @@ const IDLE_TESTS: Record<Key, TestEntry> = {
 export function Onboarding({ onDone }: { onDone: (passed: Record<Key, boolean>) => void }) {
   const { notify } = useStore();
   const desktop = inTauri();
-  const [step, setStep] = useState<Step>("welcome");
+  const [step, setStep] = useState<Step>("intro");
   const [status, setStatus] = useState<MacPermissionsStatus>(EMPTY);
   const [tests, setTests] = useState<Record<Key, TestEntry>>(IDLE_TESTS);
   const [busy, setBusy] = useState<Key | "">("");
@@ -117,6 +117,14 @@ export function Onboarding({ onDone }: { onDone: (passed: Record<Key, boolean>) 
       mounted.current = false;
     };
   }, []);
+
+  // The opening welcome lasts a few seconds, then hands over to the first
+  // page by itself. Continue skips it right away.
+  useEffect(() => {
+    if (step !== "intro") return;
+    const timer = window.setTimeout(() => setStep("welcome"), 2800);
+    return () => window.clearTimeout(timer);
+  }, [step]);
 
   const refresh = useCallback(async () => {
     if (!desktop) return null;
@@ -257,11 +265,34 @@ export function Onboarding({ onDone }: { onDone: (passed: Record<Key, boolean>) 
   return (
     <div className="onb-backdrop" role="dialog" aria-modal="true" aria-label="Set up Lantas">
       <div className="onb-panel">
-        <div className="onb-progress" aria-hidden="true">
-          <span className={cx("onb-dot", step === "welcome" && "is-on")} />
-          <span className={cx("onb-dot", step === "permissions" && "is-on")} />
-          <span className={cx("onb-dot", step === "ready" && "is-on")} />
-        </div>
+        {step !== "intro" && (
+          <div className="onb-progress" aria-hidden="true">
+            <span className={cx("onb-dot", step === "welcome" && "is-on")} />
+            <span className={cx("onb-dot", step === "permissions" && "is-on")} />
+            <span className={cx("onb-dot", step === "ready" && "is-on")} />
+          </div>
+        )}
+
+        {step === "intro" && (
+          <div className="onb-intro" key="intro">
+            <div className="onb-intro-glow" aria-hidden="true" />
+            <div className="onb-intro-orb">
+              <Mascot size={112} expression="wink" follow />
+            </div>
+            <h1 className="onb-intro-word">Lantas</h1>
+            <p className="onb-intro-line">Chat. Build. Browse. Right on your Mac.</p>
+            <div className="onb-intro-track" aria-hidden="true">
+              <span className="onb-intro-fill" />
+            </div>
+            <button
+              className="onb-intro-skip"
+              type="button"
+              onClick={() => setStep("welcome")}
+            >
+              Continue
+            </button>
+          </div>
+        )}
 
         {step === "welcome" && (
           <div className="onb-stage" key="welcome">

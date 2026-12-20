@@ -22,7 +22,8 @@ export type CatalogCategory =
   | "design"
   | "observability"
   | "web"
-  | "local";
+  | "local"
+  | "other";
 
 export interface CatalogEntry {
   id: string;
@@ -37,6 +38,14 @@ export interface CatalogEntry {
   /** What the key is for, when auth is `token`. */
   keyName?: string;
   docs?: string;
+  /** True for the hand-picked entries below; live registry rows leave it off. */
+  featured?: boolean;
+  /** Official registry package version, when the row came from the registry. */
+  version?: string;
+  /** Source repository from the registry, when known. */
+  repository?: string;
+  /** Where the row came from: `curated` or `registry`. */
+  source?: "curated" | "registry";
 }
 
 /** Filter chips. A chip covers one or more catalogue categories. */
@@ -52,6 +61,7 @@ export const MARKET_GROUPS: Array<{
   { id: "web", label: "Web", categories: ["web"] },
   { id: "design", label: "Design", categories: ["design"] },
   { id: "ops", label: "Ops", categories: ["observability"] },
+  { id: "other", label: "More", categories: ["other"] },
 ];
 
 export const MCP_CATALOG: CatalogEntry[] = [
@@ -375,7 +385,9 @@ export const AUTH_LABEL: Record<CatalogAuth, string> = {
 
 /** A short, honest note for the add toast. */
 export function installNote(entry: CatalogEntry): string {
-  if (entry.transport === "stdio") return "Starts with the desktop app. Test it there.";
+  if (entry.transport === "stdio") {
+    return "Lantas runs it on this Mac with Test or during a chat.";
+  }
   if (entry.auth === "oauth") return "Sign in the first time it connects.";
   if (entry.auth === "token") return `Needs ${entry.keyName ?? "an API key"}.`;
   return "No account needed.";

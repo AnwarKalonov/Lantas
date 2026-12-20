@@ -1,6 +1,14 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PLUGIN_CATALOG, installedPlugins, pluginSkills } from "../lib/plugins";
 import { parseSkillMarkdown, parseSkillZip, type ParsedSkill } from "../lib/skills";
+import {
+  fetchSkillsLeaderboard,
+  formatInstalls,
+  resolveMarketSkill,
+  searchSkillsMarket,
+  type LeaderboardView,
+  type MarketSkill,
+} from "../lib/skillsMarket";
 import { useStore } from "../lib/store";
 import type { Plugin, Skill, SkillCategory } from "../lib/types";
 import { cx, uid } from "../lib/util";
@@ -128,7 +136,7 @@ async function collectEntry(entry: FileSystemEntry, base: string, out: Pending[]
 
 export function SkillsView() {
   const { state, addSkill, updateSkill, deleteSkill, notify } = useStore();
-  const [tab, setTab] = useState<"library" | "plugins">("library");
+  const [tab, setTab] = useState<"library" | "plugins" | "market">("library");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<SkillCategory | "all">("all");
   const [selected, setSelected] = useState<string | null>(null);
@@ -137,6 +145,135 @@ export function SkillsView() {
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
+
+  /* Skills market (skills.sh). Its own query, view and paging state. */
+  const [marketQuery, setMarketQuery] = useState("");
+  const [marketTerm, setMarketTerm] = useState("");
+  const [marketView, setMarketView] = useState<LeaderboardView>("all-time");
+  const [marketItems, setMarketItems] = useState<MarketSkill[]>([]);
+  const [marketPage, setMarketPage] = useState(1);
+  const [marketMore, setMarketMore] = useState(false);
+  const [marketTotal, setMarketTotal] = useState<number | undefined>(undefined);
+  const [marketBusy, setMarketBusy] = useState<"loading" | "more" | null>(null);
+  const [marketError, setMarketError] = useState<string | null>(null);
+  const [marketReload, setMarketReload] = useState(0);
+  const [installingMarket, setInstallingMarket] = useState<string | null>(null);
+  const [marketAdded, setMarketAdded] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (tab !== "market") return;
+    const timer = window.setTimeout(() => setMarketTerm(marketQuery.trim()), 380);
+    return () => window.clearTimeout(timer);
+  }, [marketQuery, tab]);
+
+  useEffect(() => {
+    if (tab !== "market") return;
+    let alive = true;
+    setMarketError(null);
+    setMarketBusy("loading");
+    setMarketItems([]);
+    setMarketPage(1);
+    setMarketTotal(undefined);
+    setMarketMore(false);
+    const run: Promise<{
+      items: MarketSkill[];
+      hasMore: boolean;
+      total?: number;
+      page: number;
+    }> = marketTerm
+      ? searchSkillsMarket(marketTerm, 50).then((items) => ({
+          items,
+          hasMore: false,
+          total: items.length,
+          page: 1,
+        }))
+      : fetchSkillsLeaderboard(marketView, 1).then((page) => ({
+          items: page.skills,
+          hasMore: page.hasMore,
+          total: page.total,
+          page: page.page,
+        }));
+    void run
+      .then((result) => {
+        if (!alive) return;
+        setMarketItems(result.items);
+        setMarketMore(result.hasMore);
+        setMarketTotal(result.total);
+        setMarketPage(result.page);
+      })
+      .catch((error) => {
+        if (!alive) return;
+        setMarketError(
+          error instanceof Error ? error.message : "Could not reach skills.sh.",
+        );
+        setMarketItems([]);
+      })
+      .finally(() => {
+        if (alive) setMarketBusy(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [tab, marketTerm, marketView, marketReload]);
+
+  const loadMoreMarket = async () => {
+    if (marketBusy || marketTerm) return;
+    setMarketBusy("more");
+    try {
+      const page = await fetchSkillsLeaderboard(marketView, marketPage + 1);
+      setMarketItems((current) => {
+        const seen = new Set(current.map((item) => item.id));
+        return [...current, ...page.skills.filter((item) => !seen.has(item.id))];
+      });
+      setMarketPage(page.page);
+      setMarketMore(page.hasMore);
+      setMarketTotal(page.total);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not load more skills", "error");
+    } finally {
+      setMarketBusy(null);
+    }
+  };
+
+  const inLibrary = (item: MarketSkill) =>
+    Boolean(marketAdded[item.id]) ||
+    state.skills.some(
+      (skill) => skill.name === item.skillId || skill.name === slug(item.name),
+    );
+
+  const installFromMarket = async (item: MarketSkill) => {
+    if (installingMarket) return;
+    if (inLibrary(item)) {
+      notify(`/${item.skillId} is already in your library`);
+      return;
+    }
+    setInstallingMarket(item.id);
+    try {
+      const result = await resolveMarketSkill(item);
+      const name = result.skill.name;
+      if (state.skills.some((skill) => skill.name === name)) {
+        setMarketAdded((prev) => ({ ...prev, [item.id]: true }));
+        notify(`/${name} is already in your library`);
+        return;
+      }
+      addSkill({ id: uid("skill"), ...result.skill });
+      setMarketAdded((prev) => ({ ...prev, [item.id]: true }));
+      notify(
+        `/${name} added from skills.sh${
+          result.files > 1 ? ` · ${result.files - 1} supporting file${
+            result.files - 1 === 1 ? "" : "s"
+          } listed` : ""
+        }`,
+      );
+    } catch (error) {
+      notify(
+        error instanceof Error ? error.message : "Could not install this skill",
+        "error",
+      );
+    } finally {
+      setInstallingMarket(null);
+    }
+  };
 
   const installed = useMemo(() => installedPlugins(state.skills), [state.skills]);
 
@@ -401,6 +538,16 @@ export function SkillsView() {
             <button
               type="button"
               role="tab"
+              aria-selected={tab === "market"}
+              className={cx("skills-tab", tab === "market" && "is-active")}
+              onClick={() => setTab("market")}
+            >
+              Market
+              <span className="skills-tab-live">live</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={tab === "plugins"}
               className={cx("skills-tab", tab === "plugins" && "is-active")}
               onClick={() => setTab("plugins")}
@@ -413,28 +560,46 @@ export function SkillsView() {
           <label className="skills-search">
             <Icon name="search" size={14} />
             <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={tab === "library" ? "Search skills" : "Search packs"}
+              value={tab === "market" ? marketQuery : query}
+              onChange={(event) =>
+                tab === "market"
+                  ? setMarketQuery(event.target.value)
+                  : setQuery(event.target.value)
+              }
+              placeholder={
+                tab === "library"
+                  ? "Search skills"
+                  : tab === "plugins"
+                    ? "Search packs"
+                    : "Search skills.sh — try “pdf”, “react”, “docs”"
+              }
               spellCheck={false}
-              aria-label={tab === "library" ? "Search skills" : "Search packs"}
+              aria-label={
+                tab === "library"
+                  ? "Search skills"
+                  : tab === "plugins"
+                    ? "Search packs"
+                    : "Search the skills.sh market"
+              }
             />
           </label>
 
-          <label className="skills-select">
-            <select
-              value={category}
-              onChange={(event) => setCategory(event.target.value as SkillCategory | "all")}
-              aria-label="Filter by category"
-            >
-              {CATEGORIES.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-            <Icon name="chevronDown" size={12} />
-          </label>
+          {tab !== "market" && (
+            <label className="skills-select">
+              <select
+                value={category}
+                onChange={(event) => setCategory(event.target.value as SkillCategory | "all")}
+                aria-label="Filter by category"
+              >
+                {CATEGORIES.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+              <Icon name="chevronDown" size={12} />
+            </label>
+          )}
         </div>
 
         {draft && tab === "library" && (
@@ -664,9 +829,11 @@ export function SkillsView() {
                       <span className="skill-detail-source">
                         {current.source === "plugin"
                           ? "Installed pack"
-                          : current.builtin
-                            ? "Built in"
-                            : "Your file"}
+                          : current.tags?.includes("market")
+                            ? "Skills market · skills.sh"
+                            : current.builtin
+                              ? "Built in"
+                              : "Your file"}
                       </span>
                     </div>
 
@@ -707,6 +874,162 @@ export function SkillsView() {
               </div>
             </div>
           </>
+        ) : tab === "market" ? (
+          <div className="skills-market">
+            <div className="skills-market-head">
+              <div>
+                <h2>Skills market</h2>
+                <p>
+                  Live from skills.sh, the catalog behind <code>npx skills add</code>. Add one
+                  and its SKILL.md joins your library, switched on.
+                </p>
+              </div>
+              {!marketTerm && (
+                <div className="skills-market-views" role="group" aria-label="Ranking">
+                  {(
+                    [
+                      { id: "all-time" as LeaderboardView, label: "All time" },
+                      { id: "trending" as LeaderboardView, label: "Trending" },
+                    ]
+                  ).map((view) => (
+                    <button
+                      key={view.id}
+                      type="button"
+                      className={cx(
+                        "mcp-market-chip",
+                        marketView === view.id && "is-active",
+                      )}
+                      aria-pressed={marketView === view.id}
+                      onClick={() => setMarketView(view.id)}
+                    >
+                      {view.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="skills-market-meta" aria-live="polite">
+              {marketTerm
+                ? `Search results for “${marketTerm}”`
+                : marketView === "trending"
+                  ? "Most installed this week"
+                  : "Most installed of all time"}
+              {marketTotal
+                ? ` · ${marketItems.length} of ${marketTotal.toLocaleString()} skills`
+                : marketItems.length
+                  ? ` · ${marketItems.length} shown`
+                  : ""}
+            </div>
+
+            {marketError && (
+              <div className="mcp-market-error" role="status">
+                <span>Could not reach skills.sh: {marketError}</span>
+                <button
+                  type="button"
+                  className="button-quiet small"
+                  onClick={() => setMarketReload((value) => value + 1)}
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+
+            {marketBusy === "loading" && marketItems.length === 0 ? (
+              <div className="skills-market-list" aria-label="Loading skills">
+                {Array.from({ length: 8 }).map((_, index) => (
+                  <div className="skills-market-row is-skeleton" key={index}>
+                    <span className="skills-market-rank" />
+                    <span className="skills-market-main">
+                      <span className="skills-market-name">&nbsp;</span>
+                      <span className="skills-market-source">&nbsp;</span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="skills-market-list">
+                {marketItems.map((item, index) => {
+                  const added = inLibrary(item);
+                  const busy = installingMarket === item.id;
+                  return (
+                    <div
+                      className={cx("skills-market-row", added && "is-added")}
+                      key={item.id}
+                    >
+                      <span className="skills-market-rank">{index + 1}</span>
+                      <span className="skills-market-main">
+                        <span className="skills-market-name">
+                          {item.name}
+                          {item.official && <span className="tag">official</span>}
+                        </span>
+                        <span className="skills-market-source">{item.source}</span>
+                      </span>
+                      <span
+                        className="skills-market-installs"
+                        title={`${item.installs.toLocaleString()} installs`}
+                      >
+                        {formatInstalls(item.installs)} installs
+                      </span>
+                      <button
+                        type="button"
+                        className={cx("mcp-add", added ? "is-added" : "button-primary")}
+                        disabled={added || busy}
+                        onClick={() => void installFromMarket(item)}
+                      >
+                        {added ? (
+                          <>
+                            <Icon name="check" size={12} /> Added
+                          </>
+                        ) : busy ? (
+                          "Adding…"
+                        ) : (
+                          "Add"
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+                {marketItems.length === 0 && !marketBusy && !marketError && (
+                  <div className="skills-empty">
+                    <p>
+                      {marketTerm
+                        ? `No skill on skills.sh matches “${marketTerm}”.`
+                        : "The market returned no skills."}
+                    </p>
+                    {marketTerm && (
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => setMarketQuery("")}
+                      >
+                        Back to the ranking
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {marketMore && !marketTerm && (
+              <div className="mcp-market-more">
+                <button
+                  type="button"
+                  className="button-quiet"
+                  onClick={() => void loadMoreMarket()}
+                  disabled={marketBusy === "more"}
+                >
+                  {marketBusy === "more" ? "Loading…" : "Load more skills"}
+                </button>
+              </div>
+            )}
+
+            <p className="skills-note">
+              Installs count CLI installs reported by skills.sh. Every skill keeps its own
+              license; Lantas stores the published SKILL.md as-is. You can edit or remove it
+              in Library afterwards.
+            </p>
+          </div>
         ) : (
           <div className="plugin-area">
             <div className="plugin-intro">

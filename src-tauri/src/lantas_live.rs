@@ -3,10 +3,11 @@
 //!
 //! On macOS the helper is a nested app at `Lantas.app/Contents/Resources/LantasLive.app`.
 //! Lantas does not keep it running from launch: it starts the first time the user
-//! picks "Lantas Live" in the menu bar or presses the composer microphone button,
+//! picks "Lantas Live" in the menu bar or presses the computer button,
 //! so its own first-run permission page appears only when Lantas Live is opened.
 //! A small request file in `~/.lantas/live/` tells an already running helper to
-//! show its top command bar.
+//! show its top command bar, and `config.json` in the same folder tells it which
+//! model, provider and key the user chose in Lantas.
 
 /// Writes the request the helper polls, then opens the helper app.
 pub fn open_lantas_live(app: tauri::AppHandle) -> Result<(), String> {
@@ -28,6 +29,28 @@ pub fn open_lantas_live(app: tauri::AppHandle) -> Result<(), String> {
         let _ = app;
         Err("Lantas Live is available on macOS only.".to_string())
     }
+}
+
+/// Writes `~/.lantas/live/config.json`: the model, provider, base URL, key and
+/// voice the Lantas app is using. Lantas Live reads it again on every turn, so
+/// computer control uses the same model as Lantas and any model the user added
+/// there works, instead of a fixed short list.
+#[tauri::command]
+pub fn live_sync_config(config: serde_json::Value) -> Result<(), String> {
+    let home = std::env::var("HOME")
+        .map_err(|_| "No home folder is set on this machine.".to_string())?;
+    let dir = std::path::PathBuf::from(home).join(".lantas").join("live");
+    std::fs::create_dir_all(&dir).map_err(|error| format!("Lantas Live config: {error}"))?;
+    let path = dir.join("config.json");
+    let text = serde_json::to_string_pretty(&config)
+        .map_err(|error| format!("Lantas Live config: {error}"))?;
+    std::fs::write(&path, text).map_err(|error| format!("Lantas Live config: {error}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]

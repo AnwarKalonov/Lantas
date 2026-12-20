@@ -123,7 +123,12 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
             state.permissions.screenRecording = ScreenVisionEngine.shared.hasScreenRecordingPermission()
             state.refreshMemoryUsage()
 
-            let needsSetup = Self.needsSetup(
+            // Lantas writes the provider, key and model to
+            // ~/.lantas/live/config.json. When that file is there, Lantas Live
+            // needs no provider setup of its own: only its macOS permissions
+            // are left, so setup opens on the permission page and finishes there.
+            let syncedModel = LiveSyncConfig.load() != nil
+            let needsSetup = !syncedModel && Self.needsSetup(
                 providerChoice: state.providerChoice,
                 hasAnthropicKey: state.hasAnthropicKey,
                 hasOpenAIKey: state.hasOpenAIKey,
@@ -134,17 +139,23 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
                 hasAccessibility: state.permissions.accessibility,
                 hasScreenRecording: state.permissions.screenRecording
             )
-            let needsVoicePack = OnboardingWindowController.needsVoicePack(
+            let needsVoicePack = !syncedModel && OnboardingWindowController.needsVoicePack(
                 sttMode: state.sttMode,
                 isParakeetInstalled: state.isParakeetInstalled,
                 isSileroVADInstalled: state.isSileroVADInstalled,
                 useSileroVAD: state.useSileroVAD
             )
-            if let startStep = OnboardingWindowController.autoPresentStep(
-                hasCompletedOnboarding: state.hasCompletedOnboarding,
-                needsSetup: needsSetup,
-                needsVoicePack: needsVoicePack
-            ) {
+            let startStep: Int?
+            if syncedModel {
+                startStep = state.hasCompletedOnboarding ? nil : 2
+            } else {
+                startStep = OnboardingWindowController.autoPresentStep(
+                    hasCompletedOnboarding: state.hasCompletedOnboarding,
+                    needsSetup: needsSetup,
+                    needsVoicePack: needsVoicePack
+                )
+            }
+            if let startStep = startStep {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 OnboardingWindowController.shared.show(startStep: startStep)
             } else {
@@ -619,7 +630,7 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
         )
         let host = NSHostingController(rootView: rootView)
         pop.contentViewController = host
-        pop.contentSize = NSSize(width: 444, height: 600)
+        pop.contentSize = NSSize(width: 420, height: 556)
         self.popover = pop
         PopoverMetricsState.shared.onRequestCloseSettingsPopover = { [weak self] in
             self?.closePopoverAndYieldFocus()

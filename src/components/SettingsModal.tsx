@@ -14,15 +14,18 @@ import { inTauri, openExternal, openInVsCode } from "../lib/native";
 import { clearAuditLog, getAuditLog, subscribeAudit } from "../lib/audit";
 import { CHIME_PRESETS, playChime } from "../lib/chime";
 import type {
+  AccentId,
   AgentId,
+  ChatSize,
   ChimeKind,
   ChimePreset,
   ProviderId,
   ProviderMeta,
+  Settings,
   ThemeMode,
 } from "../lib/types";
 import { cx, uid } from "../lib/util";
-import { BUILT_IN_MASCOTS } from "../lib/mascot";
+import { loadVoices, speak, stopSpeaking, type VoiceInfo } from "../lib/voice";
 import { AvatarStudio } from "./AvatarStudio";
 import { Icon, type IconName } from "./Icons";
 import { Mascot } from "./Mascot";
@@ -35,6 +38,7 @@ import "../styles-settings.css";
 
 export type SettingsTab =
   | "general"
+  | "voice"
   | "providers"
   | "models"
   | "agents"
@@ -58,7 +62,7 @@ export type SettingsTab =
   | "about";
 
 const NAV_GROUPS: Array<{ label: string; tabs: SettingsTab[] }> = [
-  { label: "App", tabs: ["general", "appearance", "studio", "keybinds"] },
+  { label: "App", tabs: ["general", "voice", "appearance", "studio", "keybinds"] },
   {
     label: "Notch",
     tabs: [
@@ -95,6 +99,7 @@ const NOTCH_TAB_SECTIONS: Partial<Record<SettingsTab, NotchSectionId>> = {
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
   { id: "general", label: "General", icon: "settings" },
+  { id: "voice", label: "Voice", icon: "mic" },
   { id: "providers", label: "Providers", icon: "key" },
   { id: "models", label: "Models", icon: "cpu" },
   { id: "agents", label: "Agents", icon: "bot" },
@@ -367,6 +372,233 @@ interface SettingsModalProps {
   onClose: () => void;
   /** Reopens the consent sheet so the user can review every capability at once. */
   onReviewPermissions?: () => void;
+}
+
+const ACCENTS: Array<{ id: AccentId; label: string }> = [
+  { id: "blue", label: "Blue" },
+  { id: "violet", label: "Violet" },
+  { id: "green", label: "Green" },
+  { id: "amber", label: "Amber" },
+  { id: "rose", label: "Rose" },
+  { id: "mono", label: "Mono" },
+];
+
+const VOICE_LANGUAGES: Array<{ id: string; label: string }> = [
+  { id: "en-US", label: "English (United States)" },
+  { id: "en-GB", label: "English (United Kingdom)" },
+  { id: "en-AU", label: "English (Australia)" },
+  { id: "es-ES", label: "Spanish (Spain)" },
+  { id: "es-MX", label: "Spanish (Mexico)" },
+  { id: "fr-FR", label: "French" },
+  { id: "de-DE", label: "German" },
+  { id: "it-IT", label: "Italian" },
+  { id: "pt-BR", label: "Portuguese (Brazil)" },
+  { id: "nl-NL", label: "Dutch" },
+  { id: "pl-PL", label: "Polish" },
+  { id: "ru-RU", label: "Russian" },
+  { id: "tr-TR", label: "Turkish" },
+  { id: "hi-IN", label: "Hindi" },
+  { id: "ar-SA", label: "Arabic" },
+  { id: "ja-JP", label: "Japanese" },
+  { id: "ko-KR", label: "Korean" },
+  { id: "zh-CN", label: "Chinese (Simplified)" },
+  { id: "zh-TW", label: "Chinese (Traditional)" },
+];
+
+/**
+ * Voice settings: spoken replies, the free system voice, speed, pitch and
+ * listening language. The same voice and tuning go to Lantas Live.
+ */
+function VoicePanel({
+  settings,
+  setSettings,
+  notify,
+}: {
+  settings: Settings;
+  setSettings: (patch: Partial<Settings>) => void;
+  notify: (text: string, tone?: "default" | "error") => void;
+}) {
+  const voice = settings.voice;
+  const [voices, setVoices] = useState<VoiceInfo[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [testing, setTesting] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    void loadVoices()
+      .then((list) => {
+        if (alive) setVoices(list);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+      void stopSpeaking();
+    };
+  }, []);
+
+  const patchVoice = (patch: Partial<Settings["voice"]>) =>
+    setSettings({ voice: { ...voice, ...patch } });
+
+  const preview = async () => {
+    setTesting(true);
+    const ok = await speak("Hi, I am Lantas. This is how I sound when we talk.", {
+      voice: voice.voiceId,
+      rate: voice.rate,
+      pitch: voice.pitch,
+    });
+    if (!ok) notify("This device has no voice to play. Pick another voice.", "error");
+    window.setTimeout(() => setTesting(false), 1200);
+  };
+
+  const natural = voices.filter((entry) => entry.quality !== "default").length;
+  const installed = !voice.voiceId || voices.some((entry) => entry.id === voice.voiceId);
+
+  return (
+    <section className="settings-section voice-settings">
+      <h2>Voice</h2>
+      <p className="settings-lede">
+        Talk to Lantas with the Talk button in the composer. Your words become a message, and the
+        reply is read aloud. It uses the voices already on this Mac: free, offline, and no account
+        needed.
+      </p>
+
+      <Toggle
+        label="Speak replies in voice chat"
+        description="Read the answer aloud when the message came from the microphone."
+        checked={voice.speakReplies}
+        onChange={(next) => patchVoice({ speakReplies: next })}
+      />
+      <Toggle
+        label="Send when I stop talking"
+        description="Off: your words stay in the box so you can edit them before sending."
+        checked={voice.autoSend}
+        onChange={(next) => patchVoice({ autoSend: next })}
+      />
+
+      <div className="settings-field">
+        <span className="field-label">Voice</span>
+        {loading ? (
+          <span className="field-help">Looking for installed voices…</span>
+        ) : (
+          <select
+            className="settings-select"
+            value={voice.voiceId}
+            onChange={(event) => patchVoice({ voiceId: event.target.value })}
+            aria-label="Voice"
+          >
+            <option value="">Automatic · best installed voice</option>
+            {!installed && (
+              <option value={voice.voiceId}>{voice.voiceId} (not installed)</option>
+            )}
+            {voices.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.name} · {entry.language}
+                {entry.quality === "premium"
+                  ? " · Premium"
+                  : entry.quality === "enhanced"
+                    ? " · Enhanced"
+                    : ""}
+              </option>
+            ))}
+          </select>
+        )}
+        <span className="field-help">
+          {voices.length > 0
+            ? `${voices.length} voices installed · ${natural} natural (Enhanced or Premium).`
+            : "No voice list was found. The system voice still speaks."}{" "}
+          For more natural voices, open System Settings → Accessibility → Spoken Content → System
+          Voice → Manage Voices and download an Enhanced or Premium voice.
+        </span>
+      </div>
+
+      <div className="settings-field">
+        <span className="field-label">Speaking speed</span>
+        <div className="settings-inline">
+          <input
+            className="settings-range"
+            type="range"
+            min={0.5}
+            max={1.7}
+            step={0.05}
+            value={voice.rate}
+            onChange={(event) => patchVoice({ rate: Number(event.target.value) })}
+            aria-label="Speaking speed"
+          />
+          <span className="settings-mono-value">{voice.rate.toFixed(2)}×</span>
+        </div>
+      </div>
+
+      <div className="settings-field">
+        <span className="field-label">Pitch</span>
+        <div className="settings-inline">
+          <input
+            className="settings-range"
+            type="range"
+            min={0.5}
+            max={2}
+            step={0.05}
+            value={voice.pitch}
+            onChange={(event) => patchVoice({ pitch: Number(event.target.value) })}
+            aria-label="Voice pitch"
+          />
+          <span className="settings-mono-value">{voice.pitch.toFixed(2)}</span>
+        </div>
+      </div>
+
+      <div className="settings-field">
+        <span className="field-label">Listening language</span>
+        <select
+          className="settings-select"
+          value={voice.language || "en-US"}
+          onChange={(event) => patchVoice({ language: event.target.value })}
+          aria-label="Listening language"
+        >
+          {VOICE_LANGUAGES.some((entry) => entry.id === voice.language) ? null : (
+            <option value={voice.language}>{voice.language}</option>
+          )}
+          {VOICE_LANGUAGES.map((entry) => (
+            <option key={entry.id} value={entry.id}>
+              {entry.label}
+            </option>
+          ))}
+        </select>
+        <span className="field-help">Used when the microphone turns your speech into text.</span>
+      </div>
+
+      <div className="voice-actions">
+        <button type="button" className="button-primary small" onClick={() => void preview()}>
+          {testing ? "Playing…" : "Test voice"}
+        </button>
+        <button
+          type="button"
+          className="button-quiet small"
+          onClick={() => {
+            void stopSpeaking();
+            setTesting(false);
+          }}
+        >
+          Stop
+        </button>
+        <button
+          type="button"
+          className="button-quiet small"
+          onClick={() => {
+            patchVoice({ voiceId: "", rate: 1, pitch: 1 });
+            notify("Voice tuning reset");
+          }}
+        >
+          Reset tuning
+        </button>
+      </div>
+      <p className="field-help">
+        Lantas Live (computer control) uses the same model and voice from Lantas, and reads them
+        again every time it starts a task.
+      </p>
+    </section>
+  );
 }
 
 export function SettingsModal({
@@ -939,7 +1171,7 @@ export function SettingsModal({
               />
               <Toggle
                 label="Computer control"
-                description="Lets Lantas click, type and scroll in the browser and in the floating screen card, including other apps. Off by default."
+                description="Lets Lantas click, type and scroll in the browser and in Lantas Live, including other apps. Off by default."
                 checked={settings.computerControl}
                 onChange={(next) => setSettings({ computerControl: next })}
               />
@@ -1142,68 +1374,8 @@ export function SettingsModal({
             <section className="settings-section">
               <h2>Appearance</h2>
               <p className="settings-lede">
-                One neutral palette for every surface, with a single ink accent for the
-                primary action.
+                Choose how Lantas looks. Every option on this page changes the app right away.
               </p>
-
-              <div className="settings-field">
-                <span className="field-label">Mascot</span>
-                <p className="settings-lede compact">
-                  It thinks while the model thinks, talks while the answer streams and reacts
-                  when poked. Four pokes in a row and it snaps; rub it and it melts.
-                </p>
-                <div className="mascot-picker">
-                  <div className="mascot-preview">
-                    <Mascot avatar={settings.avatar} size={76} label="Selected mascot" />
-                  </div>
-                  <div className="mascot-choices">
-                    {[
-                      ...BUILT_IN_MASCOTS.map((mascot) => ({
-                        id: mascot.id,
-                        name: mascot.name,
-                        blurb: mascot.blurb,
-                      })),
-                      ...settings.customAvatars.map((custom) => ({
-                        id: custom.id,
-                        name: custom.name,
-                        blurb: "Made with AI",
-                      })),
-                    ].map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        className={cx(
-                          "mascot-choice",
-                          settings.avatar === option.id && "is-active",
-                        )}
-                        onClick={() => setSettings({ avatar: option.id })}
-                        aria-pressed={settings.avatar === option.id}
-                      >
-                        <Mascot
-                          avatar={option.id}
-                          size={30}
-                          follow={false}
-                          interactive={false}
-                          ambient={false}
-                          label={`${option.name} avatar`}
-                        />
-                        <span className="mascot-choice-text">
-                          <strong>{option.name}</strong>
-                          <span>{option.blurb}</span>
-                        </span>
-                        {settings.avatar === option.id && <Icon name="check" size={14} />}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="text-button mascot-studio-link"
-                  onClick={() => setTab("studio")}
-                >
-                  Open the avatar playground →
-                </button>
-              </div>
 
               <div className="settings-field">
                 <span className="field-label">Theme</span>
@@ -1220,6 +1392,7 @@ export function SettingsModal({
                       type="button"
                       className={cx("theme-option", settings.theme === option.id && "is-active")}
                       onClick={() => setSettings({ theme: option.id })}
+                      aria-pressed={settings.theme === option.id}
                     >
                       <Icon name={option.icon} size={16} />
                       <span>{option.label}</span>
@@ -1228,102 +1401,67 @@ export function SettingsModal({
                 </div>
               </div>
 
-              <Toggle
-                label="Reduce motion"
-                description="No caret blink, no panel transitions."
-                checked={settings.reduceMotion}
-                onChange={(next) => setSettings({ reduceMotion: next })}
-              />
-
-              <div className="settings-divider" />
-              <h3 className="settings-subhead">Editor</h3>
-              <p className="settings-lede compact">
-                These apply to the Lantas editor now and stay with the workspace when you open it
-                in VS Code.
-              </p>
-
               <div className="settings-field">
-                <span className="field-label">Font size</span>
-                <div className="settings-inline">
-                  <input
-                    className="settings-range"
-                    type="range"
-                    min={11}
-                    max={20}
-                    step={1}
-                    value={settings.editor.fontSize}
-                    onChange={(event) =>
-                      setSettings({
-                        editor: { ...settings.editor, fontSize: Number(event.target.value) },
-                      })
-                    }
-                    aria-label="Editor font size"
-                  />
-                  <span className="settings-mono-value">{settings.editor.fontSize}px</span>
-                </div>
-              </div>
-
-              <div className="settings-field">
-                <span className="field-label">Tab size</span>
-                <div className="segmented">
-                  {[2, 4, 8].map((size) => (
+                <span className="field-label">Accent colour</span>
+                <p className="settings-lede compact">
+                  Used for the send button, selected rows, links and focus rings.
+                </p>
+                <div className="accent-options" role="radiogroup" aria-label="Accent colour">
+                  {ACCENTS.map((option) => (
                     <button
-                      key={size}
+                      key={option.id}
                       type="button"
-                      className={cx(settings.editor.tabSize === size && "is-active")}
-                      onClick={() =>
-                        setSettings({ editor: { ...settings.editor, tabSize: size } })
-                      }
+                      role="radio"
+                      aria-checked={settings.accent === option.id}
+                      className={cx("accent-option", settings.accent === option.id && "is-active")}
+                      onClick={() => setSettings({ accent: option.id })}
+                      title={option.label}
                     >
-                      {size}
+                      <span className="accent-swatch" data-swatch={option.id} aria-hidden="true" />
+                      <span className="accent-name">{option.label}</span>
+                      {settings.accent === option.id && <Icon name="check" size={13} />}
                     </button>
                   ))}
                 </div>
               </div>
 
               <div className="settings-field">
-                <span className="field-label">Font</span>
-                <select
-                  className="settings-select mono"
-                  value={settings.editor.fontFamily}
-                  onChange={(event) =>
-                    setSettings({
-                      editor: { ...settings.editor, fontFamily: event.target.value },
-                    })
-                  }
-                >
-                  <option value={'"SF Mono", ui-monospace, Menlo, monospace'}>
-                    SF Mono / system mono
-                  </option>
-                  <option value={'"JetBrains Mono", ui-monospace, monospace'}>
-                    JetBrains Mono
-                  </option>
-                  <option value={'"IBM Plex Mono", ui-monospace, monospace'}>
-                    IBM Plex Mono
-                  </option>
-                  <option value={'Menlo, Monaco, monospace'}>Menlo</option>
-                </select>
+                <span className="field-label">Chat text size</span>
+                <div className="segmented">
+                  {(
+                    [
+                      { id: "small", label: "Small" },
+                      { id: "default", label: "Default" },
+                      { id: "large", label: "Large" },
+                    ] as Array<{ id: ChatSize; label: string }>
+                  ).map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      className={cx(settings.chatSize === option.id && "is-active")}
+                      onClick={() => setSettings({ chatSize: option.id })}
+                      aria-pressed={settings.chatSize === option.id}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="field-help">
+                  Sets the message text size in threads and in the composer.
+                </span>
               </div>
 
               <Toggle
-                label="Word wrap"
-                description="Wrap long lines instead of scrolling sideways."
-                checked={settings.editor.wordWrap === "on"}
-                onChange={(next) =>
-                  setSettings({
-                    editor: { ...settings.editor, wordWrap: next ? "on" : "off" },
-                  })
-                }
-              />
-              <Toggle
-                label="Minimap"
-                description="Show the overview map on the right edge."
-                checked={settings.editor.minimap}
-                onChange={(next) =>
-                  setSettings({ editor: { ...settings.editor, minimap: next } })
-                }
+                label="Reduce motion"
+                description="No caret blink, no panel transitions, no intro animations."
+                checked={settings.reduceMotion}
+                onChange={(next) => setSettings({ reduceMotion: next })}
               />
             </section>
+          )}
+
+          {tab === "voice" && (
+            <VoicePanel settings={settings} setSettings={setSettings} notify={notify} />
           )}
 
           {tab === "studio" && (

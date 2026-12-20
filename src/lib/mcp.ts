@@ -1,5 +1,6 @@
 import { httpFetch } from "./providers";
 import type { ChatImage } from "./providers";
+import { inTauri } from "./native";
 import type { McpServer } from "./types";
 import { APP_VERSION } from "./updates";
 
@@ -11,8 +12,10 @@ import { APP_VERSION } from "./updates";
  * tools/list or tools/call. It runs in the app, so it uses the same HTTP bridge
  * as the model providers and the desktop build avoids CORS in the same way.
  *
- * Stdio servers need a local process. The desktop runtime owns that; in the
- * browser they report a clear error instead of pretending to work.
+ * Stdio servers run as a local process. The desktop runtime starts the
+ * command through `mcp_stdio_call` (src-tauri/src/mcp_stdio.rs), completes the
+ * initialize handshake and runs one tools/list or tools/call. In the browser
+ * they report a clear error instead of pretending to work.
  */
 
 export interface McpTool {
@@ -129,15 +132,45 @@ async function openSession(server: McpServer): Promise<string | undefined> {
   return sessionId;
 }
 
+const STDIO_UNAVAILABLE =
+  "This server runs as a local process, which only the desktop app can start. Open Lantas on the Mac instead of a browser tab.";
+
+/** Runs one stdio MCP request through the Rust bridge and returns its result. */
+async function stdioRequest(
+  server: McpServer,
+  action: "list" | "call",
+  tool?: string,
+  args?: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (!inTauri()) throw new Error(STDIO_UNAVAILABLE);
+  if (!server.command) throw new Error("This local server has no command to run.");
+  const { invoke } = await import("@tauri-apps/api/core");
+  const result = await invoke<Record<string, unknown>>("mcp_stdio_call", {
+    command: server.command,
+    env: server.env ?? null,
+    action,
+    tool: action === "call" ? (tool ?? "") : null,
+    arguments: action === "call" ? (args ?? {}) : null,
+  });
+  return result && typeof result === "object" ? result : {};
+}
+
 export async function listMcpTools(server: McpServer): Promise<McpTool[]> {
-  const sessionId = await openSession(server);
-  const { message } = await rpc(
-    server,
-    { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
-    sessionId,
-  );
-  if (message.error) throw new Error(message.error.message ?? "tools/list failed");
-  const result = message.result as { tools?: Array<Record<string, unknown>> } | undefined;
+  let result: { tools?: Array<Record<string, unknown>> } | undefined;
+  if (server.transport === "stdio") {
+    result = (await stdioRequest(server, "list")) as {
+      tools?: Array<Record<string, unknown>>;
+    };
+  } else {
+    const sessionId = await openSession(server);
+    const { message } = await rpc(
+      server,
+      { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+      sessionId,
+    );
+    if (message.error) throw new Error(message.error.message ?? "tools/list failed");
+    result = message.result as { tools?: Array<Record<string, unknown>> } | undefined;
+  }
   return (result?.tools ?? []).map((tool) => ({
     name: String(tool.name ?? ""),
     description: String(tool.description ?? ""),
@@ -145,11 +178,54 @@ export async function listMcpTools(server: McpServer): Promise<McpTool[]> {
   }));
 }
 
+/** Turns an MCP tools/call result into Lantas text and images. */
+function parseToolResult(result: unknown): McpResult {
+  const payload = (result ?? {}) as {
+    content?: Array<Record<string, unknown>>;
+    isError?: boolean;
+    structuredContent?: unknown;
+  };
+  const text: string[] = [];
+  const images: ChatImage[] = [];
+  for (const part of payload.content ?? []) {
+    if (part.type === "text" && typeof part.text === "string") text.push(part.text);
+    else if (part.type === "image" && typeof part.data === "string") {
+      images.push({ mime: String(part.mimeType ?? "image/png"), data: part.data });
+    } else if (part.type === "resource" && part.resource) {
+      const resource = part.resource as { text?: string; uri?: string };
+      text.push(resource.text ?? `[resource ${resource.uri ?? "unknown"}]`);
+    } else {
+      text.push(JSON.stringify(part));
+    }
+  }
+  if (!text.length && payload.structuredContent) {
+    text.push(JSON.stringify(payload.structuredContent));
+  }
+  return {
+    ok: !payload.isError,
+    text: text.join("\n").trim() || "(the server returned no text)",
+    images: images.length ? images : undefined,
+  };
+}
+
 export async function callMcpTool(
   server: McpServer,
   tool: string,
   args: Record<string, unknown>,
 ): Promise<McpResult> {
+  if (server.transport === "stdio") {
+    try {
+      const result = await stdioRequest(server, "call", tool, args);
+      return parseToolResult(result);
+    } catch (error) {
+      return {
+        ok: false,
+        text: "",
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
   const sessionId = await openSession(server);
   const { message } = await rpc(
     server,
@@ -164,35 +240,5 @@ export async function callMcpTool(
   if (message.error) {
     return { ok: false, text: "", error: message.error.message ?? "tools/call failed" };
   }
-
-  const result = message.result as
-    | {
-        content?: Array<Record<string, unknown>>;
-        isError?: boolean;
-        structuredContent?: unknown;
-      }
-    | undefined;
-
-  const text: string[] = [];
-  const images: ChatImage[] = [];
-  for (const part of result?.content ?? []) {
-    if (part.type === "text" && typeof part.text === "string") text.push(part.text);
-    else if (part.type === "image" && typeof part.data === "string") {
-      images.push({ mime: String(part.mimeType ?? "image/png"), data: part.data });
-    } else if (part.type === "resource" && part.resource) {
-      const resource = part.resource as { text?: string; uri?: string };
-      text.push(resource.text ?? `[resource ${resource.uri ?? "unknown"}]`);
-    } else {
-      text.push(JSON.stringify(part));
-    }
-  }
-  if (!text.length && result?.structuredContent) {
-    text.push(JSON.stringify(result.structuredContent));
-  }
-
-  return {
-    ok: !result?.isError,
-    text: text.join("\n").trim() || "(the server returned no text)",
-    images: images.length ? images : undefined,
-  };
+  return parseToolResult(message.result);
 }

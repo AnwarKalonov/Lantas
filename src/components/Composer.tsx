@@ -3,8 +3,16 @@ import { useStore } from "../lib/store";
 import { AGENTS, PROVIDERS, SLASH_COMMANDS } from "../lib/data";
 import { isConfigured, isFreeModel, prettyModel } from "../lib/providers";
 import { fileKind } from "../lib/workspace";
-import { inTauri, openLiveWindow } from "../lib/native";
-import { captureNativeWindow } from "../lib/screen";
+import { inTauri } from "../lib/native";
+import { openComputer } from "../lib/liveSync";
+import {
+  cancelListening,
+  isVoiceSupported,
+  onVoiceEvent,
+  startListening,
+  stopListening,
+  stopSpeaking,
+} from "../lib/voice";
 import type { AgentId, Attachment, ProviderId } from "../lib/types";
 import { cx, uid } from "../lib/util";
 import { CompareSetup, type CompareSetupProps } from "./CompareSetup";
@@ -22,12 +30,15 @@ interface ComposerProps {
   streaming?: boolean;
   contextUsed?: number;
   contextWindow?: number;
-  onSend: (text: string, attachments: Attachment[]) => void;
+  onSend: (
+    text: string,
+    attachments: Attachment[],
+    options?: { spoken?: boolean },
+  ) => void;
   onStop?: () => void;
   onAgentChange: (agent: AgentId) => void;
   onModelChange: (provider: ProviderId, model: string) => void;
   onOpenProviders: () => void;
-  onScreenToggle?: () => void;
   /** Fired when the draft becomes empty or non-empty, so the mascot can listen. */
   onTyping?: (typing: boolean) => void;
   /** Present while Compare is armed: the composer becomes the compare box. */
@@ -47,7 +58,6 @@ export function Composer({
   onAgentChange,
   onModelChange,
   onOpenProviders,
-  onScreenToggle,
   onTyping,
   compare,
 }: ComposerProps) {
@@ -58,9 +68,17 @@ export function Composer({
   const [modelQuery, setModelQuery] = useState("");
   const [slashIndex, setSlashIndex] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const [listening, setListening] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const listeningRef = useRef(false);
+  const voiceLive = useRef({ onSend, onTyping, attachments, streaming, settings: state.settings.voice });
+  voiceLive.current = { onSend, onTyping, attachments, streaming, settings: state.settings.voice };
+  const setListeningState = (next: boolean) => {
+    listeningRef.current = next;
+    setListening(next);
+  };
 
   const agentMeta = AGENTS.find((item) => item.id === agent) ?? AGENTS[0];
   const providerMeta = PROVIDERS.find((item) => item.id === provider) ?? PROVIDERS[0];
@@ -130,6 +148,94 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [text]);
 
+  // Voice conversation: the microphone turns speech into words, then the
+  // finished words go to the model by themselves and the reply is spoken.
+  useEffect(() => {
+    const off = onVoiceEvent((event) => {
+      const live = voiceLive.current;
+      switch (event.type) {
+        case "starting":
+        case "ready":
+          setListeningState(true);
+          break;
+        case "partial":
+          if (event.text) {
+            setText(event.text);
+            live.onTyping?.(true);
+          }
+          break;
+        case "final": {
+          setListeningState(false);
+          const words = (event.text ?? "").trim();
+          if (!words) break;
+          setText(words);
+          if (live.settings.autoSend && !live.streaming) {
+            const files = live.attachments;
+            window.setTimeout(() => {
+              setText("");
+              setAttachments([]);
+              live.onTyping?.(false);
+              live.onSend(words, files, { spoken: true });
+            }, 120);
+          } else {
+            live.onTyping?.(true);
+            textareaRef.current?.focus();
+          }
+          break;
+        }
+        case "stopping":
+        case "canceled":
+          setListeningState(false);
+          break;
+        case "error":
+          setListeningState(false);
+          notify(event.message || "Voice input did not work. Try again.", "error");
+          break;
+        default:
+          break;
+      }
+    });
+    return () => {
+      off();
+      if (listeningRef.current) void cancelListening();
+    };
+  }, [notify]);
+
+  const toggleMic = async () => {
+    if (listeningRef.current) {
+      void stopListening();
+      return;
+    }
+    if (!connected) {
+      notify("Connect a model first, then talk to Lantas", "error");
+      onOpenProviders();
+      return;
+    }
+    if (streaming) {
+      notify("Wait for this reply to finish, or press Stop");
+      return;
+    }
+    if (!isVoiceSupported()) {
+      notify("Voice chat works in the Lantas desktop app", "error");
+      return;
+    }
+    await stopSpeaking();
+    setMenu(null);
+    textareaRef.current?.focus();
+    setListeningState(true);
+    const started = await startListening(state.settings.voice.language || "en-US");
+    if (!started) setListeningState(false);
+  };
+
+  const handleComputer = async () => {
+    if (!inTauri()) {
+      notify("Lantas Live opens in the desktop app");
+      return;
+    }
+    const opened = await openComputer(state.settings, { provider, model });
+    if (!opened) notify("Could not open Lantas Live", "error");
+  };
+
   // Closing the compare box hands the caret back to the draft.
   const wasComparing = useRef(false);
   useEffect(() => {
@@ -174,30 +280,6 @@ export function Composer({
     notify(`${next.length} file${next.length === 1 ? "" : "s"} attached`);
   };
 
-  /**
-   * Attach a snapshot of any window on the Mac.
-   *
-   * macOS shows its camera pointer, the user clicks the window, and the shot
-   * arrives as an image attachment on this message. Only one still per click:
-   * a window cannot be streamed into a WKWebView without ScreenCaptureKit.
-   */
-  const attachWindow = async () => {
-    try {
-      const frame = await captureNativeWindow();
-      if (!frame) {
-        notify("No window was captured", "error");
-        return;
-      }
-      setAttachments((current) => [
-        ...current,
-        { id: uid("att"), name: "window.jpg", size: frame.length, kind: "image", body: frame },
-      ]);
-      notify("Window attached");
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Window capture failed", "error");
-    }
-  };
-
   const submit = () => {
     const value = text.trim();
     if ((!value && attachments.length === 0) || streaming) return;
@@ -237,7 +319,7 @@ export function Composer({
 
   return (
     <div className={cx("composer-wrap", `composer-${variant}`)}>
-      <div className={cx("composer", streaming && "is-streaming")}>
+      <div className={cx("composer", streaming && "is-streaming", listening && "is-listening")}>
         {attachments.length > 0 && (
           <div className="attach-row">
             {attachments.map((file) => (
@@ -270,7 +352,13 @@ export function Composer({
           spellCheck={false}
           autoComplete="off"
           aria-label="Message Lantas"
-          placeholder={variant === "home" ? "Ask anything, or describe a task" : "Follow up…"}
+          placeholder={
+            listening
+              ? "Listening — speak now…"
+              : variant === "home"
+                ? "Ask anything, or describe a task"
+                : "Follow up…"
+          }
           value={text}
           onChange={(event) => {
             setText(event.target.value);
@@ -315,6 +403,10 @@ export function Composer({
               }
               if (event.key === "Escape") {
                 event.preventDefault();
+                if (listeningRef.current) {
+                  void cancelListening();
+                  setListeningState(false);
+                }
                 setText("");
               }
             } else if (mentionOpen) {
@@ -394,16 +486,6 @@ export function Composer({
 
             <button
               type="button"
-              className="bar-icon"
-              onClick={() => setText((value) => (value.startsWith("/") ? value : `/${value}`))}
-              title="Slash commands"
-              aria-label="Slash commands"
-            >
-              <Icon name="command" size={14} />
-            </button>
-
-            <button
-              type="button"
               className={cx("bar-pill", menu === "agent" && "is-open")}
               onClick={() => setMenu(menu === "agent" ? null : "agent")}
               title="Agent"
@@ -437,56 +519,28 @@ export function Composer({
 
             <button
               type="button"
-              className={cx("bar-icon", state.settings.screenAccess && "is-on")}
-              aria-pressed={state.settings.screenAccess}
-              onClick={() => {
-                if (onScreenToggle) onScreenToggle();
-                else setSettings({ screenAccess: !state.settings.screenAccess });
-              }}
-              title="Share this screen with Lantas"
-              aria-label="Share this screen"
+              className={cx("bar-pill bar-voice", listening && "is-live")}
+              aria-pressed={listening}
+              onClick={() => void toggleMic()}
+              title={
+                listening
+                  ? "Stop listening"
+                  : "Talk to Lantas: your words are sent and the reply is spoken"
+              }
             >
-              <Icon name="screen" size={14} />
+              <span className={cx("bar-voice-dot", listening && "is-live")} />
+              <Icon name="mic" size={13} />
+              {listening ? "Listening…" : "Talk"}
             </button>
+
             <button
               type="button"
-              className="bar-icon"
-              onClick={() => {
-                if (inTauri()) void openLiveWindow();
-                else notify("Lantas Live opens in the desktop app");
-              }}
-              title="Lantas Live: talk or type to control this Mac"
-              aria-label="Open Lantas Live"
+              className="bar-pill bar-computer"
+              onClick={() => void handleComputer()}
+              title="Open Lantas Live and control this Mac"
             >
-              <Icon name="mic" size={14} />
-            </button>
-            {inTauri() && (
-              <button
-                type="button"
-                className="bar-icon"
-                onClick={() => void attachWindow()}
-                title="Attach a window from this Mac"
-                aria-label="Attach a window"
-              >
-                <Icon name="frame" size={14} />
-              </button>
-            )}
-            <button
-              type="button"
-              className={cx("bar-icon", state.settings.computerControl && "is-on")}
-              aria-pressed={state.settings.computerControl}
-              onClick={() => {
-                setSettings({ computerControl: !state.settings.computerControl });
-                notify(
-                  state.settings.computerControl
-                    ? "Computer control off"
-                    : "Computer control on — Lantas can click and type on your Mac",
-                );
-              }}
-              title="Let Lantas click, type and scroll on your Mac"
-              aria-label="Computer control"
-            >
-              <Icon name="cursor" size={14} />
+              <Icon name="screen" size={13} />
+              Computer
             </button>
           </div>
 

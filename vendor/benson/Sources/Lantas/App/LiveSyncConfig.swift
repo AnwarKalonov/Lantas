@@ -17,6 +17,52 @@ struct LiveCommandSpec: Decodable, Equatable, Sendable {
     var target: String
 }
 
+/// One provider/model pair synced from Lantas so Lantas Live and the notch
+/// can switch models without editing the config by hand.
+struct LiveModelRoute: Decodable, Equatable, Sendable {
+    var provider: String?
+    var providerName: String?
+    var kind: String?
+    var baseUrl: String?
+    var apiKey: String?
+    var model: String
+
+    var trimmedModel: String { model.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var trimmedBaseUrl: String { (baseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    var trimmedKey: String { (apiKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    var trimmedProvider: String { (provider ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    var trimmedKind: String { (kind ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+
+    var providerLabel: String {
+        let name = (providerName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        switch trimmedProvider.lowercased() {
+        case "anthropic": return "Anthropic"
+        case "openai": return "OpenAI"
+        case "openrouter": return "OpenRouter"
+        case "google": return "Google"
+        case "groq": return "Groq"
+        case "nvidia": return "NVIDIA NIM"
+        case "ollama": return "Ollama"
+        case "lmstudio": return "LM Studio"
+        case "lantas": return "Lantas Local"
+        case "xai": return "xAI"
+        case "deepseek": return "DeepSeek"
+        case "mistral": return "Mistral"
+        case "together": return "Together AI"
+        case "fireworks": return "Fireworks AI"
+        case "cerebras": return "Cerebras"
+        case "sambanova": return "SambaNova"
+        case "perplexity": return "Perplexity"
+        case "moonshot": return "Moonshot AI"
+        case "github": return "GitHub Models"
+        case "custom": return "Custom endpoint"
+        case "": return "Custom endpoint"
+        default: return trimmedProvider.prefix(1).uppercased() + trimmedProvider.dropFirst()
+        }
+    }
+}
+
 struct LiveSyncConfig: Decodable, Equatable, Sendable {
     var provider: String?
     var kind: String?
@@ -24,6 +70,8 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
     var apiKey: String?
     var model: String?
     var models: [String]?
+    var routes: [LiveModelRoute]?
+    var control: Bool?
     var voice: String?
     var speakReplies: Bool?
     var voiceRate: Double?
@@ -36,7 +84,7 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
     var updatedAt: Double?
 
     private enum CodingKeys: String, CodingKey {
-        case provider, kind, baseUrl, base_url, apiKey, api_key, model, models, voice
+        case provider, kind, baseUrl, base_url, apiKey, api_key, model, models, routes, control, voice
         case speakReplies, speak_replies, voiceRate, voice_rate, voicePitch, voice_pitch
         case wakeWord, wake_word, voiceEngine, voice_engine, kokoroVoice, kokoro_voice
         case commands, onboardingDone, onboarding_done
@@ -57,6 +105,9 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
         }
         model = try c.decodeIfPresent(String.self, forKey: .model)
         models = try c.decodeIfPresent([String].self, forKey: .models)
+        // A malformed route must not break the whole synced config.
+        routes = try? c.decodeIfPresent([LiveModelRoute].self, forKey: .routes)
+        control = try c.decodeIfPresent(Bool.self, forKey: .control)
         voice = try c.decodeIfPresent(String.self, forKey: .voice)
         speakReplies = try c.decodeIfPresent(Bool.self, forKey: .speakReplies)
         if speakReplies == nil {
@@ -155,16 +206,38 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
         (model ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The synced route that matches the selected model, when Lantas included
+    /// one. It carries the provider, kind, base URL, key and exact model so
+    /// switching models in the notch or Lantas Live needs only the model name.
+    private var activeRoute: LiveModelRoute? {
+        guard let routes, !routes.isEmpty else { return nil }
+        let wantedModel = trimmedModel.lowercased()
+        guard !wantedModel.isEmpty else { return nil }
+        let wantedProvider = (provider ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let exact = routes.first(where: {
+            $0.trimmedModel.lowercased() == wantedModel
+                && $0.trimmedProvider.lowercased() == wantedProvider
+        }) {
+            return exact
+        }
+        return routes.first(where: { $0.trimmedModel.lowercased() == wantedModel })
+    }
+
     var trimmedKey: String {
-        (apiKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let route = activeRoute { return route.trimmedKey }
+        return (apiKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Anthropic keeps its own client. Google, Ollama and OpenCode speak the
     /// OpenAI-compatible protocol at their own base URL, like every other
     /// provider Lantas supports.
     var providerKind: String {
-        let p = (provider ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let k = (kind ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let p = (activeRoute?.trimmedProvider ?? provider ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let k = (activeRoute?.trimmedKind ?? kind ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
         if p == "anthropic" || k == "anthropic" || p == "claude" { return "anthropic" }
         if p == "google" || k == "google" || k == "gemini" { return "google" }
         if p == "ollama" || k == "ollama" { return "ollama" }
@@ -175,6 +248,7 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
 
     /// The provider name as the user sees it in Lantas.
     var displayProviderName: String {
+        if let route = activeRoute { return route.providerLabel }
         let raw = (provider ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         switch raw.lowercased() {
         case "anthropic": return "Anthropic"
@@ -184,6 +258,18 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
         case "groq": return "Groq"
         case "nvidia": return "NVIDIA NIM"
         case "ollama": return "Ollama"
+        case "lmstudio": return "LM Studio"
+        case "lantas": return "Lantas Local"
+        case "xai": return "xAI"
+        case "deepseek": return "DeepSeek"
+        case "mistral": return "Mistral"
+        case "together": return "Together AI"
+        case "fireworks": return "Fireworks AI"
+        case "cerebras": return "Cerebras"
+        case "sambanova": return "SambaNova"
+        case "perplexity": return "Perplexity"
+        case "moonshot": return "Moonshot AI"
+        case "github": return "GitHub Models"
         case "opencode": return "OpenCode Zen"
         case "opencode_local": return "OpenCode on this Mac"
         case "custom": return "Custom endpoint"
@@ -195,8 +281,8 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
     /// The OpenAI-compatible endpoint, key and model for every non-Anthropic
     /// provider. Local servers need no key. Nil when the file cannot be used.
     var openAICompatible: (baseURL: String, apiKey: String, model: String)? {
-        let model = trimmedModel
-        var base = (baseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = activeRoute?.trimmedModel ?? trimmedModel
+        var base = activeRoute?.trimmedBaseUrl ?? (baseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !model.isEmpty, !base.isEmpty else { return nil }
         while base.hasSuffix("/") {
             base.removeLast()

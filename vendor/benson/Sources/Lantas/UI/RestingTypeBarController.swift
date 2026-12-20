@@ -451,7 +451,9 @@ final class RestingTypeBarController {
 
     private func currentDecision() -> (RestingTypeBarPolicy.Decision, Placement?) {
         // Setting off (the default): nothing to place or measure, and no panel is ever created.
-        guard isStarted, let appState, RestingTypeBarSettings.isEnabled() else { return (.hide(.disabled), nil) }
+        guard isStarted, let appState, RestingTypeBarSettings.isEnabled(), !NotchCompanion.isNotchHelperRunning else {
+            return (.hide(.disabled), nil)
+        }
         let placement = currentPlacement()
         return (RestingTypeBarPolicy.decide(currentInputs(appState: appState, placement: placement)), placement)
     }

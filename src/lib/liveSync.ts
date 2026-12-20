@@ -9,6 +9,15 @@ import type { LiveCommand, ProviderId, Settings } from "./types";
  * current provider, endpoint, key, model and voice, so computer control works
  * with any model the user connected here, not a short fixed list.
  */
+export interface LiveRoute {
+  provider: ProviderId;
+  providerName: string;
+  kind: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
 export interface LiveConfig {
   provider: ProviderId;
   kind: string;
@@ -16,6 +25,10 @@ export interface LiveConfig {
   apiKey: string;
   model: string;
   models: string[];
+  /** Every usable provider/model pair, so the notch can switch models too. */
+  routes: LiveRoute[];
+  /** Computer control on/off, mirrored to the notch live panel. */
+  control: boolean;
   voice: string;
   voiceRate: number;
   voicePitch: number;
@@ -28,6 +41,64 @@ export interface LiveConfig {
   commands: LiveCommand[];
   onboardingDone: boolean;
   updatedAt: number;
+}
+
+function kindFor(meta: (typeof PROVIDERS)[number], providerId: ProviderId): string {
+  if (meta.kind === "anthropic") return "anthropic";
+  if (meta.kind === "google") return "google";
+  if (meta.kind === "ollama") return "ollama";
+  if (meta.kind === "opencode") return "opencode";
+  if (providerId === "custom") return "custom";
+  if (providerId === "lantas") return "lantas";
+  return "openai";
+}
+
+/** Every provider/model pair the user can actually call right now. */
+export function liveRoutes(settings: Settings): LiveRoute[] {
+  const routes: LiveRoute[] = [];
+  const seen = new Set<string>();
+  for (const meta of PROVIDERS) {
+    const config = settings.providers[meta.id];
+    if (!config?.enabled) continue;
+    if (meta.kind === "opencode") continue;
+    if (meta.needsKey && !apiKeyOf(config)) continue;
+    const baseUrl = resolveBase(config, meta);
+    if (!baseUrl) continue;
+    const kind = kindFor(meta, meta.id);
+    const all = Array.from(new Set([...config.models, ...meta.models])).filter(Boolean);
+    for (const model of all.slice(0, 80)) {
+      const key = `${meta.id}/${model}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      routes.push({
+        provider: meta.id,
+        providerName: meta.name,
+        kind,
+        baseUrl,
+        apiKey: apiKeyOf(config),
+        model,
+      });
+    }
+  }
+  // The active pair always comes first, even if its provider list is empty.
+  const activeProvider = settings.defaultProvider;
+  const activeModel = (settings.defaultModel || "").trim();
+  if (activeProvider && activeModel) {
+    const key = `${activeProvider}/${activeModel}`;
+    if (!seen.has(key)) {
+      const meta = getProvider(activeProvider);
+      const config = settings.providers[activeProvider];
+      routes.unshift({
+        provider: activeProvider,
+        providerName: meta.name,
+        kind: kindFor(meta, activeProvider),
+        baseUrl: resolveBase(config ?? { apiKey: "", baseUrl: "", enabled: true, models: [] }, meta),
+        apiKey: apiKeyOf(config ?? { apiKey: "", baseUrl: "", enabled: true, models: [] }),
+        model: activeModel,
+      });
+    }
+  }
+  return routes;
 }
 
 export function buildLiveConfig(settings: Settings, overrides?: { provider?: ProviderId; model?: string }): LiveConfig {
@@ -43,22 +114,13 @@ export function buildLiveConfig(settings: Settings, overrides?: { provider?: Pro
   );
   return {
     provider: providerId,
-    kind:
-      meta.kind === "anthropic"
-        ? "anthropic"
-        : meta.kind === "google"
-          ? "google"
-          : meta.kind === "ollama"
-            ? "ollama"
-            : meta.kind === "opencode"
-              ? "opencode"
-              : providerId === "custom"
-                ? "custom"
-                : "openai",
+    kind: kindFor(meta, providerId),
     baseUrl,
     apiKey: apiKeyOf(config ?? { apiKey: "", baseUrl: "", enabled: true, models: [] }),
     model,
     models,
+    routes: liveRoutes(settings),
+    control: settings.computerControl,
     voice: settings.voice.voiceId,
     voiceRate: settings.voice.rate,
     voicePitch: settings.voice.pitch,

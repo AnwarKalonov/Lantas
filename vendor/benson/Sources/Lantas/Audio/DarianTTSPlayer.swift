@@ -337,25 +337,16 @@ public final class DarianTTSPlayer {
         let rate = Float(min(2.0, max(0.5, config?.voiceRate ?? 1.0)))
         kokoroTask?.cancel()
         kokoroTask = Task { @MainActor [weak self] in
-            let audio = await KokoroSpeechClient.shared.synthesize(text: sentence, voice: voice, rate: rate)
+            // The Lantas app speaks with its bundled on-device Kokoro voice and
+            // writes speak.done when the sentence has finished playing.
+            let spoken = await KokoroSpeechClient.shared.speakViaLantas(text: sentence, voice: voice, rate: rate)
             guard let self, !Task.isCancelled, self.generation == gen else { return }
             self.kokoroTask = nil
-            if let audio, let player = try? AVAudioPlayer(data: audio) {
-                let bridge = AudioFinishBridge { [weak self] in
-                    Task { @MainActor in
-                        self?.handleKokoroFinished(expectedGen: gen)
-                    }
-                }
-                self.kokoroPlayer = player
-                self.kokoroFinishBridge = bridge
-                player.delegate = bridge
-                player.prepareToPlay()
-                if player.play() {
-                    self.isKokoroPlaying = true
-                    return
-                }
+            if spoken {
+                self.handleKokoroFinished(expectedGen: gen)
+            } else {
+                self.handleKokoroUnavailable(expectedGen: gen)
             }
-            self.handleKokoroUnavailable(expectedGen: gen)
         }
     }
 
@@ -473,6 +464,7 @@ public final class DarianTTSPlayer {
         forceSystemVoiceForReply = false
         kokoroTask?.cancel()
         kokoroTask = nil
+        KokoroSpeechClient.shared.cancel()
         kokoroPlayer?.stop()
         kokoroPlayer = nil
         kokoroFinishBridge = nil

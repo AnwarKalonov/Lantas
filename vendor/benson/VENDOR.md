@@ -59,3 +59,28 @@ Changes from the upstream commit:
 The upstream README is kept unchanged for reference and describes Benson, not
 Lantas Live. Attribution and the MIT licence text are in
 `THIRD_PARTY_NOTICES.md`.
+
+Later Lantas changes (1.31.0):
+
+- `LiveSyncConfig.swift` gains synced model routes (`routes`) and the computer
+  control flag, with provider names for NVIDIA NIM, xAI, DeepSeek, Mistral,
+  Together, Fireworks, Cerebras, SambaNova, Perplexity, Moonshot, GitHub
+  Models, LM Studio and Lantas Local. Switching a model in the Lantas notch tab
+  updates the same config the helper reads.
+- `LiveNotchBridge.swift` writes `~/.lantas/notch/live.json` (phase, status
+  line, model and computer-control state) for the notch helper.
+- `NotchCompanion.swift` detects the running notch helper. While it runs,
+  Lantas Live hides its own top bars (`StatusPillController`,
+  `RestingTypeBarController`, `NotchCommandBarController`) so computer control
+  lives in the collapsed notch. On a notched Mac without the helper the status
+  pill docks into the notch instead of floating below the menu bar.
+- `KokoroSpeechClient.swift` no longer calls an HTTP bridge. It writes a
+  sentence to `~/.lantas/live/speak.request`; the Lantas app speaks it with its
+  bundled on-device Kokoro model and writes `speak.done.json`. When Lantas is
+  not running, the helper falls back to the macOS system voice.
+- `JarvisApp.swift` polls `~/.lantas/live/command.request` for commands typed in
+  the notch and runs them through the same live command path. `LiveSyncRuntime.swift`
+  applies the synced `control` flag to wake listening (turning it off stops the
+  current task) and `LiveNotchBridge.swift` republishes on listening changes.
+- `KokoroSpeechClient.cancel()` writes `~/.lantas/live/speak.cancel`; the
+  Lantas app stops its on-device playback at once on stop or barge-in.

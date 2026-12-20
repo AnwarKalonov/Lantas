@@ -70,10 +70,37 @@ struct LantasAgent: Codable, Identifiable {
     let cwd: String?
 }
 
+struct LantasRoute: Codable, Identifiable, Equatable {
+    let provider: String?
+    let providerName: String?
+    let kind: String?
+    let baseUrl: String?
+    let apiKey: String?
+    let model: String
+
+    var id: String { "\(provider ?? "")/\(model)" }
+    var name: String { providerName ?? (provider ?? "Provider") }
+}
+
+struct LantasLive: Codable, Equatable {
+    var control: Bool?
+    var wakeWord: String?
+    var engine: String?
+    var model: String?
+    var provider: String?
+    var routes: [LantasRoute]?
+    var phase: String?
+    var status: String?
+    var awake: Bool?
+
+    init() {}
+}
+
 struct LantasBridgeState: Codable {
     let characters: Bool?
     let avatar: LantasAvatar?
     let agents: [LantasAgent]?
+    var live: LantasLive?
 }
 
 final class LantasBridge: ObservableObject {
@@ -160,7 +187,7 @@ final class LantasBridge: ObservableObject {
         return nil
     }
 
-    @Published private(set) var state = LantasBridgeState(characters: true, avatar: nil, agents: [])
+    @Published private(set) var state = LantasBridgeState(characters: true, avatar: nil, agents: [], live: nil)
 
     private var lastText = ""
     private var timer: Timer?
@@ -178,13 +205,125 @@ final class LantasBridge: ObservableObject {
         LantasBridge.folder.appendingPathComponent("bridge.json")
     }
 
+    private var liveFileURL: URL {
+        LantasBridge.folder.appendingPathComponent("live.json")
+    }
+
+    static var liveFolder: URL {
+        realHomeDirectory
+            .appendingPathComponent(".lantas")
+            .appendingPathComponent("live")
+    }
+
+    private static func writeJSON(_ payload: [String: Any], to url: URL) {
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// Sends a typed command from the notch to Lantas Live. The helper polls
+    /// `~/.lantas/live/command.request` and runs the text as a live command.
+    static func sendLiveCommand(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        writeJSON(
+            ["text": trimmed, "at": Date().timeIntervalSince1970],
+            to: liveFolder.appendingPathComponent("command.request")
+        )
+    }
+
+    /// Ask Lantas to turn computer control on or off. When it turns on, Lantas
+    /// also launches Lantas Live so the request is handled right away.
+    static func requestComputerControl(_ enabled: Bool) {
+        writeJSON(
+            ["enabled": enabled, "at": Date().timeIntervalSince1970],
+            to: folder.appendingPathComponent("control-request.json")
+        )
+        if Thread.isMainThread {
+            var next = shared.state
+            var live = next.live ?? LantasLive()
+            live.control = enabled
+            next.live = live
+            shared.state = next
+        }
+    }
+
+    /// Switches Lantas Live to a synced provider/model route and records it in
+    /// the live config so the next turn uses it.
+    static func selectLiveModel(_ route: LantasRoute) {
+        let url = liveFolder.appendingPathComponent("config.json")
+        var object: [String: Any] = [:]
+        if let data = try? Data(contentsOf: url),
+           let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            object = existing
+        }
+        if let provider = route.provider { object["provider"] = provider }
+        if let kind = route.kind { object["kind"] = kind }
+        if let baseUrl = route.baseUrl { object["baseUrl"] = baseUrl }
+        object["apiKey"] = route.apiKey ?? ""
+        object["model"] = route.model
+        object["updatedAt"] = Date().timeIntervalSince1970 * 1000
+        try? FileManager.default.createDirectory(
+            at: liveFolder,
+            withIntermediateDirectories: true
+        )
+        if let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted]) {
+            try? data.write(to: url, options: .atomic)
+        }
+        // Lantas polls this small request and makes the same selection in the
+        // main window, so the composer, Lantas Live and the notch all use one
+        // model instead of the notch drifting away from the app.
+        var request: [String: Any] = ["model": route.model, "at": Date().timeIntervalSince1970]
+        if let provider = route.provider, !provider.isEmpty { request["provider"] = provider }
+        writeJSON(request, to: folder.appendingPathComponent("model-request.json"))
+        let apply = {
+            let bridge = LantasBridge.shared
+            var next = bridge.state
+            var live = next.live ?? LantasLive()
+            live.model = route.model
+            live.provider = route.provider
+            next.live = live
+            bridge.state = next
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async { apply() }
+        }
+    }
+
     func load() {
-        guard let text = try? String(contentsOf: fileURL, encoding: .utf8) else { return }
-        if text == lastText { return }
-        lastText = text
-        guard let data = text.data(using: .utf8),
-              let decoded = try? JSONDecoder().decode(LantasBridgeState.self, from: data) else {
-            return
+        let bridgeText = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
+        let liveText = (try? String(contentsOf: liveFileURL, encoding: .utf8)) ?? ""
+        let key = bridgeText + "\u{1F}" + liveText
+        guard key != lastText else { return }
+        guard !bridgeText.isEmpty || !liveText.isEmpty else { return }
+        lastText = key
+        var decoded = LantasBridgeState(characters: true, avatar: nil, agents: [], live: nil)
+        if let data = bridgeText.data(using: .utf8),
+           let bridgeState = try? JSONDecoder().decode(LantasBridgeState.self, from: data) {
+            decoded = bridgeState
+        }
+        if let data = liveText.data(using: .utf8),
+           let liveState = try? JSONDecoder().decode(LantasLive.self, from: data) {
+            if var live = decoded.live {
+                // The app's bridge.json owns the selected model, provider,
+                // routes and control switch. live.json is the helper's
+                // liveness report (phase, status, awake) and only fills gaps.
+                if live.control == nil { live.control = liveState.control }
+                live.phase = liveState.phase ?? live.phase
+                live.status = liveState.status ?? live.status
+                live.awake = liveState.awake ?? live.awake
+                if (live.model ?? "").isEmpty { live.model = liveState.model }
+                if (live.provider ?? "").isEmpty { live.provider = liveState.provider }
+                decoded.live = live
+            } else {
+                decoded.live = liveState
+            }
         }
         if Thread.isMainThread {
             self.state = decoded

@@ -23,6 +23,7 @@
 	<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
 	<array>
 		<string>/.lantas/notch/</string>
+		<string>/.lantas/live/</string>
 	</array>
 	<key>com.apple.security.temporary-exception.apple-events</key>
 	<array>

@@ -220,9 +220,9 @@ export function LiveSettingsPanel({
                 ))}
               </select>
               <span className="field-help">
-                Lantas Live uses Kokoro through a local bridge at <code>LANTAS_KOKORO_URL</code> (default{" "}
-                <code>http://127.0.0.1:8765/tts</code>). If the bridge is not running, Lantas Live speaks with the macOS
-                system voice instead.
+                Kokoro is bundled with Lantas and runs on this Mac with no key and no network. Lantas Live sends each
+                spoken sentence to the Lantas app&apos;s on-device Kokoro voice. If Lantas is closed or Kokoro cannot
+                load, Lantas Live speaks with the macOS system voice instead.
               </span>
             </>
           ) : (

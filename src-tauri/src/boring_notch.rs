@@ -91,6 +91,49 @@ pub fn notch_take_settings_request() -> Option<String> {
         .and_then(|mut pending| pending.take())
 }
 
+/// Takes the computer-control request written by the Lantas tab in the notch
+/// (`~/.lantas/notch/control-request.json`). `Some(true)` turns control on and
+/// starts Lantas Live; `Some(false)` turns it off.
+#[tauri::command]
+pub fn notch_take_control_request() -> Option<bool> {
+    let home = std::env::var("HOME").ok()?;
+    let file = std::path::PathBuf::from(home)
+        .join(".lantas")
+        .join("notch")
+        .join("control-request.json");
+    let text = std::fs::read_to_string(&file).ok()?;
+    let _ = std::fs::remove_file(&file);
+    serde_json::from_str::<Value>(&text)
+        .ok()
+        .and_then(|value| value.get("enabled").and_then(Value::as_bool))
+}
+
+/// Takes a model switch requested by the Lantas notch tab
+/// (`~/.lantas/notch/model-request.json`), so the main window's selected model
+/// and its synced Lantas Live config follow the notch picker.
+#[tauri::command]
+pub fn notch_take_model_request() -> Option<Value> {
+    let home = std::env::var("HOME").ok()?;
+    let file = std::path::PathBuf::from(home)
+        .join(".lantas")
+        .join("notch")
+        .join("model-request.json");
+    let text = std::fs::read_to_string(&file).ok()?;
+    let _ = std::fs::remove_file(&file);
+    let value = serde_json::from_str::<Value>(&text).ok()?;
+    let model = value.get("model").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    if model.is_empty() {
+        return None;
+    }
+    let provider = value
+        .get("provider")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(str::to_string);
+    Some(serde_json::json!({ "model": model, "provider": provider }))
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;
@@ -451,4 +494,73 @@ pub fn notch_boring_apply(app: AppHandle, settings: Value) -> Result<(), String>
 #[tauri::command]
 pub fn notch_bridge_push(state: Value) -> Result<(), String> {
     bridge_push(&state)
+}
+
+/// Takes a spoken-reply request from Lantas Live
+/// (`~/.lantas/live/speak.request`). The helper cannot run the ONNX Kokoro
+/// model itself, so it asks the Lantas app, which owns the bundled on-device
+/// Kokoro voice, to speak the sentence and acknowledge when playback ends.
+#[tauri::command]
+pub fn live_take_speak_request() -> Option<Value> {
+    let home = std::env::var("HOME").ok()?;
+    let file = std::path::PathBuf::from(home)
+        .join(".lantas")
+        .join("live")
+        .join("speak.request");
+    let text = std::fs::read_to_string(&file).ok()?;
+    let value = serde_json::from_str::<Value>(&text).ok()?;
+    let spoken = value
+        .get("text")
+        .and_then(Value::as_str)
+        .map(|entry| !entry.trim().is_empty())
+        .unwrap_or(false);
+    if !spoken {
+        return None;
+    }
+    let _ = std::fs::remove_file(&file);
+    Some(value)
+}
+
+/// True once when Lantas Live cancels a spoken reply
+/// (`~/.lantas/live/speak.cancel`), so the Lantas app stops its on-device
+/// Kokoro playback at once on stop or barge-in.
+#[tauri::command]
+pub fn live_take_speak_cancel() -> bool {
+    let Ok(home) = std::env::var("HOME") else {
+        return false;
+    };
+    let file = std::path::PathBuf::from(home)
+        .join(".lantas")
+        .join("live")
+        .join("speak.cancel");
+    if file.is_file() {
+        let _ = std::fs::remove_file(&file);
+        true
+    } else {
+        false
+    }
+}
+
+/// Acknowledges a spoken reply so Lantas Live can move to the next sentence.
+#[tauri::command]
+pub fn live_speak_done(id: String, ok: bool) -> Result<(), String> {
+    let home = std::env::var("HOME").map_err(|error| error.to_string())?;
+    let folder = std::path::PathBuf::from(home)
+        .join(".lantas")
+        .join("live");
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let payload = serde_json::json!({
+        "id": id,
+        "ok": ok,
+        "at": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0),
+    });
+    std::fs::write(
+        folder.join("speak.done.json"),
+        serde_json::to_string(&payload).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(())
 }

@@ -83,6 +83,12 @@
         },
         {
           "url": "https://clawhub.ai/*"
+        },
+        {
+          "url": "https://*"
+        },
+        {
+          "url": "http://*"
         }
       ]
     },
@@ -154,6 +160,12 @@
         },
         {
           "url": "https://clawhub.ai/*"
+        },
+        {
+          "url": "https://*"
+        },
+        {
+          "url": "http://*"
         }
       ]
     },

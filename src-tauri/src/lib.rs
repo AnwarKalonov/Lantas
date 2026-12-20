@@ -4,6 +4,7 @@ mod bridge;
 mod control;
 mod git;
 mod lantas_live;
+mod local_models;
 mod mcp_stdio;
 mod notch;
 mod opencode;
@@ -11,6 +12,7 @@ mod permissions;
 mod terminal;
 mod trellis;
 mod vscode;
+mod wipe;
 mod workspace;
 
 use std::path::PathBuf;
@@ -1736,6 +1738,15 @@ pub fn run() {
             live_speech_stop_speaking,
             voice_list,
             lantas_live::live_sync_config,
+            local_models::local_hardware,
+            local_models::local_models_list,
+            local_models::local_engine_status,
+            local_models::local_engine_install,
+            local_models::local_model_start,
+            local_models::local_model_stop,
+            local_models::local_model_delete,
+            local_models::local_model_download,
+            wipe::wipe_app_data,
             trellis::trellis_image_to_3d,
             mcp_stdio::mcp_stdio_call,
             control::file_search,
@@ -1783,6 +1794,8 @@ pub fn run() {
             permissions::permissions_reset,
             permissions::permissions_test,
             boring_notch::notch_take_settings_request,
+            boring_notch::notch_take_control_request,
+            boring_notch::notch_take_model_request,
             screen_assistant_show,
             screen_assistant_top,
             screen_assistant_pointer_through,
@@ -1854,7 +1867,10 @@ pub fn run() {
             notch::notch_open_view,
             notch::notch_new_thread,
             boring_notch::notch_boring_apply,
-            boring_notch::notch_bridge_push
+            boring_notch::notch_bridge_push,
+            boring_notch::live_take_speak_request,
+            boring_notch::live_take_speak_cancel,
+            boring_notch::live_speak_done
         ])
         // Closing the main window must not take the notch with it. The menu
         // bar item has Quit; everything else is background work.
@@ -1884,9 +1900,13 @@ pub fn run() {
                 tauri::RunEvent::Reopen { .. } => {
                     let _ = notch::notch_focus_main(app.clone());
                 }
-                // The notch is a separate Boring Notch process; take it down
-                // with Lantas so no orphan notch stays on the screen.
-                tauri::RunEvent::Exit => boring_notch::stop(),
+                // The notch is a separate Boring Notch process and llama-server
+                // is a child process; take both down with Lantas so nothing
+                // stays on the screen or holds port 1337 and memory.
+                tauri::RunEvent::Exit => {
+                    local_models::stop_engine();
+                    boring_notch::stop();
+                }
                 _ => {}
             }
             #[cfg(not(target_os = "macos"))]

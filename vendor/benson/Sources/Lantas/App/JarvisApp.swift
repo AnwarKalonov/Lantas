@@ -140,6 +140,23 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
             }
             .store(in: &cancellables)
 
+        // Keep the notch helper's Lantas tab in step with Lantas Live: phase,
+        // status line, model and computer control state, with no top bar.
+        state.$phase
+            .combineLatest(state.$liveStatusText, state.$isSessionAwake, state.$isWakeListeningEnabled)
+            .receive(on: RunLoop.main)
+            .sink { phase, status, awake, listening in
+                let config = LiveSyncConfig.loadAny()
+                LiveNotchBridge.publish(
+                    phase: phase.rawValue,
+                    status: status,
+                    awake: awake,
+                    model: config?.trimmedModel ?? "",
+                    control: config?.control ?? listening
+                )
+            }
+            .store(in: &cancellables)
+
         // The menu bar also reflects things that used to be invisible: a mic that will not start,
         // the last error, an available update, and listening paused while the Mac is locked.
         state.$micFailureNote
@@ -546,16 +563,30 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
     /// composer microphone button. Polling that file shows the top command bar
     /// without starting a second copy of the helper.
     private func startLantasLiveRequestWatcher() {
-        let file = FileManager.default.homeDirectoryForCurrentUser
+        let liveFolder = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".lantas")
             .appendingPathComponent("live")
-            .appendingPathComponent("command-bar.request")
+        let file = liveFolder.appendingPathComponent("command-bar.request")
+        // The Lantas notch tab writes typed commands here. They run straight
+        // through the live command path, so computer control never needs a top
+        // bar when the notch helper owns the notch.
+        let commandFile = liveFolder.appendingPathComponent("command.request")
         let timer = Timer(timeInterval: 0.4, repeats: true) { _ in
             Task { @MainActor in
                 // Pick up a changed wake word, voice or command list without a relaunch.
                 LiveSyncRuntime.refreshIfNeeded()
+                if let data = try? Data(contentsOf: commandFile),
+                   let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let text = (payload["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !text.isEmpty {
+                    try? FileManager.default.removeItem(at: commandFile)
+                    guard AppState.shared.isWakeListeningEnabled else { return }
+                    LantasOrchestrator.shared.handleUserCommand(text)
+                    return
+                }
                 guard FileManager.default.fileExists(atPath: file.path) else { return }
                 try? FileManager.default.removeItem(at: file)
+                guard !NotchCompanion.isNotchHelperRunning else { return }
                 NSApp.activate(ignoringOtherApps: true)
                 NotchCommandBarController.shared.show()
             }

@@ -13,6 +13,7 @@ import {
   type VoiceInfo,
 } from "../lib/voice";
 import { Icon } from "./Icons";
+import { kokoroBundleReady } from "../lib/kokoro";
 
 const VOICE_LANGUAGES: Array<{ id: string; label: string }> = [
   { id: "en-US", label: "English (United States)" },
@@ -115,6 +116,30 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
 
   useEffect(() => {
     let alive = true;
+    void kokoroBundleReady().then((ready) => {
+      if (!alive) return;
+      setStatus((previous) => {
+        if (previous.state !== "idle") return previous;
+        return ready
+          ? {
+              state: "ready",
+              progress: 100,
+              message: "Kokoro is installed on this Mac and runs offline. It loads the first time you speak.",
+            }
+          : {
+              state: "error",
+              progress: 0,
+              message: "The bundled Kokoro voice files are missing from this build.",
+            };
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
     setLoadingVoices(true);
     void loadVoices()
       .then((list) => {
@@ -193,7 +218,7 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
               <Icon name="sparkle" size={14} />
               Kokoro
             </span>
-            <span className="engine-option-sub">Natural local AI voice · no key</span>
+            <span className="engine-option-sub">On-device model · offline · no key</span>
           </button>
           <button
             type="button"
@@ -215,7 +240,7 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
               <span className="kokoro-status-dot" aria-hidden="true" />
               <span className="kokoro-status-text">
                 {status.state === "ready"
-                  ? "Kokoro is ready and cached on this Mac."
+                  ? "Kokoro is installed on this Mac and runs offline."
                   : status.message}
               </span>
             </div>
@@ -251,8 +276,8 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
               </select>
               <span className="field-help">
                 {KOKORO_VOICES.length} voices · {selectedKokoro.name} is{" "}
-                {selectedKokoro.gender.toLowerCase()} {selectedKokoro.languageLabel}. First playback
-                downloads the 80 MB model once; after that it works offline.
+                {selectedKokoro.gender.toLowerCase()} {selectedKokoro.languageLabel}. The 82M model and
+                every voice ship inside Lantas and run on this device with no network call.
               </span>
             </label>
           </div>

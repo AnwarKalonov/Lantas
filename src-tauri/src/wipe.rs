@@ -1,0 +1,174 @@
+//! Full local wipe: remove every file, preference and helper state Lantas
+//! keeps on this computer, then restart the app with a fresh state.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+use tauri::Manager;
+
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+fn remove_path(path: &Path, errors: &mut Vec<String>) {
+    if !path.exists() {
+        return;
+    }
+    let result = if path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    };
+    if let Err(error) = result {
+        // A WebKit file can be held open by the running webview; report it
+        // instead of hiding a partial wipe.
+        if path.exists() {
+            errors.push(format!("{}: {error}", path.display()));
+        }
+    }
+}
+
+fn kill_helper(pattern: &str) {
+    let _ = Command::new("/usr/bin/pkill")
+        .arg("-f")
+        .arg(pattern)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// Removes all Lantas data and restarts. The frontend clears localStorage,
+/// IndexedDB, Cache Storage and service workers first, then calls this.
+#[tauri::command]
+pub fn wipe_app_data(app: tauri::AppHandle) -> Result<(), String> {
+    crate::local_models::stop_for_wipe();
+    crate::boring_notch::stop();
+    #[cfg(target_os = "macos")]
+    {
+        kill_helper("LantasLive.app/Contents/MacOS/LantasLive");
+        kill_helper("Lantas Notch.app/Contents/MacOS/Lantas Notch");
+    }
+
+    let mut errors: Vec<String> = Vec::new();
+    if let Some(home) = home() {
+        let library = home.join("Library");
+        let app_support = library.join("Application Support");
+        let mut targets: Vec<PathBuf> = vec![
+            home.join(".lantas"),
+            app_support.join("Lantas"),
+            app_support.join("app.lantas.desktop"),
+            app_support.join("app.lantas.live"),
+            app_support.join("theboringteam.boringnotch"),
+            library.join("WebKit").join("app.lantas.desktop"),
+            library.join("WebKit").join("app.lantas.live"),
+            library.join("WebKit").join("theboringteam.boringnotch"),
+            library.join("Caches").join("app.lantas.desktop"),
+            library.join("Caches").join("app.lantas.live"),
+            library.join("Caches").join("theboringteam.boringnotch"),
+            library.join("HTTPStorages").join("app.lantas.desktop"),
+            library.join("HTTPStorages").join("app.lantas.live"),
+            library.join("Preferences").join("app.lantas.desktop.plist"),
+            library.join("Preferences").join("app.lantas.live.plist"),
+            library.join("Preferences").join("theboringteam.boringnotch.plist"),
+            library
+                .join("Saved Application State")
+                .join("app.lantas.desktop.savedState"),
+        ];
+        if let Ok(dir) = app.path().app_data_dir() {
+            targets.push(dir);
+        }
+        if let Ok(dir) = app.path().app_cache_dir() {
+            targets.push(dir);
+        }
+        // The disk-state backup lives in the parent app-data folder under the
+        // product name on Windows and Linux (`%APPDATA%\Lantas\sessions.json`,
+        // `~/.local/share/Lantas`), not inside the bundle-id folder.
+        #[cfg(target_os = "windows")]
+        {
+            if let Some(roaming) = std::env::var_os("APPDATA") {
+                targets.push(PathBuf::from(roaming).join("Lantas"));
+            }
+            if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+                targets.push(PathBuf::from(local).join("Lantas"));
+            }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let data = std::env::var_os("XDG_DATA_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".local").join("share"));
+            let config = std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".config"));
+            targets.push(data.join("Lantas"));
+            targets.push(config.join("Lantas"));
+        }
+        for path in targets {
+            remove_path(&path, &mut errors);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        for domain in ["app.lantas.desktop", "app.lantas.live", "theboringteam.boringnotch"] {
+            let _ = Command::new("/usr/bin/defaults")
+                .args(["delete", domain])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+        // Lantas Live keeps BYOK API keys in the macOS Keychain. Delete every
+        // known account for both the current and legacy service names.
+        let accounts = [
+            "openai_api_key",
+            "anthropic_api_key",
+            "custom_api_key",
+            "openrouter_api_key",
+            "jev_api_key",
+            "gemini_decision_api_key",
+            "groq_api_key",
+        ];
+        for service in ["app.lantas.live.byok", "com.lantas.desktop.byok"] {
+            for account in accounts {
+                let _ = Command::new("/usr/bin/security")
+                    .args(["delete-generic-password", "-s", service, "-a", account])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+            // Remove any extra account names saved by older builds.
+            for _ in 0..12 {
+                let status = Command::new("/usr/bin/security")
+                    .args(["delete-generic-password", "-s", service])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+                match status {
+                    Ok(outcome) if outcome.success() => {}
+                    _ => break,
+                }
+            }
+        }
+    }
+
+    // Restart after this reply reaches the window, so the webview can close
+    // its own storage handles first.
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(450));
+        handle.restart();
+    });
+
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        // Some cache files are still open; they vanish on restart. Do not
+        // block the restart, but return the list so it is not silently lost.
+        Err(format!("Restarting. Some cache files were still in use: {}", errors.join("; ")))
+    }
+}

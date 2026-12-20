@@ -34,14 +34,18 @@ import { shortcutLabel } from "../lib/notch";
 import { McpManager } from "./McpManager";
 import { VoicePanel } from "./VoicePanel";
 import { LiveSettingsPanel } from "./LiveSettingsPanel";
+import { LocalModelsPanel } from "./LocalModelsPanel";
 import { MacPermissions } from "./MacPermissions";
+import { clearEverything } from "../lib/wipe";
 import "../styles-settings.css";
 import "../styles-live.css";
+import "../styles-local.css";
 
 export type SettingsTab =
   | "general"
   | "live"
   | "voice"
+  | "local"
   | "providers"
   | "models"
   | "agents"
@@ -82,7 +86,7 @@ const NAV_GROUPS: Array<{ label: string; tabs: SettingsTab[] }> = [
       "notch-about",
     ],
   },
-  { label: "Model", tabs: ["providers", "models", "agents"] },
+  { label: "Model", tabs: ["local", "providers", "models", "agents"] },
   { label: "Workspace", tabs: ["permissions", "skills", "commands", "integrations"] },
   { label: "", tabs: ["about"] },
 ];
@@ -105,6 +109,7 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
   { id: "general", label: "General", icon: "settings" },
   { id: "live", label: "Lantas Live", icon: "sparkle" },
   { id: "voice", label: "Voice", icon: "mic" },
+  { id: "local", label: "Local models", icon: "cpu" },
   { id: "providers", label: "Providers", icon: "key" },
   { id: "models", label: "Models", icon: "cpu" },
   { id: "agents", label: "Agents", icon: "bot" },
@@ -447,7 +452,10 @@ export function SettingsModal({
   const [audit, setAudit] = useState(getAuditLog);
   const [draft, setDraft] = useState({ name: "", description: "", template: "" });
   const [modelQuery, setModelQuery] = useState("");
+  const [providerQuery, setProviderQuery] = useState("");
   const [freeOnly, setFreeOnly] = useState(false);
+  const [wipeConfirm, setWipeConfirm] = useState(false);
+  const [wiping, setWiping] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const settings = state.settings;
   const notchSection = NOTCH_TAB_SECTIONS[tab];
@@ -571,6 +579,28 @@ export function SettingsModal({
   // Local servers need no key, so they count as configured before they are
   // running. A non-local endpoint is the one that makes hosted calls.
   const remote = configured.filter((meta) => !meta.local);
+  const providerNeedle = providerQuery.trim().toLowerCase();
+  const visibleProviders = PROVIDERS.filter((meta) => {
+    if (!providerNeedle) return true;
+    return (
+      meta.name.toLowerCase().includes(providerNeedle) ||
+      meta.description.toLowerCase().includes(providerNeedle) ||
+      meta.id.toLowerCase().includes(providerNeedle) ||
+      meta.models.some((model) => model.toLowerCase().includes(providerNeedle))
+    );
+  });
+  const providerQuick = [
+    "NVIDIA NIM",
+    "xAI",
+    "DeepSeek",
+    "Mistral AI",
+    "Together AI",
+    "Fireworks AI",
+    "Groq",
+    "OpenRouter",
+    "Perplexity",
+    "Lantas Local",
+  ];
 
   return (
     <div className="overlay" onMouseDown={onClose}>
@@ -826,12 +856,15 @@ export function SettingsModal({
             </section>
           )}
 
+          {tab === "local" && <LocalModelsPanel onOpenProviders={() => setTab("providers")} />}
+
           {tab === "providers" && (
             <section className="settings-section">
               <h2>Providers</h2>
               <p className="settings-lede">
                 Bring your own keys, or point at a local server. Keys are saved in this app's
-                local data, not a server.
+                local data, not a server. {PROVIDERS.length} providers are built in, including
+                NVIDIA NIM, xAI, DeepSeek, Mistral, Together, Fireworks, Cerebras and more.
               </p>
 
               <div className="notice">
@@ -842,9 +875,50 @@ export function SettingsModal({
                 </span>
               </div>
 
-              {PROVIDERS.map((meta) => (
+              <div className="provider-search-bar">
+                <label className="code-filter model-search">
+                  <Icon name="search" size={13} />
+                  <input
+                    value={providerQuery}
+                    onChange={(event) => setProviderQuery(event.target.value)}
+                    placeholder="Search providers — try NVIDIA, Grok, DeepSeek, local"
+                    spellCheck={false}
+                    aria-label="Search providers"
+                  />
+                </label>
+                {providerQuery && (
+                  <button type="button" className="text-button" onClick={() => setProviderQuery("")}>
+                    Clear
+                  </button>
+                )}
+              </div>
+              <div className="provider-quick-row" aria-label="Popular providers">
+                {providerQuick.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className={cx("chip", providerQuery === name && "is-active")}
+                    onClick={() => setProviderQuery(providerQuery === name ? "" : name)}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <p className="provider-count-line">
+                Showing {visibleProviders.length} of {PROVIDERS.length} providers
+              </p>
+
+              {visibleProviders.map((meta) => (
                 <ProviderCard key={meta.id} meta={meta} />
               ))}
+              {visibleProviders.length === 0 && (
+                <div className="empty-state">
+                  <p>No provider matches “{providerQuery}”. Try “NVIDIA”, “local” or “OpenAI”.</p>
+                  <button type="button" className="text-button" onClick={() => setProviderQuery("")}>
+                    Show all providers
+                  </button>
+                </div>
+              )}
             </section>
           )}
 
@@ -1484,20 +1558,58 @@ export function SettingsModal({
                 </div>
               </div>
               <p className="page-note">
-                Sessions, skills, keys and server config live in this app's local storage. Reset
-                removes all of it.
+                <strong>Erase everything</strong> removes every trace of Lantas from this
+                device: all chats and projects, settings, API keys, MCP servers and provider
+                config, the audit log, downloaded local models, cached voice files, Kokoro
+                storage, Lantas Live settings, notch bridge files and helper preferences. The app
+                then restarts like a fresh install. This cannot be undone.
               </p>
-              <button
-                type="button"
-                className="danger-button"
-                onClick={() => {
-                  localStorage.removeItem("lantas.app.v2");
-                  notify("Local data cleared");
-                  window.setTimeout(() => window.location.reload(), 400);
-                }}
-              >
-                Reset local data
-              </button>
+              {!wipeConfirm ? (
+                <button
+                  type="button"
+                  className="danger-button"
+                  onClick={() => setWipeConfirm(true)}
+                >
+                  Erase everything…
+                </button>
+              ) : (
+                <div className="wipe-confirm-card" role="alert">
+                  <strong>Erase all Lantas data on this computer?</strong>
+                  <p>
+                    Chats, keys, settings, models, voice cache and helper data are removed
+                    permanently. Lantas restarts with a clean state. Export anything you need
+                    before you continue.
+                  </p>
+                  <div className="wipe-confirm-actions">
+                    <button
+                      type="button"
+                      className="button-quiet"
+                      onClick={() => setWipeConfirm(false)}
+                      disabled={wiping}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="danger-button"
+                      disabled={wiping}
+                      onClick={() => {
+                        setWiping(true);
+                        void clearEverything().then((result) => {
+                          if (result.warning) {
+                            setWiping(false);
+                            notify(result.warning, "error");
+                          } else if (!result.native) {
+                            notify("All local data erased");
+                          }
+                        });
+                      }}
+                    >
+                      {wiping ? "Erasing and restarting…" : "Erase everything and restart"}
+                    </button>
+                  </div>
+                </div>
+              )}
             </section>
           )}
           </div>

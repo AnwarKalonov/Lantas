@@ -17,6 +17,8 @@ struct CoucouTabView: View {
     @ObservedObject private var bridge = LantasBridge.shared
     @State private var selectedAgentId: String?
     @State private var fileIndex = 0
+    /// 0 = Lantas Live (voice, computer control, model, command), 1 = Activity.
+    @State private var section = 0
 
     private var agents: [LantasAgent] {
         bridge.state.agents ?? []
@@ -39,14 +41,63 @@ struct CoucouTabView: View {
     }
 
     var body: some View {
-        Group {
-            if let agent = selected {
-                overview(agent)
-            } else {
-                emptyState
+        VStack(spacing: 5) {
+            sectionBar
+            Group {
+                if section == 0 {
+                    LantasLiveNotchView()
+                } else if let agent = selected {
+                    overview(agent)
+                } else {
+                    emptyState
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var sectionBar: some View {
+        HStack(spacing: 4) {
+            sectionButton("Live", icon: "waveform", index: 0)
+            sectionButton("Activity", icon: "list.bullet", index: 1)
+            Spacer(minLength: 2)
+            Button {
+                openLantas()
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "arrow.up.right.square")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text("Open Lantas")
+                        .font(.system(size: 9.5, weight: .semibold))
+                }
+                .foregroundStyle(Color.white.opacity(0.7))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .background(Capsule().fill(Color.white.opacity(0.06)))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func sectionButton(_ title: String, icon: String, index: Int) -> some View {
+        Button {
+            section = index
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: icon)
+                    .font(.system(size: 9, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 9.5, weight: .semibold))
+            }
+            .foregroundStyle(section == index ? Color.white : Color.white.opacity(0.45))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2.5)
+            .background(
+                Capsule().fill(Color.white.opacity(section == index ? 0.14 : 0.04))
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Overview

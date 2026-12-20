@@ -1365,19 +1365,23 @@ export async function runTool(
       }
 
       case "model3d": {
-        if (context.agent !== "build") {
-          return {
-            ok: false,
-            summary: "Read-only agent",
-            content: "This agent is read-only. Switch to Build to create a 3D model or STL file.",
-            resource: toolResource(call),
-          };
-        }
         const actionRaw = String(call.args.action ?? "openscad").trim().toLowerCase();
         const action =
           actionRaw === "trellis" || actionRaw === "image" || actionRaw === "image_to_3d" || actionRaw === "image-to-3d"
             ? "trellis"
             : "openscad";
+        // OpenSCAD runs locally in the app and only builds a downloadable STL,
+        // so it works in every agent. TRELLIS builds a local 3D model too, but
+        // stays with Build while it is still experimental.
+        if (action === "trellis" && context.agent !== "build") {
+          return {
+            ok: false,
+            summary: "Read-only agent",
+            content:
+              "TRELLIS image-to-3D is available in Build mode. Switch to Build, or call model3d with action openscad to create the model from code.",
+            resource: toolResource(call),
+          };
+        }
 
         if (action === "openscad") {
           let code = typeof call.args.code === "string" ? call.args.code : "";
@@ -3269,6 +3273,6 @@ export const TOOL_MANUAL = [
   "- You can create files: when the user asks for a document, spreadsheet, slide deck, image, printable model, export or bundle, call deliver. Never reply that you cannot make files or downloads. To change a PDF that already exists, call pdf with action edit (and action info first when unsure). To create project files use write, deliver or model3d; use screen create/list/rename/copy/move only for files in Mac apps or folders such as ~/Desktop/notes.md. For G-code or any other text file in the workspace, call write directly with the full file content.",
   "- Never paste a page's whole contents into the chat as a code block. Code the user asked for belongs on disk: call write to create it, then edit to change it, and tell them which file you wrote. A wall of code in the reply is not a saved change.",
   "- If there is no workspace folder open, you can still read or create an absolute path the user names. Otherwise say in one line that a folder is needed; do not dump a file into the chat as a substitute.",
-  "- For a 3D model or STL request, call model3d with action openscad (write real OpenSCAD code and compile it). Never reply that you cannot create files or paste the STL in chat. If model3d is blocked, name the blocked action; do not fall back to pasting the file.",
+  "- For a 3D model or STL request, call model3d with action openscad (write real OpenSCAD code and compile it). Local OpenSCAD is allowed in every agent and needs no approval. Never reply that you cannot create files or paste the STL in chat. Only if a rule truly blocks it, name the blocked action; do not fall back to pasting the file.",
   "- Finish with a short answer that states what you changed and what you verified. If you could not verify something, say so.",
 ].join("\n");

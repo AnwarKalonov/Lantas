@@ -129,6 +129,12 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
       { tool: "edit", pattern: "*", effect: "deny" },
       { tool: "pdf", pattern: "edit*", effect: "deny" },
       { tool: "model3d", pattern: "*", effect: "deny" },
+      // Local OpenSCAD compiles a model inside the app and changes nothing on
+      // disk until the user downloads it. It is safe in every agent, so the
+      // read-only agents must not block it.
+      { tool: "model3d", pattern: "openscad*", effect: "allow" },
+      { tool: "model3d", pattern: "scad*", effect: "allow" },
+      { tool: "model3d", pattern: "compile*", effect: "allow" },
       { tool: "terminal", pattern: "*", effect: "deny" },
       { tool: "cli", pattern: "*", effect: "deny" },
       { tool: "git", pattern: "*", effect: "deny" },

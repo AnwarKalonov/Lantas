@@ -11,6 +11,7 @@ import {
 } from "../lib/notch";
 import { getProvider, isConfigured, prettyModel, streamChat, type ChatTurn } from "../lib/providers";
 import type { Settings } from "../lib/types";
+import { instantAnswer } from "../lib/instant";
 import { cx, uid } from "../lib/util";
 import { Icon } from "./Icons";
 import { NotchCharacter } from "./NotchCharacter";
@@ -194,7 +195,20 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
 
   const send = async (text: string) => {
     const question = text.trim();
-    if (!question || streaming || !ready) return;
+    if (!question || streaming) return;
+    // Time, date and day questions answer at once, even with no provider set.
+    const instant = instantAnswer(question);
+    if (instant) {
+      setMessages((current) => [
+        ...current,
+        { id: newId("u"), role: "user", text: question },
+        { id: newId("a"), role: "assistant", text: instant },
+      ]);
+      setDraft("");
+      if (inputRef.current) inputRef.current.style.height = "22px";
+      return;
+    }
+    if (!ready) return;
     const history: ChatTurn[] = messages
       .filter((message) => message.text.trim().length > 0)
       .map((message) => ({ role: message.role, content: message.text }));

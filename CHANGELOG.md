@@ -2,6 +2,28 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.31.0 — 20 December 2026
+
+### Added
+- **Kokoro on this device.** The quantised Kokoro-82M model, tokenizer and 28 English voices ship inside Lantas, with the ONNX WebAssembly runtime bundled too, so Settings → Voice and Lantas Live speech need no API key, no download and no network. Lantas Live sends spoken sentences to the Lantas app's on-device voice; stop and barge-in silence it at once.
+- **More API providers.** Settings → Providers now lists 22 providers, including NVIDIA NIM, xAI, DeepSeek, Mistral, Together, Fireworks, Cerebras, SambaNova, Perplexity, Moonshot and GitHub Models, with provider search and quick chips. The desktop HTTP scope now permits every new provider host and custom endpoints.
+- **Instant time, date and day answers.** Asking Lantas, the notch or Lantas Live for the time, date or day of the week answers locally with no model call.
+- **Lantas Local.** A new Settings → Local models page finds this computer's memory and GPU, shows which models fit, estimates speed, and downloads, runs and deletes GGUF models with one click. It installs llama.cpp (`llama-server`) on demand and runs models on `127.0.0.1:1337` as the Lantas Local provider.
+- **Voice control in the notch.** The Lantas tab of Lantas Notch has a live panel with computer control, a model picker, a command field, status and voice details. While computer control is on, a compact status sits in the collapsed notch; Lantas Live hides its separate top bars while the notch helper runs.
+- **Live PDF editor.** PDF artifacts open in a live WYSIWYG editor with editable blocks, fonts, sizes, colours, bold, italic, alignment, add, delete and reorder, plus a live PDF preview.
+- **Erase everything.** Settings → About erases all Lantas data on this computer: chats, settings, keys, audit log, models, voice caches, helper preferences, bridge files and Lantas Live Keychain entries, then restarts like a fresh install.
+
+### Changed
+- **Models stay in sync.** The notch model picker updates the main window selection, Settings, Lantas Live and the synced provider/model routes, so every surface uses the same model.
+- **Fuller chat memory.** Cloud and local models receive the whole thread up to a large budget; the running summary now covers exactly the older turns that did not fit, and local models run with an 8K context window.
+- **Local model fit is more honest.** Separate GPUs use VRAM for the fit budget, so a large model is marked tight instead of great. Stop llama-server on quit and refuse to start when port 1337 is already held by another process.
+- **Notices.** Added attribution for the bundled Kokoro model and ONNX runtime, llama.cpp, and the product ideas from Jan, VoiceOS and GenOffice.
+
+### Fixed
+- **3D models no longer blocked.** Local OpenSCAD model creation and compilation are allowed in every agent and stay allowed after saved permission rules.
+- **PDF edits save the current document.** Save PDF flushes a pending rebuild, inline bold/italic/code styling appears after edits, and justify, table right-align and list alignment render in the exported PDF.
+- **Lantas Live control and model sync.** Typed commands from the notch and the computer-control switch are honoured by Lantas Live, and model selection no longer snaps back to a stale value.
+
 ## 1.30.0 — 20 December 2026
 
 ### Added

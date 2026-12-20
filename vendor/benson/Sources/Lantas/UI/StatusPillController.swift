@@ -891,7 +891,8 @@ public final class StatusPillController: NSObject, NSWindowDelegate {
     }
 
     private func sync(appState: AppState) {
-        let shouldShow = isActiveState(appState: appState) && !isSyntheticBackedOff
+        let helperOwnsNotch = NotchCompanion.isNotchHelperRunning
+        let shouldShow = isActiveState(appState: appState) && !isSyntheticBackedOff && !helperOwnsNotch
         guard shouldShow else {
             pinnedScreenFrame = nil
             AccessibilityEngine.setConfirmationCardVisible(false)
@@ -910,7 +911,7 @@ public final class StatusPillController: NSObject, NSWindowDelegate {
             hideDebounceTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 220_000_000)
                 guard !Task.isCancelled, let self, self.visibilityToken == token else { return }
-                guard !self.isActiveState(appState: appState) || self.isSyntheticBackedOff else {
+                guard !self.isActiveState(appState: appState) || self.isSyntheticBackedOff || NotchCompanion.isNotchHelperRunning else {
                     self.hideDebounceTask = nil
                     return
                 }
@@ -919,7 +920,7 @@ public final class StatusPillController: NSObject, NSWindowDelegate {
                 if !reduceMotion {
                     try? await Task.sleep(nanoseconds: 160_000_000)
                     guard !Task.isCancelled, self.visibilityToken == token else { return }
-                    guard !self.isActiveState(appState: appState) || self.isSyntheticBackedOff else {
+                    guard !self.isActiveState(appState: appState) || self.isSyntheticBackedOff || NotchCompanion.isNotchHelperRunning else {
                         self.hideDebounceTask = nil
                         return
                     }
@@ -959,9 +960,10 @@ public final class StatusPillController: NSObject, NSWindowDelegate {
             leftAreaWidth: screen.auxiliaryTopLeftArea?.width,
             rightAreaWidth: screen.auxiliaryTopRightArea?.width
         )
-        // The bar always floats below the menu bar as its own pill, in every state, and never merges
-        // into the notch. The notch still sets its width (`notchWidth` above).
-        let isNotchDocked = false
+        // On a notched Mac Lantas Live docks into the notch itself; the notch
+        // helper hides this bar completely and shows the same state in the
+        // Lantas tab. Floating Macs keep the pill below the menu bar.
+        let isNotchDocked = rawNotchTop > 0
         let topBleed = isNotchDocked
             ? NotchBarLayout.resolvedTopBleed(screenFrame: screen.frame, otherScreenFrames: NSScreen.screens.map(\.frame))
             : 0

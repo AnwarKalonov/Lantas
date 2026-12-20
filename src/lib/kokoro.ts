@@ -1,15 +1,62 @@
 import type { KokoroTTS } from "kokoro-js";
+import { env } from "@huggingface/transformers";
 
 /**
  * Kokoro (https://github.com/hexgrad/kokoro) local neural speech.
  *
- * Kokoro 82M runs in this app through kokoro-js and Transformers.js (WASM).
- * The model downloads once from Hugging Face and is cached by the webview.
- * No key, no account, and no audio leaves the machine.
+ * Kokoro 82M ships inside the app in `public/models/kokoro` and runs through
+ * kokoro-js and Transformers.js (WASM) on this device. There is no download
+ * on first use and no network request: the model, tokenizer and every voice
+ * file are read from the app bundle.
  */
 
-export const KOKORO_MODEL = "onnx-community/Kokoro-82M-v1.0-ONNX";
+export const KOKORO_MODEL = "kokoro";
+const KOKORO_BUNDLE = "onnx-community/Kokoro-82M-v1.0-ONNX";
+const KOKORO_VOICE_CACHE = "kokoro-voices";
 export const DEFAULT_KOKORO_VOICE = "af_heart";
+
+function assetBase(): string {
+  const base = (import.meta.env?.BASE_URL as string | undefined) || "/";
+  return base.endsWith("/") ? base : `${base}/`;
+}
+
+/** URL of the bundled voice model folder, served by the app itself. */
+export function kokoroAssetUrl(path = ""): string {
+  return `${assetBase()}models/kokoro/${path}`;
+}
+
+/**
+ * kokoro-js looks voices up under a Hugging Face URL and checks Cache Storage
+ * first. Putting the bundled voice file in that cache under the same key makes
+ * voice loading fully local without patching the library.
+ */
+async function primeKokoroVoice(voice: string): Promise<void> {
+  if (typeof caches === "undefined") return;
+  const remoteKey = `https://huggingface.co/${KOKORO_BUNDLE}/resolve/main/voices/${voice}.bin`;
+  try {
+    const cache = await caches.open(KOKORO_VOICE_CACHE);
+    if (await cache.match(remoteKey)) return;
+    const response = await fetch(kokoroAssetUrl(`voices/${voice}.bin`));
+    if (!response.ok) return;
+    const bytes = await response.arrayBuffer();
+    await cache.put(
+      remoteKey,
+      new Response(bytes, { headers: { "content-type": "application/octet-stream" } }),
+    );
+  } catch {
+    /* Cache Storage unavailable: kokoro-js falls back to its own fetch. */
+  }
+}
+
+/** True when the bundled model files are present in this build. */
+export async function kokoroBundleReady(): Promise<boolean> {
+  try {
+    const response = await fetch(kokoroAssetUrl("onnx/model_quantized.onnx"), { method: "HEAD" });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
 
 export interface KokoroVoice {
   id: string;
@@ -113,10 +160,40 @@ export async function loadKokoro(): Promise<KokoroTTS> {
     setKokoroStatus({
       state: "loading",
       progress: 0,
-      message: "Loading Kokoro… the first run downloads about 80 MB, then it works offline.",
+      message: "Loading the on-device Kokoro voice…",
     });
     kokoroModel = (async () => {
+      // Keep the ONNX WebAssembly runtime in the app bundle too. Without
+      // this, Transformers.js downloads its .mjs and .wasm from a CDN, so a
+      // fresh offline install cannot speak with Kokoro.
+      const onnx = (
+        env.backends as unknown as {
+          onnx?: { wasm?: { wasmPaths?: string | { mjs?: string; wasm?: string } } };
+        }
+      )?.onnx;
+      if (onnx?.wasm) {
+        const mjsUrl = `${assetBase()}models/ort/ort-wasm-simd-threaded.jsep.mjs`;
+        const wasmUrl = `${assetBase()}models/ort/ort-wasm-simd-threaded.jsep.wasm`;
+        try {
+          // Import the runtime module through a blob URL. The Vite dev server
+          // adds ?import to dynamic imports of paths in /public and refuses to
+          // serve them; blob URLs are left alone in both dev and the build.
+          const response = await fetch(mjsUrl);
+          if (!response.ok) throw new Error(`ONNX runtime: ${response.status}`);
+          const source = await response.text();
+          const mjs = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+          onnx.wasm.wasmPaths = { mjs, wasm: wasmUrl };
+        } catch {
+          onnx.wasm.wasmPaths = `${assetBase()}models/ort/`;
+        }
+      }
       const { KokoroTTS } = await import("kokoro-js");
+      // Read the model from this app's own bundle. Remote access is off so a
+      // missing file fails clearly instead of calling out to the internet.
+      env.allowLocalModels = true;
+      env.localModelPath = `${assetBase()}models/`;
+      env.allowRemoteModels = false;
+      env.useBrowserCache = false;
       let lastPercent = -1;
       const tts = await KokoroTTS.from_pretrained(KOKORO_MODEL, {
         dtype: "q8",
@@ -150,7 +227,11 @@ export async function loadKokoro(): Promise<KokoroTTS> {
           });
         },
       });
-      setKokoroStatus({ state: "ready", progress: 100, message: "Kokoro is ready." });
+      setKokoroStatus({
+        state: "ready",
+        progress: 100,
+        message: "Kokoro is installed on this Mac and ready.",
+      });
       return tts;
     })().catch((error) => {
       kokoroModel = null;
@@ -158,7 +239,7 @@ export async function loadKokoro(): Promise<KokoroTTS> {
         state: "error",
         progress: 0,
         message:
-          "Kokoro could not load. Lantas will use the system voice. Check the connection for the first model download.",
+          "The bundled Kokoro voice could not load. Lantas will use the system voice instead.",
       });
       throw error;
     });
@@ -277,6 +358,7 @@ export async function speakWithKokoro(
     if (chunks.length === 0) return "ok";
     const voice = isKokoroVoice(options.voice) ? options.voice : DEFAULT_KOKORO_VOICE;
     const speed = Math.min(2, Math.max(0.5, options.speed));
+    await primeKokoroVoice(voice);
     let pending: Promise<{ toBlob: () => Blob }> = tts.generate(chunks[0], {
       voice: voice as never,
       speed,

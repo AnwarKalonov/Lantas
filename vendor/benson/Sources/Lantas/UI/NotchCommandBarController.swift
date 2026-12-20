@@ -98,6 +98,9 @@ public final class NotchCommandBarController: NSObject {
     }
 
     public func show(preferredPreviousApp: NSRunningApplication? = nil) {
+        // When the notch helper is running the command field lives in the
+        // Lantas notch tab, so no separate top bar opens.
+        guard !NotchCompanion.isNotchHelperRunning else { return }
         StatusPillController.shared.showCommandBar(preferredPreviousApp: preferredPreviousApp)
     }
 

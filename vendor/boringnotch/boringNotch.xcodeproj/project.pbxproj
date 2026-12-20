@@ -147,6 +147,7 @@
 		1A7A00012F00000000000004 /* LantasMascot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7A00012F00000000000003 /* LantasMascot.swift */; };
 		1A7A00012F00000000000006 /* LantasMascotData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7A00012F00000000000005 /* LantasMascotData.swift */; };
 		1A7A00012F00000000000008 /* CoucouTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7A00012F00000000000007 /* CoucouTabView.swift */; };
+		1A7A00012F0000000000000C /* LantasLiveNotchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7A00012F0000000000000B /* LantasLiveNotchView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -317,6 +318,7 @@
 		1A7A00012F00000000000003 /* LantasMascot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LantasMascot.swift; sourceTree = "<group>"; };
 		1A7A00012F00000000000005 /* LantasMascotData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LantasMascotData.swift; sourceTree = "<group>"; };
 		1A7A00012F00000000000007 /* CoucouTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoucouTabView.swift; sourceTree = "<group>"; };
+		1A7A00012F0000000000000B /* LantasLiveNotchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LantasLiveNotchView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -773,6 +775,7 @@
 				1A7A00012F00000000000003 /* LantasMascot.swift */,
 				1A7A00012F00000000000005 /* LantasMascotData.swift */,
 				1A7A00012F00000000000007 /* CoucouTabView.swift */,
+				1A7A00012F0000000000000B /* LantasLiveNotchView.swift */,
 			);
 			path = Lantas;
 			sourceTree = "<group>";
@@ -929,6 +932,7 @@
 				1A7A00012F00000000000004 /* LantasMascot.swift in Sources */,
 				1A7A00012F00000000000006 /* LantasMascotData.swift in Sources */,
 				1A7A00012F00000000000008 /* CoucouTabView.swift in Sources */,
+				1A7A00012F0000000000000C /* LantasLiveNotchView.swift in Sources */,
 				115C12EC2ED3D003009754CA /* OpenNotchHUD.swift in Sources */,
 				14C08BB92C8DE4B1000F8AA0 /* BoringCalendar.swift in Sources */,
 				5955950D2E900ED800C66711 /* ApplicationRelauncher.swift in Sources */,

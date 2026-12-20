@@ -16,7 +16,8 @@ import {
   notchSetEnabled,
   notchSetShortcut,
 } from "./lib/native";
-import { openComputer, syncLiveConfig } from "./lib/liveSync";
+import { liveRoutes, openComputer, syncLiveConfig } from "./lib/liveSync";
+import { instantAnswer } from "./lib/instant";
 import { speakFromSettings, stopSpeaking as stopVoiceSpeaking } from "./lib/voice";
 import { resolveAvatar } from "./lib/mascot";
 import {
@@ -29,8 +30,7 @@ import { openCliInTerminal } from "./lib/terminal";
 import { agentClick, agentEnter, agentScroll, agentType } from "./lib/browserAgent";
 import {
   buildBrowserSystemPrompt,
-  buildHistory,
-  buildRunningSummary,
+  buildHistoryContext,
   buildSystemPrompt,
   parseImage,
 } from "./lib/chat";
@@ -515,6 +515,113 @@ export function App() {
     );
     notify(opened ? "Lantas Live is open" : "Could not open Lantas Live", opened ? undefined : "error");
   }, [activeSession, notify, state.settings]);
+
+  const openComputerRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    openComputerRef.current = () => {
+      void openComputerNow();
+    };
+  }, [openComputerNow]);
+
+  // A toggle or Start press in the notch Lantas tab asks the app to change
+  // computer control or launch Lantas Live. Polling a tiny request file keeps
+  // the buttons working even when the notch helper is the only visible window.
+  useEffect(() => {
+    if (!isMacDesktop()) return;
+    let stopped = false;
+    let timer = 0;
+    const tick = async () => {
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        const modelRequest = await invoke<{ provider?: string; model?: string } | null>(
+          "notch_take_model_request",
+        );
+        if (!stopped && modelRequest && typeof modelRequest.model === "string" && modelRequest.model) {
+          const provider = modelRequest.provider as ProviderId | undefined;
+          setSettings(
+            provider
+              ? { defaultProvider: provider, defaultModel: modelRequest.model }
+              : { defaultModel: modelRequest.model },
+          );
+          notify(`Model: ${modelRequest.model}`);
+        }
+        const requested = await invoke<boolean | null>("notch_take_control_request");
+        if (stopped || requested === null || requested === undefined) return;
+        if (requested) {
+          setSettings({ computerControl: true });
+          void openComputerRef.current?.();
+        } else {
+          setSettings({ computerControl: false });
+          notify("Computer control off");
+        }
+      } catch {
+        /* request file unavailable */
+      }
+    };
+    timer = window.setInterval(() => void tick(), 900);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [notify, setSettings]);
+
+  // Lantas Live cannot load the on-device Kokoro model itself, so it writes a
+  // small speak.request file. This window speaks it with the bundled Kokoro
+  // voice and writes speak.done so Lantas Live knows when the sentence ended.
+  useEffect(() => {
+    if (!isMacDesktop()) return;
+    let stopped = false;
+    let busy = false;
+    const tick = async () => {
+      if (stopped) return;
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        // A stop or barge-in in Lantas Live interrupts the on-device voice
+        // even while this window is still playing a sentence.
+        if (await invoke<boolean>("live_take_speak_cancel")) {
+          stopVoiceSpeaking();
+          if (!busy) await invoke("live_speak_done", { id: "", ok: false }).catch(() => undefined);
+        }
+      } catch {
+        /* cancel file unavailable */
+      }
+      if (busy || stopped) return;
+      busy = true;
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        const request = await invoke<{
+          id?: string;
+          text?: string;
+          voice?: string;
+          rate?: number;
+        } | null>("live_take_speak_request");
+        if (!request || typeof request.text !== "string" || stopped) return;
+        const id = String(request.id ?? "");
+        const voice = state.settings.voice;
+        let ok = false;
+        try {
+          ok = await speakFromSettings(request.text, {
+            ...voice,
+            engine: "kokoro",
+            kokoroVoice: request.voice || voice.kokoroVoice || "af_heart",
+            rate: typeof request.rate === "number" ? request.rate : voice.rate,
+          });
+        } catch {
+          ok = false;
+        }
+        await invoke("live_speak_done", { id, ok: Boolean(ok) }).catch(() => undefined);
+      } catch {
+        /* no request file or no Tauri bridge */
+      } finally {
+        busy = false;
+      }
+    };
+    const timer = window.setInterval(() => void tick(), 250);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [state.settings.voice]);
 
   // The notch asks the main window to open a settings tab or a view, so it
   // never has to grow a second copy of those screens.
@@ -1100,6 +1207,16 @@ export function App() {
           ink: colors?.ink ?? null,
           shadow: colors?.shadow ?? null,
         },
+        // Everything the Lantas tab in the notch needs: computer control
+        // state, wake word, voice and the same model list the app uses.
+        live: {
+          control: state.settings.computerControl,
+          wakeWord: state.settings.live?.wakeWord || "lantas",
+          engine: state.settings.live?.voiceEngine || "system",
+          model: state.settings.defaultModel || "",
+          provider: state.settings.defaultProvider || "",
+          routes: liveRoutes(state.settings),
+        },
         agents,
       });
     },
@@ -1108,6 +1225,11 @@ export function App() {
       state.settings.customAvatars,
       state.settings.avatarColors,
       state.settings.notch?.characters,
+      state.settings.computerControl,
+      state.settings.live,
+      state.settings.defaultModel,
+      state.settings.defaultProvider,
+      state.settings.providers,
     ],
   );
   useEffect(() => {
@@ -1260,6 +1382,38 @@ export function App() {
               setFlag: (flag, value) => setSettings({ [flag]: value } as never),
             })
           : null;
+
+      // Clock, date and day questions are answered here in under a millisecond.
+      // No provider call, no tool loop, no waiting.
+      const instant = !attachments.length ? instantAnswer(text) : null;
+      if (instant) {
+        const instantSession = existing ? existing.id : createSession();
+        const fresh = !existing || existing.messages.length === 0;
+        addMessage(instantSession, {
+          id: uid("msg"),
+          role: "user",
+          parts: [{ id: uid("part"), kind: "text", text }],
+          created: Date.now(),
+        });
+        addMessage(instantSession, {
+          id: uid("msg"),
+          role: "assistant",
+          parts: [{ id: uid("part"), kind: "text", text: instant }],
+          created: Date.now(),
+          durationMs: 1,
+          tokens: 0,
+        });
+        updateSession(instantSession, (session) => ({
+          ...session,
+          updated: Date.now(),
+          title: fresh ? titleFrom(text) : session.title,
+        }));
+        if (options.spoken && state.settings.voice.speakReplies) {
+          void speakFromSettings(instant, state.settings.voice);
+        }
+        if (state.settings.sound) playChime(state.settings.chimeDone, "done");
+        return;
+      }
 
       if (action) {
         const sessionId = existing ? existing.id : createSession();
@@ -1534,7 +1688,19 @@ export function App() {
                 .join("\n\n") || "(attachment)",
             ...(images.length ? { images } : {}),
           };
-          const history = snapshot ? [...buildHistory(snapshot), userTurn] : [userTurn];
+          // Cloud models get the whole thread (up to a very large budget).
+          // Local models have a small context window, so they get the last
+          // turns plus a richer running summary of everything older.
+          const smallContext =
+            provider === "lantas" || provider === "ollama" || provider === "lmstudio";
+          const context = snapshot
+            ? buildHistoryContext(
+                snapshot,
+                smallContext ? 10 : 400,
+                smallContext ? 9_000 : 600_000,
+              )
+            : { turns: [], summary: "" };
+          const history = snapshot ? [...context.turns, userTurn] : [userTurn];
 
           let gitContext = "";
           if (inTauri() && state.workspaceRoot) {
@@ -1565,7 +1731,11 @@ export function App() {
             }
           }
 
-          const runningSummary = snapshot ? buildRunningSummary(snapshot) : "";
+          // The summary covers exactly the turns that did not fit in the live
+          // history, for local and cloud models alike.
+          const runningSummary = smallContext
+            ? context.summary.slice(-5_000)
+            : context.summary;
           const browserMode = state.mode === "browser";
           let system = browserMode
             ? buildBrowserSystemPrompt(
@@ -1889,6 +2059,10 @@ export function App() {
                   },
                   { tool: "browser", pattern: "snapshot", effect: "allow" },
                   { tool: "browser", pattern: "extract", effect: "allow" },
+                  // Local 3D builds are always allowed in Browser mode too.
+                  { tool: "model3d", pattern: "openscad*", effect: "allow" as const },
+                  { tool: "model3d", pattern: "scad*", effect: "allow" as const },
+                  { tool: "model3d", pattern: "compile*", effect: "allow" as const },
                   // A question is a reply prompt, not a page action, so it does
                   // not need the computer-control approval sheet.
                   { tool: "ask_user", pattern: "*", effect: "allow" },
@@ -1902,6 +2076,12 @@ export function App() {
                     ? [{ tool: "browser", pattern: "*", effect: "allow" as const }]
                     : []),
                   ...(state.settings.allowedRules ?? []),
+                  // OpenSCAD builds a local STL and nothing else. A stale saved
+                  // deny rule must never block 3D model creation, so the local
+                  // allow sits after the saved rules.
+                  { tool: "model3d", pattern: "openscad*", effect: "allow" as const },
+                  { tool: "model3d", pattern: "scad*", effect: "allow" as const },
+                  { tool: "model3d", pattern: "compile*", effect: "allow" as const },
                 ],
             only: browserMode ? ["browser", "ask_user"] : undefined,
             maxSteps: browserMode ? 10 : 6,

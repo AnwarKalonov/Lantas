@@ -100,6 +100,9 @@ export function isConfigured(id: ProviderId, config: ProviderConfig): boolean {
   // It is offered as soon as it is enabled; the picker asks its CLI for the
   // catalog when it opens, so the first look fills the list.
   if (meta.kind === "opencode") return true;
+  // The built-in local runner is ready only after at least one model is
+  // downloaded; an empty server is still useful for browsing the catalog.
+  if (id === "lantas") return config.enabled && config.models.length > 0;
   if (meta.needsKey && !apiKeyOf(config)) return false;
   return Boolean(resolveBase(config, meta));
 }

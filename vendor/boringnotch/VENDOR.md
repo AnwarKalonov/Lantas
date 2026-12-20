@@ -11,10 +11,19 @@ This folder is a copy of Boring Notch's macOS source, its Xcode project and
   project's `PRODUCT_NAME`, `CFBundleName` and `CFBundleDisplayName`); the
   helper bundles as `LantasNotch.app`. The bundle identifier and defaults
   domain stay `theboringteam.boringnotch` so saved settings keep working.
-- `boringNotch/Lantas/CoucouTabView.swift`: the Coucou tab (agent card with
-  live steps and the changed-file diff card), wired into `NotchViews`
-  (`enums/generic.swift`), `components/Tabs/TabSelectionView.swift` and
-  `ContentView.swift`.
+- `boringNotch/Lantas/CoucouTabView.swift`: the Lantas tab (live panel plus
+  the agent card with live steps and the changed-file diff card), wired into
+  `NotchViews` (`enums/generic.swift`), `components/Tabs/TabSelectionView.swift`
+  and `ContentView.swift`. The tab is labelled Lantas.
+- `boringNotch/Lantas/LantasLiveNotchView.swift`: the Lantas Live panel inside
+  the notch tab (computer control toggle, synced model picker, command field,
+  voice and phase status) and the compact live indicator shown in the
+  collapsed notch while computer control is on.
+- `LantasBridge.swift` also reads `~/.lantas/notch/live.json`, writes model
+  switches to `~/.lantas/live/config.json`, sends commands to
+  `~/.lantas/live/command.request` and computer-control requests to
+  `~/.lantas/notch/control-request.json`. `boringNotch.entitlements` adds the
+  home-relative exception for `/.lantas/live/`.
 - `boringNotch/Lantas/LantasBridge.swift`: reads the live agent snapshot from
   `~/.lantas/notch/bridge.json`, and writes `~/.lantas/notch/settings-request.json`
   before opening Lantas when the user asks for Settings. Every Settings entry

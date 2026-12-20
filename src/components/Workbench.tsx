@@ -25,6 +25,9 @@ import {
   formatBytes,
   saveArtifact,
   updateArtifact,
+  pdfDocFromMarkdown,
+  pdfDocToMarkdown,
+  type PdfDoc,
 } from "../lib/artifacts";
 import { parseStl, type StlMesh } from "../lib/stl";
 import {
@@ -39,6 +42,7 @@ import {
 import { ContextPanelContent } from "./ContextPanel";
 import { Markdown } from "./Transcript";
 import { PdfPreview } from "./PdfPreview";
+import { PdfEditor } from "./PdfEditor";
 import { StlViewer } from "./StlViewer";
 import { Icon, type IconName } from "./Icons";
 
@@ -979,6 +983,14 @@ function ArtifactTabView({
   const meta = artifactMeta(tab.artifactId);
   const initialSource = useMemo(() => artifactSource(tab.artifactId), [tab.artifactId]);
   const [source, setSource] = useState(initialSource?.content);
+  const [pdfDoc, setPdfDocState] = useState<PdfDoc | null>(() => {
+    if (initialSource?.pdfDoc) return initialSource.pdfDoc;
+    const metaFormat = (artifactMeta(tab.artifactId)?.format ?? tab.format ?? "").toLowerCase();
+    if (metaFormat === "pdf") {
+      return pdfDocFromMarkdown(artifactMeta(tab.artifactId)?.filename ?? tab.title, initialSource?.content ?? "");
+    }
+    return null;
+  });
   const [hasSource] = useState(initialSource?.content !== undefined);
   const [entries, setEntries] = useState(initialSource?.entries ?? []);
   const [entryIndex, setEntryIndex] = useState(0);
@@ -1022,21 +1034,27 @@ function ArtifactTabView({
   );
 
   const rebuild = useCallback(
-    async (nextSource: string, nextEntries?: typeof entries) => {
+    async (nextSource: string, nextEntries?: typeof entries, nextPdfDoc?: PdfDoc | null) => {
       if (!meta) return;
       setBusy(true);
       setError(null);
       try {
+        const docForBuild = meta.format === "pdf" ? nextPdfDoc ?? pdfDoc : undefined;
         const built = await buildArtifact({
           name: meta.filename,
           format: meta.format,
           content: nextSource,
           files: meta.format === "zip" ? nextEntries ?? entries : undefined,
+          pdfDoc: docForBuild ?? undefined,
         });
         const updated = updateArtifact(
           tab.artifactId,
           built,
-          { content: nextSource, entries: meta.format === "zip" ? nextEntries ?? entries : undefined },
+          {
+            content: nextSource,
+            entries: meta.format === "zip" ? nextEntries ?? entries : undefined,
+            pdfDoc: docForBuild ?? undefined,
+          },
         );
         if (!updated) {
           setError("This file is no longer held in memory.");
@@ -1052,15 +1070,22 @@ function ArtifactTabView({
         setBusy(false);
       }
     },
-    [entries, meta, tab.artifactId],
+    [entries, meta, pdfDoc, tab.artifactId],
   );
 
-  const queueRebuild = (nextSource: string, nextEntries?: typeof entries) => {
+  const queueRebuild = (nextSource: string, nextEntries?: typeof entries, nextPdfDoc?: PdfDoc | null) => {
     setDirty(true);
     if (rebuildTimer.current) window.clearTimeout(rebuildTimer.current);
     rebuildTimer.current = window.setTimeout(() => {
-      void rebuild(nextSource, nextEntries);
-    }, 650);
+      void rebuild(nextSource, nextEntries, nextPdfDoc);
+    }, 600);
+  };
+
+  const handlePdfChange = (nextDoc: PdfDoc) => {
+    setPdfDocState(nextDoc);
+    const markdown = pdfDocToMarkdown(nextDoc);
+    setSource(markdown);
+    queueRebuild(markdown, undefined, nextDoc);
   };
 
   const editable = hasSource || initialSource?.entries !== undefined;
@@ -1230,8 +1255,43 @@ function ArtifactTabView({
     );
   }
 
+  if (format === "pdf" || kind === "pdf") {
+    const activeDoc = pdfDoc ?? pdfDocFromMarkdown(name, source ?? "");
+    return (
+      <div className="wb-artifact wb-pdf-editor-wrap">
+        <PdfEditor
+          doc={activeDoc}
+          name={name}
+          bytes={bytes}
+          busy={busy}
+          dirty={dirty}
+          savedAt={savedAt}
+          onChange={handlePdfChange}
+          onSelect={onSelect}
+        />
+        <div className="wb-actions">
+          <button
+            type="button"
+            className="wb-btn"
+            disabled={busy}
+            onClick={async () => {
+              if (rebuildTimer.current) {
+                window.clearTimeout(rebuildTimer.current);
+                rebuildTimer.current = null;
+              }
+              if (dirty) await rebuild(source ?? "", undefined, activeDoc);
+              await saveArtifact(tab.artifactId);
+            }}
+          >
+            <Icon name="download" size={12} /> {dirty || busy ? "Building…" : "Save PDF"}
+          </button>
+        </div>
+        {error && <div className="wb-error">{error}</div>}
+      </div>
+    );
+  }
+
   const isHtml = format === "html" || kind === "html" || format === "svg" || kind === "svg";
-  const isPdf = format === "pdf" || kind === "pdf";
   const canEdit = editable;
   const editing = mode === "edit" && canEdit;
 
@@ -1314,12 +1374,6 @@ function ArtifactTabView({
           </>
         ) : isHtml ? (
           <LiveFrame html={source ?? ""} title={name} onSelect={onSelect} className="wb-frame-full" />
-        ) : isPdf ? (
-          bytes ? (
-            <PdfPreview bytes={bytes} sourceName={name} onSelect={onSelect} />
-          ) : (
-            <div className="wb-note">Rendering PDF…</div>
-          )
         ) : (
           <DocPreview
             format={format}

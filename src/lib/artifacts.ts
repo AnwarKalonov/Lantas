@@ -25,8 +25,11 @@ import {
   type Block,
   type TextRun as InlineRun,
 } from "./pdfLayout";
+import { pdfDocFromMarkdown, pdfDocToMarkdown, renderStyledPdf, type PdfDoc } from "./pdfDoc";
 
 export { pdfFromText, renderMarkdownPdf } from "./pdfLayout";
+export { pdfDocFromMarkdown, pdfDocToMarkdown, renderStyledPdf } from "./pdfDoc";
+export type { PdfDoc } from "./pdfDoc";
 
 /**
  * Files the assistant can hand back to the user.
@@ -169,11 +172,14 @@ export interface BuiltArtifact {
   source?: string;
   /** Original entries for a zip, kept so the side panel can list and edit them. */
   entries?: ArtifactEntry[];
+  /** Editable styled document for a PDF, kept so the live editor sees block styles. */
+  pdfDoc?: PdfDoc;
 }
 
 export interface ArtifactSource {
   content?: string;
   entries?: ArtifactEntry[];
+  pdfDoc?: PdfDoc;
 }
 
 /** `report.PDF` -> `pdf`; unknown extensions fall back to text. */
@@ -926,6 +932,7 @@ export async function buildArtifact(input: {
   format?: string;
   content?: string;
   files?: ArtifactEntry[];
+  pdfDoc?: PdfDoc;
 }): Promise<BuiltArtifact> {
   const rawName = sanitizeName(input.name || "", "download");
   const requestedRaw = input.format?.trim().toLowerCase().replace(/^\./, "");
@@ -1012,12 +1019,14 @@ export async function buildArtifact(input: {
   }
 
   if (format === "pdf") {
+    const pdfDoc = input.pdfDoc ?? pdfDocFromMarkdown(friendlyTitle(stem), content);
     return {
       filename,
       format,
       mime: MIME.pdf,
-      bytes: await pdfFromText(friendlyTitle(stem), content),
-      source: content,
+      bytes: await renderStyledPdf(pdfDoc),
+      source: content || pdfDocToMarkdown(pdfDoc),
+      pdfDoc,
     };
   }
 
@@ -1062,6 +1071,7 @@ interface Held {
   bytes: number;
   source?: string;
   entries?: ArtifactEntry[];
+  pdfDoc?: PdfDoc;
 }
 
 const held = new Map<string, Held>();
@@ -1081,6 +1091,7 @@ export function stashArtifact(
     bytes: built.bytes.length,
     source: source?.content ?? built.source,
     entries: source?.entries ?? built.entries,
+    pdfDoc: source?.pdfDoc ?? built.pdfDoc,
   });
   return id;
 }
@@ -1090,7 +1101,7 @@ export function artifactSource(id: string): ArtifactSource | null {
   const item = held.get(id);
   if (!item) return null;
   if (item.source === undefined && item.entries === undefined) return null;
-  return { content: item.source, entries: item.entries };
+  return { content: item.source, entries: item.entries, pdfDoc: item.pdfDoc };
 }
 
 /** Replace an artifact's bytes under the same id after an edit in the Workbench. */
@@ -1103,6 +1114,7 @@ export function updateArtifact(id: string, built: BuiltArtifact, source?: Artifa
     bytes: built.bytes.length,
     source: source?.content ?? built.source,
     entries: source?.entries ?? built.entries,
+    pdfDoc: source?.pdfDoc ?? built.pdfDoc,
   });
   return true;
 }

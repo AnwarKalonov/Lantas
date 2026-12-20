@@ -4432,9 +4432,14 @@ public final class LantasOrchestrator {
         let cleanedRaw = strippedRaw.trimmingCharacters(in: edgeTrim)
         let low = cleanedRaw.isEmpty ? rawLow : cleanedRaw.lowercased()
 
+        // Clock, date and day questions answer locally with zero tokens.
+        let commandProbe = cleanedRaw.isEmpty ? raw : cleanedRaw
+        if let instant = LiveInstantAnswer.match(commandProbe) ?? LiveInstantAnswer.match(raw) {
+            return (instant, nil)
+        }
+
         // Custom local commands from Lantas → Lantas Live settings run before
         // any model call: phrase -> open app / URL / shortcut, zero tokens.
-        let commandProbe = cleanedRaw.isEmpty ? raw : cleanedRaw
         if let custom = LiveCommandRouter.match(commandProbe) ?? LiveCommandRouter.match(raw) {
             if let confirmation = await LiveCommandRouter.execute(custom) {
                 recordTier0SessionExchange(

@@ -65,6 +65,7 @@ export function buildSystemPrompt(
     "Finish the task, not the first step. Keep taking tool actions until every action the user asked for is done. If the user asks you to fill a form, fill every field you can from their message or the page, then call ask_user only for values you genuinely cannot know; never end by telling them the form is unfilled or asking them to do work you can do. Never print an ask_user form as raw JSON.",
     "Never paste a whole file or a tool result into the reply. Name the file and the change; the diff is already visible in the thread.",
     "Look before asking. If the workspace can answer the question, read it instead of asking the user.",
+    "The message history holds the earlier conversation in this thread. Remember names, decisions, preferences and facts the user gave earlier, and use them without asking again. Never claim you cannot remember earlier messages when they are in the history.",
     TOOL_MANUAL,
   ].join("\n\n") +
     treeBlock +
@@ -158,7 +159,8 @@ export function parseImage(
  * output does not. The model gets it in the system prompt instead of as fake
  * turns it might answer again.
  */
-export function buildRunningSummary(session: Session, keep = 12): string {
+export function buildRunningSummary(session: Session, keep = 8): string {
+  if (keep <= 0) return "";
   if (session.messages.length <= keep) return "";
   const older = session.messages.slice(0, -keep);
   const lines: string[] = [];
@@ -179,21 +181,37 @@ export function buildRunningSummary(session: Session, keep = 12): string {
       .filter((part): part is Extract<typeof part, { kind: "shell" }> => part.kind === "shell")
       .map((part) => part.command);
     if (message.role === "user") {
-      if (text) lines.push(`User asked: ${text.slice(0, 260)}`);
+      if (text) lines.push(`User asked: ${text.slice(0, 700)}`);
       continue;
     }
-    if (text) lines.push(`Assistant: ${text.slice(0, 220)}`);
+    if (text) lines.push(`Assistant: ${text.slice(0, 500)}`);
     if (tools.length) lines.push(`Tools used: ${Array.from(new Set(tools)).join(", ")}`);
-    if (commands.length) lines.push(`Commands: ${commands.slice(-3).join("; ").slice(0, 260)}`);
-    if (diffs.length) lines.push(`Files changed: ${Array.from(new Set(diffs)).slice(0, 8).join(", ")}`);
+    if (commands.length) lines.push(`Commands: ${commands.slice(-3).join("; ").slice(0, 400)}`);
+    if (diffs.length) lines.push(`Files changed: ${Array.from(new Set(diffs)).slice(0, 12).join(", ")}`);
   }
-  return lines.join("\n").slice(-3_500);
+  return lines.join("\n").slice(-12_000);
 }
 
-export function buildHistory(session: Session, limit = 16): ChatTurn[] {
+/**
+ * Builds the live message history for a model.
+ *
+ * The goal is simple: the model must remember the whole conversation. Earlier
+ * builds kept only the last 16 turns and clipped every message to 8,000
+ * characters, so facts from the start of a long chat silently disappeared.
+ * Now every turn is included, with a generous total budget (600,000 chars,
+ * about 150k tokens). Only when a thread is longer than that are the oldest
+ * turns folded into the running summary. Small local models can pass a
+ * smaller budget and turn limit so the prompt fits their context window.
+ */
+function buildHistoryWindow(
+  session: Session,
+  limit = 400,
+  maxChars = 600_000,
+): { turns: ChatTurn[]; firstMessageIndex: number } {
   const turns: ChatTurn[] = [];
+  const messageIndexes: number[] = [];
 
-  for (const message of session.messages) {
+  session.messages.forEach((message, messageIndex) => {
     const text = message.parts
       .map((part) => {
         if (part.kind === "text") return part.text;
@@ -222,22 +240,64 @@ export function buildHistory(session: Session, limit = 16): ChatTurn[] {
       .join("\n");
     const content = [text, files].filter(Boolean).join("\n\n");
 
-    if (!content && images.length === 0) continue;
+    if (!content && images.length === 0) return;
     turns.push({
       role: message.role,
-      content: content.slice(0, 8000),
+      content: content.slice(0, 48_000),
       ...(images.length ? { images } : {}),
     });
+    messageIndexes.push(messageIndex);
+  });
+
+  // Keep the newest turns under the character budget. The newest turn is
+  // always kept even if it is longer than the whole budget.
+  let total = 0;
+  let start = turns.length;
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const size = turns[index].content.length + (turns[index].images?.length ? 20_000 : 0);
+    if (start < turns.length && total + size > maxChars) break;
+    total += size;
+    start = index;
   }
+  const budgeted = turns.slice(start);
+  const budgetedIndexes = messageIndexes.slice(start);
 
   // Only the two most recent screenshots ride along; older frames cost tokens
   // without telling the model anything new.
   let withImages = 0;
-  for (let index = turns.length - 1; index >= 0; index -= 1) {
-    if (!turns[index].images?.length) continue;
+  for (let index = budgeted.length - 1; index >= 0; index -= 1) {
+    if (!budgeted[index].images?.length) continue;
     withImages += 1;
-    if (withImages > 2) delete turns[index].images;
+    if (withImages > 2) delete budgeted[index].images;
   }
 
-  return turns.slice(-limit);
+  const limitedTurns = limit > 0 ? budgeted.slice(-limit) : budgeted;
+  const limitedIndexes = limit > 0 ? budgetedIndexes.slice(-limit) : budgetedIndexes;
+  return {
+    turns: limitedTurns,
+    firstMessageIndex: limitedIndexes.length ? limitedIndexes[0] : session.messages.length,
+  };
+}
+
+export function buildHistory(
+  session: Session,
+  limit = 400,
+  maxChars = 600_000,
+): ChatTurn[] {
+  return buildHistoryWindow(session, limit, maxChars).turns;
+}
+
+/**
+ * Live history plus a summary of the exact older turns that did not fit. The
+ * summary cutoff follows the real message window, not a fixed count, so no
+ * message disappears between the history and the running summary.
+ */
+export function buildHistoryContext(
+  session: Session,
+  limit = 400,
+  maxChars = 600_000,
+): { turns: ChatTurn[]; summary: string } {
+  const { turns, firstMessageIndex } = buildHistoryWindow(session, limit, maxChars);
+  const keep = Math.max(0, session.messages.length - firstMessageIndex);
+  return { turns, summary: buildRunningSummary(session, keep) };
 }

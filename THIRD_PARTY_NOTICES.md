@@ -18,9 +18,10 @@ Contents:
 - Lato font (SIL OFL 1.1)
 - Document libraries: pdf-lib, @pdf-lib/fontkit, docx and pptxgenjs (MIT)
 - PDF.js (Apache-2.0)
-- Kokoro and kokoro-js (Apache-2.0)
+- Kokoro and kokoro-js (Apache-2.0); onnxruntime-web (MIT)
 - OpenSCAD WASM (GPL-3.0-or-later; bundled OpenSCAD and support libraries)
 - Microsoft TRELLIS (MIT, optional external install)
+- llama.cpp (MIT, optional external engine downloaded by the user)
 
 ## Lato font
 
@@ -43,12 +44,26 @@ libraries (all MIT):
 - docx — https://github.com/dolanmiu/docx (Word documents)
 - pptxgenjs — https://github.com/gitbrent/PptxGenJS (slide decks)
 
-The PDF page operations and layout take their feature ideas from GenOffice
-(https://github.com/genspark-ai/genoffice) and Open WebUI
+The PDF page operations and layout, and the live document editor
+(`src/lib/pdfDoc.ts`, `src/components/PdfEditor.tsx`), take their feature ideas
+from GenOffice (https://github.com/genspark-ai/genoffice) and Open WebUI
 (https://github.com/open-webui/open-webui). The multi-format delivery tool
 and file cards follow the approach of the Vercel AI SDK UI artifacts
 (https://github.com/vercel/ai). No source code from those projects is copied
 or vendored here.
+
+The local model runner (`src-tauri/src/local_models.rs`,
+`src/lib/localModels.ts`, `src/components/LocalModelsPanel.tsx`) takes its
+product ideas from Jan (https://github.com/janhq/jan, Apache-2.0) and LM Studio:
+hardware fit, estimated speed, and one-click download, run and delete for
+local models. llama.cpp (https://github.com/ggml-org/llama.cpp, MIT) is
+optional: the user installs the engine and models on demand into
+`~/.lantas/`. No Jan source code is copied or vendored here.
+
+The voice and computer-control panel in the notch
+(`src/components/NotchChat.tsx` and the Lantas tab of Lantas Notch) takes its
+feature ideas from VoiceOS (https://github.com/AjayRajan05/VoiceOS, MIT);
+no VoiceOS source code or branding is copied or vendored here.
 
 ## PDF.js
 
@@ -66,12 +81,31 @@ is bundled with the app.
 - kokoro-js: https://github.com/hexgrad/kokoro/tree/main/kokoro.js (Apache-2.0)
 - License: Apache License 2.0 (full text below)
 
-Lantas uses the `kokoro-js` package (1.2.1) to speak with the Kokoro-82M
-neural voice model in the app and Settings → Voice (`src/lib/kokoro.ts`). The
-model weights are not bundled: the app downloads the quantised ONNX model from
-the Hugging Face model repository on first use and caches it on the Mac.
-Lantas Live can speak with the same voice through an optional local HTTP
-bridge (`LANTAS_KOKORO_URL`); without a bridge it uses the macOS system voice.
+Lantas uses the `kokoro-js` package (1.2.1) with `@huggingface/transformers`
+(Apache-2.0) and `onnxruntime-web` (MIT, https://github.com/microsoft/onnxruntime)
+to speak with the Kokoro-82M neural voice model in the app and Settings → Voice
+(`src/lib/kokoro.ts`). The quantised ONNX model, tokenizer, config and 28 voice
+files from `onnx-community/Kokoro-82M-v1.0-ONNX` are bundled inside the app in
+`public/models/kokoro/`, and the ONNX WebAssembly runtime files
+(`ort-wasm-simd-threaded.jsep.mjs` and `.wasm`) are bundled in
+`public/models/ort/`. Lantas reads them only from the app bundle with remote
+models turned off, so speech runs on this device with no API key and no
+network request. Lantas Live sends spoken
+sentences to the Lantas app's on-device Kokoro voice through
+`~/.lantas/live/speak.request`; when the Lantas app is closed it uses the
+macOS system voice.
+
+## llama.cpp
+
+- Project: llama.cpp — https://github.com/ggml-org/llama.cpp
+- Copyright (c) 2023-2026 The ggml authors
+- License: MIT
+
+llama.cpp is not bundled with Lantas. Lantas Local can download the official
+macOS `llama-server` build and GGUF models from Hugging Face at the user's
+request into `~/.lantas/` and runs the server only on `127.0.0.1:1337` while
+a model is running. The engine's licence text is included in the downloaded
+release.
 
 ## OpenSCAD WASM
 
@@ -284,14 +318,18 @@ bundle id `app.lantas.live`), visible strings, menus and settings say Lantas,
 the top bars use the talking Lantas mascot (`StatusPillController.swift`,
 `LantasMascotView.swift`), the helper has no menu-bar item, popover or
 onboarding window of its own, and the update checker points at this repository.
-Lantas also adds `LiveSyncConfig.swift`, `LiveSyncRuntime.swift` and
-`LiveCommandRouter.swift`: the helper reads the model, provider, key, voice,
-wake word and custom local commands the user chose in Lantas from
-`~/.lantas/live/config.json` (written by `src-tauri/src/lantas_live.rs`, command
-`live_sync_config`). `KokoroSpeechClient.swift` adds the optional Kokoro bridge
-with system-voice fallback, and `SettingsView.swift` is rewritten as a shorter
-Lantas-style panel; helper settings buttons open Settings → Lantas Live in
-Lantas.
+Lantas also adds `LiveSyncConfig.swift`, `LiveSyncRuntime.swift`,
+`LiveInstantAnswer.swift`, `LiveNotchBridge.swift` and `LiveCommandRouter.swift`:
+the helper reads the model, provider, key, voice, wake word, synced model routes
+and custom local commands the user chose in Lantas from
+`~/.lantas/live/config.json` (written by `src/lib/liveSync.ts`, command
+`live_sync_config`). `KokoroSpeechClient.swift` asks the Lantas app to speak
+with its bundled on-device Kokoro voice through `~/.lantas/live/speak.request`
+and falls back to the macOS system voice when Lantas is not running.
+`NotchCompanion.swift` hides Lantas Live's own top bars while the notch helper
+is running so computer control stays inside the notch. `SettingsView.swift` is
+rewritten as a shorter Lantas-style panel; helper settings buttons open
+Settings → Lantas Live in Lantas.
 Lantas builds the app on macOS (`scripts/build-lantas-live.sh`), bundles
 `LantasLive.app` inside `Lantas.app/Contents/Resources/`
 (`src-tauri/tauri.macos.conf.json`) and starts it on demand from

@@ -1,87 +1,98 @@
 {
-  "version": "1.28.0",
-  "label": "Lantas 1.28.0 development build",
+  "version": "1.29.0",
+  "label": "Lantas 1.29.0 development build",
   "dev": true,
-  "builtAt": "2026-12-20T05:49:12Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.28.0-arm64.dmg",
+  "builtAt": "2026-12-20T09:49:25Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.29.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.28.0-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.28.0-arm64.dmg",
-      "size": 44977282,
-      "sha256": "f0260fc231f861366e8343e02f213e01f39bcf8df690e61773fa5c4b1ed855f1"
+      "file": "Lantas-1.29.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.29.0-arm64.dmg",
+      "size": 46180538,
+      "sha256": "0c7e72e5f1e9be309ec60be439a9aa45e59f4520d2003d6c2ecc28b6d4fe89a2"
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.28.0-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.28.0-x64-setup.exe",
-      "size": 5470523,
-      "sha256": "ef01953c68eb574578cd1f99c9c1ef2429512f84f468f4ab31fa0c7ae427d7ce"
+      "file": "Lantas-1.29.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.29.0-x64-setup.exe",
+      "size": 7260255,
+      "sha256": "9c292964d59e0621126938994cd8d2248215b4eb0560c58711c6addfccd063db"
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.28.0-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.28.0-amd64.AppImage",
-      "size": 86469112,
-      "sha256": "ef6bb3ea355d854bb8b67b9a310273496a59a9b204c6aac80e0d26452e19b1c7"
+      "file": "Lantas-1.29.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.29.0-amd64.AppImage",
+      "size": 88259064,
+      "sha256": "5dd9637ba6e3bf3a7d6c8de11e55e6c921d7c6ba2298522fcfe436656f60cc32"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.28.0-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.28.0-amd64.deb",
-      "size": 8574264,
-      "sha256": "30d7ebbc69858498d9d82e70e10ca24cfba896241e07124b7e7a862553f2354a"
+      "file": "Lantas-1.29.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.29.0-amd64.deb",
+      "size": 10358278,
+      "sha256": "7ed4855a50361b09251f308bedc2baaedcce232e7f061988ea26d607eebbf08b"
     }
   },
   "sections": [
     {
-      "title": "Lantas Live, built from Benson",
+      "title": "Talk to it, and control your Mac with your own model",
       "items": [
-        "The computer-control window is now a native Swift helper app, LantasLive.app (macOS 14 or newer), built from Benson's source and bundled inside Lantas. Open it from the menu bar item Lantas Live or the microphone button in the composer.",
-        "Its name, menus, settings and voice wake word say Lantas. Nothing you see says Benson; credit stays in THIRD_PARTY_NOTICES.md.",
-        "The pointer that sits on top while Lantas Live works is the Lantas avatar. It bobs, blinks, squashes on a click and smiles when the step lands."
+        "The microphone button in the composer is now Talk. Click it, speak, and stop: your words become a message, it sends by itself, and the answer is read aloud with a natural, free voice from your Mac.",
+        "Pick the voice, speaking speed, pitch and listening language in Settings > Voice. For the most natural voices, download an Enhanced or Premium voice in System Settings > Accessibility > Spoken Content > System Voice > Manage Voices.",
+        "One Computer button opens Lantas Live. The separate cursor button and the side chat panel are gone.",
+        "Lantas Live uses the same provider, key and model as Lantas, read again on every turn. Every model you connected works: Anthropic, OpenAI, OpenRouter, Google, Groq, NVIDIA, Ollama, local models and custom endpoints.",
+        "Lantas Live has a simpler, more Lantas look: a compact graphite and soft blue panel with the synced model, voice switches and real permission rows."
       ]
     },
     {
-      "title": "First-run permissions, tested for you",
+      "title": "A short welcome intro",
       "items": [
-        "A welcome page, then one page for Screen Recording, Accessibility, Microphone and Speech Recognition.",
-        "Each row has Allow and Test. A green Passed badge appears only when the test really works: a capture, event posting, the audio engine, a recognizer.",
-        "Lantas runs the test by itself when you turn a switch on. You can skip and change this later in Settings > Permissions."
+        "Lantas now opens with a brief animated welcome before the first-run pages: mascot, name, tagline and a slim progress line. Continue skips it."
       ]
     },
     {
-      "title": "A smoother, cleaner Lantas",
+      "title": "Documents that look good, and PDF editing",
       "items": [
-        "Spring motion on sheets, popovers and settings, hover and press feedback everywhere, and a soft blue ring on the composer. Reduce motion turns it off.",
-        "The dark theme is neutral graphite with a soft blue accent, like Google AI Studio. No brown tint. The light theme stays the same.",
-        "Settings has a new Lantas header, grouped navigation, animated panes and rounded fields. Lantas Live has its own settings window in the Lantas style."
+        "PDFs use a real layout engine with an embedded Lato font: cover header, clean headings, lists, quotes, styled tables, code panels and Page X of Y.",
+        "New PDF tool: inspect a PDF, then rotate, delete, reorder, split, merge, insert blank pages, add text, add a watermark or change metadata. Every edit arrives as a Download card and can also be saved to your folder.",
+        "Word, Excel and PowerPoint output was rebuilt with proper styles, tables, filters and designed slides. Any other file type is delivered as written."
       ]
     },
     {
-      "title": "The IDE is removed",
+      "title": "Everything, live, in the markets",
       "items": [
-        "The Code surface, editor, terminal and git panels and the Code tab are gone. Chat still writes files in the folder you open.",
-        "Freefall is gone: its source and the old Live window are deleted."
+        "The MCP market loads the Official MCP Registry live: thousands of servers with search, categories and Load more, plus featured picks. Local npx, uvx and Docker servers now really run in the desktop app.",
+        "Skills has a new Market tab with the live skills.sh catalog: All time, Trending, search and one-click Add."
       ]
     },
     {
-      "title": "Needs macOS 14 or newer",
+      "title": "A cleaner look",
       "items": [
-        "Lantas Live needs macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11. Restart Lantas after you allow Screen Recording."
+        "Settings > Appearance: Theme, six Accent colours, chat text size and Reduce motion. Every option works at once. Mascots live only in their own tab.",
+        "Compare shows each model as its own chip with an A or B tag, provider and model, so long names never clump.",
+        "Artifact cards and Download buttons now match the Light theme.",
+        "The home composer has fewer buttons: attach, agent, model, Compare, Talk and Computer. The Compare button above Settings is gone."
+      ]
+    },
+    {
+      "title": "Notes",
+      "items": [
+        "Lantas Live needs macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11. Restart Lantas after you allow Screen Recording.",
+        "Voice chat uses the Mac's built-in speech recognizer and voices. No account or key is needed, and it works offline.",
+        "Local MCP servers need Node (npx), Python (uvx) or Docker on your Mac."
       ]
     }
   ],
-  "size": 44977282,
-  "sha256": "f0260fc231f861366e8343e02f213e01f39bcf8df690e61773fa5c4b1ed855f1"
+  "size": 46180538,
+  "sha256": "0c7e72e5f1e9be309ec60be439a9aa45e59f4520d2003d6c2ecc28b6d4fe89a2"
 }

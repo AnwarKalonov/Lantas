@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { NotchChat } from "./components/NotchChat";
+import { LantasLiveWindow } from "./components/LantasLive";
 import { ScreenOverlay } from "./components/ScreenOverlay";
 import { ScreenShare } from "./components/ScreenShare";
 import { BitsLab } from "./components/BitsLab";
@@ -30,6 +31,7 @@ import "./styles-mascot.css";
 import "./styles-notch.css";
 import "./styles-notch2.css";
 import "./styles-notch-boring.css";
+import "./styles-live.css";
 // Last: the system owns the tokens and the primitives. See docs/DESIGN.md.
 import "./styles-system.css";
 // Code mode reads the system through its own scoped layer, loaded after it.
@@ -50,6 +52,13 @@ const screenAssistant =
   (window as unknown as { __lantasScreen?: boolean }).__lantasScreen === true;
 if (screenAssistant) document.documentElement.classList.add("is-screen-popup");
 
+// Lantas Live is its own window: the voice and screen agent (Freefall's
+// computer control), renamed and kept as a separate surface beside the notch.
+const lantasLive =
+  (window as unknown as { __lantasLive?: boolean }).__lantasLive === true ||
+  params.get("live") === "1";
+if (lantasLive) document.documentElement.classList.add("is-live");
+
 // The chat is a second window at the right edge of the screen. It takes a
 // query parameter so the UI can be reviewed in a browser, with a mock desktop
 // behind it. The notch itself is the real Boring Notch app, not a webview.
@@ -65,7 +74,11 @@ if (notchChat) {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {notchChat ? (
+    {lantasLive ? (
+      <LantasProvider>
+        <LantasLiveWindow />
+      </LantasProvider>
+    ) : notchChat ? (
       <LantasProvider>
         <NotchChat />
       </LantasProvider>

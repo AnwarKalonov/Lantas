@@ -551,6 +551,13 @@ export function App() {
       )
       .then((unlisten) => {
         release = () => unlisten.forEach((off) => off());
+        // A settings request that arrived before this page was listening (the
+        // notch gear opened Lantas from cold) is waiting for us.
+        return import("@tauri-apps/api/core").then(({ invoke }) =>
+          invoke<string | null>("notch_take_settings_request").then((pending) => {
+            if (pending) openSettings(pending as SettingsTab);
+          }),
+        );
       })
       .catch(() => undefined);
     return () => release?.();

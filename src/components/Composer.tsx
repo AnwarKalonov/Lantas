@@ -3,7 +3,7 @@ import { useStore } from "../lib/store";
 import { AGENTS, PROVIDERS, SLASH_COMMANDS } from "../lib/data";
 import { isConfigured, isFreeModel, prettyModel } from "../lib/providers";
 import { fileKind } from "../lib/workspace";
-import { inTauri } from "../lib/native";
+import { inTauri, openLiveWindow } from "../lib/native";
 import { captureNativeWindow } from "../lib/screen";
 import type { AgentId, Attachment, ProviderId } from "../lib/types";
 import { cx, uid } from "../lib/util";
@@ -447,6 +447,18 @@ export function Composer({
               aria-label="Share this screen"
             >
               <Icon name="screen" size={14} />
+            </button>
+            <button
+              type="button"
+              className="bar-icon"
+              onClick={() => {
+                if (inTauri()) void openLiveWindow();
+                else notify("Lantas Live opens in the desktop app");
+              }}
+              title="Lantas Live: talk or type to control this Mac"
+              aria-label="Open Lantas Live"
+            >
+              <Icon name="mic" size={14} />
             </button>
             {inTauri() && (
               <button

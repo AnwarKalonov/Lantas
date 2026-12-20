@@ -1,4 +1,16 @@
-Lantas 1.26.0
+Lantas 1.27.0
+Lantas Live, computer control in its own window
+- Lantas Live opens from the menu bar item "Lantas Live" or the microphone button in the composer. It has Agent, Routines and Activity views; speak or type a task, pick the model and dry run, watch the steps, and press Esc twice to stop at once and release every held key and mouse button.
+- Freefall's computer-control stack is copied in full to vendor/freefall/ as the reference; nothing you see says Freefall. The visible product says Lantas and the attribution stays in THIRD_PARTY_NOTICES.md.
+Permissions in one window
+- A new macOS permission window shows the live status of Accessibility, Screen Recording, Microphone and Speech Recognition. Each row has one Allow button that asks macOS once and then opens the right System Settings pane, a test button for capture and control, and Reset.
+- It replaces the old Screen Recording and Accessibility buttons in the first-run sheet and Settings > Permissions, and follows Freefall's permission page and Boring Notch's permission pages.
+The notch Settings opens Lantas Settings
+- The gear in the open notch, the extras menu, the notch context menu, the menu bar item and the onboarding finish button now open the Lantas Settings window at the Notch tab. The notch helper's own settings window is not shown anymore.
+Notes
+- Computer control needs Accessibility and Screen Recording; voice needs Microphone and Speech Recognition. Restart Lantas after you allow Screen Recording.
+- The notch helper needs macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11.
+Lantas 1.26.0 (previous)
 
 The notch is Lantas now
 - The notch helper no longer shows the old upstream name anywhere you see it: its windows, menu bar item, welcome screen and settings window say Lantas Notch, and it builds and bundles as LantasNotch.app. Attribution and licences stay in THIRD_PARTY_NOTICES.md.

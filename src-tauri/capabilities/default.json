@@ -1,13 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capabilities for the Lantas main window",
+  "description": "Capabilities for the Lantas main window and its helper windows",
   "windows": [
     "main",
     "screen-overlay",
     "screen-assistant",
     "notch",
-    "notch-chat"
+    "notch-chat",
+    "lantas-live"
   ],
   "permissions": [
     "core:default",

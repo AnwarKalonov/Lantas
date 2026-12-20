@@ -5,6 +5,7 @@
 //  files and diffs), the chosen Lantas avatar and the Characters switch.
 //
 
+import AppKit
 import Foundation
 import Combine
 
@@ -77,6 +78,55 @@ struct LantasBridgeState: Codable {
 final class LantasBridge: ObservableObject {
     static let shared = LantasBridge()
 
+    /// Folder shared with Lantas for small requests (the live bridge and the
+    /// settings request).
+    static var folder: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".lantas")
+            .appendingPathComponent("notch")
+    }
+
+    /// Opens Lantas on its own Settings page instead of this helper's settings
+    /// window. Writes a request the Lantas app polls, then brings Lantas
+    /// forward. The tab follows the Lantas settings bar: `notch` is the
+    /// General section of the Notch group.
+    static func openSettings(tab: String = "notch") {
+        let directory = folder
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let payload: [String: Any] = ["tab": tab, "at": Date().timeIntervalSince1970]
+        if let data = try? JSONSerialization.data(withJSONObject: payload) {
+            try? data.write(
+                to: directory.appendingPathComponent("settings-request.json"),
+                options: .atomic
+            )
+        }
+        openLantasApp()
+    }
+
+    /// Brings the Lantas app forward, or opens it when it is not running.
+    static func openLantasApp() {
+        // The helper sits at Lantas.app/Contents/Resources/LantasNotch.app.
+        var url = Bundle.main.bundleURL
+        for _ in 0..<6 {
+            url.deleteLastPathComponent()
+            if url.pathExtension == "app",
+               url.lastPathComponent != "LantasNotch.app",
+               FileManager.default.fileExists(atPath: url.path) {
+                NSWorkspace.shared.open(url)
+                return
+            }
+        }
+        if let running = NSWorkspace.shared.runningApplications.first(where: {
+            $0.bundleIdentifier == "app.lantas.desktop"
+        }) {
+            running.activate(options: [.activateAllWindows])
+            return
+        }
+        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "app.lantas.desktop") {
+            NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+        }
+    }
+
     @Published private(set) var state = LantasBridgeState(characters: true, avatar: nil, agents: [])
 
     private var lastText = ""
@@ -92,10 +142,7 @@ final class LantasBridge: ObservableObject {
     }
 
     private var fileURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".lantas")
-            .appendingPathComponent("notch")
-            .appendingPathComponent("bridge.json")
+        LantasBridge.folder.appendingPathComponent("bridge.json")
     }
 
     func load() {

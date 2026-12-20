@@ -185,7 +185,7 @@ struct ContentView: View {
                     .contextMenu {
                         Button("Settings") {
                             DispatchQueue.main.async {
-                                SettingsWindowController.shared.showWindow()
+                                LantasBridge.openSettings()
                             }
                         }
                         .keyboardShortcut(KeyEquivalent(","), modifiers: .command)

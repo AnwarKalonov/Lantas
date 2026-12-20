@@ -2,6 +2,21 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **1.3.0 (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.27.0 — 20 December 2026
+
+### Added
+- **Lantas Live, the computer-control window.** Lantas Live opens from the menu bar item (`Lantas Live`) or the microphone button in the composer. It has Agent, Routines and Activity views: speak or type a task, choose a model and a dry run, watch the steps run, and press Esc twice to stop at once and release every held key and mouse button. Freefall's macOS app and Python brain are copied in full to `vendor/freefall/` as the reference; the visible product says Lantas only, with attribution in `THIRD_PARTY_NOTICES.md`.
+- **macOS permissions in one place.** A new permission window shows live status for Accessibility, Screen Recording, Microphone and Speech Recognition. Each row has one Allow button that asks macOS once and then opens the exact System Settings pane, a test button (one-frame capture, pointer control), and Reset. It follows Freefall's onboarding permission page and Boring Notch's permission pages, and replaces the old Screen Recording and Accessibility buttons in the first-run sheet and Settings → Permissions.
+- **The notch's Settings now opens Lantas Settings.** Every Settings button in the notch helper (the gear in the open notch, the extras menu, the notch context menu, the menu bar item and the onboarding finish button) asks Lantas to open its own Settings window at the Notch tab; the helper's own settings window is no longer shown.
+
+### Changed
+- Lantas Live's ask-first and safety rules, instant commands, drawing overlay and prompt wording use the Lantas name; the wake and polite phrases accept "Lantas" only.
+- New app commands: `open_live_window`, `permissions_status`, `permissions_request`, `permissions_reset`, `notch_take_settings_request`.
+
+### Notes
+- Lantas Live's computer control needs Accessibility and, for screen reading, Screen Recording; voice needs Microphone and Speech Recognition.
+- The notch helper still needs macOS 14 (Sonoma) or newer. Lantas still builds for macOS 11.
+
 ## 1.26.0 — 20 December 2026
 
 ### Changed

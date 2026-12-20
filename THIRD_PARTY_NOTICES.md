@@ -90,10 +90,11 @@ endpointing, annotation layout and planner loop from OpenSkydive:
   `src-tauri/build.rs`: dictation events, partial and final results, audio
   levels, on-device recognition when supported (`Voice.swift`,
   `SpeechSource.swift`).
-- `src/components/NotchLive.tsx`, `src/styles-notch2.css`: Live pane states,
-  listening orb, review card and the Agent/Routines/Activity navigation.
-- `src/components/NotchLiveActivity.tsx`: the step trace, timing readout and
-  stats layout (`SessionHistory`, `TimingCard`).
+- `src/components/LantasLive.tsx`, `src/styles-notch2.css`,
+  `src/styles-live.css`: Live window states, listening orb, review card and
+  the Agent/Routines/Activity navigation.
+- `src/components/LiveActivity.tsx`: the step trace, timing readout and stats
+  layout (`SessionHistory`, `TimingCard`).
 
 ```text
 MIT License
@@ -131,7 +132,7 @@ Lantas adapts Opensky's pointing and overlay ideas:
 - `src/lib/live/annotations.ts`, `src/lib/live/overlay.ts`,
   `src/components/ScreenOverlay.tsx`: annotation overlay shapes and colours
   (`app/overlay.js`, `label.css`).
-- `src/lib/live/session.ts`, `src/components/NotchLive.tsx`: planned run
+- `src/lib/live/session.ts`, `src/components/LantasLive.tsx`: planned run
   summaries, quick commands and find-by-name pointing.
 
 ```text
@@ -165,8 +166,13 @@ SOFTWARE.
 - License: MIT
 
 The MIT-licensed Freefall source is copied into `vendor/freefall/` with its
-`LICENSE` and `VENDOR.md` (commit 67d375713405aab12cea4bc5eadab121d822af71).
-Lantas ports Freefall's screen agent to TypeScript and Rust:
+`LICENSE` and `VENDOR.md` (commit 67d375713405aab12cea4bc5eadab121d822af71):
+the full computer-control stack — the macOS app (`app/`), the Python brain
+(`src/freefall/`), the Rust clients (`clients/`), the protocol, the build
+scripts, tests and benchmarks. Brand art, marketing pages and CI files are
+not copied. Lantas's visible product carries no Freefall name: the computer
+control is Lantas Live, and the permission window is macOS permissions inside
+Lantas. Lantas ports Freefall's screen agent to TypeScript and Rust:
 
 - `src/lib/live/openLinks.ts`: link normalisation, bare-domain detection and
   refused schemes (`src/freefall/open_links.py`).
@@ -189,9 +195,18 @@ Lantas ports Freefall's screen agent to TypeScript and Rust:
   `act/executor.py`, `HeldState`).
 - `src/lib/live/prompts.ts`: safety wording, hold/release instructions and
   the dry-run instruction (`src/freefall/brain/prompt.py`).
-- `src/components/NotchLive.tsx`, `src/components/NotchLiveActivity.tsx`,
-  `src/styles-notch2.css`: dry-run and Stop controls, task strip, held-input
-  indicator and the task list.
+- `src/components/LantasLive.tsx`, `src/components/LiveActivity.tsx`,
+  `src/components/LiveRoutines.tsx`, `src/styles-notch2.css`,
+  `src/styles-live.css`: the Lantas Live window (the Freefall-derived voice and
+  screen agent), dry-run and Stop controls, task strip, held-input indicator
+  and the task list.
+- `src-tauri/src/permissions.rs`, `src/components/MacPermissions.tsx`,
+  `src-tauri/src/speech.m`: the permission window — live Accessibility, Screen
+  Recording, Microphone and Speech Recognition status, one request per switch,
+  Open Settings and Reset — adapted from Freefall's onboarding permission page
+  (`app/Sources/FreefallApp/OnboardingView.swift`,
+  `app/Sources/FreefallApp/AppState.swift`) and Boring Notch's permission
+  request pages (`components/Onboarding/PermissionsRequestView.swift`).
 - `src/lib/live/commands.ts`: element-by-number lines (`press #3`,
   `type #2`, `focus #4`, `point #3`, `box #3`, `answer #3`), drawing verbs,
   `point`, `ink …`, `open` link rules and the streaming `LineParser`.
@@ -205,7 +220,8 @@ Lantas ports Freefall's screen agent to TypeScript and Rust:
   (`brain/loop.py`, `brain/prompt.py`, `act/executor.py`).
 - `src-tauri/src/control.rs`, `src/lib/screenControl.ts`: `screen_pointer`,
   the native pointer position (`screen/`).
-- `src/components/NotchApp.tsx`: Esc twice stops a running Live run.
+- `src/components/LantasLive.tsx` (formerly `NotchApp.tsx` / `NotchLive.tsx`):
+  Esc twice stops a running Live run.
 
 ```text
 MIT License
@@ -326,8 +342,8 @@ Lantas adapts Fazm's scheduled routines:
   `running` states, persistence, and the per-routine ask-first pause behavior
   (`CronJobStore.swift`, `RoutineScheduler.swift`, `acp-bridge/src/schedule.mjs`
   and `cron-runner.mjs`).
-- `src/components/NotchLiveRoutines.tsx`, `src/components/NotchLive.tsx`,
-  `src/components/NotchApp.tsx`, `src/lib/live/session.ts`: the routines pane
+- `src/components/LiveRoutines.tsx`, `src/components/LantasLive.tsx`,
+  `src/lib/live/session.ts`: the routines pane
   with Run now, Edit, Delete, enable switch, schedule presets and next-run
   preview, the Agent/Routines/Activity views, routine creation from the Live
   box, and the in-app scheduler start.

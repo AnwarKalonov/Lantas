@@ -32,7 +32,7 @@ struct DynamicNotchApp: App {
         MenuBarExtra("Lantas Notch", systemImage: "sparkle", isInserted: $showMenuBarIcon) {
             Button("Settings") {
                 DispatchQueue.main.async {
-                    SettingsWindowController.shared.showWindow()
+                    LantasBridge.openSettings()
                 }
             }
             .keyboardShortcut(KeyEquivalent(","), modifiers: .command)
@@ -580,8 +580,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                         NSApp.deactivate()
                     },
                     onOpenSettings: {
+                        LantasBridge.openSettings()
                         window.close()
-                        SettingsWindowController.shared.showWindow()
                     }
                 ))
             window.isRestorable = false

@@ -2322,10 +2322,12 @@ pub fn install_tray(app: &AppHandle) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     let chat = MenuItem::with_id(app, "lantas.chat", "Notch Chat", true, None::<&str>)
         .map_err(|error| error.to_string())?;
+    let live = MenuItem::with_id(app, "lantas.live", "Lantas Live", true, None::<&str>)
+        .map_err(|error| error.to_string())?;
     let quit = MenuItem::with_id(app, "lantas.quit", "Quit Lantas", true, None::<&str>)
         .map_err(|error| error.to_string())?;
     let separator = PredefinedMenuItem::separator(app).map_err(|error| error.to_string())?;
-    let menu = Menu::with_items(app, &[&show, &notch, &chat, &separator, &quit])
+    let menu = Menu::with_items(app, &[&show, &notch, &chat, &live, &separator, &quit])
         .map_err(|error| error.to_string())?;
 
     let mut builder = TrayIconBuilder::with_id("lantas-tray")
@@ -2341,6 +2343,9 @@ pub fn install_tray(app: &AppHandle) -> Result<(), String> {
             }
             "lantas.chat" => {
                 let _ = notch_open(app.clone(), "chat".to_string());
+            }
+            "lantas.live" => {
+                let _ = crate::open_live_window(app.clone());
             }
             "lantas.quit" => crate::quit_app(app),
             _ => {}

@@ -10,7 +10,7 @@ import {
 } from "../lib/providers";
 import { useStore } from "../lib/store";
 import { APP_VERSION, checkForUpdate, checkNativeUpdate } from "../lib/updates";
-import { inTauri, openExternal, openInVsCode, openPrivacySettings } from "../lib/native";
+import { inTauri, openExternal, openInVsCode } from "../lib/native";
 import { clearAuditLog, getAuditLog, subscribeAudit } from "../lib/audit";
 import { CHIME_PRESETS, playChime } from "../lib/chime";
 import type {
@@ -30,6 +30,7 @@ import { NotchSettings } from "./NotchSettings";
 import type { NotchSectionId } from "./NotchBoringSettings";
 import { shortcutLabel } from "../lib/notch";
 import { McpManager } from "./McpManager";
+import { MacPermissions } from "./MacPermissions";
 import "../styles-settings.css";
 
 export type SettingsTab =
@@ -948,29 +949,7 @@ export function SettingsModal({
                 </span>
               </div>
 
-              <div className="settings-inline permissions-review">
-                <span className="field-help">Open the switch yourself — macOS will not let an app grant it.</span>
-                <div className="perm-actions">
-                  <button
-                    type="button"
-                    className="button-quiet small"
-                    onClick={() => void openPrivacySettings("screen").then((ok) => {
-                      if (!ok) notify("System Settings only opens from the desktop app", "error");
-                    })}
-                  >
-                    Screen Recording
-                  </button>
-                  <button
-                    type="button"
-                    className="button-quiet small"
-                    onClick={() => void openPrivacySettings("accessibility").then((ok) => {
-                      if (!ok) notify("System Settings only opens from the desktop app", "error");
-                    })}
-                  >
-                    Accessibility
-                  </button>
-                </div>
-              </div>
+              <MacPermissions compact />
 
               <div className="settings-field">
                 <div className="settings-inline">

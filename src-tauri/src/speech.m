@@ -291,3 +291,44 @@ void lantas_speech_stop_speaking(void) {
         }
     });
 }
+
+/* ------------------------------------------------------------------ *\
+ * Permissions for the Lantas permission window
+ *
+ * The goal is the same as Freefall's onboarding permission page: read the
+ * real macOS status without prompting, and ask once when the user presses the
+ * button. 0 = not asked, 1 = restricted, 2 = denied, 3 = allowed.
+\* ------------------------------------------------------------------ */
+
+int lantas_permission_mic_status(void) {
+    switch ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio]) {
+        case AVAuthorizationStatusAuthorized: return 3;
+        case AVAuthorizationStatusDenied: return 2;
+        case AVAuthorizationStatusRestricted: return 1;
+        case AVAuthorizationStatusNotDetermined: return 0;
+    }
+    return 0;
+}
+
+/** Shows the macOS microphone prompt once; the window polls the new status. */
+void lantas_permission_mic_request(void) {
+    [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
+                              completionHandler:^(BOOL granted) { (void)granted; }];
+}
+
+int lantas_permission_speech_status(void) {
+    switch ([SFSpeechRecognizer authorizationStatus]) {
+        case SFSpeechRecognizerAuthorizationStatusAuthorized: return 3;
+        case SFSpeechRecognizerAuthorizationStatusDenied: return 2;
+        case SFSpeechRecognizerAuthorizationStatusRestricted: return 1;
+        case SFSpeechRecognizerAuthorizationStatusNotDetermined: return 0;
+    }
+    return 0;
+}
+
+/** Shows the macOS speech recognition prompt once. */
+void lantas_permission_speech_request(void) {
+    [SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus status) {
+        (void)status;
+    }];
+}

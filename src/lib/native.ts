@@ -492,6 +492,44 @@ export async function openPrivacySettings(pane: PrivacyPane): Promise<boolean> {
   return lastNativeOk;
 }
 
+/** macOS permission state, as the system reports it without a prompt. */
+export type MacPermissionState = "authorized" | "denied" | "restricted" | "notDetermined";
+
+export interface MacPermissionsStatus {
+  supported: boolean;
+  screenRecording: boolean;
+  accessibility: boolean;
+  microphone: MacPermissionState;
+  speechRecognition: MacPermissionState;
+}
+
+export type MacPermissionKind = "screen" | "accessibility" | "microphone" | "speech";
+
+/** The live status of the macOS permissions Lantas asks for. Never prompts. */
+export async function permissionsStatus(): Promise<MacPermissionsStatus | null> {
+  return command<MacPermissionsStatus>("permissions_status", {});
+}
+
+/** Asks macOS for one permission so Lantas appears in that switch list. */
+export async function requestMacPermission(
+  kind: MacPermissionKind,
+): Promise<MacPermissionsStatus | null> {
+  return command<MacPermissionsStatus>("permissions_request", { kind });
+}
+
+/** Clears the old entry for this app, then asks again. */
+export async function resetMacPermission(
+  kind: MacPermissionKind,
+): Promise<MacPermissionsStatus | null> {
+  return command<MacPermissionsStatus>("permissions_reset", { kind });
+}
+
+/** Opens the Lantas Live window (the voice and screen agent). */
+export async function openLiveWindow(): Promise<boolean> {
+  await command("open_live_window", {});
+  return lastNativeOk;
+}
+
 /**
  * Starts dictation for Lantas Live. The native side asks for microphone and
  * speech access, then sends JSON events on `lantas:live-speech`. False when

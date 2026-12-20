@@ -269,7 +269,9 @@ Lantas asks before it uses anything. On first launch a permission sheet lists th
 
 The grants are enforced in the tool layer, not just in the interface: `read`, `glob`, `grep`, `write`, `edit` and `semantic_search` are refused without file access, `terminal` without the command grant, and every browser action except `snapshot`, `extract` and `find` without computer control. The floating screen card uses the same switch before it touches the pointer or keyboard. A denied tool returns a plain “not allowed” message that tells the model to ask, not to retry another way.
 
-Screen Recording and Accessibility are also granted by macOS. Lantas opens the right System Settings pane and offers a one-frame capture test, but only the user can flip the switch; Screen Recording takes effect after a relaunch.
+Screen Recording, Accessibility, Microphone and Speech Recognition are also granted by macOS. The macOS permission window (**Settings → Permissions**, and the first-run sheet) shows the live status of each one, with one **Allow** button per row that asks macOS once and then opens the exact System Settings pane, a one-frame capture test and a control test, and **Reset** to clear a stale grant. Only the user can flip a macOS switch; Screen Recording takes effect after a relaunch.
+
+**Lantas Live** is the computer-control window. Open it from the menu bar item or the microphone button in the composer. It has Agent, Routines and Activity views, speaks and listens when you ask it to, and press Esc twice to stop at once and release every held key and mouse button.
 
 On top of the grants, tool calls are checked against ordered rules. **Settings → Agents** controls whether Build asks before every write and command or runs automatically. Destructive actions and arbitrary connected-app calls ask. Plan and Chat cannot write.
 

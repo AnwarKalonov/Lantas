@@ -17,6 +17,79 @@
 
 use serde_json::Value;
 use tauri::AppHandle;
+use std::sync::Mutex;
+
+/// The last settings request the notch helper wrote, waiting for the page to
+/// pick it up. The helper writes `~/.lantas/notch/settings-request.json` and
+/// opens Lantas; the watcher below turns that into a settings tab.
+static PENDING_SETTINGS: Mutex<Option<String>> = Mutex::new(None);
+
+/// Watches for the notch helper's settings requests.
+///
+/// The helper's gear icon, context menu, menu bar item and onboarding all ask
+/// for Lantas's own Settings instead of the helper's settings window. The
+/// helper cannot reach the webview directly, so it drops a small JSON file
+/// (`{"tab":"notch"}`) in `~/.lantas/notch/` and opens Lantas. This watcher
+/// shows the main window, remembers the tab for the page's first mount and
+/// sends `lantas:open-settings` when the page is already listening.
+#[cfg(target_os = "macos")]
+pub fn watch_settings(app: AppHandle) {
+    use std::time::Duration;
+    use tauri::{Emitter, Manager};
+    std::thread::spawn(move || {
+        let Ok(home) = std::env::var("HOME") else {
+            return;
+        };
+        let file = std::path::PathBuf::from(home)
+            .join(".lantas")
+            .join("notch")
+            .join("settings-request.json");
+        let mut last = String::new();
+        loop {
+            std::thread::sleep(Duration::from_millis(400));
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                continue;
+            };
+            if text.is_empty() || text == last {
+                continue;
+            }
+            last = text.clone();
+            // The request is handled once; a later launch must not reopen it.
+            let _ = std::fs::remove_file(&file);
+            let tab = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|value| {
+                    value
+                        .get("tab")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+                .filter(|tab| !tab.is_empty())
+                .unwrap_or_else(|| "notch".to_string());
+            if let Ok(mut pending) = PENDING_SETTINGS.lock() {
+                *pending = Some(tab.clone());
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+            let _ = app.emit_to("main", "lantas:open-settings", tab);
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn watch_settings(_app: AppHandle) {}
+
+/// Returns a settings request that arrived before the page was listening, once.
+#[tauri::command]
+pub fn notch_take_settings_request() -> Option<String> {
+    PENDING_SETTINGS
+        .lock()
+        .ok()
+        .and_then(|mut pending| pending.take())
+}
 
 #[cfg(target_os = "macos")]
 mod mac {

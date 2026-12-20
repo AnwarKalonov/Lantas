@@ -1,15 +1,10 @@
 import { useEffect, useState } from "react";
-import {
-  inTauri,
-  openPrivacySettings,
-  requestScreenPermission,
-  resetScreenPermission,
-} from "../lib/native";
-import { captureNativeScreen } from "../lib/screen";
-import { requestScreenControl, screenControlAllowed } from "../lib/screenControl";
+import { inTauri, openPrivacySettings, requestScreenPermission } from "../lib/native";
+import { requestScreenControl } from "../lib/screenControl";
 import { useStore } from "../lib/store";
 import { cx } from "../lib/util";
 import { Icon, type IconName } from "./Icons";
+import { MacPermissions } from "./MacPermissions";
 
 type GrantKey = "fileAccess" | "terminalAccess" | "screenAccess" | "computerControl";
 
@@ -87,75 +82,8 @@ export function PermissionsSheet({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, setSettings]);
 
-  const [screenTest, setScreenTest] = useState<{ busy: boolean; message: string }>({
-    busy: false,
-    message: "",
-  });
   const allowed = ITEMS.filter((item) => granted[item.key]).length;
   const desktop = inTauri();
-
-  const openPane = async (pane: "screen" | "accessibility") => {
-    const ok = await openPrivacySettings(pane);
-    if (!ok) {
-      notify(
-        `System Settings only opens from the desktop app. On your Mac: Privacy & Security → ${
-          pane === "screen" ? "Screen Recording" : "Accessibility"
-        }.`,
-        "error",
-      );
-    }
-  };
-
-  const testScreen = async () => {
-    setScreenTest({ busy: true, message: "Taking one frame…" });
-    try {
-      const frame = await captureNativeScreen();
-      setScreenTest({
-        busy: false,
-        message: frame
-          ? "Screen Recording is allowed — Lantas can see the screen."
-          : "No frame came back. Allow Lantas in Screen Recording, then try again.",
-      });
-    } catch (error) {
-      setScreenTest({
-        busy: false,
-        message: `macOS blocked the capture. Turn Lantas on in Screen Recording. If the switch is already on, press Reset permission, turn Lantas on again, then relaunch Lantas. (${error instanceof Error ? error.message : String(error)})`,
-      });
-    }
-  };
-
-  const resetScreen = async () => {
-    setScreenTest({ busy: true, message: "Clearing the old permission…" });
-    const fresh = await resetScreenPermission();
-    setScreenTest({
-      busy: false,
-      message: fresh
-        ? "Screen Recording is allowed — Lantas can see the screen."
-        : "Old permission cleared. Turn Lantas on in Screen Recording, press Test capture, then relaunch Lantas if the screen still does not appear.",
-    });
-    if (!fresh) await openPane("screen");
-  };
-
-  const testControl = async () => {
-    setScreenTest({ busy: true, message: "Checking Accessibility…" });
-    const allowedControl = await screenControlAllowed();
-    if (allowedControl) {
-      setScreenTest({
-        busy: false,
-        message: "Accessibility is allowed — Lantas can click and type in other apps.",
-      });
-      return;
-    }
-    // Asking makes macOS add Lantas to the Accessibility list, so the switch
-    // the pane opens for is actually there to turn on.
-    const asked = await requestScreenControl();
-    setScreenTest({
-      busy: false,
-      message: asked
-        ? "Accessibility is on."
-        : "Accessibility is off. Turn Lantas on in the Accessibility list, then press Test control again.",
-    });
-  };
 
   const allowThese = () => {
     setSettings({ ...granted, permissionsReviewed: true });
@@ -219,72 +147,38 @@ export function PermissionsSheet({ onClose }: { onClose: () => void }) {
           </p>
         </div>
 
-        <div className="perm-list">
-          {ITEMS.map((item) => {
-            const on = granted[item.key];
-            return (
-              <button
-                key={item.key}
-                type="button"
-                className={cx("perm-row", on && "is-on")}
-                aria-pressed={on}
-                onClick={() => setGranted((current) => ({ ...current, [item.key]: !on }))}
-              >
-                <span className="perm-icon">
-                  <Icon name={item.icon} size={15} />
-                </span>
-                <span className="perm-text">
-                  <span className="perm-title">{item.title}</span>
-                  <span className="perm-detail">{item.detail}</span>
-                  {item.note && <span className="perm-note">{item.note}</span>}
-                </span>
-                <span className="perm-check" aria-hidden>
-                  {on && <Icon name="check" size={12} />}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {(granted.screenAccess || granted.computerControl) && (
-          <div className="perm-mac">
-            <div className="perm-mac-head">
-              <Icon name="shield" size={13} />
-              <span>
-                macOS keeps its own switches for the screen and the pointer. Lantas can open the
-                pane — the switch stays yours.
-              </span>
-            </div>
-            <div className="perm-mac-actions">
-              {granted.screenAccess && (
-                <button type="button" className="button-quiet small" onClick={() => void openPane("screen")}>
-                  Open Screen Recording
+        <div className="perm-body">
+          <div className="perm-list">
+            {ITEMS.map((item) => {
+              const on = granted[item.key];
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  className={cx("perm-row", on && "is-on")}
+                  aria-pressed={on}
+                  onClick={() => setGranted((current) => ({ ...current, [item.key]: !on }))}
+                >
+                  <span className="perm-icon">
+                    <Icon name={item.icon} size={15} />
+                  </span>
+                  <span className="perm-text">
+                    <span className="perm-title">{item.title}</span>
+                    <span className="perm-detail">{item.detail}</span>
+                    {item.note && <span className="perm-note">{item.note}</span>}
+                  </span>
+                  <span className="perm-check" aria-hidden>
+                    {on && <Icon name="check" size={12} />}
+                  </span>
                 </button>
-              )}
-              {granted.computerControl && (
-                <button type="button" className="button-quiet small" onClick={() => void openPane("accessibility")}>
-                  Open Accessibility
-                </button>
-              )}
-              {granted.screenAccess && desktop && (
-                <button type="button" className="button-quiet small" onClick={() => void testScreen()} disabled={screenTest.busy}>
-                  {screenTest.busy ? "Testing…" : "Test capture"}
-                </button>
-              )}
-              {granted.screenAccess && desktop && (
-                <button type="button" className="button-quiet small" onClick={() => void resetScreen()} disabled={screenTest.busy}>
-                  Reset permission
-                </button>
-              )}
-              {granted.computerControl && desktop && (
-                <button type="button" className="button-quiet small" onClick={() => void testControl()} disabled={screenTest.busy}>
-                  Test control
-                </button>
-              )}
-            </div>
-            {screenTest.message && <p className="perm-mac-note">{screenTest.message}</p>}
+              );
+            })}
           </div>
-        )}
+
+          <MacPermissions
+            footnote="macOS keeps its own switches for these. Lantas asks once and opens the pane — the switch stays yours."
+          />
+        </div>
 
         {savedRules.length > 0 && (
           <div className="perm-always">

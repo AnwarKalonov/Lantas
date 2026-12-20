@@ -10,5 +10,9 @@
   <string>Lantas listens only while you start Lantas Live in the notch, so you can ask it to act on your screen. Audio stays on this Mac when on-device speech recognition is available.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>Lantas turns your spoken request into text for Lantas Live. Speech is recognized on this Mac when its language model is available.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Lantas looks at your screen so it can see what you ask about, point at controls and check its own work.</string>
+  <key>NSAccessibilityUsageDescription</key>
+  <string>Lantas uses Accessibility to press buttons, type and control apps for you, and to stop as soon as you touch the mouse or keyboard.</string>
 </dict>
 </plist>

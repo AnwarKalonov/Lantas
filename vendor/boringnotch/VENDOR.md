@@ -16,7 +16,11 @@ This folder is a copy of Boring Notch's macOS source, its Xcode project and
   (`enums/generic.swift`), `components/Tabs/TabSelectionView.swift` and
   `ContentView.swift`.
 - `boringNotch/Lantas/LantasBridge.swift`: reads the live agent snapshot from
-  `~/.lantas/notch/bridge.json`.
+  `~/.lantas/notch/bridge.json`, and writes `~/.lantas/notch/settings-request.json`
+  before opening Lantas when the user asks for Settings. Every Settings entry
+  point (the gear in the open notch header, the extras menu, the notch context
+  menu, the menu bar item and the onboarding finish button) now opens the
+  Lantas Settings window instead of this helper's own settings window.
 - `boringNotch/Lantas/LantasMascot.swift` and `LantasMascotData.swift`: draws
   the Lantas character, generated from `src/lib/mascot.ts` by
   `scripts/generate-lantas-mascot.mjs`. Used in the Coucou tab and the welcome

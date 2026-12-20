@@ -5,6 +5,7 @@ mod control;
 mod git;
 mod notch;
 mod opencode;
+mod permissions;
 mod terminal;
 mod vscode;
 mod workspace;
@@ -109,7 +110,7 @@ fn probe_screen_access() -> bool {
 /// whether macOS granted access immediately; when it returns false the switch
 /// is waiting in System Settings for the user.
 #[tauri::command]
-fn screen_request_permission() -> Result<bool, String> {
+pub(crate) fn screen_request_permission() -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     {
         let asked = unsafe { CGRequestScreenCaptureAccess() };
@@ -127,7 +128,7 @@ fn screen_request_permission() -> Result<bool, String> {
 
 /// Whether this process can capture the screen right now.
 #[tauri::command]
-fn screen_permission() -> Result<bool, String> {
+pub(crate) fn screen_permission() -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     {
         let preflight = unsafe { CGPreflightScreenCaptureAccess() };
@@ -146,7 +147,7 @@ fn screen_permission() -> Result<bool, String> {
 /// the old switch can stay on while the new copy is refused. Resetting the
 /// entry gives macOS a clean switch for the copy that is running now.
 #[tauri::command]
-fn screen_reset_permission() -> Result<bool, String> {
+pub(crate) fn screen_reset_permission() -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     {
         let bundle_id = option_env!("LANTAS_BUNDLE_ID").unwrap_or("app.lantas.desktop");
@@ -832,6 +833,44 @@ fn overlay_hide(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("screen-overlay") {
         window.hide().map_err(|error| error.to_string())?;
     }
+    Ok(())
+}
+
+/// Opens Lantas Live, the voice and screen agent window (ported from Freefall).
+///
+/// One window, kept beside the main app: close it and it comes back with the
+/// same state, because the Live session lives in the page's shared module.
+#[tauri::command]
+fn open_live_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("lantas-live") {
+        window.show().map_err(|error| error.to_string())?;
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    let monitor = app
+        .primary_monitor()
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "No display is available.".to_string())?;
+    let scale = monitor.scale_factor();
+    let size = monitor.size().to_logical::<f64>(scale);
+    let width = 580.0_f64.min(size.width - 32.0);
+    let height = 720.0_f64.min(size.height - 96.0);
+    let window = tauri::WebviewWindowBuilder::new(
+        &app,
+        "lantas-live",
+        WebviewUrl::App("index.html".into()),
+    )
+    .initialization_script("window.__lantasLive = true;")
+    .title("Lantas Live")
+    .inner_size(width, height)
+    .min_inner_size(420.0, 520.0)
+    .resizable(true)
+    .center()
+    .build()
+    .map_err(|error| format!("Lantas Live: {error}"))?;
+    window.show().map_err(|error| error.to_string())?;
+    let _ = window.set_focus();
     Ok(())
 }
 
@@ -1661,6 +1700,7 @@ pub fn run() {
         // Loopback WebSocket the Lantas Chrome extension connects to.
         .setup(|app| {
             bridge::start();
+            boring_notch::watch_settings(app.handle().clone());
             #[cfg(target_os = "macos")]
             {
                 // A menu bar item sits beside the Dock icon, and the process
@@ -1760,6 +1800,11 @@ pub fn run() {
             control::screen_press,
             control::screen_focus_element,
             control::screen_set_text,
+            open_live_window,
+            permissions::permissions_status,
+            permissions::permissions_request,
+            permissions::permissions_reset,
+            boring_notch::notch_take_settings_request,
             screen_assistant_show,
             screen_assistant_top,
             screen_assistant_pointer_through,

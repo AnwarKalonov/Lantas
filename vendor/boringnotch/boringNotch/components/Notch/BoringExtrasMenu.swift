@@ -55,7 +55,7 @@ struct BoringExtrasMenu : View {
     var settings: some View {
         Button(action: {
             DispatchQueue.main.async {
-                SettingsWindowController.shared.showWindow()
+                LantasBridge.openSettings()
             }
         }) {
             ZStack {

@@ -48,4 +48,73 @@ enum NotchCompanion {
             )
         }
     }
+
+    /// Asks the notch helper to collapse the notch again. The helper reads and
+    /// removes `~/.lantas/notch/close.request` every half second. Used after a
+    /// Control+Space voice command finishes.
+    static func closeNotch() {
+        let directory = notchFolder
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let payload: [String: Any] = ["at": Date().timeIntervalSince1970]
+        if let data = try? JSONSerialization.data(withJSONObject: payload) {
+            try? data.write(
+                to: directory.appendingPathComponent("close.request"),
+                options: .atomic
+            )
+        }
+    }
+}
+
+/// One Control+Space voice turn, shared between the event callbacks and the
+/// live request watcher. The notch only collapses when the shortcut opened it,
+/// so a notch the user opened by hand is never closed under them.
+@MainActor
+final class VoiceNotchSession {
+    static let shared = VoiceNotchSession()
+
+    var notchOwnedByShortcut = false
+    /// True once this turn actually reached listening/thinking/acting.
+    var sawBusy = false
+    var lastBusyAt: Date?
+    private var pointerContext: String?
+    private var pointerCapturedAt: Date?
+
+    /// Remembers where the pointer was when the shortcut was released, so the
+    /// command Lantas receives can say what the user was pointing at.
+    func capturePointer() {
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main
+        guard let frame = screen?.frame else { return }
+        let px = Int(mouse.x - frame.minX)
+        let py = Int(frame.maxY - mouse.y)
+        pointerContext = "[The user is pointing at pixel (\(px), \(py)) of the \(Int(frame.width))x\(Int(frame.height)) screen. Look there first.]"
+        pointerCapturedAt = Date()
+    }
+
+    func takePointerContext() -> String {
+        // Speech recognition commits within a second or two of release. A
+        // later command (a wake-word turn, say) must not inherit an old spot.
+        guard let context = pointerContext,
+              let at = pointerCapturedAt,
+              Date().timeIntervalSince(at) < 6 else {
+            clearPointer()
+            return ""
+        }
+        clearPointer()
+        return context
+    }
+
+    func clearPointer() {
+        pointerContext = nil
+        pointerCapturedAt = nil
+    }
+
+    /// True while Lantas is listening, thinking, acting, asking for approval or
+    /// streaming a reply. At `.sleeping` with nothing pending it is false.
+    func isBusy(_ state: AppState) -> Bool {
+        if state.phase != .sleeping { return true }
+        if state.isReplyStreaming { return true }
+        if state.pendingConfirmation != nil { return true }
+        return false
+    }
 }

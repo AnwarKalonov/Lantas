@@ -12,11 +12,23 @@ struct BoringHeader: View {
     @EnvironmentObject var vm: BoringViewModel
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var coordinator = BoringViewCoordinator.shared
+    @ObservedObject var lantasBridge = LantasBridge.shared
     @StateObject var tvm = ShelfStateViewModel.shared
+
+    /// While Lantas is listening or working, the notch shows only its live
+    /// strip: no tabs and no side buttons. The center cutout stays so the
+    /// notch keeps its shape.
+    private var givesWayToLantas: Bool {
+        guard coordinator.currentView == .coucou else { return false }
+        return LiveNotchBridgeBusy.isBusy(lantasBridge.state.live)
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             HStack {
-                if vm.notchState == .open || ((!tvm.isEmpty || coordinator.alwaysShowTabs) && Defaults[.boringShelf]) {
+                if givesWayToLantas {
+                    EmptyView()
+                } else if vm.notchState == .open || ((!tvm.isEmpty || coordinator.alwaysShowTabs) && Defaults[.boringShelf]) {
                     TabSelectionView()
                 } else if vm.notchState == .open {
                     EmptyView()
@@ -37,7 +49,7 @@ struct BoringHeader: View {
             }
 
             HStack(spacing: 4) {
-                if vm.notchState == .open {
+                if vm.notchState == .open && !givesWayToLantas {
                     if isHUDType(coordinator.sneakPeek.type) && coordinator.sneakPeek.show && Defaults[.showOpenNotchHUD] {
                         OpenNotchHUD(type: $coordinator.sneakPeek.type, value: $coordinator.sneakPeek.value, icon: $coordinator.sneakPeek.icon)
                             .transition(.scale(scale: 0.8).combined(with: .opacity))

@@ -6,7 +6,8 @@ import {
   fetchInboxPage,
   listConnections,
   revokeConnection,
-  setComposioKey,
+  saveComposioKey,
+  signInWithComposio,
   type Connection,
   type InboxItem,
   type IntegrationCategory,
@@ -43,6 +44,7 @@ export function ComposioPanel() {
   const [keyOpen, setKeyOpen] = useState(false);
   const [keyDraft, setKeyDraft] = useState("");
   const [keyError, setKeyError] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
   const ready = hasKey;
 
   const active = useMemo(() => {
@@ -65,7 +67,7 @@ export function ComposioPanel() {
         /failed to fetch|network|load failed/i.test(message) && !inTauri()
           ? "The web preview blocks Composio's API. The app calls it through Rust, so connections work in the desktop build."
           : /failed to fetch|network|load failed/i.test(message)
-            ? "Composio could not be reached from the app. Check the connection and that the key is a project key (ak_…), then retry."
+            ? "Composio could not be reached from the app. Check the connection and that the key is a project key (ak_…) or a personal key (uak_…), then retry."
             : message,
       );
     } finally {
@@ -137,21 +139,48 @@ export function ComposioPanel() {
     return () => window.removeEventListener("lantas:gmail-card", openGmail);
   }, []);
 
-  const saveKey = (event: React.FormEvent) => {
+  const saveKey = async (event: React.FormEvent) => {
     event.preventDefault();
     const value = keyDraft.trim();
     if (!value) return;
-    if (!/^ak_/.test(value)) {
-      setKeyError("Composio project keys start with ak_");
+    if (!/^(ak_|uak_)/.test(value)) {
+      setKeyError("Composio keys start with ak_ (project) or uak_ (personal)");
       return;
     }
-    setComposioKey(value);
-    setHasKey(true);
-    setKeyOpen(false);
-    setKeyDraft("");
+    setError("");
     setKeyError("");
-    notify("Composio key saved on this Mac");
-    void refresh();
+    try {
+      await saveComposioKey(value);
+      setHasKey(true);
+      setKeyOpen(false);
+      setKeyDraft("");
+      notify("Composio key saved on this Mac");
+      void refresh();
+    } catch (caught) {
+      setKeyError(caught instanceof Error ? caught.message : String(caught));
+    }
+  };
+
+  /** Composio's own browser sign-in (PKCE), copied from OpenMausBot. */
+  const signIn = async () => {
+    if (signingIn) return;
+    setSigningIn(true);
+    setKeyError("");
+    setError("");
+    try {
+      await signInWithComposio((url) => {
+        void openLink(url);
+      });
+      setHasKey(true);
+      setKeyOpen(false);
+      setKeyDraft("");
+      notify("Signed in with Composio");
+      void refresh();
+    } catch (caught) {
+      setKeyError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setSigningIn(false);
+    }
   };
 
   /** Opens a Composio link, and says so when no browser took it. */
@@ -266,8 +295,9 @@ export function ComposioPanel() {
           <div>
             <h3>{ready ? "Replace your Composio key" : "Connect Composio"}</h3>
             <p>
-              Paste your project API key from the Composio dashboard. It stays on this Mac and is
-              only sent to Composio.
+              Sign in with Composio to use the apps you already connected there, or paste a key:
+              ak_ for a project, uak_ for your own apps. It stays on this Mac and is only sent to
+              Composio.
             </p>
           </div>
           <div className="market-key-row">
@@ -275,13 +305,21 @@ export function ComposioPanel() {
               type="password"
               value={keyDraft}
               onChange={(event) => setKeyDraft(event.target.value)}
-              placeholder="ak_…"
+              placeholder="ak_… or uak_…"
               autoComplete="off"
               spellCheck={false}
               aria-label="Composio API key"
             />
             <button type="submit" className="button-primary" disabled={!keyDraft.trim()}>
               Save key
+            </button>
+            <button
+              type="button"
+              className="button-primary"
+              onClick={() => void signIn()}
+              disabled={signingIn}
+            >
+              {signingIn ? "Waiting for Composio…" : "Sign in with Composio"}
             </button>
             <a
               className="text-button"

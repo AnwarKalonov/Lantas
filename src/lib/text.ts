@@ -62,6 +62,93 @@ export class MarkerFilter {
   }
 }
 
+/**
+ * Splits inline thinking tags out of a model's answer stream.
+ *
+ * Local models (Qwen 3, DeepSeek, Gemma and others served by llama.cpp or
+ * Ollama) often write their reasoning between think tags in the same
+ * content field as the answer. Showing that as one block of text made the
+ * thinking look like part of the reply. The filter is streaming-safe: a tag
+ * split across two chunks still routes the whole stretch to the reasoning
+ * channel, and the visible answer stays clean.
+ */
+const THINK_OPEN = ["<think>", "<thinking>"];
+const THINK_CLOSE = ["</think>", "</thinking>"];
+
+export class ThinkTagFilter {
+  private inside = false;
+  private pending = "";
+  /** Drops the blank gap between a closing think tag and the answer. */
+  private trimLeading = false;
+
+  private static partialSuffix(text: string, tags: string[]): number {
+    const lower = text.toLowerCase();
+    const keep = Math.min(text.length, Math.max(...tags.map((tag) => tag.length)) - 1);
+    for (let length = keep; length > 0; length -= 1) {
+      const suffix = lower.slice(lower.length - length);
+      if (tags.some((tag) => tag.startsWith(suffix))) return length;
+    }
+    return 0;
+  }
+
+  push(chunk: string): { text: string; reasoning: string } {
+    let text = "";
+    let reasoning = "";
+    this.pending += chunk;
+    for (let guard = 0; guard < 64; guard += 1) {
+      const lower = this.pending.toLowerCase();
+      const tags = this.inside ? THINK_CLOSE : THINK_OPEN;
+      let at = -1;
+      let matched = "";
+      for (const tag of tags) {
+        const index = lower.indexOf(tag);
+        if (index >= 0 && (at < 0 || index < at)) {
+          at = index;
+          matched = tag;
+        }
+      }
+      if (at < 0) {
+        const keep = ThinkTagFilter.partialSuffix(this.pending, tags);
+        let ready = keep > 0 ? this.pending.slice(0, this.pending.length - keep) : this.pending;
+        if (this.inside) reasoning += ready;
+        else {
+          if (this.trimLeading) {
+            ready = ready.replace(/^\s+/, "");
+            if (ready) this.trimLeading = false;
+          }
+          text += ready;
+        }
+        this.pending = keep > 0 ? this.pending.slice(this.pending.length - keep) : "";
+        break;
+      }
+      const before = this.pending.slice(0, at);
+      if (this.inside) reasoning += before;
+      else {
+        let out = before;
+        if (this.trimLeading) {
+          out = out.replace(/^\s+/, "");
+          if (out) this.trimLeading = false;
+        }
+        text += out;
+      }
+      this.pending = this.pending.slice(at + matched.length);
+      this.inside = !this.inside;
+      if (!this.inside) this.trimLeading = true;
+    }
+    return { text, reasoning };
+  }
+
+  end(): { text: string; reasoning: string } {
+    let rest = this.pending;
+    this.pending = "";
+    if (!rest) return { text: "", reasoning: "" };
+    if (this.inside) return { text: "", reasoning: rest };
+    if (this.trimLeading) rest = rest.replace(/^\s+/, "");
+    this.trimLeading = false;
+    return { text: rest, reasoning: "" };
+  }
+}
+
 /** Length of a suffix that may still turn into a control marker. */
 function holdbackLength(text: string): number {
   let start = Math.max(text.lastIndexOf("<]"), text.lastIndexOf("<|"));

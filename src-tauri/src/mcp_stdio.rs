@@ -140,6 +140,24 @@ fn stop_child(child: &mut Child) {
     let _ = child.wait();
 }
 
+/// `$NAME` or `${NAME}` in an env value comes from the app's environment,
+/// the same way mcp.json files in `.agents/` expect.
+fn resolve_env_value(value: &str) -> String {
+    let trimmed = value.trim();
+    let name = trimmed
+        .strip_prefix("${")
+        .and_then(|rest| rest.strip_suffix('}'))
+        .or_else(|| trimmed.strip_prefix('$'));
+    if let Some(name) = name {
+        if !name.is_empty() && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
+            if let Ok(found) = std::env::var(name) {
+                return found;
+            }
+        }
+    }
+    value.to_string()
+}
+
 fn run_stdio(
     command: &str,
     env: &HashMap<String, String>,
@@ -160,7 +178,7 @@ fn run_stdio(
 
     let mut cmd = shell_command(command);
     for (key, value) in env {
-        cmd.env(key, value);
+        cmd.env(key, resolve_env_value(value));
     }
     let mut child = cmd
         .stdin(Stdio::piped())

@@ -50,7 +50,7 @@ interface Store {
     agent?: AgentId,
     provider?: ProviderId,
     model?: string,
-    options?: { project?: string; surface?: Mode; title?: string },
+    options?: { project?: string; surface?: Mode; title?: string; background?: boolean },
   ) => string;
   selectSession: (id: string | null) => void;
   deleteSession: (id: string) => void;
@@ -189,7 +189,9 @@ function normalizeSettings(raw: any): Settings {
     ...DEFAULT_SETTINGS,
     ...(raw ?? {}),
     providers: { ...DEFAULT_SETTINGS.providers, ...(raw?.providers ?? {}) },
-    accent: ["blue", "violet", "green", "amber", "rose", "mono"].includes(raw?.accent ?? "")
+    // Blue was the old default. Treat it as Mono so saved settings switch to
+    // the white ink accent instead of bringing the blue icons back.
+    accent: ["violet", "green", "amber", "rose", "mono"].includes(raw?.accent ?? "")
       ? (raw?.accent as Settings["accent"])
       : DEFAULT_SETTINGS.accent,
     chatSize: ["small", "default", "large"].includes(raw?.chatSize ?? "")
@@ -197,11 +199,35 @@ function normalizeSettings(raw: any): Settings {
       : DEFAULT_SETTINGS.chatSize,
     voice: {
       speakReplies: raw?.voice?.speakReplies ?? DEFAULT_SETTINGS.voice.speakReplies,
-      engine: raw?.voice?.engine === "system" ? "system" : DEFAULT_SETTINGS.voice.engine,
+      engine: ["system", "kokoro", "custom"].includes(raw?.voice?.engine)
+        ? (raw.voice.engine as Settings["voice"]["engine"])
+        : DEFAULT_SETTINGS.voice.engine,
       kokoroVoice:
         typeof raw?.voice?.kokoroVoice === "string" && raw.voice.kokoroVoice
           ? raw.voice.kokoroVoice
           : DEFAULT_SETTINGS.voice.kokoroVoice,
+      customVoiceId:
+        typeof raw?.voice?.customVoiceId === "string" ? raw.voice.customVoiceId : "",
+      customVoices: Array.isArray(raw?.voice?.customVoices)
+        ? raw.voice.customVoices
+            .filter((item: any) => item && typeof item === "object" && typeof item.id === "string")
+            .map((item: any) => ({
+              id: String(item.id),
+              name: typeof item.name === "string" && item.name.trim() ? item.name : "Custom voice",
+              endpoint: typeof item.endpoint === "string" ? item.endpoint : "",
+              model: typeof item.model === "string" ? item.model : "",
+              voice: typeof item.voice === "string" ? item.voice : "",
+              language: typeof item.language === "string" ? item.language : "English",
+              instructions: typeof item.instructions === "string" ? item.instructions : "",
+              refAudio: typeof item.refAudio === "string" ? item.refAudio : "",
+              refText: typeof item.refText === "string" ? item.refText : "",
+              apiKey: typeof item.apiKey === "string" ? item.apiKey : "",
+              speed:
+                typeof item.speed === "number" && Number.isFinite(item.speed)
+                  ? Math.min(2, Math.max(0.5, item.speed))
+                  : 1,
+            }))
+        : [],
       voiceId: typeof raw?.voice?.voiceId === "string" ? raw.voice.voiceId : "",
       rate:
         typeof raw?.voice?.rate === "number" && Number.isFinite(raw.voice.rate)
@@ -625,11 +651,14 @@ export function LantasProvider({ children }: { children: ReactNode }) {
   }, [notify]);
 
   const createSession = useCallback<Store["createSession"]>((agent, provider, model, options) => {
-    const surface = options?.surface ?? stateRef.current.mode;
+    // A background session (a routine run) must not steal the thread the user
+    // is reading or continue an empty draft thread.
+    const background = Boolean(options?.background);
+    const surface = background ? "chat" : (options?.surface ?? stateRef.current.mode);
     // “New thread” on an untouched thread should focus that thread rather than
     // stacking empty ones in the sidebar every time the plus is pressed. A
     // project's + is different: it always starts a thread in that project.
-    const active = options?.project
+    const active = options?.project || background
       ? undefined
       : stateRef.current.sessions.find(
           (session) =>
@@ -665,7 +694,11 @@ export function LantasProvider({ children }: { children: ReactNode }) {
         model: nextModel,
         surface,
       };
-      return { ...prev, sessions: [session, ...prev.sessions], activeId: id };
+      return {
+        ...prev,
+        sessions: [session, ...prev.sessions],
+        activeId: background ? prev.activeId : id,
+      };
     });
     return id;
   }, []);

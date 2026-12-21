@@ -17,7 +17,7 @@ struct LantasAvatar: Codable, Equatable {
     let shadow: String?
 }
 
-struct LantasStep: Codable, Identifiable {
+struct LantasStep: Codable, Identifiable, Equatable {
     let id: String
     let kind: String
     let label: String
@@ -103,6 +103,7 @@ struct LantasLive: Codable, Equatable {
     var watcher: String?
     var pointing: Bool?
     var paused: Bool?
+    var steps: [LantasStep]?
     var updatedAt: Double?
 
     init() {}
@@ -111,6 +112,8 @@ struct LantasLive: Codable, Equatable {
 extension Notification.Name {
     /// Opens the Lantas notch on its Live tab.
     static let lantasNotchOpenRequested = Notification.Name("app.lantas.notch.open")
+    /// Collapses the notch again after a voice command is finished.
+    static let lantasNotchCloseRequested = Notification.Name("app.lantas.notch.close")
 }
 
 struct LantasBridgeState: Codable {
@@ -375,20 +378,34 @@ final class LantasBridge: ObservableObject {
         )
     }
 
-    /// Opens the notch on the Live tab when Lantas writes `open.request`.
+    /// Opens or closes the notch when Lantas writes `open.request` or
+    /// `close.request`.
     private func handleOpenRequest() {
-        let url = LantasBridge.folder.appendingPathComponent("open.request")
-        guard let data = try? Data(contentsOf: url),
-              (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else { return }
-        try? FileManager.default.removeItem(at: url)
-        let apply = {
-            self.openLiveTick += 1
-            NotificationCenter.default.post(name: .lantasNotchOpenRequested, object: nil)
+        let openURL = LantasBridge.folder.appendingPathComponent("open.request")
+        if let data = try? Data(contentsOf: openURL),
+           (try? JSONSerialization.jsonObject(with: data)) is [String: Any] {
+            try? FileManager.default.removeItem(at: openURL)
+            let apply = {
+                self.openLiveTick += 1
+                NotificationCenter.default.post(name: .lantasNotchOpenRequested, object: nil)
+            }
+            if Thread.isMainThread {
+                apply()
+            } else {
+                DispatchQueue.main.async(execute: apply)
+            }
         }
-        if Thread.isMainThread {
-            apply()
-        } else {
-            DispatchQueue.main.async(execute: apply)
+        let closeURL = LantasBridge.folder.appendingPathComponent("close.request")
+        if FileManager.default.fileExists(atPath: closeURL.path) {
+            try? FileManager.default.removeItem(at: closeURL)
+            let applyClose = {
+                NotificationCenter.default.post(name: .lantasNotchCloseRequested, object: nil)
+            }
+            if Thread.isMainThread {
+                applyClose()
+            } else {
+                DispatchQueue.main.async(execute: applyClose)
+            }
         }
     }
 
@@ -431,6 +448,8 @@ final class LantasBridge: ObservableObject {
                 live.watcher = liveState.watcher
                 live.pointing = liveState.pointing
                 live.paused = liveState.paused
+                live.steps = liveState.steps
+                live.updatedAt = liveState.updatedAt
                 if (live.engine ?? "").isEmpty { live.engine = liveState.engine }
                 if (live.wakeWord ?? "").isEmpty { live.wakeWord = liveState.wakeWord }
                 if (live.model ?? "").isEmpty { live.model = liveState.model }

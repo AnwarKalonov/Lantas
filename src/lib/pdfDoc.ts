@@ -84,9 +84,9 @@ const BODY = "#2e3239";
 const MUTED = "#636b76";
 const FAINT = "#8d95a1";
 const RULE = "#e3e6eb";
-const ACCENT = "#3f6fd1";
-const ACCENT_SOFT = "#eef3fd";
-const ACCENT_LINE = "#c3d3f3";
+const ACCENT = "#262626";
+const ACCENT_SOFT = "#f0f0f0";
+const ACCENT_LINE = "#d4d4d4";
 const CODE_BG = "#f5f6f8";
 const CODE_LINE = "#e5e8ee";
 const ZEBRA = "#f8f9fb";
@@ -444,7 +444,7 @@ function drawLines(
         y: baseline,
         size: fontSize,
         font,
-        color: piece.code ? colorOf("#3a4560", "#3a4560") : color,
+        color: piece.code ? colorOf("#2e3239", "#2e3239") : color,
       });
       const wordSpaces = extraPerSpace ? piece.text.match(/\s/g)?.length ?? 0 : 0;
       x += font.widthOfTextAtSize(safe, fontSize) + wordSpaces * extraPerSpace;

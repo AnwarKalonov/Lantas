@@ -14,6 +14,9 @@ import { cx } from "../lib/util";
 interface SessionViewProps {
   session: Session;
   streaming: boolean;
+  /** A follow-up waiting for this turn to finish. */
+  queued?: string;
+  onCancelQueued?: () => void;
   onSend: (
     text: string,
     attachments?: Attachment[],
@@ -34,6 +37,8 @@ interface SessionViewProps {
 export function SessionView({
   session,
   streaming,
+  queued,
+  onCancelQueued,
   onSend,
   onStop,
   onAgentChange,
@@ -60,6 +65,7 @@ export function SessionView({
   const [draft, setDraft] = useState(session.title);
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
+  const [showJump, setShowJump] = useState(false);
   const [reaction, setReaction] = useState<{ expression: MascotExpression; label: string } | null>(
     null,
   );
@@ -70,17 +76,46 @@ export function SessionView({
   latestMessages.current = session.messages;
   const wasStreaming = useRef(false);
 
+  // Follow new output only while the reader is at the bottom. When scrolled up
+  // to read, the thread stays put and a small button offers the way back.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    if (stick.current) el.scrollTop = el.scrollHeight;
-  }, [session.messages, session.id]);
+    if (stick.current) {
+      el.scrollTop = el.scrollHeight;
+      setShowJump(false);
+    } else {
+      setShowJump(true);
+    }
+  }, [session.messages, session.id, streaming]);
 
   useEffect(() => {
     stick.current = true;
+    setShowJump(false);
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [session.id]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onScroll = () => {
+      const near = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+      stick.current = near;
+      if (near) setShowJump(false);
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [session.id]);
+
+  const jumpToLatest = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stick.current = true;
+    setShowJump(false);
+    const reduce = document.documentElement.classList.contains("reduce-motion");
+    el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+  };
 
   useEffect(() => {
     if (!streaming) return;
@@ -260,6 +295,17 @@ export function SessionView({
         )}
 
       <div className="composer-dock">
+        {showJump && (
+          <button
+            type="button"
+            className="chat-jump"
+            onClick={jumpToLatest}
+            aria-label="Jump to latest message"
+          >
+            <Icon name="chevronDown" size={13} />
+            <span>{streaming ? "New reply" : "Jump to latest"}</span>
+          </button>
+        )}
         <div className={cx("chat-status", mascotBusy && "is-live")} role="status" aria-live="polite">
           <Mascot
             expression={mascotExpression}
@@ -275,6 +321,8 @@ export function SessionView({
           provider={session.provider}
           model={session.model}
           streaming={streaming}
+          queued={queued}
+          onCancelQueued={onCancelQueued}
           contextUsed={session.tokens}
           contextWindow={session.contextWindow}
           onSend={onSend}

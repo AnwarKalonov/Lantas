@@ -11,6 +11,7 @@ import {
   runTool,
   toolLabel,
   toolResource,
+  toolResources,
   type ToolCall,
   type ToolContext,
   type ToolOutcome,
@@ -412,8 +413,13 @@ const SCREEN_ACTIONS = new Set([
 /** The actions the browser tool understands, used to recognise a bare call. */
 const BROWSER_ACTIONS = new Set([
   "navigate",
+  "open",
+  "visit",
   "snapshot",
+  "status",
   "extract",
+  "read",
+  "read_page",
   "find",
   "wait",
   "click",
@@ -434,6 +440,7 @@ const BROWSER_ACTIONS = new Set([
   "forward",
   "reload",
   "evaluate",
+  "eval",
   "execute",
   "js",
   "screenshot",
@@ -603,6 +610,142 @@ export class ToolStream {
   }
 }
 
+/* -------------------------------------------------------- file from prose */
+
+/**
+ * Local models often write the whole document as their answer and forget the
+ * deliver tool call. The loop then ended with plain text and no file. These
+ * helpers turn a finished document reply into the deliver call the model
+ * should have sent, so the PDF (or other file) is always built.
+ */
+function cleanDocumentText(text: string): string {
+  let content = text.trim();
+  const fence = /^```[a-zA-Z0-9_-]*\n([\s\S]*?)\n```\s*$/.exec(content);
+  if (fence) content = fence[1].trim();
+  return content;
+}
+
+function looksLikeRefusal(text: string): boolean {
+  const head = text.trim().slice(0, 240);
+  return /^(i('m| am)? (sorry|afraid)|sorry,? (but )?i|i (can'?t|cannot|can not|am unable|am not able|won'?t|do not have|couldn'?t|wasn'?t able|was not able)|i couldn't (find|create|make|write|build|produce|generate))/i.test(
+    head,
+  );
+}
+
+/**
+ * True only when the user asks for a new file. "Summarize this report" or
+ * "open invoice.pdf" is a question about an existing file and must stay a chat
+ * answer; "make me a PDF report" or "write report.pdf" wants a deliver call.
+ */
+export function taskWantsArtifact(task: string): boolean {
+  if (
+    !/\b(pdf|document|docx|word file|report|essay|letter|resume|cv|slides?|slide deck|presentation|pptx|spreadsheet|xlsx|excel|csv|poster|flyer|invoice|contract|proposal|ebook|worksheet)\b/i.test(
+      task,
+    )
+  ) {
+    return false;
+  }
+  const noun =
+    "(?:pdf|document|docx|word file|report|essay|letter|resume|cv|slides?|slide deck|presentation|pptx|spreadsheet|xlsx|excel|csv|poster|flyer|invoice|contract|proposal|ebook|worksheet)";
+  const direct = new RegExp(
+    `\\b(?:make|create|write|generate|build|produce|prepare|draft|compose|design|export|give|send|need|want)\\b` +
+      `(?:\\s+(?!(?:summary|overview|explanation|analysis|review|list|description|answer|translation)\\b)[\\w'-]+){0,4}?` +
+      `\\s+${noun}\\b`,
+    "i",
+  ).test(task);
+  if (direct) return true;
+  return /\b(?:turn|convert|save|export)\b[\s\S]{0,60}\b(?:into|to|as)\b[\s\S]{0,20}\b(?:pdf|docx|pptx|xlsx|csv|html|md|markdown|png|jpe?g)\b/i.test(
+    task,
+  );
+}
+
+function deliverFormat(task: string): string {
+  const lower = task.toLowerCase();
+  if (/\bpdf\b/.test(lower)) return "pdf";
+  if (/\b(docx|word (document|file|doc))\b/.test(lower)) return "docx";
+  if (/\b(pptx|powerpoint|presentation|slide deck|slides?|deck)\b/.test(lower)) return "pptx";
+  if (/\b(xlsx|excel|spreadsheet)\b/.test(lower)) return "xlsx";
+  if (/\bcsv\b/.test(lower)) return "csv";
+  if (/\b(html|web ?page)\b/.test(lower)) return "html";
+  if (/\bsvg\b/.test(lower)) return "svg";
+  if (/\b(jpe?g)\b/.test(lower)) return "jpeg";
+  if (/\bpng\b/.test(lower)) return "png";
+  if (/\b(markdown|\.md)\b/.test(lower)) return "md";
+  if (/\b(txt|plain text)\b/.test(lower)) return "txt";
+  return "pdf";
+}
+
+function csvFromMarkdown(content: string): string {
+  const rows: string[][] = [];
+  for (const line of content.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("|") || !trimmed.endsWith("|")) continue;
+    const cells = trimmed
+      .slice(1, -1)
+      .split("|")
+      .map((cell) => cell.trim().replace(/\*\*|__|`/g, ""));
+    if (cells.every((cell) => /^:?-{2,}:?$/.test(cell))) continue;
+    rows.push(cells);
+  }
+  const escape = (cell: string) => (/[",\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell);
+  return rows.map((row) => row.map(escape).join(",")).join("\n");
+}
+
+function slidesFromMarkdown(content: string): string {
+  if (/^\s*---\s*$/m.test(content)) return content;
+  const parts = content
+    .split(/\n(?=#{1,3}\s+)/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts.length > 1 ? parts.join("\n---\n") : content;
+}
+
+function deliverName(task: string, format: string, content: string): string {
+  const quoted = /["“']([^"”'\n]{1,80}\.[a-z0-9]{2,5})["”']/i.exec(task);
+  if (quoted) return quoted[1];
+  const explicit = /\b([a-z0-9][a-z0-9_-]{1,60}\.(?:pdf|docx|pptx|xlsx|csv|md|txt|html|svg|png|jpe?g))\b/i.exec(
+    task,
+  );
+  if (explicit) return explicit[1];
+  const heading = /^\s{0,3}#{1,3}\s+([^\n#]{1,80})/m.exec(content)?.[1] ?? "";
+  const fromTask = task
+    .replace(
+      /\b(please|can you|could you|would you|make|create|write|generate|build|produce|give me|for me|about|on|of|in|as|to|with|using|a|an|the|me|my|i|need|want|file|document)\b/gi,
+      " ",
+    )
+    .replace(/[^a-z0-9\s-]/gi, " ")
+    .trim();
+  const slug = (heading || fromTask)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/g, "");
+  const ext = format === "jpeg" ? "jpg" : format;
+  return `${slug || "lantas-document"}.${ext}`;
+}
+
+/** Builds the deliver call a model should have sent for its document reply. */
+export function deliverCallFromText(
+  task: string,
+  rawText: string,
+): { call: ToolCall; body: string } | null {
+  const cleaned = cleanDocumentText(rawText);
+  if (cleaned.length < 120) return null;
+  if (looksLikeRefusal(cleaned) && cleaned.length < 800) return null;
+  const format = deliverFormat(task);
+  let content = cleaned;
+  if (format === "csv" || format === "xlsx") content = csvFromMarkdown(cleaned) || cleaned;
+  else if (format === "pptx") content = slidesFromMarkdown(cleaned);
+  return {
+    call: {
+      name: "deliver",
+      args: { name: deliverName(task, format, cleaned), format, content },
+    },
+    body: cleaned,
+  };
+}
+
 /* -------------------------------------------------------------------- loop */
 
 /**
@@ -633,11 +776,10 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
   // A file request (PDF, document, slides, sheet) is only done once the
   // deliver tool makes the file. A prose reply alone leaves the user with
   // nothing to download.
-  const wantsArtifact =
-    /\b(pdf|document|docx|word file|report|essay|letter|resume|cv|slides?|presentation|pptx|spreadsheet|xlsx|excel|csv|poster|flyer|invoice|contract|proposal|ebook|worksheet)\b/i.test(
-      options.ctx.task ?? "",
-    );
+  const wantsArtifact = taskWantsArtifact(options.ctx.task ?? "");
   let delivered = false;
+  let deliverNudges = 0;
+  let autoDeliverFailed = false;
 
   for (let step = 0; step < budget; step += 1) {
     if (options.signal.aborted) throw new DOMException("aborted", "AbortError");
@@ -669,6 +811,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
     const parsed = parseToolCalls(raw, {
       defaultTool: options.only?.length === 1 ? options.only[0] : undefined,
     });
+    let synthesizedDeliver = false;
     if (parsed.calls.length === 0) {
       // A reasoning model can spend its whole reply in the thinking stream and
       // stop before writing an answer or a tool call. The user saw "Thought"
@@ -716,6 +859,53 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         options.onNote?.("The tool call did not read cleanly; asking the model again.");
         continue;
       }
+      // A document request may come back as the finished document in prose,
+      // with no deliver call. Build the file from that prose now, before the
+      // generic "not finished" checks: a long report can contain words like
+      // "cannot" or end with a question, and those must not rewrite it.
+      if (
+        wantsArtifact &&
+        !delivered &&
+        !autoDeliverFailed &&
+        parsed.text.trim() &&
+        (!options.only || options.only.includes("deliver"))
+      ) {
+        const candidate = deliverCallFromText(options.ctx.task ?? "", parsed.text);
+        // A long reply, or one with headings, lists or tables, is already the
+        // document itself. Build the file now instead of asking a slow model
+        // again. Short replies get one nudge first, in case the document was
+        // still coming.
+        const structured = Boolean(
+          candidate &&
+            (candidate.body.length >= 360 ||
+              /\n\s{0,3}(#{1,3}\s|[-*]\s|\d+\.\s|\|)/.test(candidate.body)),
+        );
+        if (candidate && (structured || deliverNudges >= 1)) {
+          parsed.calls.push(candidate.call);
+          synthesizedDeliver = true;
+          options.onNote?.(
+            `Saving the ${String(candidate.call.args.format)} as ${String(candidate.call.args.name)}.`,
+          );
+        } else if (deliverNudges < 1) {
+          deliverNudges += 1;
+          completionNudges += 1;
+          turns.push({ role: "assistant", content: raw.slice(0, 16_000) });
+          turns.push({
+            role: "user",
+            content: [
+              "The user asked for a file. A file only exists after you call the deliver tool, so the task is not finished.",
+              "Call deliver now with the complete content and the right format. Do not paste the whole document in chat.",
+              'Send exactly one complete block, valid JSON, no prose around it:',
+              '<tool_call>{"name":"deliver","arguments":{"name":"document.pdf","format":"pdf","content":"# Title\\n\\nFull document text in Markdown…"}}</tool_call>',
+              options.ctx.task ? `The user asked: ${options.ctx.task.slice(0, 600)}` : "",
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
+          });
+          options.onNote?.("No file yet — asking the model to build it with deliver.");
+          continue;
+        }
+      }
       // The “answer” is sometimes a refusal or a question the model could
       // answer itself: “You didn't fill out the form”, a bare form spec, or a
       // trailing question with no action behind it. For a request that names
@@ -738,7 +928,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         // A trailing question with no action behind it is a stall; after real
         // work, “anything else?” is a normal sign-off and must not loop.
         (actionCalls === 0 && /[?]\s*$/.test(raw.trim()));
-      if (wantsWork && !askedUser && completionNudges < 2 && stuck) {
+      if (parsed.calls.length === 0 && wantsWork && !askedUser && completionNudges < 2 && stuck) {
         completionNudges += 1;
         turns.push({ role: "assistant", content: raw.slice(0, 16_000) });
         turns.push({
@@ -760,25 +950,9 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         options.onNote?.("Not finished — continuing the task.");
         continue;
       }
-      if (wantsArtifact && !delivered && completionNudges < 3 && parsed.text.trim()) {
-        completionNudges += 1;
-        turns.push({ role: "assistant", content: raw.slice(0, 16_000) });
-        turns.push({
-          role: "user",
-          content: [
-            "The user asked for a file. A file only exists after you call the deliver tool, so the task is not finished.",
-            "Call deliver now with the complete content and the right format. Do not paste the whole document in chat.",
-            'Send exactly one complete block, valid JSON, no prose around it:',
-            '<tool_call>{"name":"deliver","arguments":{"name":"document.pdf","format":"pdf","content":"# Title\\n\\nFull document text in Markdown…"}}</tool_call>',
-            options.ctx.task ? `The user asked: ${options.ctx.task.slice(0, 600)}` : "",
-          ]
-            .filter(Boolean)
-            .join("\n\n"),
-        });
-        options.onNote?.("No file yet — asking the model to build it with deliver.");
-        continue;
+      if (parsed.calls.length === 0) {
+        return { steps: step + 1, toolCalls, stopped: "answer" };
       }
-      return { steps: step + 1, toolCalls, stopped: "answer" };
     }
 
     turns.push({ role: "assistant", content: raw.slice(0, 16_000) });
@@ -786,8 +960,16 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
     const results: string[] = [];
     const images: ChatImage[] = [];
     for (const call of parsed.calls) {
-      const resource = toolResource(call);
-      const decision = decide(options.rules, call.name, resource);
+      const resources = toolResources(call);
+      const resource = resources.join(", ").slice(0, 240) || toolResource(call);
+      // Multi-file calls (apply_patch) take the strictest decision of every
+      // path, so one approval can never quietly cover a second file.
+      let decision = decide(options.rules, call.name, resources[0] ?? resource);
+      const rank = { allow: 0, ask: 1, deny: 2 } as const;
+      for (const extra of resources.slice(1)) {
+        const next = decide(options.rules, call.name, extra);
+        if (rank[next.effect] > rank[decision.effect]) decision = next;
+      }
       const id = uid("tool");
       toolCalls += 1;
 
@@ -837,7 +1019,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
 
       if (
         decision.effect === "allow" &&
-        !["read", "glob", "grep", "semantic_search", "skill", "todo"].includes(call.name)
+        !["read", "glob", "grep", "semantic_search", "skill", "todo", "subagent"].includes(call.name)
       ) {
         recordAudit({ tool: call.name, resource, decision: "allowed" });
       }
@@ -874,7 +1056,10 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       options.onToolStart(id, call, toolLabel(call));
       let outcome: ToolOutcome;
       try {
-        outcome = await runTool(call, options.ctx);
+        outcome =
+          call.name === "subagent"
+            ? await runSubagent(call, options)
+            : await runTool(call, options.ctx);
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") {
           // The stop button can land while a tool is waiting on the user or
@@ -895,7 +1080,10 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       }
       seen.set(signature, { outcome, step });
       if (call.name === "ask_user") askedUser = true;
-      if (call.name === "deliver" && outcome.ok) delivered = true;
+      if (call.name === "deliver") {
+        if (outcome.ok) delivered = true;
+        else if (synthesizedDeliver) autoDeliverFailed = true;
+      }
       if (isActionCall(call)) actionCalls += 1;
       options.onToolDone(id, outcome, outcome.ok ? "done" : "error");
       results.push(encodeResult(call, outcome));
@@ -943,10 +1131,163 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
   return { steps: budget, toolCalls, stopped: "limit" };
 }
 
+/** Tools a helper agent may use. It never edits, runs commands or asks. */
+const SUBAGENT_TOOLS = ["read", "list", "glob", "grep", "semantic_search"] as const;
+/** Upper bound for parallel helper agents in one subagent call. */
+const MAX_SUBAGENTS = 6;
+
+/**
+ * A read-only helper agent for exploration or a fresh review.
+ *
+ * It runs the same loop with its own context and only read tools, then hands
+ * back a compact report. This keeps a wide search out of the parent's context
+ * and gives the parent a second, independent look at a change.
+ */
+async function runSubagent(call: ToolCall, options: ToolLoopOptions): Promise<ToolOutcome> {
+  const rawTasks = Array.isArray(call.args.tasks)
+    ? call.args.tasks
+    : Array.isArray(call.args.agents)
+      ? call.args.agents
+      : null;
+  if (rawTasks && rawTasks.length > 1) {
+    const tasks = rawTasks
+      .slice(0, MAX_SUBAGENTS)
+      .map((entry) => {
+        if (typeof entry === "string") return { task: entry.trim(), kind: "explore" as const };
+        const item = (entry ?? {}) as Record<string, unknown>;
+        return {
+          task: String(item.task ?? item.prompt ?? "").trim(),
+          kind: String(item.kind ?? "explore").toLowerCase() === "review" ? ("review" as const) : ("explore" as const),
+        };
+      })
+      .filter((entry) => entry.task);
+    if (!tasks.length) {
+      return {
+        ok: false,
+        summary: "Subagent needs a task",
+        content: 'Pass {"tasks":["find the router","review the edit"]} or {"task":"…"}.',
+        resource: "subagent",
+      };
+    }
+    const reports = await Promise.all(
+      tasks.map((entry) =>
+        runSubagent({ name: "subagent", args: { task: entry.task, kind: entry.kind } }, options),
+      ),
+    );
+    const okCount = reports.filter((report) => report.ok).length;
+    return {
+      ok: okCount > 0,
+      summary: `Subagents · ${okCount}/${reports.length} done`,
+      content: reports
+        .map((report, index) => `## Task ${index + 1}: ${tasks[index]!.task.slice(0, 120)}\n${report.content}`)
+        .join("\n\n"),
+      resource: `subagent ${tasks.length} tasks`,
+    };
+  }
+  const task = String(call.args.task ?? call.args.prompt ?? "").trim();
+  const kind = String(call.args.kind ?? "explore").trim().toLowerCase() === "review" ? "review" : "explore";
+  const resource = task.slice(0, 120) || "subagent";
+  if (!task) {
+    return {
+      ok: false,
+      summary: "Subagent needs a task",
+      content: 'Give subagent a self-contained task, e.g. {"task":"Find where auth tokens are refreshed","kind":"explore"}.',
+      resource,
+    };
+  }
+  const files = (options.ctx.files ?? []).filter((file) => !file.dir);
+  const tree = files
+    .slice(0, 140)
+    .map((file) => file.path)
+    .join("\n");
+  const system = [
+    `You are a read-only ${kind} subagent inside Lantas.`,
+    kind === "review"
+      ? "Review the code or change in the task for real bugs, regressions and missing checks. Report only concrete findings, most important first, each with a file path and line number and a short quote. If nothing is wrong, say so plainly."
+      : "Explore the workspace for what the task asks. Find the relevant files, symbols and data flow. Return a compact report with file paths, line numbers and short quotes where useful. State what you did not find.",
+    "You cannot edit files or run commands. Use read, glob, grep and semantic_search. Do not ask the user questions; make a reasonable choice and note your uncertainty.",
+    'Call tools as <tool_call>{"name":"read","arguments":{"path":"src/App.tsx"}}</tool_call>.',
+    tree ? `Workspace paths:\n${tree}${files.length > 140 ? `\n… ${files.length - 140} more` : ""}` : "No workspace paths were provided; read only files the task names.",
+  ].join("\n\n");
+  const rules: PermissionRule[] = SUBAGENT_TOOLS.map((tool) => ({ tool, pattern: "*", effect: "allow" }));
+  let report = "";
+  const steps: string[] = [];
+  const notes: string[] = [];
+  let toolCalls = 0;
+  try {
+    const result = await runToolLoop({
+      provider: options.provider,
+      config: options.config,
+      model: options.model,
+      system,
+      messages: [{ role: "user", content: task }],
+      ctx: { ...options.ctx, task },
+      rules,
+      signal: options.signal,
+      onUsage: options.onUsage,
+      approve: async () => false,
+      onText: (chunk) => {
+        report += chunk;
+      },
+      onToolStart: (_id, toolCall, label) => {
+        toolCalls += 1;
+        steps.push(label);
+      },
+      onToolDone: () => {},
+      onNote: (note) => {
+        notes.push(note);
+      },
+      maxSteps: kind === "review" ? 10 : 8,
+      only: [...SUBAGENT_TOOLS],
+    });
+    if (result.stopped === "limit") {
+      notes.push("Hit the step limit; the report may be incomplete.");
+    }
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    return {
+      ok: false,
+      summary: `${kind === "review" ? "Reviewer" : "Explorer"} failed`,
+      content: `Subagent failed: ${error instanceof Error ? error.message : String(error)}`,
+      resource,
+    };
+  }
+  const clean = report.trim();
+  if (!clean) {
+    return {
+      ok: false,
+      summary: `${kind === "review" ? "Reviewer" : "Explorer"} returned no report`,
+      content: [
+        "The subagent used tools but wrote no final report. Read the files it touched yourself, or send a narrower task.",
+        steps.length ? `Steps it ran: ${Array.from(new Set(steps)).slice(-6).join(" · ")}` : "",
+        notes.slice(-1).join(" "),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+      resource,
+    };
+  }
+  const body = clean.length > 10_000 ? `${clean.slice(0, 10_000)}\n… (report shortened)` : clean;
+  const footer = [
+    steps.length
+      ? `Steps: ${toolCalls} call${toolCalls === 1 ? "" : "s"} (${Array.from(new Set(steps)).slice(-5).join(" · ")})`
+      : "",
+    notes.slice(-1).join(" "),
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return {
+    ok: true,
+    summary: `${kind === "review" ? "Reviewed" : "Explored"} · ${task.slice(0, 48)}`,
+    content: `Subagent (${kind}) report for "${task.slice(0, 160)}":\n\n${body}${footer ? `\n\n${footer}` : ""}`,
+    resource,
+  };
+}
+
 /** Tools that change something, as opposed to reading it. */
 function isActionCall(call: ToolCall): boolean {
   if (
-    ["write", "edit", "pdf", "terminal", "cli", "git", "preview", "deliver", "screen", "todo"].includes(
+    ["write", "edit", "apply_patch", "pdf", "terminal", "cli", "git", "preview", "deliver", "screen", "todo"].includes(
       call.name,
     )
   ) {

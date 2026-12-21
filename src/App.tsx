@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
+import { enter, timing, useStill } from "./lib/motion";
 import { runAppAction } from "./lib/appActions";
 import { aiDriving } from "./lib/el";
 import { getComposio, listConnections } from "./lib/composio";
 import { runToolLoop } from "./lib/agentRuntime";
+import { effectiveMcpServers, projectMcpDetails } from "./lib/mcp";
 import { defaultRules, describeAction } from "./lib/permissions";
 import type { ToolCall, ToolContext } from "./lib/tools";
 import { brandForTool } from "./lib/brands";
@@ -60,6 +63,7 @@ import {
 import {
   addWorkspaceFolder,
   clearExtraWorkspaceFolders,
+  deleteWorkspacePath,
   openWorkspaceFolder,
   readWorkspacePath,
   readWorkspaceWithExtras,
@@ -69,6 +73,7 @@ import {
 import { looksLikePath } from "./lib/paths";
 import { playChime } from "./lib/chime";
 import { gitStatus } from "./lib/git";
+import { getLinkedRepo, publishLinkedRepo } from "./lib/githubFlow";
 import { recordAudit } from "./lib/audit";
 import { askUser } from "./lib/userAsk";
 import type { ChromeEvent } from "./lib/chrome";
@@ -103,6 +108,8 @@ import {
 } from "./lib/workbenchBus";
 import { Home } from "./components/Home";
 import { IntegrationsView } from "./components/IntegrationsView";
+import { RoutinesView } from "./components/RoutinesView";
+import { finishRun, startRun, tickRoutines, type Routine } from "./lib/routines";
 import { SessionView } from "./components/SessionView";
 import { Onboarding } from "./components/Onboarding";
 import { PermissionsSheet } from "./components/PermissionsSheet";
@@ -158,10 +165,12 @@ const PROMPT_COMMANDS: Record<string, string> = {
 const INTRO_SEEN_KEY = "lantas.intro.v130";
 
 export function App() {
+  const still = useStill();
   const {
     state,
     activeSession,
     createSession,
+    selectSession,
     addProject,
     addMessage,
     patchMessage,
@@ -183,6 +192,13 @@ export function App() {
   } = useStore();
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // The latest state, readable after an awaited routine turn. The interval
+  // that fires routines and the runner both read through refs, so they keep
+  // working without re-subscribing on every render.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const [routineRunning, setRoutineRunning] = useState<Record<string, boolean>>({});
+  const activeRoutines = useRef<Set<string>>(new Set());
   /** ?onboarding=1 replays the first-run pages without clearing local data. */
   const [onboardingOpen, setOnboardingOpen] = useState(() => {
     if (new URLSearchParams(window.location.search).get("onboarding") === "1") return true;
@@ -215,6 +231,12 @@ export function App() {
     message: string;
     apply: () => void;
     sessionId: string;
+  } | null>(null);
+  /** A follow-up typed while Lantas is working. It sends when the turn ends. */
+  const [queuedSend, setQueuedSend] = useState<{
+    sessionId: string;
+    text: string;
+    attachments: Attachment[];
   } | null>(null);
   const [approval, setApproval] = useState<{
     call: ToolCall;
@@ -300,7 +322,7 @@ export function App() {
 
   // Accent ink, chat text size, and the Lantas Live sync file follow settings.
   useEffect(() => {
-    document.documentElement.dataset.accent = state.settings.accent || "blue";
+    document.documentElement.dataset.accent = state.settings.accent || "mono";
     document.documentElement.dataset.chatSize = state.settings.chatSize || "default";
     void syncLiveConfig(state.settings);
   }, [state.settings]);
@@ -637,7 +659,7 @@ export function App() {
           }),
           listen<string>("lantas:open-view", (event) => {
             const next = event.payload as ViewId;
-            if (next === "chats" || next === "skills" || next === "integrations") setView(next);
+            if (next === "chats" || next === "skills" || next === "integrations" || next === "routines") setView(next);
           }),
           listen("lantas:new-thread", () => {
             createSession();
@@ -1124,6 +1146,37 @@ export function App() {
     };
   }, [state.panelOpen, togglePanel]);
 
+  // A GitHub clone from a surface without its own project switcher: open the
+  // cloned folder as the project and remember it.
+  useEffect(() => {
+    const onGithubOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ root?: string; repo?: string; branch?: string }>).detail;
+      const root = detail?.root;
+      if (!root || !inTauri()) return;
+      void (async () => {
+        try {
+          const next = await readWorkspaceWithExtras(root);
+          if (!next) return;
+          clearExtraWorkspaceFolders();
+          setWorkspace(next.name, next.files, root);
+          setSettings({ fileAccess: true });
+          addProject(next.name, root);
+          createSession(undefined, undefined, undefined, { project: root, surface: "chat" });
+          setView("chats");
+          setMode("chat");
+          notify(`${detail?.repo ?? next.name} opened from GitHub (${detail?.branch ?? "default branch"})`);
+        } catch (error) {
+          notify(
+            `Could not open ${root}: ${error instanceof Error ? error.message : String(error)}`,
+            "error",
+          );
+        }
+      })();
+    };
+    window.addEventListener("lantas:github-open-repo", onGithubOpen);
+    return () => window.removeEventListener("lantas:github-open-repo", onGithubOpen);
+  }, [addProject, createSession, notify, setMode, setSettings, setView, setWorkspace]);
+
   useEffect(() => {
     if (consumeGoogleHash()) notify("Gmail connected");
     // Side panels send the same shape as the main composer: text plus any
@@ -1309,7 +1362,14 @@ export function App() {
       // Editing or retrying passes the history up to that point explicitly;
       // the store still holds the untruncated list until the state updates run.
       const existing = options.base ?? activeSession;
-      if (existing?.messages.some((message) => message.streaming)) return;
+      if (existing?.messages.some((message) => message.streaming)) {
+        // Typing while Lantas works queues the message instead of dropping it.
+        // Editing and retrying still wait for the turn to stop.
+        if (!options.base && !text.startsWith("/")) {
+          setQueuedSend({ sessionId: existing.id, text, attachments });
+        }
+        return;
+      }
 
       if (text.startsWith("/") && runCommand(text)) return;
 
@@ -1767,7 +1827,7 @@ export function App() {
               "Read pages as text with browser snapshot, extract, find or execute, which return the page text and numbered controls.",
             ].join("\n");
           }
-          const liveMcp = state.mcpServers.filter((server) => server.enabled);
+          const liveMcp = effectiveMcpServers(state.mcpServers, state.workspace);
           if (liveMcp.length) {
             system += [
               "",
@@ -1777,12 +1837,23 @@ export function App() {
               'Read one with {"action":"tools","server":"<name>"}, then run a tool with {"action":"call","server":"<name>","tool":"<tool>","arguments":{…}}. Read the list before you call, and pass arguments exactly as its schema asks.',
             ].join("\n");
           }
+          const projectMcp = projectMcpDetails(state.workspace);
+          if (projectMcp.warnings.length) {
+            system += [
+              "",
+              "Project MCP config warnings:",
+              ...projectMcp.warnings.map((warning) => `- ${warning}`),
+            ].join("\n");
+          }
 
           const toolFiles: WorkspaceFile[] = [...state.workspace];
+          // The open project can change mid-turn when the model clones a GitHub
+          // repository: active.root follows it, and toolCtx.root is updated too.
+          const active = { root: state.workspaceRoot };
           const shellPart = { current: null as string | null };
           const toolCtx: ToolContext = {
             files: toolFiles,
-            root: state.workspaceRoot,
+            root: active.root,
             agent,
             skills: state.skills,
             task: text,
@@ -1824,8 +1895,8 @@ export function App() {
               terminal: state.settings.terminalAccess,
               control: state.settings.computerControl,
             },
-            mcpServers: state.mcpServers,
-            readFile: async (path) => readWorkspacePath(state.workspaceRoot, path),
+            mcpServers: liveMcp,
+            readFile: async (path) => readWorkspacePath(active.root, path),
             // “Any file” means an absolute path is not a dead end: read and
             // write through the FS plugin, which the capability allows across
             // the home folder. A refusal becomes a plain tool error.
@@ -1979,7 +2050,7 @@ export function App() {
               stageChange(path, content);
               patchWorkspaceFile(path, content);
               try {
-                const written = await writeWorkspacePath(state.workspaceRoot, path, content);
+                const written = await writeWorkspacePath(active.root, path, content);
                 if (written) stageChange(path, content, true);
                 return written;
               } catch (error) {
@@ -1994,12 +2065,64 @@ export function App() {
             },
           };
 
+          toolCtx.openProject = async (root, label) => {
+            if (!root || !inTauri()) return false;
+            try {
+              const next = await readWorkspaceWithExtras(root);
+              if (!next) return false;
+              clearExtraWorkspaceFolders();
+              active.root = root;
+              toolCtx.root = root;
+              toolFiles.splice(0, toolFiles.length, ...next.files);
+              setWorkspace(next.name, next.files, root);
+              setSettings({ fileAccess: true });
+              addProject(next.name, root);
+              updateSession(sessionId, (session) => ({ ...session, project: root }));
+              notify(`${label ?? next.name} is now the open project`);
+              return true;
+            } catch (error) {
+              notify(
+                `Could not open ${root}: ${error instanceof Error ? error.message : String(error)}`,
+                "error",
+              );
+              return false;
+            }
+          };
+          toolCtx.deleteFile = async (path) => {
+            try {
+              await deleteWorkspacePath(active.root, path);
+              removeWorkspaceFile(path);
+              const index = toolFiles.findIndex((file) => file.path === path);
+              if (index >= 0) toolFiles.splice(index, 1);
+              return true;
+            } catch (error) {
+              notify(
+                `Could not delete ${path}: ${error instanceof Error ? error.message : String(error)}`,
+                "error",
+              );
+              return false;
+            }
+          };
+          toolCtx.listAbsoluteDir = async (path) => {
+            try {
+              const fs = await import("@tauri-apps/plugin-fs");
+              const { homeDir } = await import("@tauri-apps/api/path");
+              const full = path.startsWith("~/")
+                ? `${(await homeDir()).replace(/\/$/, "")}/${path.slice(2)}`
+                : path;
+              const entries = await fs.readDir(full);
+              return entries.map((entry) => ({ name: entry.name, dir: Boolean(entry.isDirectory) }));
+            } catch {
+              return null;
+            }
+          };
+
           const toolKind = (
             name: string,
           ): "read" | "grep" | "edit" | "terminal" | "web" | "plan" | "git" | "preview" => {
-            if (name === "read") return "read";
+            if (name === "read" || name === "list") return "read";
             if (name === "grep" || name === "glob" || name === "semantic_search") return "grep";
-            if (name === "edit" || name === "write") return "edit";
+            if (name === "edit" || name === "write" || name === "apply_patch") return "edit";
             if (name === "terminal") return "terminal";
             if (name === "git") return "git";
             if (name === "preview") return "preview";
@@ -2101,7 +2224,7 @@ export function App() {
                 const url = typeof call.args.url === "string" ? call.args.url : "";
                 if (!browserStarted) {
                   browserStarted = true;
-                  beginBrowserActivity(text, `${action}${url ? ` · ${url}` : ""}`);
+                  beginBrowserActivity(text, `${label || action}${url ? ` · ${url}` : ""}`);
                 } else {
                   updateBrowserActivity({ action, status: label, url });
                 }
@@ -2153,8 +2276,28 @@ export function App() {
               toolStarted.delete(id);
               const finishedTool = toolNames.get(id);
               toolNames.delete(id);
-              if (outcome.ok && (finishedTool === "write" || finishedTool === "edit")) {
+              const editedTool =
+                finishedTool === "write" || finishedTool === "edit" || finishedTool === "apply_patch";
+              if (outcome.ok && editedTool) {
                 editedFiles += 1;
+              }
+              // An HTML file written or edited in the workspace opens in the
+              // side Workbench by itself, the same way a PDF or STL does.
+              if (outcome.ok && editedTool) {
+                const candidates = [
+                  ...(outcome.changed?.path ? [outcome.changed.path] : []),
+                  ...(outcome.paths ?? []),
+                ];
+                const htmlPath = candidates.find(
+                  (candidate) =>
+                    /\.html?$/i.test(candidate) &&
+                    !candidate.startsWith("/") &&
+                    !candidate.startsWith("~/") &&
+                    !/^[A-Za-z]:\//.test(candidate),
+                );
+                if (htmlPath) {
+                  window.setTimeout(() => openWorkbenchFile(htmlPath), 0);
+                }
               }
               if (shellPart.current === `${id}:shell`) shellPart.current = null;
               if (browserToolIds.has(id)) {
@@ -2287,6 +2430,54 @@ export function App() {
             ]);
           }
 
+          // The project folder is always saved on disk. When the folder is
+          // linked to GitHub with auto save on, every Build turn that changed
+          // files is committed and pushed to the lantas/… branch too, like a
+          // cloud coding agent. A failed push never hides the local edit.
+          if (agent === "build" && editedFiles > 0 && active.root && inTauri()) {
+            const linked = getLinkedRepo(active.root);
+            if (linked?.autoPush) {
+              try {
+                const published = await publishLinkedRepo(active.root, {
+                  message: `Update ${state.workspaceName || linked.name} from Lantas`,
+                  text,
+                });
+                window.dispatchEvent(new CustomEvent("lantas:github-pushed", { detail: published }));
+                notify(`Saved to GitHub: ${published.repo} · ${published.branch}`);
+                patch((message) => ({
+                  ...message,
+                  parts: [
+                    ...message.parts,
+                    {
+                      id: uid("part"),
+                      kind: "note",
+                      text: `Saved to GitHub: ${published.repo} · ${published.branch}${
+                        published.committed ? "" : " (no new changes to commit)"
+                      }`,
+                    },
+                  ],
+                }));
+              } catch (error) {
+                const reason = error instanceof Error ? error.message : String(error);
+                window.dispatchEvent(
+                  new CustomEvent("lantas:github-pushed", { detail: { error: reason } }),
+                );
+                notify(`GitHub save failed: ${reason}`, "error");
+                patch((message) => ({
+                  ...message,
+                  parts: [
+                    ...message.parts,
+                    {
+                      id: uid("part"),
+                      kind: "note",
+                      text: `Files are saved in the project folder, but the GitHub push failed: ${reason}`,
+                    },
+                  ],
+                }));
+              }
+            }
+          }
+
           const tokens =
             inputTokens + outputTokens ||
             Math.max(1, Math.round(text.length / 3.6) + Math.round(200 / 3.6));
@@ -2404,6 +2595,129 @@ export function App() {
   }, [handleSend]);
 
   /**
+   * Runs one routine as a real Lantas turn in its own background thread. The
+   * thread lands in Chats, so the user can open it from the routine's log.
+   */
+  const runRoutine = useCallback(
+    async (routine: Routine) => {
+      if (activeRoutines.current.has(routine.id)) return;
+      const current = stateRef.current;
+      const provider = current.settings.defaultProvider;
+      const model = current.settings.defaultModel;
+      const config = current.settings.providers[provider];
+      if (!config || !isConfigured(provider, config)) {
+        const blocked = startRun(routine.id);
+        finishRun(blocked, {
+          status: "failed",
+          summary: "No model is connected. Add a key in Settings > Providers, or start a local model, then run it again.",
+        });
+        if (routine.notify) notify(`Routine did not run: ${routine.name}`, "error");
+        return;
+      }
+      activeRoutines.current.add(routine.id);
+      setRoutineRunning((prev) => ({ ...prev, [routine.id]: true }));
+      const runId = startRun(routine.id);
+      const title = routine.name.trim().slice(0, 64) || "Routine";
+      const sessionId = createSession("build", provider, model, {
+        title,
+        background: true,
+      });
+      const synthetic: Session = {
+        id: sessionId,
+        title,
+        cwd: current.workspaceRoot || "~/dev/lantas",
+        branch: "main",
+        created: Date.now(),
+        updated: Date.now(),
+        messages: [],
+        todos: [],
+        files: [],
+        tokens: 0,
+        contextWindow: 200_000,
+        cost: 0,
+        agent: "build",
+        provider,
+        model,
+        surface: "chat",
+      };
+      try {
+        await handleSendRef.current(routine.prompt, [], { base: synthetic, agent: "build" });
+        // Let React flush the final message patches before reading the reply.
+        await new Promise<void>((resolve) => setTimeout(resolve, 60));
+        const finished = stateRef.current.sessions.find((item) => item.id === sessionId);
+        const assistant = [...(finished?.messages ?? [])]
+          .reverse()
+          .find((message) => message.role === "assistant");
+        const parts = assistant?.parts ?? [];
+        const reply = parts
+          .filter((part) => part.kind === "text" || part.kind === "note")
+          .map((part) => (part.kind === "text" || part.kind === "note" ? part.text : ""))
+          .filter(Boolean)
+          .join("\n")
+          .trim();
+        const failed = parts.some(
+          (part) =>
+            part.kind === "note" &&
+            /^Request failed\.|model is connected|not connected|could not|no reply/i.test(part.text.trim()),
+        );
+        finishRun(runId, {
+          status: failed ? "failed" : "done",
+          sessionId,
+          summary: (reply || "Finished with no reply.").slice(0, 600),
+        });
+        if (routine.notify) {
+          notify(
+            failed ? `Routine needs attention: ${routine.name}` : `Routine finished: ${routine.name}`,
+            failed ? "error" : "default",
+          );
+        }
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        finishRun(runId, { status: "failed", sessionId, summary: reason.slice(0, 600) });
+        if (routine.notify) notify(`Routine failed: ${routine.name}`, "error");
+      } finally {
+        activeRoutines.current.delete(routine.id);
+        setRoutineRunning((prev) => {
+          const next = { ...prev };
+          delete next[routine.id];
+          return next;
+        });
+      }
+    },
+    [createSession, notify],
+  );
+  const runRoutineRef = useRef(runRoutine);
+  runRoutineRef.current = runRoutine;
+
+  // Every 30 seconds, start any routine that is due. The cron helper advances
+  // nextRunAt before returning it, so one run fires one time only.
+  useEffect(() => {
+    const check = () => {
+      for (const routine of tickRoutines(Date.now())) {
+        void runRoutineRef.current(routine);
+      }
+    };
+    check();
+    const timer = window.setInterval(check, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // A queued follow-up goes out as soon as the current turn stops streaming.
+  // This effect sits after the ref update so it calls the fresh handleSend.
+  useEffect(() => {
+    if (!queuedSend) return;
+    // The session changed or was closed: drop the queued follow-up.
+    if (!activeSession || activeSession.id !== queuedSend.sessionId) {
+      setQueuedSend(null);
+      return;
+    }
+    if (streaming) return;
+    const next = queuedSend;
+    setQueuedSend(null);
+    void handleSendRef.current(next.text, next.attachments);
+  }, [queuedSend, activeSession, streaming]);
+
+  /**
    * Editing a message is a rewind plus a fresh turn: the edited text replaces
    * the old message and everything after it, so the answer matches the edit.
    */
@@ -2471,6 +2785,7 @@ export function App() {
 
   const handleStop = useCallback(() => {
     if (!activeSession) return;
+    setQueuedSend((current) => (current?.sessionId === activeSession.id ? null : current));
     runs.current[activeSession.id]?.abort();
   }, [activeSession]);
 
@@ -2553,6 +2868,7 @@ export function App() {
     if (state.mode === "browser") return "Lantas Browser";
     if (state.view === "skills") return "Skills";
     if (state.view === "integrations") return "Marketplace";
+    if (state.view === "routines") return "Routines";
     return activeSession?.title ?? "Home";
   }, [state.mode, state.view, activeSession]);
 
@@ -2663,6 +2979,17 @@ export function App() {
     Boolean(pendingAction) ||
     Boolean(approval);
 
+  // Every page gets its own identity, so moving between Home, a thread, Skills
+  // and Integrations fades the new page in instead of cutting to it.
+  const chatPageKey =
+    state.view === "chats"
+      ? compareOpen
+        ? "compare"
+        : activeSession && activeSession.messages.length > 0
+          ? `session:${activeSession.id}`
+          : "home"
+      : state.view;
+
   return (
     <div className="app">
       <TitleBar
@@ -2695,9 +3022,22 @@ export function App() {
           </div>
 
           {state.mode === "chat" && (
-            <>
+            <motion.div
+              key={chatPageKey}
+              className="view-stage"
+              initial={still ? false : enter.initial}
+              animate={enter.animate}
+              transition={timing(0.26, still)}
+            >
               {state.view === "skills" && <SkillsView />}
               {state.view === "integrations" && <IntegrationsView />}
+              {state.view === "routines" && (
+                <RoutinesView
+                  running={routineRunning}
+                  onRunNow={(routine) => void runRoutine(routine)}
+                  onOpenSession={(sessionId) => selectSession(sessionId)}
+                />
+              )}
               {state.view === "chats" &&
                 (compareOpen ? (
                   <ErrorBoundary label="Compare">
@@ -2717,6 +3057,17 @@ export function App() {
                     <SessionView
                       session={activeSession}
                       streaming={streaming}
+                      queued={
+                        queuedSend?.sessionId === activeSession.id
+                          ? queuedSend.text ||
+                            `${queuedSend.attachments.length} attachment${queuedSend.attachments.length === 1 ? "" : "s"}`
+                          : ""
+                      }
+                      onCancelQueued={() =>
+                        setQueuedSend((current) =>
+                          current?.sessionId === activeSession.id ? null : current,
+                        )
+                      }
                       onSend={handleSend}
                       onStop={handleStop}
                       onOpenFile={openFile}
@@ -2747,7 +3098,7 @@ export function App() {
                     compare={compareSetup}
                   />
                 ))}
-            </>
+            </motion.div>
           )}
 
         </main>

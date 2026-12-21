@@ -1,3 +1,43 @@
+Lantas 1.33.0
+Routines, your own Qwen3-TTS voices, a cleaner PDF viewer, and computer control that opens apps for you.
+
+Routines and automations
+- A new Routines page sits in the sidebar. Write a prompt, pick a schedule (every day, weekdays, every hour, every 15 minutes or any cron rule), and Lantas runs it in its own chat thread.
+- Run now, pause or resume, edit, or delete a routine. Every routine keeps a run history with status, duration, a summary and a button that opens the chat thread.
+- Start from a template: Morning brief, Inbox check, Monitor the web or Weekly review. The scheduler checks every 30 seconds while Lantas is open.
+
+Your own voices with Qwen3-TTS
+- Settings > Voice has a third engine: Custom voice. Add any OpenAI-compatible speech server, with one-click presets for Qwen3-TTS CustomVoice, VoiceDesign and Base voice cloning (vLLM-Omni, SGLang or Libre WebUI).
+- Set the name, server URL, model, speaker, language, style instructions, reference audio and transcript, API key and speed. Pick the voice, or press Play sample to test it.
+- If the custom server fails, Lantas speaks with the system voice and shows the reason. Kokoro stays the built-in offline voice.
+
+A cleaner PDF viewer
+- PDFs in the Workbench open in a document viewer: page back and forward, page number and total, zoom and fit width, search with match count and highlight, download and full screen.
+- Pages sit as continuous cards, render as you scroll and keep a selectable text layer, so quoting text into the composer still works.
+
+Chat and voice
+- New output no longer pulls you to the bottom while you read older messages. A Jump to latest button appears above the composer; at the bottom the thread follows the reply.
+- Follow-ups typed while Lantas works queue as Next: ... and send when the turn ends.
+- Hold Control+Option or Control+Space, or say "Hey Lantas": the notch opens on one simple live strip with a turning magnifier while it searches or browses, up to three steps, and the reply.
+- Lantas Live writes its steps to the notch while it works, and an extra modifier cancels a held talk key without starting a turn.
+
+Computer control, browser, OpenCode and connected apps
+- The screen tool opens apps, focuses windows, clicks, types, fills fields, scrolls, drags and reads the accessibility tree. Opening an app or a file needs no screen permission; acting needs Computer control on.
+- The browser tool reads pages as text with read_all, finds text, clicks by number or position, types, scrolls, waits and takes screenshots, in Lantas's own browser or through the Chrome bridge.
+- OpenCode on this Mac is a provider: install the CLI, sign in once with opencode auth login, and its models run through the local OpenCode server with no second key. The opencode.ai gateway works with a paid key.
+- Sign in with Composio connects apps through your personal key; the Marketplace covers MCP servers and skills.
+
+Code without an IDE, GitHub and CLI
+- Read several files in one call, apply several replacements in order, list folders, and patch files with apply_patch for one or many files. A cut-off rewrite of an existing file is refused.
+- Connect GitHub from the GitHub tab with gh auth login or a token. Clone a repository into ~/Lantas/<name>, auto-commit and push build turns to a lantas/<slug> branch, and open pull requests from the same card.
+- HTML files open in the Workbench with live preview. The terminal agent gets the same tools, approval prompts and editing rules.
+
+Notes
+- Computer control and screen reading need Screen Recording and Accessibility in System Settings > Privacy & Security. Lantas Live and the notch helper need macOS 14 or newer.
+- Builds are not notarized yet: macOS asks once in System Settings > Privacy & Security, Windows asks once under More info > Run anyway.
+- Custom voices need your own Qwen3-TTS or compatible server. Start one with: vllm serve Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice --omni --port 8000, then use http://localhost:8000/v1/audio/speech in Settings > Voice.
+- The developer download page is https://lantas-download.vercel.app.
+
 Lantas 1.32.0
 A VoiceOS-style notch, a fixed local model in Lantas Live, and Kokoro that loads offline.
 

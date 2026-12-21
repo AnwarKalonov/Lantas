@@ -60,6 +60,7 @@ export function decide(
 export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): PermissionRule[] {
   const rules: PermissionRule[] = [
     { tool: "read", pattern: "*", effect: "allow" },
+    { tool: "list", pattern: "*", effect: "allow" },
     { tool: "glob", pattern: "*", effect: "allow" },
     { tool: "grep", pattern: "*", effect: "allow" },
     { tool: "semantic_search", pattern: "*", effect: "allow" },
@@ -81,6 +82,24 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     // picker, a settings panel. Nothing outside the window changes.
     { tool: "settings", pattern: "*", effect: "allow" },
     { tool: "todo", pattern: "*", effect: "allow" },
+    // The helper agent only reads; it cannot edit or run anything.
+    { tool: "subagent", pattern: "*", effect: "allow" },
+    // GitHub reads are free; remote writes always ask, even on Auto, because
+    // they change a repository other people can see.
+    { tool: "github", pattern: "whoami*", effect: "allow" },
+    { tool: "github", pattern: "repos*", effect: "allow" },
+    { tool: "github", pattern: "branches*", effect: "allow" },
+    { tool: "github", pattern: "tree*", effect: "allow" },
+    { tool: "github", pattern: "read*", effect: "allow" },
+    { tool: "github", pattern: "create_branch*", effect: "ask" },
+    // `branch owner/name` is the short alias for create_branch; the space keeps
+    // this from matching the read-only `branches owner/name` action.
+    { tool: "github", pattern: "branch *", effect: "ask" },
+    { tool: "github", pattern: "write*", effect: "ask" },
+    { tool: "github", pattern: "clone*", effect: "ask" },
+    { tool: "github", pattern: "push*", effect: "ask" },
+    { tool: "github", pattern: "pr*", effect: "ask" },
+    { tool: "github", pattern: "pull_request*", effect: "ask" },
     // Reading a page is not acting on it. These stay allowed in every mode,
     // including Plan and Chat, so a question never waits on an approval card.
     { tool: "browser", pattern: "snapshot", effect: "allow" },
@@ -132,6 +151,7 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     rules.push(
       { tool: "write", pattern: "*", effect: "deny" },
       { tool: "edit", pattern: "*", effect: "deny" },
+      { tool: "apply_patch", pattern: "*", effect: "deny" },
       { tool: "pdf", pattern: "edit*", effect: "deny" },
       { tool: "model3d", pattern: "*", effect: "deny" },
       // Local OpenSCAD compiles a model inside the app and changes nothing on
@@ -143,6 +163,13 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
       { tool: "terminal", pattern: "*", effect: "deny" },
       { tool: "cli", pattern: "*", effect: "deny" },
       { tool: "git", pattern: "*", effect: "deny" },
+      { tool: "github", pattern: "create_branch*", effect: "deny" },
+      { tool: "github", pattern: "branch *", effect: "deny" },
+      { tool: "github", pattern: "write*", effect: "deny" },
+      { tool: "github", pattern: "clone*", effect: "deny" },
+      { tool: "github", pattern: "push*", effect: "deny" },
+      { tool: "github", pattern: "pr*", effect: "deny" },
+      { tool: "github", pattern: "pull_request*", effect: "deny" },
       { tool: "preview", pattern: "start*", effect: "deny" },
       { tool: "browser", pattern: "click*", effect: "deny" },
       { tool: "browser", pattern: "type*", effect: "deny" },
@@ -200,6 +227,7 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
   rules.push(
     { tool: "write", pattern: "*", effect: write },
     { tool: "edit", pattern: "*", effect: write },
+    { tool: "apply_patch", pattern: "*", effect: write },
     { tool: "pdf", pattern: "edit*", effect: write },
     { tool: "model3d", pattern: "trellis*", effect: mode === "auto" ? "allow" : "ask" },
     { tool: "model3d", pattern: "image*", effect: mode === "auto" ? "allow" : "ask" },
@@ -261,6 +289,12 @@ export function describeAction(tool: string, resource: string): string {
       return `Create or overwrite ${resource}`;
     case "edit":
       return `Edit ${resource}`;
+    case "apply_patch":
+      return `Patch ${resource}`;
+    case "list":
+      return `List ${resource}`;
+    case "github":
+      return `GitHub: ${resource}`;
     case "pdf":
       return `PDF: ${resource}`;
     case "model3d":

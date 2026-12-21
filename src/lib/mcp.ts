@@ -1,7 +1,7 @@
 import { httpFetch } from "./providers";
 import type { ChatImage } from "./providers";
 import { inTauri } from "./native";
-import type { McpServer } from "./types";
+import type { McpServer, McpTransport, WorkspaceFile } from "./types";
 import { APP_VERSION } from "./updates";
 
 /**
@@ -29,6 +29,157 @@ export interface McpResult {
   text: string;
   images?: ChatImage[];
   error?: string;
+}
+
+export interface McpConfigDraft {
+  name: string;
+  transport: McpTransport;
+  url?: string;
+  command?: string;
+  headers?: Record<string, string>;
+  env?: Record<string, string>;
+}
+
+function shellQuote(value: string): string {
+  if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(value)) return value;
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * Parse the shared `mcp.json` format (`{"mcpServers": {...}}`) into Lantas
+ * servers. Supports remote (url + headers) and local (command + args + env)
+ * entries, like the config files Claude Code, Cursor and Freebuff use.
+ * `$NAME` and `${NAME}` in env/headers/url resolve from `env` when present.
+ */
+export function parseMcpConfig(
+  text: string,
+  env: Record<string, string | undefined> = {},
+): { servers: McpConfigDraft[]; warnings: string[] } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("mcp.json is not valid JSON.");
+  }
+  const root = (parsed ?? {}) as Record<string, unknown>;
+  const table =
+    root.mcpServers && typeof root.mcpServers === "object"
+      ? (root.mcpServers as Record<string, unknown>)
+      : root;
+  const resolve = (value: string): string => {
+    return value
+      .replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, key: string) => env[key] ?? whole)
+      .replace(/\$([A-Za-z_][A-Za-z0-9_]*)\b/g, (whole, key: string) => env[key] ?? whole);
+  };
+  const mapStrings = (input: unknown): Record<string, string> | undefined => {
+    if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
+    const out: Record<string, string> = {};
+    for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+      if (typeof value === "string") out[key] = resolve(value);
+    }
+    return Object.keys(out).length ? out : undefined;
+  };
+  const servers: McpConfigDraft[] = [];
+  const warnings: string[] = [];
+  for (const [name, raw] of Object.entries(table)) {
+    if (!name || !raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const entry = raw as Record<string, unknown>;
+    const headers = mapStrings(entry.headers);
+    if (typeof entry.url === "string" && entry.url.trim()) {
+      const url = resolve(entry.url.trim());
+      servers.push({ name, transport: "http", url, headers });
+      continue;
+    }
+    if (typeof entry.command === "string" && entry.command.trim()) {
+      const args = Array.isArray(entry.args)
+        ? entry.args.map((value) => String(value))
+        : typeof entry.args === "string"
+          ? [entry.args]
+          : [];
+      const command = [entry.command.trim(), ...args].map(shellQuote).join(" ");
+      servers.push({
+        name,
+        transport: "stdio",
+        command,
+        env: mapStrings(entry.env),
+      });
+      continue;
+    }
+    warnings.push(`${name}: needs a url or a command`);
+  }
+  return { servers, warnings };
+}
+
+/** Project-scoped MCP servers and warnings from `.agents/mcp.json`. */
+export function projectMcpDetails(files: WorkspaceFile[]): {
+  servers: McpServer[];
+  warnings: string[];
+} {
+  const config = files
+    .filter((file) => !file.dir && /(^|\/)\.agents\/mcp\.json$/.test(file.path.replace(/\\/g, "/")))
+    .sort((a, b) => a.path.split("/").length - b.path.split("/").length)[0];
+  if (!config) return { servers: [], warnings: [] };
+  try {
+    const { servers, warnings } = parseMcpConfig(config.text);
+    const notes = [...warnings];
+    const mapped = servers.map((server) => {
+      const values = [
+        server.url ?? "",
+        server.command ?? "",
+        ...Object.values(server.headers ?? {}),
+        ...Object.values(server.env ?? {}),
+      ];
+      if (values.some((value) => /\$(?:\{?[A-Za-z_][A-Za-z0-9_]*\}?)/.test(value))) {
+        notes.push(
+          `${server.name}: uses an environment variable the app cannot read. Put the literal value in its header or env in Settings → Integrations, or use Lantas CLI where shell variables resolve.`,
+        );
+      }
+      return {
+        id: `project:${server.name}`,
+        name: server.name,
+        transport: server.transport,
+        url: server.url,
+        command: server.command,
+        headers: server.headers,
+        env: server.env,
+        enabled: true,
+        status: "untested" as const,
+        detail: "From .agents/mcp.json",
+      };
+    });
+    return { servers: mapped, warnings: notes };
+  } catch (error) {
+    return {
+      servers: [],
+      warnings: [
+        `.agents/mcp.json could not be read: ${error instanceof Error ? error.message : String(error)}`,
+      ],
+    };
+  }
+}
+
+export function projectMcpServers(files: WorkspaceFile[]): McpServer[] {
+  return projectMcpDetails(files).servers;
+}
+
+/** Enabled servers, with project `.agents/mcp.json` entries merged in. */
+export function effectiveMcpServers(
+  configured: McpServer[],
+  files: WorkspaceFile[] = [],
+): McpServer[] {
+  const enabled = configured.filter((server) => server.enabled);
+  // A server the user turned off, or already added, stays off: the project
+  // file must not silently re-enable it.
+  const project = projectMcpServers(files).filter(
+    (entry) =>
+      !configured.some(
+        (server) =>
+          server.name === entry.name ||
+          (entry.url && server.url === entry.url) ||
+          (entry.command && server.command === entry.command),
+      ),
+  );
+  return [...enabled, ...project];
 }
 
 interface RpcResponse {
@@ -187,19 +338,41 @@ function parseToolResult(result: unknown): McpResult {
   };
   const text: string[] = [];
   const images: ChatImage[] = [];
+  const MAX_TEXT = 24_000;
   for (const part of payload.content ?? []) {
-    if (part.type === "text" && typeof part.text === "string") text.push(part.text);
-    else if (part.type === "image" && typeof part.data === "string") {
+    if (part.type === "text" && typeof part.text === "string") {
+      text.push(part.text.slice(0, MAX_TEXT));
+    } else if (part.type === "image" && typeof part.data === "string") {
       images.push({ mime: String(part.mimeType ?? "image/png"), data: part.data });
+    } else if (part.type === "audio" && typeof part.data === "string") {
+      text.push(`[audio ${String(part.mimeType ?? "audio")}, ~${Math.round((part.data.length * 3) / 4)} bytes]`);
     } else if (part.type === "resource" && part.resource) {
-      const resource = part.resource as { text?: string; uri?: string };
-      text.push(resource.text ?? `[resource ${resource.uri ?? "unknown"}]`);
+      const resource = part.resource as {
+        text?: string;
+        blob?: string;
+        uri?: string;
+        mimeType?: string;
+      };
+      const mime = String(resource.mimeType ?? "");
+      if (typeof resource.text === "string") {
+        text.push(resource.text.slice(0, MAX_TEXT));
+      } else if (typeof resource.blob === "string" && mime.startsWith("image/")) {
+        images.push({ mime, data: resource.blob });
+      } else if (typeof resource.blob === "string") {
+        const bytes = Math.round((resource.blob.length * 3) / 4);
+        text.push(
+          `[resource ${resource.uri ?? "unknown"}: ${mime || "application/octet-stream"}, ~${bytes} bytes, not displayable]`,
+        );
+      } else {
+        text.push(JSON.stringify(part.resource));
+      }
     } else {
       text.push(JSON.stringify(part));
     }
   }
-  if (!text.length && payload.structuredContent) {
-    text.push(JSON.stringify(payload.structuredContent));
+  if (payload.structuredContent !== undefined) {
+    const structured = JSON.stringify(payload.structuredContent);
+    if (structured && !text.includes(structured)) text.push(structured.slice(0, MAX_TEXT));
   }
   return {
     ok: !payload.isError,

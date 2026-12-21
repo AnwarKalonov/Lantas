@@ -327,12 +327,14 @@ function defaultProviders(): Record<ProviderId, ProviderConfig> {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "dark",
-  accent: "blue",
+  accent: "mono",
   chatSize: "default",
   voice: {
     speakReplies: true,
     engine: "kokoro",
     kokoroVoice: "af_heart",
+    customVoiceId: "",
+    customVoices: [],
     voiceId: "",
     rate: 1,
     pitch: 1,

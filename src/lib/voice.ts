@@ -1,4 +1,5 @@
-import type { VoiceEngine, VoiceSettings } from "./types";
+import type { CustomVoice, VoiceEngine, VoiceSettings } from "./types";
+import { speakWithCustomVoice, stopCustomVoice } from "./customVoice";
 import {
   DEFAULT_KOKORO_VOICE,
   KOKORO_VOICES,
@@ -79,6 +80,8 @@ export interface SpeakOptions {
   engine?: VoiceEngine;
   /** Kokoro voice id, e.g. "af_heart". */
   kokoroVoice?: string;
+  /** A user-added voice, such as a Qwen3-TTS server. */
+  customVoice?: CustomVoice;
 }
 
 const RATE_MIN = 0.5;
@@ -547,25 +550,44 @@ export async function speak(text: string, options: SpeakOptions = {}): Promise<b
     if (result === "ok" || result === "interrupted") return true;
     // Fall through to the system voice when Kokoro failed.
   }
+
+  if (engine === "custom") {
+    if (options.customVoice) {
+      cancelSystemSpeech();
+      const result = await speakWithCustomVoice(clean, {
+        voice: options.customVoice,
+        rate: clampRate(options.rate),
+      });
+      if (result === "ok" || result === "interrupted") return true;
+    }
+    // Fall through to the system voice when the custom server failed.
+  }
   return speakWithSystem(clean, options);
 }
 
 /** Speaks using the engine chosen in Settings → Voice. */
 export async function speakFromSettings(
   text: string,
-  voice: Pick<VoiceSettings, "engine" | "voiceId" | "kokoroVoice" | "rate" | "pitch">,
+  voice: Pick<
+    VoiceSettings,
+    "engine" | "voiceId" | "kokoroVoice" | "rate" | "pitch" | "customVoiceId" | "customVoices"
+  >,
 ): Promise<boolean> {
+  const customVoice =
+    voice.customVoices.find((item) => item.id === voice.customVoiceId) ?? voice.customVoices[0];
   return speak(text, {
     engine: voice.engine,
     voice: voice.voiceId,
     kokoroVoice: voice.kokoroVoice,
     rate: voice.rate,
     pitch: voice.pitch,
+    ...(customVoice ? { customVoice } : {}),
   });
 }
 
 /** Stops a spoken reply in progress. */
 export async function stopSpeaking(): Promise<void> {
+  stopCustomVoice();
   stopKokoroPlayback();
   if (inTauri()) {
     try {

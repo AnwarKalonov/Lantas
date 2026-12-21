@@ -1072,8 +1072,8 @@
 }
 
 .wb-mini-btn.is-on {
-  border-color: rgba(130, 178, 255, 0.5) !important;
-  color: #cfe1ff !important;
+  border-color: rgba(255, 255, 255, 0.5) !important;
+  color: #ffffff !important;
 }
 
 .wb-stl-hint {
@@ -1535,15 +1535,15 @@ html.reduce-motion .wb-selection {
 }
 
 .pdf-title-wrap.is-selected {
-  box-shadow: 0 0 0 1.5px rgba(63, 111, 209, 0.55);
-  background: rgba(63, 111, 209, 0.04);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .pdf-sheet-accent {
   width: 38px;
   height: 3px;
   border-radius: 2px;
-  background: #3f6fd1;
+  background: #262626;
   margin-bottom: 10px;
 }
 
@@ -1581,8 +1581,8 @@ html.reduce-motion .wb-selection {
 }
 
 .pdf-block.is-selected {
-  box-shadow: 0 0 0 1.5px rgba(63, 111, 209, 0.55);
-  background: rgba(63, 111, 209, 0.04);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .pdf-block-text {
@@ -1616,7 +1616,7 @@ html.reduce-motion .wb-selection {
 }
 
 .pdf-block-quote {
-  border-left: 3px solid #c3d3f3;
+  border-left: 3px solid #d4d4d4;
   padding-left: 12px;
   margin-left: 0;
 }

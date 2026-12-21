@@ -27,6 +27,9 @@ interface ComposerProps {
   provider: ProviderId;
   model: string;
   streaming?: boolean;
+  /** A queued follow-up shown while the current turn runs. */
+  queued?: string;
+  onCancelQueued?: () => void;
   contextUsed?: number;
   contextWindow?: number;
   onSend: (
@@ -50,6 +53,8 @@ export function Composer({
   provider,
   model,
   streaming = false,
+  queued = "",
+  onCancelQueued,
   contextUsed = 0,
   contextWindow = 200_000,
   onSend,
@@ -305,7 +310,13 @@ export function Composer({
 
   const submit = () => {
     const value = text.trim();
-    if ((!value && attachments.length === 0) || streaming) return;
+    if (!value && attachments.length === 0) return;
+    // Slash commands run on the app, not in the queue: keep the text and say so.
+    if (streaming && value.startsWith("/")) {
+      notify("Slash commands wait until this reply ends", "error");
+      return;
+    }
+    // While a turn runs, the app queues this message for the next turn.
     onSend(value, attachments);
     setText("");
     onTyping?.(false);
@@ -343,6 +354,23 @@ export function Composer({
   return (
     <div className={cx("composer-wrap", `composer-${variant}`)}>
       <div className={cx("composer", streaming && "is-streaming", listening && "is-listening")}>
+        {queued && (
+          <div className="queued-row" role="status">
+            <span className="queued-label">Next:</span>
+            <span className="queued-text">{queued}</span>
+            {onCancelQueued && (
+              <button
+                type="button"
+                className="queued-cancel"
+                onClick={onCancelQueued}
+                aria-label="Cancel queued message"
+                title="Cancel queued message"
+              >
+                <Icon name="close" size={11} />
+              </button>
+            )}
+          </div>
+        )}
         {attachments.length > 0 && (
           <div className="attach-row">
             {attachments.map((file) => (
@@ -556,15 +584,28 @@ export function Composer({
               </span>
             )}
             {streaming ? (
-              <button
-                type="button"
-                className="send-button is-stop"
-                onClick={onStop}
-                aria-label="Stop"
-                title="Stop (esc)"
-              >
-                <Icon name="stop" size={12} />
-              </button>
+              <>
+                {((text.trim() && !text.trim().startsWith("/")) || attachments.length > 0) && (
+                  <button
+                    type="button"
+                    className="send-button send-queue"
+                    onClick={submit}
+                    aria-label="Queue message"
+                    title="Send after this turn"
+                  >
+                    <Icon name="arrowUp" size={14} strokeWidth={1.8} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="send-button is-stop"
+                  onClick={onStop}
+                  aria-label="Stop"
+                  title="Stop (esc)"
+                >
+                  <Icon name="stop" size={12} />
+                </button>
+              </>
             ) : (
               <ClickSpark
                 className="send-spark"

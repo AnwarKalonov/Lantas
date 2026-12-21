@@ -31,10 +31,37 @@ export type AccentId = "blue" | "violet" | "green" | "amber" | "rose" | "mono";
 /** Chat text size in the thread and the composer. */
 export type ChatSize = "small" | "default" | "large";
 
-/** Local neural speech (Kokoro) or the macOS system voice. */
-export type VoiceEngine = "kokoro" | "system";
+/** Local neural speech (Kokoro), the macOS system voice, or a custom voice server. */
+export type VoiceEngine = "kokoro" | "system" | "custom";
 
-/** The voice for chat: Kokoro neural voices or system voices, tuned by the user. */
+/**
+ * A user-added voice, such as a Qwen3-TTS server with an OpenAI-compatible
+ * `/v1/audio/speech` endpoint. The user owns the server and its keys.
+ */
+export interface CustomVoice {
+  id: string;
+  name: string;
+  /** Full speech endpoint, e.g. http://localhost:8000/v1/audio/speech. */
+  endpoint: string;
+  /** Model id the server expects, e.g. Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice. */
+  model: string;
+  /** Speaker name or preset id, e.g. Vivian. */
+  voice: string;
+  /** Language name or code the server accepts, e.g. English. */
+  language: string;
+  /** Style instruction for VoiceDesign or CustomVoice models. */
+  instructions: string;
+  /** Optional reference audio URL for voice cloning (Base models). */
+  refAudio: string;
+  /** Optional transcript of the reference audio for better cloning. */
+  refText: string;
+  /** Optional bearer token for a hosted endpoint. */
+  apiKey: string;
+  /** Speaking speed multiplier sent as `speed`; 1 is normal. */
+  speed: number;
+}
+
+/** The voice for chat: Kokoro neural voices, system voices, or a custom voice server. */
 export interface VoiceSettings {
   /** Speak replies that answer a spoken (microphone) message. */
   speakReplies: boolean;
@@ -42,6 +69,10 @@ export interface VoiceSettings {
   engine: VoiceEngine;
   /** Kokoro voice id, e.g. af_heart. */
   kokoroVoice: string;
+  /** Active custom voice id, or empty when none is added. */
+  customVoiceId: string;
+  /** User-added voices, including local Qwen3-TTS servers. */
+  customVoices: CustomVoice[];
   /** AVSpeechSynthesisVoice identifier, or empty for the best default voice. */
   voiceId: string;
   /** 1.0 is normal speed; 0.5 to 1.7. */
@@ -77,7 +108,7 @@ export interface CustomAvatar {
   featureScale: number;
   createdAt: number;
 }
-export type ViewId = "chats" | "skills" | "integrations";
+export type ViewId = "chats" | "skills" | "integrations" | "routines";
 export type Mode = "chat" | "browser";
 
 export interface Attachment {
@@ -519,7 +550,7 @@ export interface LiveCommand {
 /** Lantas Live helper: wake word, local voice and instant commands. */
 export interface LiveSettings {
   wakeWord: string;
-  voiceEngine: VoiceEngine;
+  voiceEngine: "kokoro" | "system";
   kokoroVoice: string;
   commands: LiveCommand[];
 }

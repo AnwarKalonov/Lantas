@@ -1115,6 +1115,9 @@ public final class WakeAndSTTManager {
     public var onSleepListening: (() -> Void)?
     public var onConfirmationDecision: ((Bool) -> Void)?
     public var onSmartDictationReady: ((String) -> Void)?
+    /// Fired when the wake word ("Hey Lantas") opens a listening turn, so the
+    /// notch can open and show the steps, as OpenClicky's notch does.
+    public var onWakeListeningStarted: (() -> Void)?
     /// Optional ~20 Hz voice-level callback active ONLY while `setListeningMeterActive(true)` (0% idle cost).
     public var onListeningVoiceLevel: (@MainActor (Float) -> Void)?
 
@@ -2229,6 +2232,26 @@ public final class WakeAndSTTManager {
         }
     }
 
+    /// True while a Control+Space or Control+Option hold is capturing.
+    public var isPushToTalkActive: Bool { capturedViaPushToTalk }
+
+    /// Drop a Control+Option hold that turned out to be a keyboard shortcut:
+    /// no send, and no left-over "Listening" state.
+    public func cancelPushToTalkCapture() {
+        guard capturedViaPushToTalk else { return }
+        capturedViaPushToTalk = false
+        silenceTimer?.cancel()
+        silenceTimer = nil
+        cancelPendingCloudSTT()
+        cancelPendingCaptureForExternalCommand()
+        if !LantasOrchestrator.shared.hasRunningTask {
+            AppState.shared.phase = .sleeping
+            AppState.shared.liveStatusText = ""
+            AppState.shared.isSessionAwake = false
+            StatusPillController.shared.syncNow(appState: AppState.shared)
+        }
+    }
+
     /// Cancel any in-flight cloud/Parakeet transcription refinement immediately on emergency stop.
     public func cancelPendingCloudSTT() {
         cloudRefineTask?.cancel()
@@ -3049,6 +3072,7 @@ public final class WakeAndSTTManager {
                let afterWake = Self.extractAfterWakeWord(in: fullText, wakeWord: appState.wakeWord, requireDirectAddress: true),
                !(afterWake.isEmpty && latestCommandText.split(whereSeparator: { $0.isWhitespace }).count > 2) {
                 capturedViaWakeWord = true
+                onWakeListeningStarted?()
                 AppState.shared.dismissReply()
                 AppState.shared.phase = .listening
                 StatusPillController.shared.syncNow(appState: AppState.shared)
@@ -3407,6 +3431,7 @@ public final class WakeAndSTTManager {
         baseline: String
     ) {
         isCommandActive = true
+        if viaWakeWord { onWakeListeningStarted?() }
         // Never let passive open-session capture cancel an in-flight Parakeet/OpenAI/Earlybird refinement!
         if viaWakeWord || manualTrigger || asSteering {
             cloudRefineTask?.cancel()

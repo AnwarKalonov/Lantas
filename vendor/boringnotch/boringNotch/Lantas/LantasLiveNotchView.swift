@@ -1,64 +1,144 @@
 //
 //  LantasLiveNotchView.swift
-//  The Live panel of the Lantas notch tab: a small VoiceOS-style voice
-//  workspace in the notch. One field for four modes (Agent, Ask, Dictate,
-//  Edit), an animated voice orb, suggestion chips for common jobs (email,
-//  files, screen, rewrite), a Point & Ask toggle with a blue cursor trail,
-//  the live transcript and streaming reply, safety confirmation previews
-//  and errors. Everything here is Lantas; no other product name shows.
+//  The Live panel of the Lantas notch: one simple activity strip.
+//
+//  The layout and the states follow OpenClicky's notch (NotchHUD.swift,
+//  MIT): a solid black island with no extra chrome. Hold Control+Option (or
+//  Control+Space), or say "Hey Lantas". While it listens, a small white mic
+//  and waveform show what it heard. While it works, the current step shows
+//  with a turning magnifier for searching, then the steps Lantas ran and the
+//  reply. A safety confirmation and an error are the only other things it
+//  shows. There is no mode bar, no composer, no cards and no menus here.
 //
 
 import Foundation
 import SwiftUI
 
-/// VoiceOS-like palette for the notch: soft blue on deep ink, quiet cards.
+/// White-on-black ink for the notch: no blue tint, only state colours for a
+/// warning, an error and a running mark.
 enum LantasVoiceStyle {
-    static let blue = Color(red: 0.557, green: 0.706, blue: 0.831)       // #8EB4D4
-    static let blueBright = Color(red: 0.72, green: 0.86, blue: 0.98)
-    static let ink = Color(red: 0.067, green: 0.094, blue: 0.153)        // #111827
+    static let ink = Color(red: 0.055, green: 0.055, blue: 0.063)
+    static let white = Color.white
+    static let muted = Color.white.opacity(0.58)
+    static let faint = Color.white.opacity(0.36)
+    static let line = Color.white.opacity(0.10)
     static let card = Color.white.opacity(0.065)
-    static let cardStrong = Color.white.opacity(0.11)
-    static let line = Color.white.opacity(0.09)
-    static let muted = Color.white.opacity(0.54)
-    static let faint = Color.white.opacity(0.34)
+    static let cardStrong = Color.white.opacity(0.12)
     static let amber = Color(red: 0.96, green: 0.76, blue: 0.34)
-    static let red = Color(red: 1.0, green: 0.50, blue: 0.50)
-    static let green = Color(red: 0.50, green: 0.90, blue: 0.66)
+    static let red = Color(red: 1.0, green: 0.48, blue: 0.48)
+}
+
+/// Mirrors the Lantas Live busy check for the notch header, using the merged
+/// bridge state only.
+enum LiveNotchBridgeBusy {
+    static func isBusy(_ live: LantasLive?) -> Bool {
+        guard let live else { return false }
+        if live.streaming == true { return true }
+        let phase = (live.phase ?? "").lowercased()
+        if ["listening", "thinking", "acting", "confirming", "error"].contains(phase) { return true }
+        if !(live.confirmSummary ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        if !(live.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        return (live.steps ?? []).contains(where: { $0.state == "run" })
+    }
+}
+
+/// Small white waveform used as the "working" mark in the notch.
+struct LantasWaveformMark: View {
+    let active: Bool
+    var tint: Color = LantasVoiceStyle.white
+    var width: CGFloat = 18
+    var height: CGFloat = 14
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 1.8) {
+                ForEach(0..<4, id: \.self) { index in
+                    let offset = Double(index) * 0.9
+                    let wave = active ? abs(sin(t * 6.2 + offset)) : 0.28
+                    Capsule()
+                        .fill(tint.opacity(active ? 0.95 : 0.55))
+                        .frame(width: 2, height: max(3, height * (0.3 + 0.7 * wave)))
+                }
+            }
+            .frame(width: width, height: height, alignment: .center)
+        }
+        .frame(width: width, height: height)
+    }
+}
+
+/// A magnifier with a turning ring: the searching animation in the notch.
+struct LantasSearchMark: View {
+    var tint: Color = LantasVoiceStyle.white
+    var size: CGFloat = 12
+    @State private var spin = false
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .trim(from: 0.0, to: 0.32)
+                .stroke(tint.opacity(0.85), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                .frame(width: size + 4, height: size + 4)
+                .rotationEffect(.degrees(spin ? 360 : 0))
+                .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: spin)
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: size * 0.82, weight: .semibold))
+                .foregroundStyle(tint)
+        }
+        .frame(width: size + 5, height: size + 5)
+        .onAppear { spin = true }
+    }
+}
+
+/// One short word for the kind of step, in the style of OpenClicky's
+/// "listening / looking / working" states.
+func lantasStepKindName(_ kind: String) -> String {
+    let k = kind.lowercased()
+    if k.contains("search") || k.contains("find") || k.contains("grep") { return "Searching" }
+    if k.contains("browser") || k.contains("web") || k.contains("fetch") { return "Browsing" }
+    if k.contains("read") || k.contains("list") { return "Reading" }
+    if k.contains("edit") || k.contains("write") || k.contains("patch") || k.contains("deliver") { return "Editing" }
+    if k.contains("bash") || k.contains("shell") || k.contains("terminal") || k.contains("run") || k.contains("command") {
+        return "Running"
+    }
+    return "Working"
+}
+
+func lantasStepIsSearch(_ kind: String) -> Bool {
+    let k = kind.lowercased()
+    return k.contains("search") || k.contains("find") || k.contains("grep")
+        || k.contains("browser") || k.contains("web") || k.contains("fetch")
+}
+
+func lantasStepIcon(_ kind: String) -> String {
+    let k = kind.lowercased()
+    if k.contains("search") || k.contains("find") || k.contains("grep") { return "magnifyingglass" }
+    if k.contains("browser") || k.contains("web") || k.contains("fetch") { return "globe" }
+    if k.contains("read") || k.contains("list") { return "doc.text" }
+    if k.contains("edit") || k.contains("write") || k.contains("patch") || k.contains("deliver") { return "pencil" }
+    if k.contains("bash") || k.contains("shell") || k.contains("terminal") || k.contains("run") || k.contains("command") {
+        return "terminal"
+    }
+    return "circle"
 }
 
 struct LantasLiveNotchView: View {
     @ObservedObject private var bridge = LantasBridge.shared
-    @State private var command = ""
-    @State private var mode = "agent"
-    @State private var chosenRouteId = ""
-    @FocusState private var inputFocused: Bool
-
-    private let modes: [(id: String, label: String, icon: String)] = [
-        ("agent", "Agent", "sparkles"),
-        ("ask", "Ask", "bubble.left"),
-        ("dictate", "Dictate", "mic.fill"),
-        ("edit", "Edit", "text.cursor"),
-    ]
 
     private var live: LantasLive? { bridge.state.live }
-    private var routes: [LantasRoute] { live?.routes ?? [] }
-    private var controlOn: Bool { live?.control ?? true }
     private var phase: String { (live?.phase ?? "").lowercased() }
-    private var listening: Bool { phase == "listening" }
+    private var listening: Bool {
+        phase == "listening"
+            || (live?.status ?? "").lowercased() == "listening"
+            || (live?.status ?? "").lowercased() == "dictating"
+    }
+    private var thinking: Bool { phase == "thinking" }
+    private var acting: Bool { phase == "acting" }
     private var streaming: Bool { live?.streaming ?? false }
-    private var pointing: Bool { live?.pointing ?? false }
-    private var transcript: String {
-        (live?.transcript ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-    private var replyText: String {
-        (live?.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
     private var errorText: String {
         (live?.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    private var watcherText: String {
-        (live?.watcher ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    private var hasError: Bool { !errorText.isEmpty || phase == "error" }
     private var confirmSummary: String {
         (live?.confirmSummary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -69,397 +149,243 @@ struct LantasLiveNotchView: View {
         (live?.confirmPreview ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
     private var confirming: Bool { !confirmSummary.isEmpty || phase == "confirming" }
-    private var hasError: Bool { !errorText.isEmpty }
-    private var hasConversation: Bool {
-        !transcript.isEmpty || !replyText.isEmpty || streaming
-            || ["thinking", "acting"].contains(phase)
+    private var transcript: String {
+        (live?.transcript ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private var replyText: String {
+        (live?.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private var watcherText: String {
+        (live?.watcher ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var activeRoute: LantasRoute? {
-        if !chosenRouteId.isEmpty,
-           let chosen = routes.first(where: { $0.id == chosenRouteId }) {
-            return chosen
-        }
-        let model = live?.model ?? ""
-        let provider = live?.provider ?? ""
-        return routes.first(where: { $0.model == model && $0.provider == provider })
-            ?? routes.first(where: { $0.model == model })
-            ?? routes.first
+    /// App steps come from bridge.json (a running chat turn); voice steps come
+    /// from live.json (Lantas Live). Both use the same step shape.
+    private var agent: LantasAgent? {
+        (bridge.state.agents ?? []).first(where: { $0.running })
+    }
+    private var agentRunning: Bool { agent?.running ?? false }
+    private var liveSteps: [LantasStep] { live?.steps ?? [] }
+    private var steps: [LantasStep] {
+        Array(((agent?.steps ?? []) + liveSteps).suffix(3))
+    }
+    private var runningStep: LantasStep? {
+        (agent?.steps ?? []).last(where: { $0.state == "run" })
+            ?? liveSteps.last(where: { $0.state == "run" })
     }
 
-    private var modelLabel: String {
-        let name = activeRoute?.name ?? live?.model ?? ""
-        if name.isEmpty { return "Model" }
-        let short = name.count > 16 ? String(name.prefix(15)) + "…" : name
-        return short
+    private var busy: Bool { thinking || acting || streaming || agentRunning }
+    private var active: Bool { listening || busy || confirming || hasError }
+
+    /// A finished reply stays a little while so it can be read, then the notch
+    /// goes quiet again instead of showing old output as if it were live.
+    private var recentlyActive: Bool {
+        guard let at = live?.updatedAt, at > 0 else { return agentRunning }
+        return Date().timeIntervalSince1970 - at < 20
     }
 
-    private var wakeLabel: String {
-        let raw = (live?.wakeWord ?? "lantas").trimmingCharacters(in: .whitespacesAndNewlines)
-        if raw.isEmpty { return "Hey Lantas" }
-        return "Hey \(raw.prefix(1).uppercased())\(raw.dropFirst())"
+    private var hasContent: Bool {
+        active || (recentlyActive && (!transcript.isEmpty || !replyText.isEmpty || !watcherText.isEmpty || !steps.isEmpty))
     }
 
-    private var statusText: String {
+    private func stepTitle(_ step: LantasStep) -> String {
+        let label = step.label.trimmingCharacters(in: .whitespacesAndNewlines)
+        return label.isEmpty ? lantasStepKindName(step.kind) : label
+    }
+
+    private var statusLabel: String {
         if hasError { return "Needs attention" }
+        if confirming { return "Waiting for your OK" }
+        if listening {
+            return (live?.status ?? "").lowercased() == "dictating" ? "Dictating" : "Listening"
+        }
+        if let step = runningStep {
+            let detail = (step.detail ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = lantasStepKindName(step.kind)
+            return detail.isEmpty ? name : "\(name) · \(detail)"
+        }
         let status = (live?.status ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !status.isEmpty, status.lowercased() != "ready", status.lowercased() != "idle" {
+        let lower = status.lowercased()
+        if !status.isEmpty,
+           lower != "ready", lower != "idle", lower != "listening",
+           lower != "thinking", lower != "acting" {
             return status
         }
-        switch phase {
-        case "listening": return "Listening"
-        case "thinking": return "Thinking"
-        case "acting": return "Working on it"
-        case "confirming": return "Waiting for your OK"
-        case "error": return "Needs attention"
-        default: break
-        }
-        if !controlOn { return "Computer control is off" }
-        return "Ready · \(wakeLabel)"
-    }
-
-    private var placeholder: String {
-        switch mode {
-        case "ask": return "Ask about your screen or anything…"
-        case "dictate": return "Type the text to put at the cursor…"
-        case "edit": return "How should Lantas change the selected text?"
-        default: return "Ask Lantas or tell it what to do…"
-        }
-    }
-
-    private var busy: Bool {
-        streaming || ["thinking", "acting"].contains(phase)
+        if thinking { return "Thinking" }
+        if acting { return "Working" }
+        if !watcherText.isEmpty { return "Working in the background" }
+        if !replyText.isEmpty { return "Reply" }
+        return "Done"
     }
 
     var body: some View {
-        VStack(spacing: 4) {
-            headerRow
-            contentArea
-            composerRow
-        }
-        .padding(.horizontal, 2)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onAppear { syncChosenRoute() }
-        .onChange(of: live?.model) { _, _ in syncChosenRoute() }
-    }
-
-    private func syncChosenRoute() {
-        guard chosenRouteId.isEmpty else { return }
-        if let route = activeRoute { chosenRouteId = route.id }
-    }
-
-    private func selectRoute(_ route: LantasRoute) {
-        chosenRouteId = route.id
-        LantasBridge.selectLiveModel(route)
-    }
-
-    // MARK: - Header: orb, status, modes, Point, Live, model
-
-    private var headerRow: some View {
-        HStack(spacing: 6) {
-            LantasVoiceOrb(listening: listening, speaking: streaming || phase == "acting", idle: !controlOn)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Lantas Live")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(0.95))
-                    .lineLimit(1)
-                Text(statusText)
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(hasError ? LantasVoiceStyle.red.opacity(0.9) : LantasVoiceStyle.muted)
-                    .lineLimit(1)
-            }
-            .frame(minWidth: 84, alignment: .leading)
-
-            HStack(spacing: 2) {
-                ForEach(modes, id: \.id) { item in
-                    modePill(item.id, label: item.label, icon: item.icon)
-                }
-            }
-            .padding(2)
-            .background(Capsule().fill(Color.white.opacity(0.045)))
-
-            Spacer(minLength: 2)
-
-            pointButton
-            liveButton
-            modelMenu
-        }
-        .frame(height: 28)
-    }
-
-    private func modePill(_ id: String, label: String, icon: String) -> some View {
-        let active = mode == id
-        return Button {
-            mode = id
-            inputFocused = true
-        } label: {
-            HStack(spacing: 3) {
-                Image(systemName: icon)
-                    .font(.system(size: 8, weight: .bold))
-                Text(label)
-                    .font(.system(size: 9, weight: .semibold))
-            }
-            .foregroundStyle(active ? LantasVoiceStyle.ink : Color.white.opacity(0.62))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3.5)
-            .background(
-                Capsule().fill(active ? LantasVoiceStyle.blue : Color.clear)
-            )
-        }
-        .buttonStyle(.plain)
-        .help(modeHelp(id))
-    }
-
-    private func modeHelp(_ id: String) -> String {
-        switch id {
-        case "ask": return "Ask about your screen or anything. Lantas answers only."
-        case "dictate": return "Dictate or type text. Lantas puts it at the cursor in the front app."
-        case "edit": return "Rewrite, shorten or translate the text you selected."
-        default: return "Agent: run tasks across your apps, find files, write emails."
-        }
-    }
-
-    private var pointButton: some View {
-        Button {
-            LantasBridge.setPointing(!pointing)
-            if !pointing && !controlOn {
-                LantasBridge.requestComputerControl(true)
-            }
-        } label: {
-            HStack(spacing: 3) {
-                Image(systemName: "scope")
-                    .font(.system(size: 9, weight: .bold))
-                Text(pointing ? "Pointing" : "Point")
-                    .font(.system(size: 9.5, weight: .semibold))
-            }
-            .foregroundStyle(pointing ? LantasVoiceStyle.ink : Color.white.opacity(0.82))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(
-                Capsule().fill(pointing ? LantasVoiceStyle.blue : LantasVoiceStyle.card)
-            )
-        }
-        .buttonStyle(.plain)
-        .help("Point & Ask: show a blue trail at your cursor, then ask about what you point at")
-    }
-
-    private var liveButton: some View {
-        Button {
-            LantasBridge.requestComputerControl(!controlOn)
-        } label: {
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(controlOn ? LantasVoiceStyle.green : Color.white.opacity(0.35))
-                    .frame(width: 5, height: 5)
-                Text(controlOn ? "Live" : "Off")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(controlOn ? Color.white.opacity(0.9) : Color.white.opacity(0.6))
-            }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(LantasVoiceStyle.card))
-        }
-        .buttonStyle(.plain)
-        .help(controlOn ? "Computer control is on. Click to turn it off." : "Computer control is off. Click to start Lantas Live.")
-    }
-
-    private var modelMenu: some View {
-        Menu {
-            if routes.isEmpty {
-                Text("No synced models yet. Add or download a model in Lantas.")
-            } else {
-                ForEach(routes) { route in
-                    Button {
-                        selectRoute(route)
-                    } label: {
-                        if route.id == activeRoute?.id {
-                            Label("\(route.name) · \(route.model)", systemImage: "checkmark")
-                        } else {
-                            Text("\(route.name) · \(route.model)")
-                        }
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 3) {
-                Image(systemName: "cpu")
-                    .font(.system(size: 8.5, weight: .semibold))
-                Text(modelLabel)
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 6.5, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(0.45))
-            }
-            .foregroundStyle(Color.white.opacity(0.86))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(LantasVoiceStyle.card))
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Model for Lantas Live")
-    }
-
-    // MARK: - Content area
-
-    @ViewBuilder
-    private var contentArea: some View {
-        Group {
-            if hasError, !confirming {
-                errorCard
-            } else if confirming {
+        VStack(spacing: 6) {
+            if confirming {
                 confirmCard
-            } else if hasConversation {
-                conversation
+            } else if hasError {
+                errorCard
+            } else if hasContent {
+                activity
             } else {
-                idleRow
+                idleHint
             }
         }
+        .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
     }
 
-    private var idleRow: some View {
-        HStack(spacing: 5) {
-            suggestionChip("Write an email", icon: "envelope", action: {
-                mode = "agent"
-                command = "Write an email to "
-                inputFocused = true
-            })
-            suggestionChip("Find a file", icon: "folder", action: {
-                mode = "agent"
-                command = "Find the file "
-                inputFocused = true
-            })
-            suggestionChip("What's on screen?", icon: "eye", action: {
-                sendQuick("What is on my screen right now? Give me the short version.", mode: "ask")
-            })
-            suggestionChip("Rewrite text", icon: "text.cursor", action: {
-                mode = "edit"
-                command = "Make this shorter: "
-                inputFocused = true
-            })
-            if watcherText.isEmpty {
-                Text(pointing ? "Point, then ask" : wakeLabel)
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(LantasVoiceStyle.faint)
-                    .lineLimit(1)
-                    .padding(.leading, 2)
-            }
+    // MARK: - Idle
+
+    /// One quiet line: the two ways to talk to Lantas, nothing else.
+    private var idleHint: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "mic")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.46))
+            Text("Hold ⌃⌥ or say “Hey Lantas”")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.42))
+                .lineLimit(1)
         }
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .bottom) {
-            if !watcherText.isEmpty {
-                HStack(spacing: 4) {
+    }
+
+    // MARK: - Activity strip
+
+    private var activity: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 7) {
+                statusMark
+                Text(statusLabel)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.92))
+                    .lineLimit(1)
+                if busy && runningStep == nil && !listening {
                     ProgressView()
                         .controlSize(.mini)
-                        .scaleEffect(0.5)
-                        .frame(width: 8, height: 8)
-                    Text("In the background: \(watcherText)")
-                        .font(.system(size: 8.5, weight: .medium))
-                        .foregroundStyle(LantasVoiceStyle.faint)
-                        .lineLimit(1)
+                        .scaleEffect(0.52)
+                        .frame(width: 10, height: 10)
+                        .tint(.white)
                 }
-                .offset(y: 4)
-            }
-        }
-    }
-
-    private func suggestionChip(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(LantasVoiceStyle.blue.opacity(0.9))
-                Text(title)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.82))
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(LantasVoiceStyle.card))
-            .overlay(Capsule().stroke(LantasVoiceStyle.line, lineWidth: 0.7))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var conversation: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if !transcript.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text("YOU")
-                        .font(.system(size: 7.5, weight: .bold))
-                        .tracking(0.6)
-                        .foregroundStyle(LantasVoiceStyle.blue.opacity(0.85))
-                        .frame(width: 38, alignment: .leading)
-                    Text(transcript)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.68))
-                        .lineLimit(1)
+                Spacer(minLength: 0)
+                if live?.pointing == true {
+                    Image(systemName: "scope")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.7))
+                        .help("Lantas can see where you are pointing")
                 }
             }
-            HStack(alignment: .top, spacing: 5) {
-                HStack(spacing: 3) {
-                    Circle()
-                        .fill(LantasVoiceStyle.blue)
-                        .frame(width: 4, height: 4)
-                        .opacity(busy ? 1 : 0.45)
-                    Text("LANTAS")
-                        .font(.system(size: 7.5, weight: .bold))
-                        .tracking(0.6)
-                        .foregroundStyle(LantasVoiceStyle.blue.opacity(0.85))
-                }
-                .frame(width: 38, alignment: .leading)
-                .padding(.top, 2)
-                Text(liveLine)
+            if listening && !transcript.isEmpty {
+                Text(transcript)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.94))
+                    .foregroundStyle(Color.white.opacity(0.62))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if !steps.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(steps) { step in
+                        stepRow(step)
+                    }
+                }
+                .padding(.top, 1)
+            }
+            if !replyText.isEmpty {
+                Text(streaming ? replyText + " ▍" : replyText)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.96))
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if !watcherText.isEmpty {
-                HStack(spacing: 4) {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .scaleEffect(0.5)
-                        .frame(width: 8, height: 8)
+                HStack(spacing: 5) {
+                    LantasWaveformMark(active: true, tint: Color.white.opacity(0.7), width: 12, height: 10)
                     Text("In the background: \(watcherText)")
-                        .font(.system(size: 8.5, weight: .medium))
-                        .foregroundStyle(LantasVoiceStyle.faint)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.42))
                         .lineLimit(1)
                 }
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.white.opacity(0.055))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 0.8)
+        )
     }
 
-    private var liveLine: String {
-        if !replyText.isEmpty {
-            if streaming { return replyText + " ▍" }
-            return replyText
-        }
-        if streaming { return "Thinking…" }
-        switch phase {
-        case "thinking": return "Thinking…"
-        case "acting": return "Working on it…"
-        case "listening": return listeningHint
-        default: return (live?.status ?? "").isEmpty ? "Ready" : (live?.status ?? "")
+    /// The mark at the left of the status line: mic for listening, a turning
+    /// magnifier while searching or browsing, a step icon for other work.
+    @ViewBuilder
+    private var statusMark: some View {
+        if listening {
+            Image(systemName: "mic.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(LantasVoiceStyle.white)
+                .frame(width: 16, height: 13)
+        } else if let step = runningStep, lantasStepIsSearch(step.kind) {
+            LantasSearchMark(tint: LantasVoiceStyle.white, size: 10)
+                .frame(width: 16, height: 13)
+        } else if let step = runningStep {
+            Image(systemName: lantasStepIcon(step.kind))
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.9))
+                .frame(width: 16, height: 13)
+        } else {
+            LantasWaveformMark(active: busy, tint: LantasVoiceStyle.white, width: 16, height: 13)
         }
     }
 
-    private var listeningHint: String {
-        if pointing { return "Point at something on screen, then speak." }
-        switch mode {
-        case "ask": return "Ask a question…"
-        case "dictate": return "Speak the text to insert…"
-        case "edit": return "Say how to change the selected text…"
-        default: return "Say a command…"
+    private func stepRow(_ step: LantasStep) -> some View {
+        let running = step.state == "run"
+        let failed = step.state == "error"
+        return HStack(spacing: 5) {
+            Group {
+                if running && lantasStepIsSearch(step.kind) {
+                    LantasSearchMark(tint: Color.white.opacity(0.92), size: 8)
+                } else if running {
+                    Image(systemName: lantasStepIcon(step.kind))
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.9))
+                } else if failed {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(LantasVoiceStyle.red.opacity(0.9))
+                } else {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(0.5))
+                }
+            }
+            .frame(width: 12, height: 12)
+            Text(stepTitle(step))
+                .font(.system(size: 10.5, weight: running ? .semibold : .medium))
+                .foregroundStyle(
+                    failed ? LantasVoiceStyle.red.opacity(0.9) : Color.white.opacity(running ? 0.92 : 0.58)
+                )
+                .lineLimit(1)
+            if running, let detail = step.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
+                Text(detail)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(Color.white.opacity(0.45))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
         }
+    }
+
+    // MARK: - Safety confirmation
+
+    private var confirmPreviewText: String {
+        if !confirmPreview.isEmpty { return confirmPreview }
+        return confirmReason.isEmpty ? "Review this step before Lantas runs it." : confirmReason
     }
 
     private var confirmCard: some View {
@@ -472,7 +398,7 @@ struct LantasLiveNotchView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.95))
                     .lineLimit(1)
-                Text(confirmPreview.isEmpty ? (confirmReason.isEmpty ? "Review this step before Lantas runs it." : confirmReason) : confirmPreview)
+                Text(confirmPreviewText)
                     .font(.system(size: confirmPreview.isEmpty ? 9.5 : 9, weight: .regular, design: confirmPreview.isEmpty ? .default : .monospaced))
                     .foregroundStyle(LantasVoiceStyle.muted)
                     .lineLimit(1)
@@ -497,7 +423,7 @@ struct LantasLiveNotchView: View {
                     .foregroundStyle(LantasVoiceStyle.ink)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4.5)
-                    .background(Capsule().fill(LantasVoiceStyle.blue))
+                    .background(Capsule().fill(LantasVoiceStyle.white))
             }
             .buttonStyle(.plain)
         }
@@ -505,14 +431,16 @@ struct LantasLiveNotchView: View {
         .frame(height: 44)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(LantasVoiceStyle.amber.opacity(0.09))
+                .fill(LantasVoiceStyle.amber.opacity(0.08))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(LantasVoiceStyle.amber.opacity(0.34), lineWidth: 0.8)
+                .stroke(LantasVoiceStyle.amber.opacity(0.3), lineWidth: 0.8)
         )
         .help(confirmReason.isEmpty ? "Approve or cancel this action" : confirmReason)
     }
+
+    // MARK: - Error
 
     private var errorCard: some View {
         HStack(spacing: 8) {
@@ -520,11 +448,11 @@ struct LantasLiveNotchView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(LantasVoiceStyle.red)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Lantas Live hit an error")
+                Text("Lantas hit an error")
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.95))
                     .lineLimit(1)
-                Text(errorText)
+                Text(errorText.isEmpty ? "Open Lantas to see what happened." : errorText)
                     .font(.system(size: 9.5))
                     .foregroundStyle(Color.white.opacity(0.72))
                     .lineLimit(2)
@@ -553,210 +481,87 @@ struct LantasLiveNotchView: View {
                 .stroke(LantasVoiceStyle.red.opacity(0.3), lineWidth: 0.8)
         )
     }
-
-    // MARK: - Composer
-
-    private var composerRow: some View {
-        HStack(spacing: 7) {
-            // Listening mic with a soft pulse.
-            TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { context in
-                let t = context.date.timeIntervalSinceReferenceDate
-                Image(systemName: "mic.fill")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(listening ? LantasVoiceStyle.blue : Color.white.opacity(0.38))
-                    .scaleEffect(listening ? 1.0 + 0.08 * sin(t * 5.0) : 1.0)
-                    .frame(width: 16)
-            }
-            TextField(placeholder, text: $command)
-                .textFieldStyle(.plain)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(Color.white)
-                .focused($inputFocused)
-                .onSubmit(send)
-            if mode != "agent" {
-                Text(mode.uppercased())
-                    .font(.system(size: 7.5, weight: .bold))
-                    .tracking(0.6)
-                    .foregroundStyle(LantasVoiceStyle.blue.opacity(0.85))
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(LantasVoiceStyle.blue.opacity(0.14)))
-            }
-            Button(action: send) {
-                Image(systemName: busy ? "waveform" : "arrow.up")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(LantasVoiceStyle.ink)
-                    .frame(width: 24, height: 24)
-                    .background(
-                        Circle().fill(
-                            command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                ? LantasVoiceStyle.blue.opacity(0.45)
-                                : LantasVoiceStyle.blue
-                        )
-                    )
-            }
-            .buttonStyle(.plain)
-            .disabled(command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .help("Send to Lantas Live")
-        }
-        .padding(.leading, 10)
-        .padding(.trailing, 5)
-        .frame(height: 34)
-        .background(
-            Capsule().fill(Color.white.opacity(inputFocused ? 0.095 : 0.07))
-        )
-        .overlay(
-            Capsule().stroke(
-                inputFocused ? LantasVoiceStyle.blue.opacity(0.55) : LantasVoiceStyle.line,
-                lineWidth: 1
-            )
-        )
-    }
-
-    // MARK: - Actions
-
-    private func send() {
-        let text = command.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        if !controlOn {
-            LantasBridge.requestComputerControl(true)
-        }
-        LantasBridge.sendLiveCommand(text, mode: mode)
-        command = ""
-        inputFocused = false
-    }
-
-    private func sendQuick(_ text: String, mode quickMode: String) {
-        if !controlOn {
-            LantasBridge.requestComputerControl(true)
-        }
-        LantasBridge.sendLiveCommand(text, mode: quickMode)
-    }
 }
 
-/// Animated voice orb: soft blue sphere with living waveform bars inside.
-struct LantasVoiceOrb: View {
-    let listening: Bool
-    let speaking: Bool
-    let idle: Bool
-    var size: CGFloat = 26
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let live = listening || speaking
-            ZStack {
-                if listening {
-                    Circle()
-                        .strokeBorder(LantasVoiceStyle.blue.opacity(0.45), lineWidth: 1)
-                        .frame(width: size + 5, height: size + 5)
-                        .scaleEffect(1.0 + 0.10 * sin(t * 4.2))
-                        .opacity(0.9 - 0.35 * abs(sin(t * 4.2)))
-                }
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                LantasVoiceStyle.blueBright.opacity(live ? 0.98 : (idle ? 0.45 : 0.72)),
-                                LantasVoiceStyle.blue.opacity(live ? 0.72 : (idle ? 0.28 : 0.42)),
-                                Color(red: 0.16, green: 0.25, blue: 0.37).opacity(0.85),
-                            ],
-                            center: .init(x: 0.32, y: 0.24),
-                            startRadius: 1,
-                            endRadius: size * 0.82
-                        )
-                    )
-                    .frame(width: size, height: size)
-                Circle()
-                    .strokeBorder(Color.white.opacity(0.30), lineWidth: 0.7)
-                    .frame(width: size, height: size)
-                HStack(spacing: 1.5) {
-                    ForEach(0..<4, id: \.self) { index in
-                        let offset = Double(index) * 0.85
-                        let wave = listening
-                            ? abs(sin(t * 6.4 + offset))
-                            : (speaking ? abs(sin(t * 4.6 + offset)) : 0.25)
-                        let height = max(2.5, size * 0.46 * (live ? (0.35 + 0.65 * wave) : 0.34))
-                        Capsule()
-                            .fill(Color.white.opacity(live ? 0.96 : 0.72))
-                            .frame(width: max(1.5, size * 0.07), height: height)
-                    }
-                }
-                Circle()
-                    .fill(Color.white.opacity(0.55))
-                    .frame(width: size * 0.16, height: size * 0.16)
-                    .blur(radius: 0.5)
-                    .offset(x: -size * 0.22, y: -size * 0.24)
-            }
-            .frame(width: size + 6, height: size + 6)
-            .shadow(color: LantasVoiceStyle.blue.opacity(live ? 0.55 : 0.22), radius: live ? 8 : 4)
-        }
-        .frame(width: size + 6, height: size + 6)
-    }
-}
-
-/// Compact live activity inside the collapsed notch while Lantas Live is on:
-/// animated waveform bars, "Lantas" and the current phase or status.
+/// Compact activity inside the collapsed notch: a white mic while Lantas is
+/// listening, and while it works a turning magnifier when it searches or a
+/// small white waveform with the current step's one-word status. It waits for
+/// approval or shows an error. Nothing shows at idle.
 struct LantasClosedLiveActivity: View {
     @ObservedObject private var bridge = LantasBridge.shared
 
+    private func runningStep(_ live: LantasLive?) -> LantasStep? {
+        let agent = (bridge.state.agents ?? []).first(where: { $0.running })
+        return agent?.steps?.last(where: { $0.state == "run" })
+            ?? live?.steps?.last(where: { $0.state == "run" })
+    }
+
+    private func label(status: String, phase: String, confirming: Bool, listening: Bool, error: Bool, step: LantasStep?) -> String {
+        if confirming { return "Approve" }
+        if error { return "Error" }
+        if listening {
+            return status.lowercased() == "dictating" ? "Dictating" : "Listening"
+        }
+        if let step = step {
+            return lantasStepKindName(step.kind)
+        }
+        let lower = status.lowercased()
+        if !status.isEmpty, lower != "ready", lower != "idle", lower != "thinking", lower != "listening" {
+            return status
+        }
+        switch phase {
+        case "thinking": return "Thinking"
+        case "acting": return "Working"
+        default: return "Working"
+        }
+    }
+
     var body: some View {
         let live = bridge.state.live
-        let control = live?.control ?? false
         let status = (live?.status ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let phase = (live?.phase ?? "").lowercased()
-        let confirming = !(live?.confirmSummary ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let confirming = !(live?.confirmSummary ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || phase == "confirming"
+        let error = phase == "error" || !(live?.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let streaming = live?.streaming ?? false
         let listening = phase == "listening"
-        let busy = streaming || phase == "thinking" || phase == "acting"
-        let label: String = confirming
-            ? "Approve in notch"
-            : !status.isEmpty
-                ? status
-                : listening
-                    ? "Listening"
-                    : phase == "thinking"
-                        ? "Thinking"
-                        : phase == "acting"
-                            ? "Working"
-                            : phase == "confirming"
-                                ? "Approve in notch"
-                                : phase == "error"
-                                    ? "Needs attention"
-                                    : control ? "Ready" : "Off"
-        let tone: Color = listening
-            ? LantasVoiceStyle.blueBright
-            : (phase == "thinking" || phase == "acting" || phase == "confirming" || confirming || streaming)
-                ? LantasVoiceStyle.amber
-                : phase == "error"
-                    ? LantasVoiceStyle.red
-                    : control ? LantasVoiceStyle.blue : Color.white.opacity(0.4)
-        HStack(spacing: 5) {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
-                let t = context.date.timeIntervalSinceReferenceDate
-                HStack(spacing: 1.5) {
-                    ForEach(0..<4, id: \.self) { index in
-                        let offset = Double(index) * 0.9
-                        let wave = (listening || busy)
-                            ? abs(sin(t * (listening ? 6.2 : 4.4) + offset))
-                            : 0.25
-                        Capsule()
-                            .fill(tone)
-                            .frame(width: 2, height: max(3, 11 * (0.35 + 0.65 * wave)))
-                    }
+            || status.lowercased() == "listening"
+            || status.lowercased() == "dictating"
+        let step = runningStep(live)
+        let busy = streaming || phase == "thinking" || phase == "acting" || step != nil
+        let visible = listening || busy || confirming || error
+
+        if visible {
+            HStack(spacing: 5) {
+                if listening {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(LantasVoiceStyle.white)
+                        .frame(width: 12, height: 12)
+                } else if let step = step, lantasStepIsSearch(step.kind), !error, !confirming {
+                    LantasSearchMark(
+                        tint: LantasVoiceStyle.white,
+                        size: 8
+                    )
+                    .frame(width: 12, height: 12)
+                } else if let step = step, !error, !confirming {
+                    Image(systemName: lantasStepIcon(step.kind))
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(LantasVoiceStyle.white)
+                        .frame(width: 12, height: 12)
+                } else {
+                    LantasWaveformMark(
+                        active: busy,
+                        tint: error ? LantasVoiceStyle.red.opacity(0.9) : LantasVoiceStyle.white,
+                        width: 14,
+                        height: 11
+                    )
                 }
-                .frame(width: 16, height: 12)
+                Text(label(status: status, phase: phase, confirming: confirming, listening: listening, error: error, step: step))
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(error ? LantasVoiceStyle.red.opacity(0.9) : Color.white.opacity(0.86))
+                    .lineLimit(1)
             }
-            Text("Lantas")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(Color.white.opacity(0.92))
-                .lineLimit(1)
-            Text(label)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(LantasVoiceStyle.blue.opacity(0.8))
-                .lineLimit(1)
-            Spacer(minLength: 0)
+            .padding(.horizontal, 3)
         }
-        .padding(.horizontal, 8)
     }
 }

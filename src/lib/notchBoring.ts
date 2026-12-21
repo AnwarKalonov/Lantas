@@ -137,7 +137,7 @@ export const BORING_DEFAULTS: BoringNotchSettings = {
   toggleNotchOpen: "",
   // Advanced
   useCustomAccentColor: false,
-  customAccentColor: "#0a84ff",
+  customAccentColor: "#ffffff",
   extendHoverArea: false,
   hideTitleBar: true,
   showOnLockScreen: false,

@@ -1,10 +1,10 @@
 import AppKit
 import QuartzCore
 
-/// Blue cursor trail and crosshair for the "Point & Ask" control in the Lantas
-/// notch. While active, a click-through overlay follows the pointer on every
-/// display, draws a soft blue trail, a lens ring and the label "Point to show
-/// Lantas". It never takes clicks, keys or focus.
+/// Blue pointer highlight for Lantas. While the user holds Control+Space, a
+/// click-through overlay follows the pointer, drawing a soft blue trail and a
+/// lens ring around it so Lantas can see where the user points. It never takes
+/// clicks, keys or focus.
 @MainActor
 final class PointTrailController {
     static let shared = PointTrailController()
@@ -90,7 +90,7 @@ final class PointTrailController {
 }
 
 /// The transparent overlay view: fading blue strokes, a lens ring at the
-/// pointer and a small label beside it.
+/// pointer and a small label beside it while Lantas listens.
 @MainActor
 final class PointTrailView: NSView {
     private struct Stroke {
@@ -172,7 +172,7 @@ final class PointTrailView: NSView {
         ctx.fillEllipse(in: CGRect(x: mouse.x - 2.5, y: mouse.y - 2.5, width: 5, height: 5))
 
         // Label chip beside the pointer.
-        let label = "Point to show Lantas"
+        let label = "Lantas sees your pointer"
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
             .foregroundColor: NSColor.white,

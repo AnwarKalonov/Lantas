@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { EASE, timing, useStill } from "../lib/motion";
 import type { Message, Part, Session, StagedChange } from "../lib/types";
 import { cx } from "../lib/util";
@@ -14,22 +16,28 @@ import { brandFromText, type BrandId } from "../lib/brands";
 
 const TOOL_ICONS: Record<string, IconName> = {
   read: "file",
+  list: "folder",
   grep: "search",
   edit: "wrench",
+  apply_patch: "wrench",
   terminal: "terminal",
   plan: "compass",
   web: "compass",
   deliver: "download",
   cli: "terminal",
   git: "branch",
+  github: "branch",
+  subagent: "cpu",
   preview: "compass",
 };
 
 /** The past-tense voice the step list reads in. */
 const STEP_VERBS: Record<string, string> = {
   "Read file": "Read",
+  "List folder": "Listed",
   "Write file": "Wrote",
   "Edit file": "Edited",
+  "Patch file": "Patched",
   "Find files": "Searched files",
   "Search code": "Searched code",
   "Find by meaning": "Searched by meaning",
@@ -44,6 +52,8 @@ const STEP_VERBS: Record<string, string> = {
   Screen: "Looked at",
   "Ask you": "Asked you",
   Settings: "Changed",
+  Subagent: "Helper agent",
+  GitHub: "GitHub",
 };
 
 // Paths come from lib/paths so URLs are never mistaken for files. A row saying
@@ -61,8 +71,10 @@ const STEP_NAMES: Record<string, string> = {
   web: "web",
   terminal: "terminal",
   read: "read",
+  list: "list",
   grep: "search",
   edit: "edit",
+  apply_patch: "edit",
   write: "edit",
   plan: "plan",
   skill: "skill",
@@ -72,6 +84,9 @@ const STEP_NAMES: Record<string, string> = {
   edit_file: "edit",
   read_file: "read",
   find: "search",
+  subagent: "subagent",
+  github: "github",
+  mcp: "mcp",
 };
 
 function stepName(part: Part): string | null {
@@ -92,7 +107,7 @@ function isActivity(part: Part): boolean {
   return isStep(part) || part.kind === "reasoning";
 }
 
-function runLabel(parts: Part[], running: boolean, durationMs?: number): string {
+function runLabel(parts: Part[], running: boolean, durationMs?: number, failed = false): string {
   const steps = parts.filter(isStep).length;
   // The run's own steps measure it best; the turn duration is only a fallback
   // for older parts that were stored before steps carried their time.
@@ -104,6 +119,7 @@ function runLabel(parts: Part[], running: boolean, durationMs?: number): string 
   const seconds = ms ? Math.max(1, Math.round(ms / 1000)) : 0;
   const stepText = steps ? `${steps} step${steps === 1 ? "" : "s"}` : "";
   if (running) return ["Working", stepText].filter(Boolean).join(", ");
+  if (failed) return [seconds ? `Failed after ${seconds}s` : "Failed", stepText].filter(Boolean).join(", ");
   return [seconds ? `Worked for ${seconds}s` : "Worked", stepText].filter(Boolean).join(", ");
 }
 
@@ -178,7 +194,22 @@ function stepTime(ms?: number): string {
 function ThinkingRow({ part }: { part: Extract<Part, { kind: "reasoning" }> }) {
   const [open, setOpen] = useState(false);
   const running = part.state === "run";
+  const wasRunning = useRef(running);
+  // While the thought streams, a dim preview follows the latest words. When
+  // it finishes it folds back to the one-line bubble unless the user opened it.
+  useEffect(() => {
+    if (running) {
+      setOpen(false);
+    } else if (wasRunning.current) {
+      setOpen(false);
+    }
+    wasRunning.current = running;
+  }, [running]);
   const seconds = part.durationMs ? Math.max(1, Math.round(part.durationMs / 1000)) : 0;
+  const preview =
+    running && !open && part.text.trim()
+      ? part.text.replace(/\s+/g, " ").trim().slice(-260)
+      : "";
   return (
     <div className={cx("step-thinking", running && "is-running")}>
       <button
@@ -214,6 +245,11 @@ function ThinkingRow({ part }: { part: Extract<Part, { kind: "reasoning" }> }) {
         <Icon name="chevronDown" size={10} className={cx("step-caret", open && "is-open")} />
       </button>
       {open && <div className="thinking-body">{part.text}</div>}
+      {preview && (
+        <div className="thinking-preview" aria-hidden="true">
+          …{preview}
+        </div>
+      )}
     </div>
   );
 }
@@ -306,21 +342,38 @@ function RunBlock({
     (part): part is Extract<Part, { kind: "tool" | "reasoning" }> =>
       part.kind === "tool" || part.kind === "reasoning",
   );
-  const [open, setOpen] = useState(true);
-  const label = runLabel(parts, running, durationMs);
+  const hasError = parts.some((part) => (part as { state?: string }).state === "error");
+  // Freebuff-style: the live run shows each step as it happens; when the run
+  // finishes the steps fold into one summary line and can be opened again.
+  // A run with a failed step stays open so the failure is not hidden.
+  const [open, setOpen] = useState(running || hasError);
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (running) setOpen(true);
+    else if (wasRunning.current) setOpen(hasError);
+    wasRunning.current = running;
+  }, [running, hasError]);
+  const label = runLabel(parts, running, durationMs, hasError);
 
   return (
-    <div className={cx("run-block", running && "is-running")}>
+    <div className={cx("run-block", running && "is-running", hasError && "is-error")}>
       <button
         type="button"
         className="run-head"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         disabled={steps.length === 0}
-        title={runSummary(parts)}
+        title={hasError ? `${runSummary(parts)} — a step failed` : runSummary(parts)}
       >
-        <span className={cx("run-check", running && "is-running")} aria-hidden="true">
-          {running ? <span className="run-pulse" /> : <Icon name="check" size={10} />}
+        <span
+          className={cx("run-check", running && "is-running", hasError && "is-error")}
+          aria-hidden="true"
+        >
+          {running ? (
+            <span className="run-pulse" />
+          ) : (
+            <Icon name={hasError ? "alert" : "check"} size={10} />
+          )}
         </span>
         <span className="run-title">{label}</span>
         {running && <Icon name="loader" size={11} className="spin run-spinner" />}
@@ -424,6 +477,44 @@ function FileButton({
   );
 }
 
+/** One LaTeX expression, rendered with KaTeX. Falls back to plain code. */
+function MathSpan({ tex, display }: { tex: string; display?: boolean }) {
+  const source = tex.trim();
+  let html = "";
+  try {
+    html = katex.renderToString(source, {
+      displayMode: Boolean(display),
+      throwOnError: false,
+      strict: "ignore",
+      output: "html",
+    });
+  } catch {
+    html = "";
+  }
+  if (!html) {
+    return (
+      <code className="md-math-raw">{display ? `$$${source}$$` : `$${source}$`}</code>
+    );
+  }
+  return (
+    <span
+      className={cx("md-math", display && "is-block")}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
+/** `$x$` and `\(x\)` are math; `$20 and $30` is money. */
+function looksLikeMath(inner: string, forced: boolean): boolean {
+  const text = inner.trim();
+  if (!text) return false;
+  if (forced) return true;
+  if (/\\[a-zA-Z]+|[_^=<>]/.test(text)) return true;
+  if (/^[a-zA-Z0-9]{1,4}$/.test(text) && /[a-zA-Z]/.test(text)) return true;
+  if (/[a-zA-Z]/.test(text) && /[+\-*/]/.test(text) && /^[a-zA-Z0-9\s+\-*/.,()]+$/.test(text)) return true;
+  return false;
+}
+
 function Inline({
   text,
   onOpenFile,
@@ -431,10 +522,28 @@ function Inline({
   text: string;
   onOpenFile?: (path: string, line?: number) => void;
 }) {
-  const chunks = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g).filter(Boolean);
+  const chunks = text
+    .split(
+      /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\$\$[^$]+\$\$|\$[^$\n]+?\$)/g,
+    )
+    .filter(Boolean);
   return (
     <>
       {chunks.map((chunk, index) => {
+        if (chunk.startsWith("$$") && chunk.endsWith("$$") && chunk.length > 4) {
+          return <MathSpan key={index} tex={chunk.slice(2, -2)} display />;
+        }
+        if (chunk.startsWith("\\(") && chunk.endsWith("\\)") && chunk.length > 4) {
+          return <MathSpan key={index} tex={chunk.slice(2, -2)} />;
+        }
+        if (chunk.startsWith("\\[") && chunk.endsWith("\\]") && chunk.length > 4) {
+          return <MathSpan key={index} tex={chunk.slice(2, -2)} display />;
+        }
+        if (chunk.startsWith("$") && chunk.endsWith("$") && chunk.length > 2) {
+          const inner = chunk.slice(1, -1);
+          if (looksLikeMath(inner, false)) return <MathSpan key={index} tex={inner} />;
+          return <span key={index}>{chunk}</span>;
+        }
         if (chunk.startsWith("`") && chunk.endsWith("`")) {
           const value = chunk.slice(1, -1);
           if (looksLikePath(value)) {
@@ -562,10 +671,33 @@ export function Markdown({
     <div className="md">
       {parts.map((part, index) => {
         if (part.kind === "code") {
+          // A ```latex or ```math fence is an equation, unless it is a whole
+          // LaTeX source file with a preamble.
+          if (
+            /^(latex|tex|math|katex)$/i.test(part.language ?? "") &&
+            !/\\documentclass|\\usepackage/.test(part.value) &&
+            /\\|\^|_|=/.test(part.value)
+          ) {
+            return (
+              <div key={index} className="md-math-block">
+                <MathSpan tex={part.value} display />
+              </div>
+            );
+          }
           return <CodeBlock key={index} language={part.language ?? ""} code={part.value} />;
         }
         const blocks = part.value.split(/\n{2,}/).filter((block) => block.trim());
         return blocks.map((block, blockIndex) => {
+          const displayMath =
+            /^\$\$([\s\S]+?)\$\$$/.exec(block.trim()) ??
+            /^\\\[([\s\S]+?)\\\]$/.exec(block.trim());
+          if (displayMath) {
+            return (
+              <div key={`${index}-${blockIndex}`} className="md-math-block">
+                <MathSpan tex={displayMath[1]} display />
+              </div>
+            );
+          }
           const heading = /^(#{1,4})\s+(.*)$/.exec(block);
           if (heading) {
             const level = Math.min(4, heading[1].length);
@@ -891,6 +1023,30 @@ function UserMessage({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(text);
   const [copied, setCopied] = useState(false);
+  const editRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (!editing) return;
+    const node = editRef.current;
+    if (!node) return;
+    node.focus();
+    node.setSelectionRange(node.value.length, node.value.length);
+  }, [editing]);
+
+  // The editor grows with the text instead of showing a scrollbar in a fixed
+  // two-line box.
+  useEffect(() => {
+    if (!editing) return;
+    const node = editRef.current;
+    if (!node) return;
+    node.style.height = "auto";
+    node.style.height = `${Math.min(260, Math.max(46, node.scrollHeight))}px`;
+  }, [editing, draft]);
+
+  const cancel = () => {
+    setDraft(text);
+    setEditing(false);
+  };
 
   const copy = () => {
     const body = [
@@ -911,53 +1067,74 @@ function UserMessage({
     onEdit?.(message.id, clean);
   };
 
+  const attachments = message.attachments && message.attachments.length > 0 && (
+    <div className="msg-attachments">
+      {message.attachments.map((file) =>
+        file.kind === "image" ? (
+          <img key={file.id} className="msg-image" src={file.body} alt={file.name} />
+        ) : (
+          <span className="msg-file" key={file.id}>
+            <Icon name="file" size={12} />
+            {file.name}
+          </span>
+        ),
+      )}
+    </div>
+  );
+
   return (
-    <div className={cx("msg msg-user", compact && "is-compact")}>
-      <div className="user-card">
-        {message.attachments && message.attachments.length > 0 && (
-          <div className="msg-attachments">
-            {message.attachments.map((file) =>
-              file.kind === "image" ? (
-                <img key={file.id} className="msg-image" src={file.body} alt={file.name} />
-              ) : (
-                <span className="msg-file" key={file.id}>
-                  <Icon name="file" size={12} />
-                  {file.name}
-                </span>
-              ),
-            )}
-          </div>
-        )}
-        {editing ? (
-          <div className="msg-edit">
-            <textarea
-              value={draft}
-              autoFocus
-              rows={Math.min(10, Math.max(2, draft.split("\n").length))}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setEditing(false);
-                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) save();
-              }}
-            />
+    <div className={cx("msg msg-user", compact && "is-compact", editing && "is-editing")}>
+      {editing ? (
+        <div className="msg-edit">
+          {attachments}
+          <textarea
+            ref={editRef}
+            value={draft}
+            aria-label="Edit message"
+            spellCheck
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                cancel();
+              }
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                save();
+              }
+            }}
+          />
+          <div className="msg-edit-foot">
+            <span className="msg-edit-hint">
+              <kbd>⌘</kbd>
+              <kbd>↵</kbd>
+              <span>to save</span>
+              <span className="msg-edit-dot">·</span>
+              <kbd>esc</kbd>
+              <span>to cancel</span>
+            </span>
             <div className="msg-edit-actions">
-              <button type="button" className="button-quiet" onClick={() => setEditing(false)}>
+              <button type="button" className="msg-edit-cancel" onClick={cancel}>
                 Cancel
               </button>
               <button
                 type="button"
-                className="button-primary"
+                className="msg-edit-save"
                 onClick={save}
                 disabled={!draft.trim()}
               >
-                Save and resend
+                Save &amp; resend
+                <Icon name="arrowUp" size={13} />
               </button>
             </div>
           </div>
-        ) : (
-          text ? <p>{text}</p> : null
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="user-card">
+          {attachments}
+          {text ? <p>{text}</p> : null}
+        </div>
+      )}
 
       {!editing && !busy && (text || onDelete) && (
         <div className="msg-actions">
@@ -1159,9 +1336,11 @@ export function Transcript({
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
+    // Follow the reply only while the reader is at the bottom. Scrolled up,
+    // the thread stays put and the session shows a jump-to-latest button.
     const nearBottom =
       element.scrollHeight - element.scrollTop - element.clientHeight < 180;
-    if (nearBottom || list.at(-1)?.streaming) element.scrollTop = element.scrollHeight;
+    if (nearBottom) element.scrollTop = element.scrollHeight;
   }, [list, ref]);
 
   return (

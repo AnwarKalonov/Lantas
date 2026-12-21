@@ -413,12 +413,11 @@ interface SettingsModalProps {
 }
 
 const ACCENTS: Array<{ id: AccentId; label: string }> = [
-  { id: "blue", label: "Blue" },
+  { id: "mono", label: "Mono" },
   { id: "violet", label: "Violet" },
   { id: "green", label: "Green" },
   { id: "amber", label: "Amber" },
   { id: "rose", label: "Rose" },
-  { id: "mono", label: "Mono" },
 ];
 
 export function SettingsModal({
@@ -1403,7 +1402,7 @@ export function SettingsModal({
               <div className="settings-field">
                 <span className="field-label">Accent colour</span>
                 <p className="settings-lede compact">
-                  Used for the send button, selected rows, links and focus rings.
+                  Used for icons, the send button and focus rings. Mono keeps them white.
                 </p>
                 <div className="accent-options" role="radiogroup" aria-label="Accent colour">
                   {ACCENTS.map((option) => (

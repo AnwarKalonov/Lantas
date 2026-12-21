@@ -11,8 +11,45 @@ import type {
   WorkspaceFile,
 } from "./types";
 import { callMcpTool, listMcpTools } from "./mcp";
+import {
+  commitFile,
+  createBranch,
+  createPullRequest,
+  getFile,
+  getRepo,
+  getTree,
+  listBranches,
+  listRepos,
+  whoami,
+} from "./github";
 import { languageFor } from "./workspace";
 import { semanticSearch } from "./semantic";
+import {
+  applyUpdateDiff,
+  createContentFromDiff,
+  detectTruncatedRewrite,
+  parseApplyPatchArgs,
+  truncatedRewriteMessage,
+} from "./applyPatch";
+import {
+  cloneRepoToProject,
+  ensureLinkedRemote,
+  getLinkedRepo,
+  publishLinkedRepo,
+} from "./githubFlow";
+import { inTauri } from "./native";
+import {
+  gitBranches,
+  gitCheckout,
+  gitCommit,
+  gitDiff,
+  gitInit,
+  gitPull,
+  gitPush,
+  gitSetRemote,
+  gitStage,
+  gitStatus,
+} from "./git";
 import {
   BROWSER_GUIDE,
   agentClick,
@@ -85,6 +122,14 @@ export interface ToolContext {
   readAbsoluteImage?: (path: string) => Promise<ChatImage | null>;
   /** Creates or replaces any file the app can reach, by absolute path. */
   writeAbsoluteFile?: (path: string, text: string) => Promise<boolean>;
+  /** Deletes a file in the workspace, for apply_patch delete_file. */
+  deleteFile?: (path: string) => Promise<boolean>;
+  /** Deletes a file outside the workspace, by absolute path. */
+  deleteAbsoluteFile?: (path: string) => Promise<boolean>;
+  /** Lists an absolute folder, for the list tool outside the workspace. */
+  listAbsoluteDir?: (
+    path: string,
+  ) => Promise<Array<{ name: string; dir: boolean; size?: number }> | null>;
   /**
    * Binary file access for the `pdf` tool. Paths use the same convention as
    * read/write: a workspace-relative path or an absolute path (including
@@ -93,6 +138,8 @@ export interface ToolContext {
   readBytes?: (path: string) => Promise<Uint8Array | null>;
   /** Writes binary bytes to the workspace or an absolute path. */
   writeBytes?: (path: string, bytes: Uint8Array) => Promise<boolean>;
+  /** Opens a cloned project folder as the active workspace mid-turn. */
+  openProject?: (root: string, label?: string) => Promise<boolean>;
   /** Opens a local address in Lantas' own browser panel. */
   openPreview?: (url: string) => void;
   /** A live stdout/stderr line from the terminal tool. */
@@ -193,6 +240,8 @@ export interface ToolOutcome {
   diff?: { path: string; added: number; removed: number; lines: DiffLine[] };
   /** New file text after a successful write/edit, for the live workspace. */
   changed?: { path: string; text: string };
+  /** Every file this call changed, for multi-file patches. */
+  paths?: string[];
   /** A command the assistant ran, with the output the user should see. */
   shell?: { command: string; output: string[]; state: "done" | "error" };
   /** A finished file the transcript offers as a download. */
@@ -214,6 +263,8 @@ export const TOOL_NAMES = [
   "semantic_search",
   "write",
   "edit",
+  "apply_patch",
+  "list",
   "skill",
   "settings",
   "terminal",
@@ -228,6 +279,8 @@ export const TOOL_NAMES = [
   "cli",
   "screen",
   "mcp",
+  "github",
+  "subagent",
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];
@@ -240,6 +293,8 @@ export const TOOL_LABELS: Record<string, string> = {
   semantic_search: "Find by meaning",
   write: "Write file",
   edit: "Edit file",
+  apply_patch: "Patch file",
+  list: "List folder",
   skill: "Load skill",
   settings: "Settings",
   terminal: "Terminal",
@@ -254,6 +309,8 @@ export const TOOL_LABELS: Record<string, string> = {
   cli: "CLI-Anything",
   screen: "Screen",
   mcp: "MCP server",
+  github: "GitHub",
+  subagent: "Subagent",
 };
 
 /** Display names for the apps a step can touch, used by the timeline. */
@@ -367,6 +424,23 @@ export function toolLabel(call: ToolCall): string {
     const url = String(call.args.url ?? "");
     return url ? `Opened preview · ${url}` : `Preview · ${action}`;
   }
+  if (call.name === "github") {
+    const action = String(call.args.action ?? "repos").toLowerCase();
+    const repo = String(call.args.repo ?? "").trim();
+    return repo ? `GitHub · ${action} ${repo}` : `GitHub · ${action}`;
+  }
+  if (call.name === "subagent") {
+    const task = String(call.args.task ?? call.args.prompt ?? "").replace(/\s+/g, " ").trim();
+    return task ? `Subagent · ${task.slice(0, 70)}` : "Subagent";
+  }
+  if (call.name === "apply_patch") {
+    const target = applyPatchTarget(call.args);
+    return target ? `Patch · ${target.slice(0, 90)}` : "Patch";
+  }
+  if (call.name === "list") {
+    const target = String(call.args.path ?? ".").trim() || ".";
+    return `List · ${target.slice(0, 90)}`;
+  }
   const base = TOOL_LABELS[call.name] ?? call.name;
   const target =
     call.name === "browser"
@@ -420,9 +494,58 @@ export function toolResource(call: ToolCall): string {
     const action = String(call.args.action ?? "open");
     return `${action} ${String(call.args.url ?? "")}`.trim();
   }
+  if (call.name === "github") {
+    const action = String(call.args.action ?? "repos").toLowerCase();
+    return `${action} ${String(call.args.repo ?? "")}`.trim();
+  }
+  if (call.name === "subagent") {
+    return String(call.args.task ?? call.args.prompt ?? "task").slice(0, 200);
+  }
+  if (call.name === "apply_patch") return applyPatchTarget(call.args) || "*";
+  if (call.name === "list") return String(call.args.path ?? ".").trim() || ".";
   return String(
     call.args.path ?? call.args.pattern ?? call.args.query ?? call.args.name ?? "*",
   );
+}
+
+/** Every path named by an apply_patch call, from any of its accepted shapes. */
+function applyPatchTargets(args: Record<string, unknown>): string[] {
+  const paths: string[] = [];
+  const add = (value: unknown) => {
+    const text = typeof value === "string" ? value.trim() : "";
+    if (text && !paths.includes(text)) paths.push(text);
+  };
+  add(args.path);
+  const groups: unknown[][] = [
+    Array.isArray(args.operations) ? args.operations : [],
+    Array.isArray(args.edits) ? args.edits : [],
+    args.operation && typeof args.operation === "object" ? [args.operation] : [],
+    typeof args.type === "string" ? [args] : [],
+  ];
+  for (const group of groups) {
+    for (const entry of group) {
+      if (entry && typeof entry === "object") add((entry as Record<string, unknown>).path);
+    }
+  }
+  const input = typeof args.input === "string" ? args.input : typeof args.patch === "string" ? args.patch : "";
+  const pattern = /\*\*\*\s*(?:Add|Update|Delete) File:\s*([^\n]+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(input))) add(match[1]);
+  return paths;
+}
+
+/** Path named by an apply_patch call, from any of its accepted shapes. */
+function applyPatchTarget(args: Record<string, unknown>): string {
+  return applyPatchTargets(args)[0] ?? "";
+}
+
+/** Every resource a call touches, so multi-file patches check every path. */
+export function toolResources(call: ToolCall): string[] {
+  if (call.name === "apply_patch") {
+    const paths = applyPatchTargets(call.args);
+    if (paths.length) return paths;
+  }
+  return [toolResource(call)];
 }
 
 function isAbsolutePath(value: string): boolean {
@@ -515,6 +638,109 @@ function findFile(files: WorkspaceFile[], path: string): WorkspaceFile | undefin
   const suffix = files.filter((file) => file.path.endsWith(`/${path}`));
   if (suffix.length === 1) return suffix[0];
   return undefined;
+}
+
+interface Replacement {
+  oldString: string;
+  newString: string;
+  replaceAll: boolean;
+}
+
+/** Replacements from an edit call: top-level oldString plus replacements/edits. */
+function collectReplacements(args: Record<string, unknown>): Replacement[] {
+  const list: Replacement[] = [];
+  const topOld = String(args.oldString ?? args.old_string ?? "");
+  if (topOld) {
+    list.push({
+      oldString: topOld,
+      newString: String(args.newString ?? args.new_string ?? ""),
+      replaceAll: Boolean(args.replaceAll ?? args.allowMultiple),
+    });
+  }
+  const raw = Array.isArray(args.replacements)
+    ? args.replacements
+    : Array.isArray(args.edits)
+      ? args.edits
+      : [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const item = entry as Record<string, unknown>;
+    const oldString = String(
+      item.oldString ?? item.old_string ?? item.old_str ?? item.search ?? "",
+    );
+    if (!oldString) continue;
+    list.push({
+      oldString,
+      newString: String(item.newString ?? item.new_string ?? item.new_str ?? item.replace ?? ""),
+      replaceAll: Boolean(item.replaceAll ?? item.allowMultiple ?? item.all),
+    });
+  }
+  return list;
+}
+
+/** Apply exact (or, for one replacement, indentation-tolerant) replacements in order. */
+function applyReplacements(
+  before: string,
+  replacements: Replacement[],
+  path: string,
+  options: { relaxed?: boolean } = {},
+): { ok: true; next: string } | { ok: false; summary: string; content: string } {
+  let next = before;
+  for (let index = 0; index < replacements.length; index += 1) {
+    const { oldString, newString, replaceAll } = replacements[index]!;
+    const where = replacements.length > 1 ? ` (replacement ${index + 1} of ${replacements.length})` : "";
+    const occurrences = next.split(oldString).length - 1;
+    if (occurrences === 0) {
+      const relaxed = options.relaxed && !replaceAll ? relaxedMatch(next, oldString) : null;
+      if (!relaxed) {
+        return {
+          ok: false,
+          summary: `oldString not found in ${path}${where}`,
+          content: `That exact text is not in ${path}${where}. Read the current file and copy the text verbatim, including indentation.${
+            replacements.length > 1 ? " Replacements apply in order; an earlier one may have changed this text." : ""
+          }`,
+        };
+      }
+      next = next.slice(0, relaxed.start) + newString + next.slice(relaxed.end);
+      continue;
+    }
+    if (occurrences > 1 && !replaceAll) {
+      return {
+        ok: false,
+        summary: `${occurrences} matches in ${path}${where}`,
+        content: `oldString appears ${occurrences} times in ${path}${where}. Include more surrounding lines to make it unique, or pass replaceAll: true.`,
+      };
+    }
+    // A function replacer keeps `$&`, `$1` and `$'` literal in new text.
+    next = replaceAll
+      ? next.split(oldString).join(newString)
+      : next.replace(oldString, () => newString);
+  }
+  return { ok: true, next };
+}
+
+/** Refuse a write that looks like a cut-off copy of a much larger file. */
+function truncatedGuard(
+  path: string,
+  before: string,
+  after: string,
+  tool: "write" | "edit" | "apply_patch",
+): ToolOutcome | null {
+  const rewrite = detectTruncatedRewrite(before, after);
+  if (!rewrite) return null;
+  return {
+    ok: false,
+    summary: `Refused to write ${path}: looks truncated`,
+    content: truncatedRewriteMessage(path, rewrite, tool),
+    resource: path,
+  };
+}
+
+function sizeLabel(size?: number): string {
+  if (!size) return "";
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 async function verifyWrite(
@@ -625,7 +851,7 @@ export async function runTool(
       resource: toolResource(call),
     });
     if (
-      ["read", "glob", "grep", "write", "edit", "semantic_search", "pdf", "model3d"].includes(call.name) &&
+      ["read", "glob", "grep", "list", "write", "edit", "apply_patch", "semantic_search", "pdf", "model3d"].includes(call.name) &&
       !grants.files
     ) {
       return denied(
@@ -783,65 +1009,194 @@ export async function runTool(
       }
 
       case "read": {
-        const requested = String(call.args.path ?? "");
-        const path = normalizePath(requested);
-        const offset = Math.max(0, Number(call.args.offset ?? 0) || 0);
-        const limit = Math.min(2000, Math.max(1, Number(call.args.limit ?? 400) || 400));
+        const multiRaw = Array.isArray(call.args.paths)
+          ? call.args.paths
+          : Array.isArray(call.args.files)
+            ? call.args.files
+            : [];
+        const requests: Array<{ path: unknown; offset?: unknown; limit?: unknown }> = [];
+        for (const entry of multiRaw) {
+          if (typeof entry === "string") requests.push({ path: entry });
+          else if (entry && typeof entry === "object") {
+            requests.push(entry as { path: unknown; offset?: unknown; limit?: unknown });
+          }
+        }
+        if (!requests.length) {
+          requests.push({ path: call.args.path ?? "", offset: call.args.offset, limit: call.args.limit });
+        }
 
-        if (isAbsolutePath(requested) && /\.(png|jpe?g|webp|gif)$/i.test(path)) {
-          const image = context.readAbsoluteImage
-            ? await context.readAbsoluteImage(path)
-            : null;
-          if (!image) {
+        const readSingle = async (request: {
+          path: unknown;
+          offset?: unknown;
+          limit?: unknown;
+        }): Promise<ToolOutcome> => {
+          const requested = String(request.path ?? "");
+          const path = normalizePath(requested);
+          const offset = Math.max(0, Number(request.offset ?? 0) || 0);
+          const limit = Math.min(
+            2000,
+            Math.max(1, Number(request.limit ?? call.args.limit ?? 400) || 400),
+          );
+
+          if (isAbsolutePath(requested) && /\.(png|jpe?g|webp|gif)$/i.test(path)) {
+            const image = context.readAbsoluteImage
+              ? await context.readAbsoluteImage(path)
+              : null;
+            if (!image) {
+              return {
+                ok: false,
+                summary: `Could not read image ${path}`,
+                content: `The image at ${path} could not be read. Check that the file exists and that macOS has given Lantas access to that folder.`,
+                resource: path,
+              };
+            }
             return {
-              ok: false,
-              summary: `Could not read image ${path}`,
-              content: `The image at ${path} could not be read. Check that the file exists and that macOS has given Lantas access to that folder.`,
+              ok: true,
+              summary: `Read image ${path}`,
+              content: `The image at ${path} is attached. Look at it before deciding what to change.`,
+              images: [image],
               resource: path,
             };
           }
-          return {
-            ok: true,
-            summary: `Read image ${path}`,
-            content: `The image at ${path} is attached. Look at it before deciding what to change.`,
-            images: [image],
-            resource: path,
-          };
-        }
 
-        if (isAbsolutePath(requested)) {
-          const text = context.readAbsoluteFile
-            ? await context.readAbsoluteFile(path)
-            : null;
-          if (text === null) {
+          if (isAbsolutePath(requested)) {
+            const text = context.readAbsoluteFile
+              ? await context.readAbsoluteFile(path)
+              : null;
+            if (text === null) {
+              return {
+                ok: false,
+                summary: `No file at ${path}`,
+                content: `Could not read ${path}. Check that the path exists and that macOS has given Lantas access to that folder.`,
+                resource: path,
+              };
+            }
+            return readOutcome(path, text, offset, limit);
+          }
+
+          const file = findFile(files, path);
+          if (!file) {
             return {
               ok: false,
               summary: `No file at ${path}`,
-              content: `Could not read ${path}. Check that the path exists and that macOS has given Lantas access to that folder.`,
+              content: `No file matches ${path}. Use glob or list to find the right path, or pass an absolute path to read outside the workspace.`,
               resource: path,
             };
           }
-          return readOutcome(path, text, offset, limit);
-        }
+          if (file.binary || typeof file.text !== "string") {
+            return {
+              ok: false,
+              summary: `${file.path} is binary`,
+              content: `${file.path} is binary or too large to read as text.`,
+              resource: file.path,
+            };
+          }
+          return readOutcome(file.path, file.text, offset, limit);
+        };
 
-        const file = findFile(files, path);
-        if (!file) {
+        if (requests.length === 1) return readSingle(requests[0]!);
+        const outcomes: ToolOutcome[] = [];
+        for (const request of requests.slice(0, 20)) outcomes.push(await readSingle(request));
+        const succeeded = outcomes.filter((outcome) => outcome.ok);
+        const images = outcomes.flatMap((outcome) => outcome.images ?? []);
+        return {
+          ok: succeeded.length > 0,
+          summary: `${succeeded.length}/${outcomes.length} files read`,
+          content: truncate(
+            outcomes
+              .map((outcome) =>
+                outcome.ok
+                  ? outcome.content
+                  : `Failed to read ${outcome.resource}: ${outcome.content}`,
+              )
+              .join("\n\n"),
+            40_000,
+          ),
+          ...(images.length ? { images: images.slice(0, 4) } : {}),
+          resource: outcomes[0]?.resource ?? "*",
+        };
+      }
+
+      case "list": {
+        const requested = String(call.args.path ?? "").trim();
+        if (isAbsolutePath(requested)) {
+          const path = normalizePath(requested);
+          const entries = context.listAbsoluteDir ? await context.listAbsoluteDir(path) : null;
+          if (!entries) {
+            return {
+              ok: false,
+              summary: `Could not list ${path}`,
+              content: `The folder at ${path} could not be listed. Check that it exists and that macOS has given Lantas access to that folder.`,
+              resource: path,
+            };
+          }
+          const sorted = [...entries].sort((a, b) =>
+            Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name),
+          );
+          const lines = sorted
+            .slice(0, 400)
+            .map((entry) => `${entry.name}${entry.dir ? "/" : entry.size ? ` (${sizeLabel(entry.size)})` : ""}`);
           return {
-            ok: false,
-            summary: `No file at ${path}`,
-            content: `No file matches ${path}. Use glob to find the right path, or pass an absolute path to read outside the workspace.`,
+            ok: true,
+            summary: `${entries.length} entries · ${path}`,
+            content: `${path}:\n${lines.join("\n") || "(empty folder)"}${
+              sorted.length > lines.length ? `\n… ${sorted.length - lines.length} more` : ""
+            }`,
             resource: path,
           };
         }
-        if (file.binary || !file.text) {
+        const dir = requested.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+        if (dir.split("/").some((part) => part === "..")) {
           return {
             ok: false,
-            summary: `${file.path} is binary`,
-            content: `${file.path} is binary or too large to read as text.`,
-            resource: file.path,
+            summary: "Invalid folder path",
+            content: "Use a path inside the open workspace, without `..`.",
+            resource: requested,
           };
         }
-        return readOutcome(file.path, file.text, offset, limit);
+        const inside = files.filter((file) =>
+          dir ? file.path.startsWith(`${dir}/`) : Boolean(file.path),
+        );
+        if (dir && inside.length === 0) {
+          return {
+            ok: false,
+            summary: `No folder at ${dir}`,
+            content: `No folder or file matches ${dir}. Use glob {"pattern":"**/*"} to see the workspace.`,
+            resource: dir,
+          };
+        }
+        const prefix = dir ? `${dir}/` : "";
+        const children = new Map<string, { name: string; dir: boolean; size: number }>();
+        for (const file of inside) {
+          const rest = file.path.slice(prefix.length);
+          if (!rest) continue;
+          const slash = rest.indexOf("/");
+          if (slash >= 0) {
+            const name = rest.slice(0, slash);
+            children.set(name, { name, dir: true, size: 0 });
+          } else if (!children.has(rest)) {
+            children.set(rest, {
+              name: rest,
+              dir: Boolean(file.dir),
+              size: file.size ?? file.text?.length ?? 0,
+            });
+          }
+        }
+        const entries = Array.from(children.values()).sort((a, b) =>
+          Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name),
+        );
+        const lines = entries
+          .slice(0, 400)
+          .map((entry) => `${entry.name}${entry.dir ? "/" : entry.size ? ` (${sizeLabel(entry.size)})` : ""}`);
+        const label = dir || ".";
+        return {
+          ok: true,
+          summary: `${entries.length} entries · ${label}`,
+          content: `${label}:\n${lines.join("\n") || "(empty folder)"}${
+            entries.length > lines.length ? `\n… ${entries.length - lines.length} more` : ""
+          }`,
+          resource: label,
+        };
       }
 
       case "glob": {
@@ -949,6 +1304,10 @@ export async function runTool(
           const before = context.readAbsoluteFile
             ? (await context.readAbsoluteFile(path)) ?? ""
             : "";
+          if (before) {
+            const guard = truncatedGuard(path, before, text, "write");
+            if (guard) return guard;
+          }
           const written = await context.writeAbsoluteFile(path, text);
           if (!written) {
             return {
@@ -975,12 +1334,17 @@ export async function runTool(
             summary: `${before ? "Updated" : "Created"} ${path} (+${diff.added} −${diff.removed})`,
             content: `${before ? "Updated" : "Created"} ${path} (${text.split("\n").length} lines) outside the workspace.`,
             diff: { path, added: diff.added, removed: diff.removed, lines: diff.lines },
+            paths: [path],
             resource: path,
           };
         }
 
         const existing = findFile(files, path);
         const before = existing?.text ?? "";
+        if (before) {
+          const guard = truncatedGuard(path, before, text, "write");
+          if (guard) return guard;
+        }
         const saved = await context.saveFile(path, text);
         const verification = await verifyWrite(context, path, text);
         const diff = diffLines(before, text);
@@ -996,6 +1360,7 @@ export async function runTool(
             }`,
           diff: { path, added: diff.added, removed: diff.removed, lines: diff.lines },
           changed: { path, text },
+          paths: [path],
           resource: path,
         };
       }
@@ -1011,9 +1376,12 @@ export async function runTool(
         }
         const requested = String(call.args.path ?? "");
         const path = normalizePath(requested);
-        const oldString = String(call.args.oldString ?? "");
-        const newString = String(call.args.newString ?? "");
-        if (!oldString) throw new Error("oldString is required for edit.");
+        const replacements = collectReplacements(call.args);
+        if (!replacements.length) {
+          throw new Error("oldString or replacements is required for edit.");
+        }
+        const multiple = replacements.length > 1;
+        const suffix = multiple ? ` (${replacements.length} replacements)` : "";
 
         if (isAbsolutePath(requested)) {
           const before = context.readAbsoluteFile
@@ -1027,30 +1395,12 @@ export async function runTool(
               resource: path,
             };
           }
-          const occurrences = before.split(oldString).length - 1;
-          if (!occurrences) {
-            return {
-              ok: false,
-              summary: `oldString not found in ${path}`,
-              content:
-                "That exact text is not in the file. Read the current file and copy the text verbatim, including indentation.",
-              resource: path,
-            };
-          }
-          if (occurrences > 1 && !call.args.replaceAll) {
-            return {
-              ok: false,
-              summary: `${occurrences} matches in ${path}`,
-              content:
-                "oldString appears more than once. Include more surrounding lines to make it unique, or pass replaceAll: true.",
-              resource: path,
-            };
-          }
-          const next = call.args.replaceAll
-            ? before.split(oldString).join(newString)
-            : before.replace(oldString, newString);
+          const applied = applyReplacements(before, replacements, path);
+          if (!applied.ok) return { ...applied, resource: path };
+          const guard = truncatedGuard(path, before, applied.next, "edit");
+          if (guard) return guard;
           const written = context.writeAbsoluteFile
-            ? await context.writeAbsoluteFile(path, next)
+            ? await context.writeAbsoluteFile(path, applied.next)
             : false;
           if (!written) {
             return {
@@ -1060,12 +1410,13 @@ export async function runTool(
               resource: path,
             };
           }
-          const diff = diffLines(before, next);
+          const diff = diffLines(before, applied.next);
           return {
             ok: true,
-            summary: `Edited ${path} (+${diff.added} −${diff.removed})`,
-            content: `Edited ${path} outside the workspace.`,
+            summary: `Edited ${path}${suffix} (+${diff.added} −${diff.removed})`,
+            content: `Edited ${path}${suffix} outside the workspace.`,
             diff: { path, added: diff.added, removed: diff.removed, lines: diff.lines },
+            paths: [path],
             resource: path,
           };
         }
@@ -1079,49 +1430,14 @@ export async function runTool(
             resource: path,
           };
         }
-        const occurrences = file.text.split(oldString).length - 1;
-        if (occurrences === 0) {
-          const relaxed = call.args.replaceAll === false ? null : relaxedMatch(file.text, oldString);
-          if (!relaxed) {
-            return {
-              ok: false,
-              summary: `oldString not found in ${file.path}`,
-              content:
-                "That exact text is not in the file. Read the current file and copy the text verbatim, including indentation.",
-              resource: file.path,
-            };
-          }
-          const before = file.text;
-          const next = before.slice(0, relaxed.start) + newString + before.slice(relaxed.end);
-          const diff = diffLines(before, next);
-          const saved = await context.saveFile(file.path, next);
-          const verification = await verifyWrite(context, file.path, next);
-          return {
-            ok: !verification,
-            summary: verification
-              ? `Write verification failed for ${file.path}`
-              : `Edited ${file.path} (+${diff.added} −${diff.removed})`,
-            content:
-              verification ??
-              `Edited ${file.path}. The block matched line by line with different indentation, so the indented copy was replaced.`,
-            diff: { path: file.path, added: diff.added, removed: diff.removed, lines: diff.lines },
-            changed: { path: file.path, text: next },
-            resource: file.path,
-          };
-        }
-        if (occurrences > 1 && !call.args.replaceAll) {
-          return {
-            ok: false,
-            summary: `${occurrences} matches in ${file.path}`,
-            content:
-              "oldString appears more than once. Include more surrounding lines to make it unique, or pass replaceAll: true.",
-            resource: file.path,
-          };
-        }
-        const before = file.text;
-        const next = call.args.replaceAll
-          ? before.split(oldString).join(newString)
-          : before.replace(oldString, newString);
+        const before = file.text ?? "";
+        const applied = applyReplacements(before, replacements, file.path, {
+          relaxed: replacements.length === 1,
+        });
+        if (!applied.ok) return { ...applied, resource: file.path };
+        const guard = truncatedGuard(file.path, before, applied.next, "edit");
+        if (guard) return guard;
+        const next = applied.next;
         // Diff before saving: saveFile may replace the workspace entry in place.
         const diff = diffLines(before, next);
         const saved = await context.saveFile(file.path, next);
@@ -1130,15 +1446,182 @@ export async function runTool(
           ok: !verification,
           summary: verification
             ? `Write verification failed for ${file.path}`
-            : `Edited ${file.path} (+${diff.added} −${diff.removed})`,
+            : `Edited ${file.path}${suffix} (+${diff.added} −${diff.removed})`,
           content:
             verification ??
-            `Edited ${file.path}.${
+            `Edited ${file.path}${suffix}.${
               saved ? "" : " The workspace copy is updated but disk could not be written."
             }`,
           diff: { path: file.path, added: diff.added, removed: diff.removed, lines: diff.lines },
           changed: { path: file.path, text: next },
+          paths: [file.path],
           resource: file.path,
+        };
+      }
+
+      case "apply_patch": {
+        if (context.agent !== "build") {
+          return {
+            ok: false,
+            summary: "Read-only agent",
+            content: "This agent is read-only. Switch to Build to change files.",
+            resource: "apply_patch",
+          };
+        }
+        const parsed = parseApplyPatchArgs(call.args);
+        if (parsed.error) {
+          return {
+            ok: false,
+            summary: "Invalid patch",
+            content: parsed.error,
+            resource: toolResource(call),
+          };
+        }
+        const applied: string[] = [];
+        const failures: string[] = [];
+        const changedPaths: string[] = [];
+        let firstDiff: ToolOutcome["diff"];
+        let lastChanged: ToolOutcome["changed"];
+        let lastResource = toolResource(call);
+
+        for (const op of parsed.ops) {
+          const requested = op.path;
+          let path: string;
+          try {
+            path = normalizePath(requested);
+          } catch (error) {
+            failures.push(error instanceof Error ? error.message : String(error));
+            continue;
+          }
+          lastResource = path;
+          const absolute = isAbsolutePath(requested);
+
+          if (op.type === "delete_file") {
+            if (absolute) {
+              const exists = context.readAbsoluteFile ? await context.readAbsoluteFile(path) : null;
+              if (exists === null) {
+                failures.push(`No file at ${path} to delete.`);
+                continue;
+              }
+              const ok = context.deleteAbsoluteFile ? await context.deleteAbsoluteFile(path) : false;
+              if (!ok) {
+                failures.push(`Could not delete ${path}.`);
+                continue;
+              }
+            } else {
+              const existing = findFile(files, path);
+              if (!existing) {
+                failures.push(`No file at ${path} to delete.`);
+                continue;
+              }
+              const ok = context.deleteFile ? await context.deleteFile(existing.path) : false;
+              if (!ok) {
+                failures.push(`Could not delete ${existing.path}.`);
+                continue;
+              }
+              const index = files.findIndex((entry) => entry.path === existing.path);
+              if (index >= 0) files.splice(index, 1);
+            }
+            applied.push(`Deleted ${path}`);
+            changedPaths.push(path);
+            continue;
+          }
+
+          let before = "";
+          let exists = false;
+          if (absolute) {
+            const text = context.readAbsoluteFile ? await context.readAbsoluteFile(path) : null;
+            if (text !== null) {
+              before = text;
+              exists = true;
+            }
+          } else {
+            const file = findFile(files, path);
+            if (file) {
+              before = file.text ?? "";
+              exists = true;
+            }
+          }
+
+          let after: string;
+          if (op.type === "create_file") {
+            if (exists && before.trim()) {
+              failures.push(`${path} already exists. Use update_file to change it.`);
+              continue;
+            }
+            after = createContentFromDiff(op.diff);
+          } else {
+            if (!exists) {
+              failures.push(`No file at ${path} to update. Use create_file for a new file.`);
+              continue;
+            }
+            try {
+              after = applyUpdateDiff(before, op.diff);
+            } catch (error) {
+              failures.push(
+                `Failed to apply patch to ${path}: ${error instanceof Error ? error.message : String(error)}`,
+              );
+              continue;
+            }
+            const guard = truncatedGuard(path, before, after, "apply_patch");
+            if (guard) {
+              failures.push(guard.content);
+              continue;
+            }
+          }
+
+          let ok = false;
+          if (absolute) {
+            ok = context.writeAbsoluteFile ? await context.writeAbsoluteFile(path, after) : false;
+          } else {
+            ok = await context.saveFile(path, after);
+          }
+          if (!ok) {
+            failures.push(`Could not write ${path}.`);
+            continue;
+          }
+          if (!absolute) {
+            const file = findFile(files, path);
+            if (file) {
+              file.text = after;
+              file.size = after.length;
+            } else {
+              files.push({
+                id: path,
+                name: path.split("/").pop() ?? path,
+                path,
+                size: after.length,
+                text: after,
+                added: Date.now(),
+              });
+            }
+          }
+          const diff = diffLines(before, after);
+          if (!firstDiff) {
+            firstDiff = { path, added: diff.added, removed: diff.removed, lines: diff.lines };
+          }
+          lastChanged = { path, text: after };
+          changedPaths.push(path);
+          applied.push(`${exists ? "Updated" : "Created"} ${path} (+${diff.added} −${diff.removed})`);
+        }
+
+        const body = [
+          ...applied,
+          ...failures.map((failure) => `Error: ${failure}`),
+        ].join("\n");
+        const ok = failures.length === 0;
+        return {
+          ok,
+          summary: ok
+            ? `Patched ${applied.length === 1 ? lastResource : `${applied.length} files`}`
+            : failures.length === 1
+              ? `Patch failed · ${failures[0]!.split(".")[0]!.slice(0, 70)}`
+              : `Patch failed · ${failures.length} problems`,
+          content: truncate(body || "The patch changed nothing.", 24_000),
+          ...(firstDiff ? { diff: firstDiff } : {}),
+          ...(lastChanged ? { changed: lastChanged } : {}),
+          ...(changedPaths.length ? { paths: changedPaths } : {}),
+          resource: lastResource,
         };
       }
 
@@ -1648,6 +2131,18 @@ export async function runTool(
       case "integrations":
         return await runIntegrationTool(call.args);
 
+      case "github":
+        return await runGithubTool(call.args, context);
+
+      case "subagent":
+        return {
+          ok: false,
+          summary: "Subagent is started by the agent loop",
+          content:
+            "The subagent tool runs only through Lantas' agent loop, not on its own.",
+          resource: "subagent",
+        };
+
       default:
         return {
           ok: false,
@@ -1806,7 +2301,7 @@ async function runTerminalTool(
   }
 
   const timeoutMs = Math.min(
-    180_000,
+    600_000,
     Math.max(5_000, Number(args.timeoutMs ?? 120_000) || 120_000),
   );
   try {
@@ -1821,7 +2316,7 @@ async function runTerminalTool(
       `$ ${command}`,
       ...output,
       result.timedOut
-        ? `Stopped after ${Math.round(timeoutMs / 1000)}s; the command may still be running.`
+        ? `Stopped after ${Math.round(timeoutMs / 1000)}s; the command may still be running. Hint: split long jobs into shorter commands; for a dev server use the preview tool.`
         : `Exit code: ${result.code === null ? "unknown" : result.code}`,
     ].join("\n");
     return {
@@ -1887,6 +2382,171 @@ async function runGitTool(
   const branch = typeof args.branch === "string" ? args.branch : "";
   const remote = typeof args.remote === "string" ? args.remote : "";
   const limit = Math.min(50, Math.max(1, Number(args.limit ?? 12) || 12));
+
+  // Desktop: run through the app's own git commands so a connected GitHub
+  // token reaches push and pull in a one-command header (never in the URL or
+  // argv), and so log/status come back as structured data. Browser: the shell
+  // is the only path, so keep the command form.
+  if (inTauri()) {
+    const run = async (): Promise<{ command: string; output: string; summary: string }> => {
+      switch (action) {
+        case "status": {
+          const status = await gitStatus(root);
+          if (!status.repo) {
+            throw new Error("This folder is not a git repository yet. Link a GitHub repo or run git init.");
+          }
+          const lines = [
+            `branch: ${status.branch || "(detached)"}${status.upstream ? ` -> ${status.upstream}` : " (no upstream)"}`,
+            status.ahead || status.behind ? `ahead ${status.ahead}, behind ${status.behind}` : "",
+            ...status.remotes.map(([name, url]) => `remote ${name}: ${url}`),
+            ...status.files.map(
+              (file) => `${file.staged ? "staged " : "changed"} ${file.status} ${file.path}`,
+            ),
+            ...status.commits.map(
+              (commit) => `${commit.hash} ${commit.subject} (${commit.author}, ${commit.when})`,
+            ),
+          ].filter(Boolean);
+          return {
+            command: "git status",
+            output: lines.join("\n") || "Working tree clean.",
+            summary: `git status · ${status.files.length} change${status.files.length === 1 ? "" : "s"}`,
+          };
+        }
+        case "diff": {
+          const diff = await gitDiff(root, path || null, Boolean(args.staged));
+          return {
+            command: `git diff${args.staged ? " --staged" : ""}${path ? ` -- ${path}` : ""}`,
+            output: diff || "(no diff)",
+            summary: "git diff",
+          };
+        }
+        case "log": {
+          const status = await gitStatus(root);
+          if (!status.repo) throw new Error("This folder is not a git repository yet.");
+          const lines = status.commits
+            .slice(0, limit)
+            .map((commit) => `${commit.hash} ${commit.subject} — ${commit.author}, ${commit.when}`);
+          return {
+            command: `git log --oneline -n ${limit}`,
+            output: lines.join("\n") || "(no commits yet)",
+            summary: `git log · ${lines.length}`,
+          };
+        }
+        case "show": {
+          const status = await gitStatus(root);
+          if (!status.repo) throw new Error("This folder is not a git repository yet.");
+          const lines = status.commits
+            .slice(0, limit)
+            .map((commit) => `${commit.hash} ${commit.subject} (${commit.author})`);
+          const diff = await gitDiff(root, path || null, false).catch(() => "");
+          return {
+            command: `git show --stat --oneline -n ${limit}`,
+            output: [lines.join("\n") || "(no commits yet)", diff].filter(Boolean).join("\n\n"),
+            summary: "git show",
+          };
+        }
+        case "branch":
+        case "branches": {
+          const status = await gitStatus(root);
+          const branches = await gitBranches(root).catch(() => [] as string[]);
+          const lines = branches.map((name) => `${name === status.branch ? "*" : " "} ${name}`);
+          return {
+            command: "git branch",
+            output: lines.join("\n") || "(no branches yet)",
+            summary: `git branch · ${status.branch || "?"}`,
+          };
+        }
+        case "add": {
+          const output = await gitStage(root, path ? [path] : []);
+          return {
+            command: path ? `git add -- ${path}` : "git add -A",
+            output,
+            summary: "git add finished",
+          };
+        }
+        case "commit": {
+          const message = String(args.message ?? "").trim();
+          if (!message) {
+            throw new Error('A commit message is required. Pass {"action":"commit","message":"…"}.');
+          }
+          if (args.all !== false) await gitStage(root, []);
+          const output = await gitCommit(root, message);
+          return {
+            command: `git add -A && git commit -m ${shellQuote(message)}`,
+            output,
+            summary: "git commit finished",
+          };
+        }
+        case "pull": {
+          await ensureLinkedRemote(root);
+          const output = await gitPull(root);
+          return {
+            command: "git pull --ff-only",
+            output: output || "Already up to date.",
+            summary: "git pull finished",
+          };
+        }
+        case "push": {
+          await ensureLinkedRemote(root);
+          const output = await gitPush(root);
+          return {
+            command: "git push",
+            output: output || "Pushed.",
+            summary: "git push finished",
+          };
+        }
+        case "checkout": {
+          const name = String(args.name ?? branch ?? "").trim();
+          if (!name) throw new Error("A branch name is required.");
+          const output = await gitCheckout(root, name, Boolean(args.create ?? args.new));
+          return {
+            command: `git checkout ${name}`,
+            output,
+            summary: `git checkout ${name}`,
+          };
+        }
+        case "init": {
+          const output = await gitInit(root);
+          return { command: "git init -b main", output, summary: "git init finished" };
+        }
+        case "remote": {
+          const url = String(args.url ?? "").trim();
+          if (!url) throw new Error("A repository URL is required.");
+          const output = await gitSetRemote(root, url);
+          return { command: `git remote set-url origin ${url}`, output, summary: "git remote set" };
+        }
+        default:
+          throw new Error(
+            "Use status, diff, log, show, add, commit, pull, push, checkout, branch, branches, init or remote.",
+          );
+      }
+    };
+    try {
+      const result = await run();
+      const output = result.output.split("\n").slice(0, 200);
+      return {
+        ok: true,
+        summary: result.summary,
+        content: truncate([`$ ${result.command}`, result.output].join("\n"), 20_000),
+        shell: { command: result.command, output, state: "done" },
+        resource,
+      };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const lower = reason.toLowerCase();
+      const hint = /not a git repository/.test(lower)
+        ? " This folder is not a git repository yet."
+        : /authentication|permission denied|403|401|could not read username/.test(lower)
+          ? " Push and pull need a connected GitHub token with repo scope. Connect in the GitHub tab or check the linked repository."
+          : /no upstream|has no upstream branch/.test(lower)
+            ? " The branch has no upstream yet; push with the push action to create it."
+            : /author identity unknown|please tell me who you are/.test(lower)
+              ? " Set git user.name and user.email once in Terminal, then try again."
+              : "";
+      return fail(`git ${action} failed`, `${reason}${hint}`);
+    }
+  }
+
   let command = "";
 
   switch (action) {
@@ -2127,7 +2787,17 @@ async function runBrowserTool(
   /** False for a text-only model: screenshots are refused, text tools remain. */
   vision = true,
 ): Promise<ToolOutcome> {
-  const action = String(args.action ?? "").toLowerCase();
+  // Action names from OpenMausBot's browser tools also work here.
+  const aliases: Record<string, string> = {
+    read: "extract",
+    read_page: "extract",
+    status: "snapshot",
+    eval: "evaluate",
+    open: "navigate",
+    visit: "navigate",
+  };
+  const requested = String(args.action ?? "").toLowerCase();
+  const action = aliases[requested] ?? requested;
   const resource = toolResource({ name: "browser", args });
 
   const fail = (summary: string): ToolOutcome => ({
@@ -3224,6 +3894,203 @@ async function runCliAnything(
   };
 }
 
+/** GitHub actions from the connected account, usable by the coding agent. */
+async function runGithubTool(
+  args: Record<string, unknown>,
+  context?: ToolContext,
+): Promise<ToolOutcome> {
+  const action = String(args.action ?? "repos").trim().toLowerCase();
+  const link = context?.root ? getLinkedRepo(context.root) : null;
+  const repo = (
+    String(args.repo ?? "").trim() ||
+    (link && ["push", "pr", "pull_request"].includes(action) ? link.repo : "")
+  )
+    .replace(/^https?:\/\/github\.com\//i, "")
+    .replace(/\.git$/i, "");
+  const fail = (summary: string, content: string): ToolOutcome => ({
+    ok: false,
+    summary,
+    content,
+    resource: `${action} ${repo}`.trim(),
+  });
+  try {
+    if (action === "whoami") {
+      const me = await whoami();
+      return {
+        ok: true,
+        summary: `GitHub · ${me.login}`,
+        content: `Connected to GitHub as ${me.login}${me.name ? ` (${me.name})` : ""}.`,
+        resource: "whoami",
+      };
+    }
+    if (action === "repos") {
+      const repos = await listRepos();
+      const lines = repos
+        .slice(0, 60)
+        .map(
+          (item) =>
+            `${item.full_name} — ${item.private ? "private" : "public"} — default branch ${item.default_branch}${
+              item.description ? ` — ${item.description}` : ""
+            }`,
+        );
+      return {
+        ok: true,
+        summary: `GitHub · ${repos.length} repositories`,
+        content: lines.length ? lines.join("\n") : "No repositories on this account.",
+        resource: "repos",
+      };
+    }
+    if (!repo) return fail("repo is required", `Say which repository, e.g. owner/name. Actions: repos, whoami, branches, tree, read, create_branch, write, clone, push, pr.`);
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || repo.split("/").some((part) => part === "." || part === "..")) {
+      return fail("invalid repository", `Use the form owner/name, e.g. acme/demo. Got "${repo}".`);
+    }
+    if (action === "clone") {
+      const target = await getRepo(repo);
+      const cloned = await cloneRepoToProject(target);
+      const opened = context?.openProject
+        ? await context.openProject(cloned.root, target.full_name)
+        : false;
+      if (!opened && typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("lantas:github-open-repo", {
+            detail: { root: cloned.root, repo: target.full_name, branch: target.default_branch },
+          }),
+        );
+      }
+      return {
+        ok: true,
+        summary: `GitHub · cloned ${repo}`,
+        content: `${cloned.reused ? "Opened the existing clone" : "Cloned"} ${repo} at ${cloned.root} (${cloned.files.filter((file) => !file.dir).length} files, branch ${target.default_branch}). The folder is now the open project and is linked to GitHub. Read files with workspace-relative paths, edit them, then call github {"action":"push","message":"…"} or git {"action":"push"} to send changes to a lantas/… branch.`,
+        resource: `clone ${repo}`,
+      };
+    }
+    if (action === "push") {
+      if (!context?.root) {
+        return fail("No workspace is open", "Open a project folder before pushing to GitHub.");
+      }
+      const message = String(args.message ?? "").trim() || "Update from Lantas";
+      const published = await publishLinkedRepo(context.root, {
+        message,
+        text: String(args.text ?? context.task ?? message),
+      });
+      return {
+        ok: true,
+        summary: `GitHub · pushed ${published.branch}`,
+        content: [
+          published.committed ? "Committed the local changes." : "No new local changes to commit.",
+          `Pushed ${published.repo} to branch ${published.branch} (base ${published.base}).`,
+          `Open a pull request: ${published.compareUrl}`,
+        ].join("\n"),
+        resource: `push ${published.repo}`,
+      };
+    }
+    if (action === "branches") {
+      const branches = await listBranches(repo);
+      return {
+        ok: true,
+        summary: `GitHub · ${branches.length} branches`,
+        content: branches.length ? branches.join("\n") : `${repo} has no branches.`,
+        resource: `branches ${repo}`,
+      };
+    }
+    if (action === "tree") {
+      const branchArg = String(args.branch ?? "").trim();
+      const branch = branchArg || (await getRepo(repo)).default_branch;
+      const entries = await getTree(repo, branch);
+      const shown = entries.slice(0, 300);
+      return {
+        ok: true,
+        summary: `GitHub · ${shown.length} files on ${branch}`,
+        content: `${repo} @ ${branch}:\n${shown
+          .map((entry) => `${entry.path}${entry.size ? ` (${entry.size} b)` : ""}`)
+          .join("\n")}${entries.length > shown.length ? `\n… ${entries.length - shown.length} more files` : ""}`,
+        resource: `tree ${repo}`,
+      };
+    }
+    if (action === "read") {
+      const path = String(args.path ?? "").trim();
+      if (!path) return fail("path is required", "Say which file to read, e.g. {\"action\":\"read\",\"repo\":\"owner/name\",\"path\":\"README.md\"}.");
+      if (path.startsWith("/") || /(^|\/)\.\.(\/|$)/.test(path.replace(/\\/g, "/"))) {
+        return fail("invalid path", "Use a path relative to the repository root, without `..`.");
+      }
+      const branchArg = String(args.branch ?? "").trim();
+      const branch = branchArg || (await getRepo(repo)).default_branch;
+      const file = await getFile(repo, path, branch);
+      return {
+        ok: true,
+        summary: `GitHub · read ${path}`,
+        content: `${repo}/${path} @ ${branch}:\n${file.text.slice(0, 24_000)}`,
+        resource: `read ${repo}`,
+      };
+    }
+    if (action === "create_branch" || action === "branch") {
+      const branch = String(args.branch ?? args.name ?? "").trim();
+      if (!branch) return fail("branch is required", "Say the new branch name.");
+      const from = String(args.from ?? "").trim() || undefined;
+      await createBranch(repo, branch, from);
+      return {
+        ok: true,
+        summary: `GitHub · created branch ${branch}`,
+        content: `Created branch ${branch} in ${repo}${from ? ` from ${from}` : ""}. Commit files to it with write, then open a pull request with pr.`,
+        resource: `create_branch ${repo}`,
+      };
+    }
+    if (action === "write") {
+      const path = String(args.path ?? "").trim();
+      const content = typeof args.content === "string" ? args.content : "";
+      const message = String(args.message ?? "").trim() || `Update ${path}`;
+      if (!path) return fail("path is required", "Say which file to commit.");
+      if (path.startsWith("/") || /(^|\/)\.\.(\/|$)/.test(path.replace(/\\/g, "/"))) {
+        return fail("invalid path", "Use a path relative to the repository root, without `..`.");
+      }
+      const branchArg = String(args.branch ?? "").trim();
+      const branch = branchArg || (await getRepo(repo)).default_branch;
+      let sha: string | undefined;
+      try {
+        sha = (await getFile(repo, path, branch)).sha;
+      } catch {
+        sha = undefined;
+      }
+      await commitFile(repo, path, content, message, branch, sha);
+      return {
+        ok: true,
+        summary: `GitHub · committed ${path} to ${branch}`,
+        content: `Committed ${path} to ${repo}@${branch} (${sha ? "updated" : "new file"}).`,
+        resource: `write ${repo}`,
+      };
+    }
+    if (action === "pr" || action === "pull_request") {
+      const title = String(args.title ?? "").trim() || "Update from Lantas";
+      const linkedBranch = link && link.branch !== link.base ? link.branch : "";
+      const head = String(args.head ?? args.branch ?? "").trim() || linkedBranch;
+      if (!head) {
+        return fail(
+          "head is required",
+          "Commit and push first so Lantas creates a lantas/… branch, then open the pull request.",
+        );
+      }
+      const base = String(args.base ?? "").trim() || link?.base || undefined;
+      const body = typeof args.body === "string" ? args.body : undefined;
+      const pr = await createPullRequest(repo, { title, head, base, body });
+      return {
+        ok: true,
+        summary: `GitHub · PR #${pr.number}`,
+        content: `Opened pull request #${pr.number}: ${pr.title}\n${pr.html_url}`,
+        resource: `pr ${repo}`,
+      };
+    }
+    return fail(
+      `Unknown github action: ${action}`,
+      "Actions are whoami, repos, branches, tree, read, create_branch, write, clone, push and pr.",
+    );
+  } catch (error) {
+    return fail(
+      `GitHub failed: ${error instanceof Error ? error.message : String(error)}`,
+      `${error instanceof Error ? error.message : String(error)}\n\nCheck the GitHub token in the GitHub tab (repo scope is needed for private repositories and pushes). Do not repeat the same call unchanged.`,
+    );
+  }
+}
+
 /** The part of the tool contract the model reads, before any call. */
 export const TOOL_MANUAL = [
   "You have tools. Use them instead of guessing about files, the browser or connected apps.",
@@ -3234,15 +4101,17 @@ export const TOOL_MANUAL = [
   "If a tool fails, read the error and change the arguments. Do not repeat the same failing call.",
   "",
   "Tools:",
-  '- read {"path","offset?","limit?"} — a text file with line numbers. Read before editing.',
+  '- read {"path","offset?","limit?"} — a text file with line numbers. Read before editing. Read several files in one call with {"paths":["a.ts","b.ts"]} (entries may also be {"path","offset?","limit?"}).',
+  '- list {"path"?} — list a folder: directories end with /, files show their size.',
   '- glob {"pattern"} — find paths, e.g. {"pattern":"src/**/*.tsx"}.',
   '- grep {"pattern","path?","limit?"} — regex search with path:line results.\n  - semantic_search {"query","limit?"} — find the files that implement a concept when you do not know the identifier, e.g. {"query":"authentication handler"}.',
-  '- write {"path","content"} — create or replace a whole file.',
-  '- edit {"path","oldString","newString","replaceAll?"} — exact replacement; oldString must be unique.',
+  '- write {"path","content"} — create or replace a whole file. Send the complete file; a cut-off rewrite is refused.',
+  '- edit {"path","oldString","newString","replaceAll?"} — exact replacement; oldString must be unique. Batch several replacements in one call with {"replacements":[{"oldString","newString","replaceAll?"}]}; they apply in order. Aliases old_string/new_string/allowMultiple work too.',
+  '- apply_patch {"input":"*** Begin Patch\\n*** Update File: src/app.ts\\n@@\\n-old line\\n+new line\\n*** End Patch"} — Codex-style patch for one or many files: *** Add File: path (lines start with +), *** Update File: path (unified @@ hunks with space context, - removed and + added lines), *** Delete File: path. Or pass {"operation":{"type":"create_file|update_file|delete_file","path":"…","diff":"…"}}. Use it for multi-hunk or multi-file changes.',
   '- skill {"name"} — load the full instructions of an enabled skill when the task matches it.',
   '- settings {"action","value"?,"flag"?,"panel"?} — the app itself: get, theme {"value":"light|dark|system"}, flag {"flag":"reduceMotion|notifications|sendOnEnter","value":true|false}, open {"panel":"appearance|providers|models|agents|permissions|general"}. Use it when the user asks for a change in how Lantas looks or behaves; it applies at once, so confirm in one line instead of telling them to open Settings.',
   '- terminal {"command","timeoutMs?"} — run a command in the open workspace and return its real stdout and stderr. Use this for tests, builds and shell commands. Never claim a command ran without a terminal result.',
-  '- git {"action","message?","path?","branch?","remote?","staged?"} — real git in the open repository. status, diff, log, show, add, commit {"message"}, pull (fast-forward only), push, checkout {"name"}. Every call returns git output. Commit, pull and push change the repository, so they ask first unless the user is on Auto. Never force push, never reset, and never claim a push landed without a successful result.',
+  '- git {"action","message?","path?","branch?","name?","url?","create?","staged?","all?","limit?"} — real git in the open repository: status, diff, log, show, branch/branches, add, commit {"message"}, pull (fast-forward only), push, checkout {"name","create?"}, init, remote {"url"}. In the desktop app git commands run through Lantas git and push/pull use the connected GitHub token without putting it in the URL. Every call returns real git output. Commit, pull and push change the repository, so they ask first unless the user is on Auto. Never force push, never reset, and never claim a push landed without a successful result.',
   '- preview {"action":"start|open","command?","url?","port?"} — run the project (default `npm run dev`), wait for the port, and open it in Lantas\' own browser panel so the user sees the app inside the app. Use this after building a web app: start it, then check the page with the browser tool at the same URL.',
   '- browser {"action",...} — actions: snapshot, extract/text, read_all (the ENTIRE page as text: it walks the page so lazy content loads, collects everything, then puts the scroll position back — use it instead of scrolling and screenshotting section by section), screenshot {"grid?"}, find {"query"}, wait {"text","timeoutMs?","gone?"}, click {"target"|"ref"}, click_at {"x","y"}, type_at {"cell"|"x","y","text","submit?"}, hover {"target"}, type/fill {"text","selector?","submit?"}, select {"target","value"}, check {"target","checked?"}, execute {"code","timeoutMs?","screenshot?"}, evaluate {"code"}, press {"key"}, scroll {"dy","to?"|"ref?"} ("to":"bottom"/"top" jumps once; "ref" jumps straight to that control), steps {"steps":[...]}, tabs, switch_tab {"id"|"index"}, new_tab {"url"}, close_tab {"id"|"index"}, navigate {"url"}, task {"task","maxSteps?"}, open_in_chrome {"url"} (only when the user asks for Chrome), back, forward, reload.',
   "- browser execute is the unbounded browser step: write async JavaScript for the live page (`await`, loops, `fetch`, `return` a compact value) and get the value plus console logs back. The page session stays alive, so a later execute sees the same tab, cookies and DOM. Use it instead of many single actions when the work is mechanical, and add \"screenshot\":true when you also need to see the result.",
@@ -3256,6 +4125,8 @@ export const TOOL_MANUAL = [
   "",
   BROWSER_GUIDE,
   '- integrations {"action",...} — apps, tools {"toolkit"}, inbox {"limit","query"}, search_email {"query","limit"}, run {"slug","arguments"}.',
+  '- github {"action","repo?","branch?","path?","content?","message?","title?","head?","base?","body?","from?","text?"} — the user\'s connected GitHub account. repos lists repositories; branches {"repo"} lists branches; tree {"repo","branch?"} lists files; read {"repo","path","branch?"} reads a file; create_branch {"repo","branch","from?"} makes a branch; write {"repo","path","content","message","branch?"} commits one file over the API; clone {"repo"} clones the repo into ~/Lantas/<name>, opens it as the project and links it; push {"repo"?,"message"?} commits every change in the open project and pushes it to a lantas/… branch (repo defaults to the linked repo); pr {"repo"?,"title","head"?,"base?","body"?} opens a pull request (head/base default to the linked branch). For coding work: clone, read and edit the local files, then github push (or git push) and pr. Every write, clone, push and pull request asks first.',
+  '- subagent {"task","kind?":"explore|review"} — a read-only helper agent for broad codebase exploration or an independent review. It has its own context and can only read, glob, grep and semantic_search, so it cannot edit files. Give a self-contained task with the change or question to inspect; it returns findings with file paths and line numbers. Use it when a question spans many files or when a fresh review of an edit is useful, not for a single obvious read.',
   '- mcp {"action",...} — the MCP servers the user connected. servers lists them, tools {"server?"} lists the tools a server publishes (name, description, JSON schema), call {"server","tool","arguments"} runs one and returns its real result. Read a server\'s tool list before calling it, and pass arguments exactly as its schema asks. A local (stdio) server needs the desktop app; a remote one works here. Never say an MCP server has no tools without asking for its list first.',
   "- inbox reads up to 300 messages by paging Composio's cursor, and search_email the same. When the user asks what is in their mail, ask for enough: limit 50 to 100 covers a normal day, 200 when they say everything or a whole week. Never summarize from a single page of 10 if the question is about what needs attention; read broadly, then group the results.",
   '- Finding mail from one person: call search_email with just their name or address, limit 100. The app builds from:/to: itself. If that returns nothing, call inbox with {"query":"in:anywhere <their name>","limit":200} before saying there is no mail; search only the inbox and you will miss archived threads, which is the most common false negative.',
@@ -3268,7 +4139,11 @@ export const TOOL_MANUAL = [
   "- An absolute image path (png, jpg, webp, gif) is returned as pixels to a vision model. Look at it; do not describe it from the filename.",
   "- Prefer read and grep over inventing file contents. Quote real code when you explain it.",
   "- Keep edits minimal and in the project's existing style.",
-  "- When you change a web app, start its preview and check the page it opens before saying it works. The preview stays in front of the user.",
+  "- Keep verification minimal: for a code change run the smallest relevant compile, typecheck or build check; do not run broad suites or every test unless asked. For a website or app, the check is: one build or typecheck passes, the dev server starts, and you show the preview.",
+  "- Read before you edit; copy oldString exactly from the read result, including indentation. Batch: read several files with read {\"paths\":[...]}, make all known edits with edit replacements or apply_patch in the same reply, then run one check command that echoes each exit status.",
+  "- Check the result against the request: paths, names and formats. Start the final message with what you changed, not a verdict. Say what you checked, what failed, and what you could not check.",
+  "- When a GitHub repository is linked to this project, files are saved in the project folder. Use github push or git push to send them to GitHub. Pushing is a real remote change: do it when the user asks to commit or push, or when auto save to GitHub is on. Lantas commits to a lantas/… branch, not straight to the default branch.",
+  "- When you write or edit an .html file in the workspace, it opens in the side Workbench automatically, like PDFs and 3D models. Do not paste its HTML into the chat.",
   "- When the user asks about their mail, use integrations; ask for a search query rather than assuming the mailbox is only six messages.",
   "- You can create files: when the user asks for a document, spreadsheet, slide deck, image, printable model, export or bundle, call deliver. Never reply that you cannot make files or downloads. To change a PDF that already exists, call pdf with action edit (and action info first when unsure). To create project files use write, deliver or model3d; use screen create/list/rename/copy/move only for files in Mac apps or folders such as ~/Desktop/notes.md. For G-code or any other text file in the workspace, call write directly with the full file content.",
   "- Never paste a page's whole contents into the chat as a code block. Code the user asked for belongs on disk: call write to create it, then edit to change it, and tell them which file you wrote. A wall of code in the reply is not a saved change.",

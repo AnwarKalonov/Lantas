@@ -35,8 +35,25 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
         RestingTypeBarController.shared.start(appState: state)
         startLantasLiveRequestWatcher()
 
+        // "Hey Lantas" opens the notch on its live view, the same way the
+        // Control+Option talk keys do, so the steps show while it works.
+        WakeAndSTTManager.shared.onWakeListeningStarted = {
+            Task { @MainActor in
+                if NotchCompanion.isNotchHelperRunning {
+                    VoiceNotchSession.shared.notchOwnedByShortcut = true
+                    VoiceNotchSession.shared.sawBusy = false
+                    VoiceNotchSession.shared.lastBusyAt = Date()
+                    NotchCompanion.openNotch(section: "live")
+                }
+            }
+        }
+
         WakeAndSTTManager.shared.onCommandReady = { command, fromOpenSession in
-            LantasOrchestrator.shared.handleUserCommand(command, fromOpenSession: fromOpenSession)
+            // A Control+Space turn carries where the pointer was when the keys
+            // were released, so Lantas looks at what the user pointed at.
+            let pointed = VoiceNotchSession.shared.takePointerContext()
+            let spoken = pointed.isEmpty ? command : command + " " + pointed
+            LantasOrchestrator.shared.handleUserCommand(spoken, fromOpenSession: fromOpenSession)
         }
         WakeAndSTTManager.shared.onSteeringNote = { note, fromOpenSession in
             LantasOrchestrator.shared.injectSteeringNote(note, fromOpenSession: fromOpenSession)
@@ -539,6 +556,48 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
                 WakeAndSTTManager.shared.endPushToTalkCapture()
             }
         }
+        // Hold Control+Space or Control+Option: the pointer gets a blue
+        // highlight and Lantas listens. The closed notch shows a small white
+        // mic while held. A pending safety card owns Control+Option+Return and
+        // Control+Option+Escape, so the hold stays quiet then.
+        InputInjector.shared.onCtrlSpaceDown = {
+            Task { @MainActor in
+                guard AppState.shared.pendingConfirmation == nil else { return }
+                VoiceNotchSession.shared.clearPointer()
+                PointTrailController.shared.setActive(true)
+                WakeAndSTTManager.shared.beginPushToTalkCapture()
+            }
+        }
+        // Release Control+Space: the highlight goes away, the pointer position
+        // is kept for the command, and the notch expands to show what Lantas
+        // is doing with it.
+        InputInjector.shared.onCtrlSpaceUp = {
+            Task { @MainActor in
+                let wasCapturing = WakeAndSTTManager.shared.isPushToTalkActive
+                PointTrailController.shared.setActive(false)
+                WakeAndSTTManager.shared.endPushToTalkCapture()
+                guard wasCapturing else {
+                    VoiceNotchSession.shared.clearPointer()
+                    return
+                }
+                VoiceNotchSession.shared.capturePointer()
+                if NotchCompanion.isNotchHelperRunning {
+                    VoiceNotchSession.shared.notchOwnedByShortcut = true
+                    VoiceNotchSession.shared.sawBusy = false
+                    VoiceNotchSession.shared.lastBusyAt = Date()
+                    NotchCompanion.openNotch(section: "live")
+                }
+            }
+        }
+        // Control+Option plus another key is a keyboard shortcut, not a voice
+        // turn: drop the capture and the pointer highlight without sending.
+        InputInjector.shared.onVoiceHoldCancelled = {
+            Task { @MainActor in
+                PointTrailController.shared.setActive(false)
+                WakeAndSTTManager.shared.cancelPushToTalkCapture()
+                VoiceNotchSession.shared.clearPointer()
+            }
+        }
         InputInjector.shared.onUserClickObserved = { pt in
             Task { @MainActor in
                 GuideModeController.shared.handleUserClick(at: pt)
@@ -572,6 +631,29 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
             Task { @MainActor in
                 // Pick up a changed wake word, voice or command list without a relaunch.
                 LiveSyncRuntime.refreshIfNeeded()
+
+                // Collapse the notch again shortly after a Control+Space
+                // command has finished, so it stays open only while Lantas has
+                // something to show.
+                if VoiceNotchSession.shared.notchOwnedByShortcut {
+                    let live = AppState.shared
+                    if VoiceNotchSession.shared.isBusy(live) {
+                        VoiceNotchSession.shared.sawBusy = true
+                        VoiceNotchSession.shared.lastBusyAt = Date()
+                    } else if let last = VoiceNotchSession.shared.lastBusyAt {
+                        // After real work, give the reply a moment to be read.
+                        // Before any work has shown up, wait longer for speech
+                        // recognition to commit so the notch does not collapse
+                        // before the activity appears.
+                        let idleLimit: TimeInterval = VoiceNotchSession.shared.sawBusy ? 2.5 : 8.0
+                        if Date().timeIntervalSince(last) > idleLimit {
+                            VoiceNotchSession.shared.notchOwnedByShortcut = false
+                            VoiceNotchSession.shared.sawBusy = false
+                            VoiceNotchSession.shared.lastBusyAt = nil
+                            NotchCompanion.closeNotch()
+                        }
+                    }
+                }
 
                 // Point mode from the notch: blue cursor trail while active.
                 if let data = try? Data(contentsOf: pointingFile),

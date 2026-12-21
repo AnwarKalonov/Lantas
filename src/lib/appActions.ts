@@ -123,7 +123,7 @@ export function runAppAction(input: string, api: AppActionApi): AppAction | null
     }
   }
 
-  const open = /(?:open|show|go to|switch to)\s+(settings|providers|models|agents|permissions|appearance|integrations|skills|browser|chat)\b/.exec(
+  const open = /(?:open|show|go to|switch to)\s+(settings|providers|models|agents|permissions|appearance|integrations|skills|routines|browser|chat)\b/.exec(
     text,
   );
   if (open) {
@@ -131,6 +131,7 @@ export function runAppAction(input: string, api: AppActionApi): AppAction | null
     const go = () => {
       if (target === "integrations") api.setView("integrations");
       else if (target === "skills") api.setView("skills");
+      else if (target === "routines") api.setView("routines");
       else if (target === "browser") api.setMode("browser");
       else if (target === "chat") api.setMode("chat");
       else api.openSettings(target as never);

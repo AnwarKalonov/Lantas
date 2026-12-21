@@ -13,8 +13,9 @@ interface RowMenu {
   y: number;
 }
 
-const NAV: Array<{ id: "chats" | "skills" | "integrations"; label: string; icon: IconName }> = [
+const NAV: Array<{ id: "chats" | "skills" | "integrations" | "routines"; label: string; icon: IconName }> = [
   { id: "chats", label: "Chats", icon: "message" },
+  { id: "routines", label: "Routines", icon: "clock" },
   { id: "skills", label: "Skills", icon: "book" },
   // The view keeps its old id, so saved settings and deep links still work;
   // the label says what the page leads with: the MCP market.

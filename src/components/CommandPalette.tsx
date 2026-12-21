@@ -58,6 +58,13 @@ export function CommandPalette({
         run: () => onOpenSettings("providers"),
       },
       {
+        id: "routines-nav",
+        group: "Actions",
+        title: "Open routines",
+        icon: "clock",
+        run: () => setView("routines"),
+      },
+      {
         id: "skills-nav",
         group: "Actions",
         title: "Open skills",

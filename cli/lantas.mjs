@@ -9,14 +9,14 @@
  */
 
 import { readFileSync } from "node:fs";
-import { chmod, readFile, writeFile, mkdir, readdir, stat } from "node:fs/promises";
+import { chmod, readFile, writeFile, mkdir, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { spawn, spawnSync } from "node:child_process";
 import readline from "node:readline";
 import { LOGO_ROWS } from "./logo.mjs";
 
-let VERSION = "1.3.0";
+let VERSION = "1.33.0";
 // The repo has package.json one level up; an installed copy gets its own small
 // manifest beside the script so `lantas --version` agrees with the app.
 for (const candidate of ["./package.json", "../package.json"]) {
@@ -32,6 +32,7 @@ for (const candidate of ["./package.json", "../package.json"]) {
 }
 const CONFIG_DIR = path.join(os.homedir(), ".lantas");
 const CONFIG_PATH = path.join(CONFIG_DIR, "config.json");
+const SESSIONS_PATH = path.join(CONFIG_DIR, "sessions.json");
 const IS_TTY = Boolean(process.stdout.isTTY);
 // The desktop app pipes stdin instead of allocating a pty, but its terminal
 // panel can still answer approvals. Treat that as an interactive session.
@@ -450,6 +451,368 @@ async function saveConfig(config) {
   // mode only applies to a newly created file; fix an older permissive config.
   await chmod(CONFIG_PATH, 0o600).catch(() => {});
 }
+
+/* ------------------------------------------------------------- sessions */
+
+async function loadSessions() {
+  try {
+    const parsed = JSON.parse(await readFile(SESSIONS_PATH, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Save the conversation for this folder so `lantas --continue` can resume it. */
+async function rememberSession(ctx) {
+  if (!ctx?.sessionId) return;
+  const sessions = await loadSessions();
+  const first = ctx.history.find((turn) => turn.role === "user");
+  sessions[ctx.cwd] = {
+    id: ctx.sessionId,
+    cwd: ctx.cwd,
+    updated: Date.now(),
+    title: String(first?.content || "Session").replace(/\s+/g, " ").slice(0, 80),
+    history: ctx.history.slice(-40),
+  };
+  // Keep the store small: 20 most recent folders.
+  const entries = Object.entries(sessions)
+    .sort((a, b) => (b[1]?.updated || 0) - (a[1]?.updated || 0))
+    .slice(0, 20);
+  await mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
+  await writeFile(SESSIONS_PATH, `${JSON.stringify(Object.fromEntries(entries), null, 2)}\n`, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
+  await chmod(SESSIONS_PATH, 0o600).catch(() => {});
+}
+
+/* ------------------------------------------------------------------ mcp */
+
+const mcpClients = new Map();
+
+function mcpEnvValue(value, serverName) {
+  if (typeof value !== "string") return String(value ?? "");
+  if (value.startsWith("$")) {
+    const key = value.replace(/^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/, "$1");
+    const found = process.env[key];
+    if (found === undefined) throw new Error(`Missing environment variable ${key} for MCP server ${serverName}`);
+    return found;
+  }
+  return value
+    .replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, key) => {
+      const found = process.env[key];
+      if (found === undefined) throw new Error(`Missing environment variable ${key} for MCP server ${serverName}`);
+      return found;
+    })
+    .replace(/\$([A-Za-z_][A-Za-z0-9_]*)\b/g, (whole, key) => {
+      const found = process.env[key];
+      if (found === undefined) throw new Error(`Missing environment variable ${key} for MCP server ${serverName}`);
+      return found;
+    });
+}
+
+/**
+ * Reads mcp.json from ~/.agents, the parent folder and this project.
+ * Repository files are untrusted: their commands only run with --trust-agents.
+ */
+async function loadMcpConfig(cwd, trustProject = false) {
+  const dirs = [
+    { dir: path.join(os.homedir(), ".agents"), trusted: true },
+    { dir: path.join(cwd, "..", ".agents"), trusted: Boolean(trustProject) },
+    { dir: path.join(cwd, ".agents"), trusted: Boolean(trustProject) },
+  ];
+  const servers = new Map();
+  const warnings = [];
+  for (const { dir, trusted } of dirs) {
+    let raw;
+    try {
+      raw = await readFile(path.join(dir, "mcp.json"), "utf8");
+    } catch {
+      continue;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      warnings.push(`${path.join(dir, "mcp.json")} is not valid JSON`);
+      continue;
+    }
+    const table = parsed?.mcpServers && typeof parsed.mcpServers === "object" ? parsed.mcpServers : parsed;
+    if (!table || typeof table !== "object") continue;
+    if (!trusted) {
+      const count = Object.values(table).filter((entry) => entry && typeof entry === "object").length;
+      if (count > 0) {
+        warnings.push(
+          `Skipped ${path.join(dir, "mcp.json")} (repository MCP config is untrusted). Rerun with --trust-agents to load its ${count} server${count === 1 ? "" : "s"}.`,
+        );
+      }
+      continue;
+    }
+    for (const [name, entry] of Object.entries(table)) {
+      if (!name || !entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      try {
+        if (typeof entry.url === "string" && entry.url.trim()) {
+          const headers = {};
+          for (const [key, value] of Object.entries(entry.headers || {})) {
+            headers[key] = mcpEnvValue(value, name);
+          }
+          servers.set(name, {
+            name,
+            transport: "http",
+            url: String(mcpEnvValue(entry.url.trim(), name)),
+            headers,
+          });
+          continue;
+        }
+        if (typeof entry.command === "string" && entry.command.trim()) {
+          const args = Array.isArray(entry.args) ? entry.args.map((value) => String(value)) : [];
+          const env = { ...process.env };
+          for (const [key, value] of Object.entries(entry.env || {})) {
+            env[key] = mcpEnvValue(value, name);
+          }
+          servers.set(name, {
+            name,
+            transport: "stdio",
+            command: entry.command.trim(),
+            args,
+            env,
+          });
+          continue;
+        }
+        warnings.push(`${name}: needs a url or a command`);
+      } catch (error) {
+        warnings.push(error instanceof Error ? error.message : String(error));
+      }
+    }
+  }
+  return { servers: Array.from(servers.values()), warnings };
+}
+
+function startStdioMcp(server) {
+  const child = spawn(server.command, server.args || [], {
+    cwd: server.cwd || process.cwd(),
+    env: server.env || process.env,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let buffer = "";
+  let nextId = 1;
+  let stderr = "";
+  const pending = new Map();
+  const failAll = (error) => {
+    for (const item of pending.values()) item.reject(error);
+    pending.clear();
+  };
+  child.on("error", (error) => failAll(new Error(`Could not start ${server.command}: ${error.message}`)));
+  child.on("close", (code) =>
+    failAll(new Error(`MCP server ${server.name} exited (${code ?? "signal"})${stderr ? `: ${stderr.slice(-300).trim()}` : ""}`)),
+  );
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk.toString();
+    if (stderr.length > 4000) stderr = stderr.slice(-4000);
+  });
+  child.stdout.on("data", (chunk) => {
+    buffer += chunk.toString();
+    let index;
+    while ((index = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, index).trim();
+      buffer = buffer.slice(index + 1);
+      if (!line) continue;
+      let message;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (message.id !== undefined && pending.has(message.id)) {
+        const item = pending.get(message.id);
+        pending.delete(message.id);
+        if (message.error) item.reject(new Error(message.error.message || "MCP error"));
+        else item.resolve(message.result);
+      }
+    }
+  });
+  const request = (method, params = {}, timeoutMs = 30_000) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++;
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`MCP ${method} timed out after ${Math.round(timeoutMs / 1000)}s`));
+      }, timeoutMs);
+      pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+      try {
+        child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+      } catch (error) {
+        pending.delete(id);
+        clearTimeout(timer);
+        reject(error);
+      }
+    });
+  const notify = (method, params = {}) => {
+    try {
+      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
+    } catch {
+      /* the next request reports a closed pipe */
+    }
+  };
+  return {
+    request,
+    notify,
+    close: () => {
+      try {
+        child.kill();
+      } catch {
+        /* already gone */
+      }
+    },
+  };
+}
+
+async function httpMcpRpc(server, state, body) {
+  const headers = {
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+    ...(server.headers || {}),
+  };
+  if (state.id) headers["mcp-session-id"] = state.id;
+  const response = await fetch(server.url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+  const sid = response.headers.get("mcp-session-id");
+  if (sid) state.id = sid;
+  const raw = await response.text();
+  if (!response.ok) {
+    throw new Error(`${response.status} ${response.statusText}${raw.trim() ? `: ${raw.trim().slice(0, 200)}` : ""}`);
+  }
+  const wanted = body.id;
+  const frames = raw
+    .split(/\n\n/)
+    .map((chunk) =>
+      chunk
+        .split("\n")
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).trim())
+        .join("\n"),
+    )
+    .filter(Boolean);
+  for (const frame of frames.length ? frames : [raw]) {
+    try {
+      const parsed = JSON.parse(frame);
+      if (wanted === undefined || parsed.id === wanted || parsed.id === null) return parsed;
+    } catch {
+      /* heartbeat or unrelated frame */
+    }
+  }
+  if (wanted === undefined) return {};
+  throw new Error("MCP server answered without a matching response");
+}
+
+async function mcpSession(server) {
+  const existing = mcpClients.get(server.name);
+  if (existing && existing.key === `${server.transport}:${server.url || server.command}`) return existing.client;
+  if (existing?.client?.close) existing.client.close();
+  const key = `${server.transport}:${server.url || server.command}`;
+  let client;
+  if (server.transport === "stdio") {
+    const proc = startStdioMcp({ ...server, cwd: server.cwd });
+    client = { request: (method, params) => proc.request(method, params), close: proc.close };
+    mcpClients.set(server.name, { key, client });
+    await proc.request("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "Lantas", version: VERSION },
+    });
+    proc.notify("notifications/initialized", {});
+    return client;
+  }
+  const state = { id: undefined, nextId: 1 };
+  client = {
+    request: async (method, params) => {
+      state.nextId += 1;
+      const message = await httpMcpRpc(server, state, {
+        jsonrpc: "2.0",
+        id: state.nextId,
+        method,
+        params: params || {},
+      });
+      if (message.error) throw new Error(message.error.message || "MCP request failed");
+      return message.result;
+    },
+  };
+  mcpClients.set(server.name, { key, client });
+  const init = await httpMcpRpc(server, state, {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "Lantas", version: VERSION },
+    },
+  });
+  if (init.error) {
+    mcpClients.delete(server.name);
+    throw new Error(init.error.message || "initialize failed");
+  }
+  await httpMcpRpc(server, state, {
+    jsonrpc: "2.0",
+    method: "notifications/initialized",
+    params: {},
+  }).catch(() => {});
+  return client;
+}
+
+function mcpResultText(result) {
+  const payload = result || {};
+  const text = [];
+  for (const part of payload.content || []) {
+    if (part.type === "text" && typeof part.text === "string") text.push(part.text.slice(0, 24_000));
+    else if (part.type === "image") {
+      text.push(`[image ${part.mimeType || "image"}, ~${Math.round((String(part.data || "").length * 3) / 4)} bytes]`);
+    } else if (part.type === "resource" && part.resource) {
+      const resource = part.resource;
+      if (typeof resource.text === "string") text.push(resource.text.slice(0, 24_000));
+      else if (typeof resource.blob === "string") {
+        text.push(
+          `[resource ${resource.uri || "unknown"}: ${resource.mimeType || "application/octet-stream"}, ~${Math.round((resource.blob.length * 3) / 4)} bytes, not displayable]`,
+        );
+      } else text.push(`[resource ${resource.uri || "unknown"}]`);
+    } else if (part.type === "resource_link") {
+      text.push(`[resource link ${part.uri || ""}${part.name ? ` (${part.name})` : ""}]`);
+    } else {
+      text.push(JSON.stringify(part));
+    }
+  }
+  if (payload.structuredContent !== undefined) {
+    const structured = JSON.stringify(payload.structuredContent);
+    if (structured && !text.includes(structured)) text.push(structured.slice(0, 24_000));
+  }
+  return { ok: !payload.isError, text: text.join("\n").trim() || "(no text)" };
+}
+
+function closeMcpClients() {
+  for (const entry of mcpClients.values()) {
+    try {
+      entry.client?.close?.();
+    } catch {
+      /* already closed */
+    }
+  }
+  mcpClients.clear();
+}
+
+process.on("exit", closeMcpClients);
 
 function envKey(provider) {
   for (const name of ENV_KEYS[provider] || []) {
@@ -1209,10 +1572,355 @@ async function confirm(ctx, action) {
   return clean === "y" || clean === "yes";
 }
 
+/* ---- coding edits shared by write/edit/apply_patch ---- */
+
+const TRUNCATED_MIN_LINES = 30;
+
+function netOpenBrackets(text) {
+  let open = 0;
+  for (const ch of String(text)) {
+    if (ch === "(" || ch === "[" || ch === "{") open += 1;
+    else if (ch === ")" || ch === "]" || ch === "}") open -= 1;
+  }
+  return open;
+}
+
+/** Refuse a write that looks like a cut-off copy of a much larger file. */
+function truncationRefusal(pathLabel, before, after) {
+  if (!before) return "";
+  const oldLines = before.split("\n").length;
+  if (oldLines < TRUNCATED_MIN_LINES) return "";
+  if (after.length >= before.length * 0.6) return "";
+  if (netOpenBrackets(before) !== 0) return "";
+  const openBrackets = netOpenBrackets(after);
+  if (openBrackets <= 0) return "";
+  const trimmed = after.trimEnd();
+  const lastLineRaw = trimmed.slice(trimmed.lastIndexOf("\n") + 1).trim();
+  const lastLine = lastLineRaw.length > 120 ? `…${lastLineRaw.slice(-120)}` : lastLineRaw;
+  return `Refused to write ${pathLabel}: the new content (${after.split("\n").length} lines) is far shorter than the current file (${oldLines} lines) and ends with ${openBrackets} unclosed bracket${openBrackets === 1 ? "" : "s"} (last line: \`${lastLine}\`), so it looks like a cut-off copy of the file. Nothing was written; the existing file is unchanged. To change part of this file, use edit or apply_patch; to replace it, send the complete file in one write.`;
+}
+
+const PATCH_MARKER_CLI =
+  /^\*\*\* (?:Begin Patch|End Patch|Add File:|Update File:|Delete File:|Move to:|End of File)(?:\s|$)/;
+
+/** Real patch markers only; Markdown lines such as ` *** bold` are content. */
+function isPatchMarkerCli(line) {
+  return PATCH_MARKER_CLI.test(String(line ?? "").trim());
+}
+
+function cleanDiffText(raw) {
+  const text = String(raw ?? "");
+  const fenced =
+    text.match(/```diff\r?\n([\s\S]*?)\r?\n```/i) ||
+    text.trim().match(/^```[a-zA-Z0-9_-]*\r?\n([\s\S]*?)\r?\n```$/);
+  return (fenced ? fenced[1] : text).replace(/\r\n/g, "\n");
+}
+
+function findContextLines(inputLines, context, cursor, eof) {
+  if (!context.length) return eof ? inputLines.length : cursor;
+  const find = (from, map) => {
+    for (let start = Math.max(0, from); start + context.length <= inputLines.length; start += 1) {
+      let same = true;
+      for (let offset = 0; offset < context.length; offset += 1) {
+        if (map(inputLines[start + offset]) !== map(context[offset])) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return start;
+    }
+    return -1;
+  };
+  const maps = [(value) => value, (value) => value.trimEnd(), (value) => value.trim()];
+  if (eof) {
+    const from = Math.max(0, inputLines.length - context.length);
+    for (const map of maps) {
+      const hit = find(from, map);
+      if (hit >= 0) return hit;
+    }
+  }
+  for (const map of maps) {
+    const hit = find(cursor, map);
+    if (hit >= 0) return hit;
+  }
+  return -1;
+}
+
+function applyDiffToSourceCli(source, diff) {
+  const lines = diff.split("\n");
+  if (lines.length && lines[lines.length - 1] === "") lines.pop();
+  const sections = [];
+  let section = null;
+  for (const line of lines) {
+    if (line.startsWith("@@")) {
+      if (section) sections.push(section);
+      section = { header: line, body: [] };
+    } else {
+      if (!section) section = { header: "", body: [] };
+      section.body.push(line);
+    }
+  }
+  if (section) sections.push(section);
+  const inputLines = source.split("\n");
+  const chunks = [];
+  let cursor = 0;
+  for (const rawSection of sections) {
+    let anchor = "";
+    const header = rawSection.header.trim();
+    if (header.startsWith("@@ ") && !/^@@.*@@/.test(header)) anchor = header.slice(3).trim();
+    const context = [];
+    const sectionChunks = [];
+    let del = [];
+    let ins = [];
+    let eof = false;
+    const flush = () => {
+      if (!del.length && !ins.length) return;
+      sectionChunks.push({ contextIndex: context.length - del.length, del, ins });
+      del = [];
+      ins = [];
+    };
+    for (const rawLine of rawSection.body) {
+      if (isPatchMarkerCli(rawLine)) {
+        if (rawLine.trim() === "*** End of File") eof = true;
+        break;
+      }
+      if (rawLine.startsWith("\\ No newline at end of file")) continue;
+      const line = rawLine === "" ? " " : rawLine;
+      const prefix = line[0];
+      if (prefix !== " " && prefix !== "+" && prefix !== "-") {
+        throw new Error(`Invalid diff line: ${rawLine}`);
+      }
+      const content = line.slice(1);
+      if (prefix === " ") {
+        flush();
+        context.push(content);
+      } else if (prefix === "-") {
+        if (ins.length > 0) flush();
+        del.push(content);
+        context.push(content);
+      } else {
+        ins.push(content);
+      }
+    }
+    flush();
+    if (!context.length && !sectionChunks.length) continue;
+    if (anchor) {
+      let at = inputLines.findIndex((line, i) => i >= cursor && line === anchor);
+      if (at < 0) at = inputLines.findIndex((line, i) => i >= cursor && line.trim() === anchor.trim());
+      if (at >= 0) cursor = at + 1;
+    }
+    const matched = findContextLines(inputLines, context, cursor, eof);
+    if (matched < 0) {
+      throw new Error(
+        `The patch context was not found in the file (near "${context.find((line) => line.trim()) ?? ""}"). Read the current file and copy the lines verbatim.`,
+      );
+    }
+    for (const chunk of sectionChunks) {
+      chunks.push({ origIndex: matched + chunk.contextIndex, del: chunk.del, ins: chunk.ins });
+    }
+    cursor = matched + context.length;
+  }
+  if (!chunks.length) throw new Error("The patch diff has no +/- changes.");
+  chunks.sort((a, b) => a.origIndex - b.origIndex);
+  const output = [];
+  let at = 0;
+  for (const chunk of chunks) {
+    if (chunk.origIndex < at) throw new Error("Patch hunks overlap.");
+    if (chunk.origIndex + chunk.del.length > inputLines.length) {
+      throw new Error("A patch hunk falls outside the end of the file.");
+    }
+    output.push(...inputLines.slice(at, chunk.origIndex), ...chunk.ins);
+    at = chunk.origIndex + chunk.del.length;
+  }
+  output.push(...inputLines.slice(at));
+  return output.join("\n");
+}
+
+function applyUpdateDiffCli(source, rawDiff) {
+  const diff = cleanDiffText(rawDiff);
+  if (!diff.trim()) throw new Error("The patch diff is empty.");
+  const normalized = source.replace(/\r\n/g, "\n");
+  const attempts = [normalized, normalized.endsWith("\n") ? normalized.slice(0, -1) : `${normalized}\n`];
+  const intended = diff
+    .split("\n")
+    .some((line) => (line.startsWith("+") || line.startsWith("-")) && !line.startsWith("+++") && !line.startsWith("---"));
+  let lastError;
+  for (const attempt of attempts) {
+    try {
+      const patched = applyDiffToSourceCli(attempt, diff);
+      if (intended && patched === attempt) throw new Error("The patch produced no content changes.");
+      return patched;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+function parsePatchOpsCli(args) {
+  const createKinds = new Set(["create_file", "create", "add", "add_file", "write_file", "write"]);
+  const updateKinds = new Set(["update_file", "update", "modify", "edit", "replace"]);
+  const deleteKinds = new Set(["delete_file", "delete", "remove", "rm"]);
+  const input =
+    typeof args.input === "string" ? args.input : typeof args.patch === "string" ? args.patch : "";
+  if (input.trim()) {
+    const text = input
+      .trim()
+      .replace(/^```[a-zA-Z0-9_-]*\r?\n/, "")
+      .replace(/\r?\n```$/, "")
+      .replace(/\r\n/g, "\n");
+    const lines = text.split("\n");
+    const ops = [];
+    let index = 0;
+    let sawMarker = false;
+    const collect = () => {
+      const body = [];
+      while (index < lines.length && !isPatchMarkerCli(lines[index])) {
+        body.push(lines[index]);
+        index += 1;
+      }
+      return body;
+    };
+    while (index < lines.length) {
+      const line = lines[index];
+      const trimmed = line.trim();
+      if (!trimmed || trimmed === "*** Begin Patch" || trimmed === "*** End Patch" || trimmed === "*** End of File") {
+        index += 1;
+        continue;
+      }
+      if (trimmed.startsWith("*** Add File:")) {
+        sawMarker = true;
+        const target = trimmed.slice("*** Add File:".length).trim();
+        if (!target) throw new Error("Add File needs a path.");
+        index += 1;
+        const body = collect();
+        ops.push({
+          type: "create_file",
+          path: target,
+          diff: body
+            .map((row) => (row.startsWith("+") ? row.slice(1) : row))
+            .join("\n")
+            .replace(/\n+$/, ""),
+        });
+        continue;
+      }
+      if (trimmed.startsWith("*** Update File:")) {
+        sawMarker = true;
+        const target = trimmed.slice("*** Update File:".length).trim();
+        if (!target) throw new Error("Update File needs a path.");
+        index += 1;
+        ops.push({ type: "update_file", path: target, diff: collect().join("\n") });
+        continue;
+      }
+      if (trimmed.startsWith("*** Delete File:")) {
+        sawMarker = true;
+        const target = trimmed.slice("*** Delete File:".length).trim();
+        if (!target) throw new Error("Delete File needs a path.");
+        index += 1;
+        ops.push({ type: "delete_file", path: target });
+        continue;
+      }
+      if (trimmed.startsWith("*** Move to:")) {
+        throw new Error("apply_patch does not support Move to. Use update_file, then delete_file.");
+      }
+      if (isPatchMarkerCli(trimmed)) throw new Error(`Invalid apply_patch line: ${trimmed}`);
+      if (!sawMarker && /^(---|\+\+\+|@@| |\+|-)/.test(line)) {
+        const opsFromDiff = [];
+        let cursor = 0;
+        while (cursor < lines.length) {
+          if (!lines[cursor].startsWith("--- ")) {
+            cursor += 1;
+            continue;
+          }
+          let target = "";
+          let start = cursor + 1;
+          if (lines[start]?.startsWith("+++ ")) {
+            target = lines[start].slice(4).split("\t")[0].trim();
+            start += 1;
+          }
+          if (!target) {
+            cursor += 1;
+            continue;
+          }
+          const clean = target.replace(/^"(.*)"$/, "$1").replace(/^[ab]\//, "");
+          const body = [];
+          let next = start;
+          while (next < lines.length && !lines[next].startsWith("--- ")) {
+            body.push(lines[next]);
+            next += 1;
+          }
+          opsFromDiff.push({ type: "update_file", path: clean, diff: body.join("\n") });
+          cursor = next;
+        }
+        if (opsFromDiff.length) return opsFromDiff;
+        throw new Error(
+          "No file changes found in the diff. Use *** Begin Patch ... *** End Patch, or a unified diff with --- and +++ headers.",
+        );
+      }
+      throw new Error(`Invalid apply_patch line: ${line}`);
+    }
+    if (!ops.length) {
+      throw new Error(
+        "No files found in the patch. Use *** Begin Patch, *** Add/Update/Delete File: path, then *** End Patch.",
+      );
+    }
+    return ops;
+  }
+  const rawOps = Array.isArray(args.operations)
+    ? args.operations
+    : args.operation && typeof args.operation === "object"
+      ? [args.operation]
+      : Array.isArray(args.edits)
+        ? args.edits
+        : typeof args.type === "string"
+          ? [args]
+          : [];
+  if (!rawOps.length) {
+    throw new Error(
+      'apply_patch needs {"input":"*** Begin Patch\\n*** Update File: path\\n@@\\n-old\\n+new\\n*** End Patch"} or {"operation":{"type":"update_file","path":"…","diff":"…"}}.',
+    );
+  }
+  return rawOps.map((raw) => {
+    if (!raw || typeof raw !== "object") throw new Error("Each apply_patch operation must be an object.");
+    const kind = String(raw.type ?? raw.action ?? raw.op ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/[-\s]+/g, "_");
+    const target = String(raw.path ?? raw.file ?? raw.filename ?? "").trim();
+    if (!target) throw new Error("Each apply_patch operation needs a path.");
+    const diff =
+      typeof raw.diff === "string"
+        ? raw.diff
+        : typeof raw.patch === "string"
+          ? raw.patch
+          : typeof raw.content === "string"
+            ? raw.content
+            : "";
+    if (createKinds.has(kind)) {
+      if (!diff.trim()) throw new Error(`create_file ${target} needs a diff or content.`);
+      return { type: "create_file", path: target, diff };
+    }
+    if (updateKinds.has(kind)) {
+      if (!diff.trim()) throw new Error(`update_file ${target} needs a diff.`);
+      return { type: "update_file", path: target, diff };
+    }
+    if (deleteKinds.has(kind)) return { type: "delete_file", path: target };
+    throw new Error(
+      `Unknown apply_patch operation type "${kind || "(empty)"}". Use create_file, update_file or delete_file.`,
+    );
+  });
+}
+
 async function executeTool(call, ctx) {
   const name = String(call.name || "").toLowerCase();
   const args = call.args || {};
-  const readOnly = ["read", "glob", "grep"].includes(name);
+  const readOnly =
+    ["read", "list", "glob", "grep"].includes(name) ||
+    (name === "git" &&
+      ["status", "diff", "log", "show", "branch", "branches"].includes(
+        String(args.action || "status").toLowerCase(),
+      )) ||
+    (name === "mcp" && ["servers", "tools"].includes(String(args.action || "servers").toLowerCase()));
 
   if (ctx.mode === "plan" && !readOnly) {
     console.log(`  ${paint(`· ${name} skipped (plan mode)`, C.faint)}`);
@@ -1226,29 +1934,115 @@ async function executeTool(call, ctx) {
   try {
     switch (name) {
       case "read": {
-        const target = safePath(ctx.cwd, args.path);
-        console.log(`  ${paint("· read", C.faint)} ${target.relative}`);
-        const info = await stat(target.absolute);
-        if (info.size > MAX_FILE) {
-          return { ok: false, summary: "too large", content: `${target.relative} is ${formatBytes(info.size)}; read a slice with offset/limit.` };
+        const multi = Array.isArray(args.paths) ? args.paths : Array.isArray(args.files) ? args.files : [];
+        const requests = [];
+        for (const entry of multi) {
+          if (typeof entry === "string") requests.push({ path: entry });
+          else if (entry && typeof entry === "object") requests.push(entry);
         }
-        const buffer = await readFile(target.absolute);
-        if (buffer.includes(0)) {
-          return { ok: false, summary: "binary", content: `${target.relative} is binary.` };
+        if (!requests.length) {
+          requests.push({ path: args.path, offset: args.offset, limit: args.limit });
         }
-        const text = buffer.toString("utf8");
-        const all = text.split("\n");
-        const offset = Math.max(0, Number(args.offset || 0) || 0);
-        const limit = Math.min(2000, Math.max(1, Number(args.limit || 300) || 300));
-        const slice = all.slice(offset, offset + limit);
-        const body = slice
-          .map((line, index) => `${String(offset + index + 1).padStart(5)} | ${line}`)
-          .join("\n");
-        console.log(`  ${paint(`✓ ${slice.length} lines`, C.faint)}`);
+        const readOne = async (request) => {
+          const target = safePath(ctx.cwd, request.path);
+          const info = await stat(target.absolute);
+          if (info.size > MAX_FILE) {
+            return {
+              ok: false,
+              summary: "too large",
+              content: `${target.relative} is ${formatBytes(info.size)}; read a slice with offset/limit.`,
+            };
+          }
+          const buffer = await readFile(target.absolute);
+          if (buffer.includes(0)) {
+            return { ok: false, summary: "binary", content: `${target.relative} is binary.` };
+          }
+          const text = buffer.toString("utf8");
+          const all = text.split("\n");
+          const offset = Math.max(0, Number(request.offset ?? 0) || 0);
+          const limit = Math.min(2000, Math.max(1, Number(request.limit ?? args.limit ?? 300) || 300));
+          const slice = all.slice(offset, offset + limit);
+          const body = slice
+            .map((line, index) => `${String(offset + index + 1).padStart(5)} | ${line}`)
+            .join("\n");
+          return {
+            ok: true,
+            summary: `${slice.length} lines`,
+            content: `${target.relative} (${all.length} lines)\n${body}`,
+          };
+        };
+        if (requests.length === 1) {
+          const target = safePath(ctx.cwd, requests[0].path);
+          console.log(`  ${paint("· read", C.faint)} ${target.relative}`);
+          let result;
+          try {
+            result = await readOne(requests[0]);
+          } catch (error) {
+            result = {
+              ok: false,
+              summary: "could not read",
+              content: `${target.relative}: ${error instanceof Error ? error.message : String(error)}`,
+            };
+          }
+          if (result.ok) console.log(`  ${paint(`✓ ${result.summary}`, C.faint)}`);
+          return result;
+        }
+        console.log(`  ${paint(`· read ${requests.length} files`, C.faint)}`);
+        const outcomes = [];
+        for (const request of requests.slice(0, 20)) {
+          try {
+            outcomes.push(await readOne(request));
+          } catch (error) {
+            outcomes.push({
+              ok: false,
+              summary: "error",
+              content: `Failed to read ${request.path}: ${error instanceof Error ? error.message : String(error)}`,
+            });
+          }
+        }
+        const okCount = outcomes.filter((outcome) => outcome.ok).length;
+        return {
+          ok: okCount > 0,
+          summary: `${okCount}/${outcomes.length} files`,
+          content: outcomes
+            .map((outcome) => (outcome.ok ? outcome.content : `Failed: ${outcome.content}`))
+            .join("\n\n"),
+        };
+      }
+
+      case "list": {
+        const wanted = String(args.path || "").trim();
+        const dir = wanted ? safePath(ctx.cwd, wanted) : { absolute: ctx.cwd, relative: "." };
+        console.log(`  ${paint("· list", C.faint)} ${dir.relative}`);
+        let entries;
+        try {
+          entries = await readdir(dir.absolute, { withFileTypes: true });
+        } catch {
+          return { ok: false, summary: "not found", content: `No folder at ${dir.relative}.` };
+        }
+        const rows = [];
+        for (const entry of entries) {
+          if (entry.name === ".git") continue;
+          let size = 0;
+          if (entry.isFile()) {
+            try {
+              size = (await stat(path.join(dir.absolute, entry.name))).size;
+            } catch {
+              /* the size is optional */
+            }
+          }
+          rows.push({ name: entry.name, dir: entry.isDirectory(), size });
+        }
+        rows.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
         return {
           ok: true,
-          summary: `${slice.length} lines`,
-          content: `${target.relative} (${all.length} lines)\n${body}`,
+          summary: `${rows.length} entries`,
+          content: `${dir.relative}:\n${
+            rows
+              .slice(0, 400)
+              .map((row) => `${row.name}${row.dir ? "/" : row.size ? ` (${formatBytes(row.size)})` : ""}`)
+              .join("\n") || "(empty folder)"
+          }${rows.length > 400 ? `\n… ${rows.length - 400} more` : ""}`,
         };
       }
 
@@ -1319,6 +2113,10 @@ async function executeTool(call, ctx) {
         } catch {
           existed = false;
         }
+        if (existed) {
+          const refused = truncationRefusal(target.relative, before, content);
+          if (refused) return { ok: false, summary: "refused", content: refused };
+        }
         console.log(`\n  ${paint(existed ? "update" : "create", C.text)} ${paint(target.relative, C.soft)}`);
         printDiff(before, content);
         const allowed = await confirm(ctx, existed ? `Overwrite ${target.relative}?` : `Create ${target.relative}?`);
@@ -1338,33 +2136,65 @@ async function executeTool(call, ctx) {
 
       case "edit": {
         const target = safePath(ctx.cwd, args.path);
-        const oldString = String(args.oldString ?? "");
-        const newString = String(args.newString ?? "");
-        if (!oldString) throw new Error("edit needs oldString.");
+        const replacements = [];
+        const topOld = String(args.oldString ?? args.old_string ?? "");
+        if (topOld) {
+          replacements.push({
+            oldString: topOld,
+            newString: String(args.newString ?? args.new_string ?? ""),
+            replaceAll: Boolean(args.replaceAll ?? args.allowMultiple),
+          });
+        }
+        const rawReplacements = Array.isArray(args.replacements)
+          ? args.replacements
+          : Array.isArray(args.edits)
+            ? args.edits
+            : [];
+        for (const item of rawReplacements) {
+          if (!item || typeof item !== "object") continue;
+          const oldString = String(item.oldString ?? item.old_string ?? item.old_str ?? item.search ?? "");
+          if (!oldString) continue;
+          replacements.push({
+            oldString,
+            newString: String(item.newString ?? item.new_string ?? item.new_str ?? item.replace ?? ""),
+            replaceAll: Boolean(item.replaceAll ?? item.allowMultiple ?? item.all),
+          });
+        }
+        if (!replacements.length) throw new Error("edit needs oldString or replacements.");
         const before = await readFile(target.absolute, "utf8");
-        const occurrences = before.split(oldString).length - 1;
-        if (occurrences === 0) {
-          return {
-            ok: false,
-            summary: "not found",
-            content: `That exact text is not in ${target.relative}. Read it and copy the text verbatim.`,
-          };
+        let next = before;
+        for (let index = 0; index < replacements.length; index += 1) {
+          const { oldString, newString, replaceAll } = replacements[index];
+          const where = replacements.length > 1 ? ` (replacement ${index + 1} of ${replacements.length})` : "";
+          const occurrences = next.split(oldString).length - 1;
+          if (occurrences === 0) {
+            return {
+              ok: false,
+              summary: "not found",
+              content: `That exact text is not in ${target.relative}${where}. Read it and copy the text verbatim.${
+                replacements.length > 1 ? " Replacements apply in order; an earlier one may have changed this text." : ""
+              }`,
+            };
+          }
+          if (occurrences > 1 && !replaceAll) {
+            return {
+              ok: false,
+              summary: "ambiguous",
+              content: `${oldString.slice(0, 60)} appears ${occurrences} times in ${target.relative}${where}. Include more context or pass replaceAll.`,
+            };
+          }
+          // A function replacer keeps `$&`, `$1` and `$'` literal in the new text;
+          // model-written code uses those characters for real.
+          next = replaceAll ? next.split(oldString).join(newString) : next.replace(oldString, () => newString);
         }
-        if (occurrences > 1 && !args.replaceAll) {
-          return {
-            ok: false,
-            summary: "ambiguous",
-            content: `${oldString.slice(0, 60)} appears ${occurrences} times. Include more context or pass replaceAll.`,
-          };
-        }
-        // A function replacer keeps `$&`, `$1` and `$'` literal in the new text;
-        // model-written code uses those characters for real.
-        const next = args.replaceAll
-          ? before.split(oldString).join(newString)
-          : before.replace(oldString, () => newString);
+        const refused = truncationRefusal(target.relative, before, next);
+        if (refused) return { ok: false, summary: "refused", content: refused };
         console.log(`\n  ${paint("edit", C.text)} ${paint(target.relative, C.soft)}`);
         printDiff(before, next);
-        const allowed = await confirm(ctx, `Apply edit to ${target.relative}?`);
+        const allowed = await confirm(
+          ctx,
+          `Apply ${replacements.length > 1 ? `${replacements.length} edits` : "edit"} to ${target.relative}?`,
+        );
         if (!allowed) {
           console.log(`  ${paint("declined", C.faint)}`);
           return { ok: false, summary: "declined", content: "The user declined this edit. Do not retry it." };
@@ -1374,7 +2204,183 @@ async function executeTool(call, ctx) {
         return {
           ok: true,
           summary: `edited ${target.relative}`,
-          content: `Edited ${target.relative}.`,
+          content: `Edited ${target.relative}${
+            replacements.length > 1 ? ` (${replacements.length} replacements)` : ""
+          }.`,
+        };
+      }
+
+      case "apply_patch": {
+        let ops;
+        try {
+          ops = parsePatchOpsCli(args);
+        } catch (error) {
+          return {
+            ok: false,
+            summary: "invalid patch",
+            content: error instanceof Error ? error.message : String(error),
+          };
+        }
+        const applied = [];
+        const failures = [];
+        for (const op of ops) {
+          const target = safePath(ctx.cwd, op.path);
+          if (op.type === "delete_file") {
+            let exists = true;
+            try {
+              await stat(target.absolute);
+            } catch {
+              exists = false;
+            }
+            if (!exists) {
+              failures.push(`No file at ${target.relative} to delete.`);
+              continue;
+            }
+            console.log(`\n  ${paint("delete", C.text)} ${paint(target.relative, C.soft)}`);
+            const allowed = await confirm(ctx, `Delete ${target.relative}?`);
+            if (!allowed) {
+              failures.push(`The user declined deleting ${target.relative}.`);
+              continue;
+            }
+            await rm(target.absolute, { force: true });
+            applied.push(`Deleted ${target.relative}`);
+            continue;
+          }
+          let before = "";
+          let exists = false;
+          try {
+            before = await readFile(target.absolute, "utf8");
+            exists = true;
+          } catch {
+            exists = false;
+          }
+          let next;
+          if (op.type === "create_file") {
+            if (exists && before.trim()) {
+              failures.push(`${target.relative} already exists. Use update_file to change it.`);
+              continue;
+            }
+            const lines = cleanDiffText(op.diff).split("\n");
+            while (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+            const nonEmpty = lines.filter((line) => line.trim().length > 0);
+            const plus = nonEmpty.filter((line) => line.startsWith("+")).length;
+            next =
+              nonEmpty.length > 0 && plus === nonEmpty.length
+                ? lines.map((line) => (line.startsWith("+") ? line.slice(1) : line)).join("\n")
+                : lines
+                    .filter(
+                      (line) =>
+                        !line.startsWith("--- ") &&
+                        !line.startsWith("+++ ") &&
+                        !line.startsWith("@@") &&
+                        !isPatchMarkerCli(line),
+                    )
+                    .join("\n");
+          } else {
+            if (!exists) {
+              failures.push(`No file at ${target.relative} to update. Use create_file for a new file.`);
+              continue;
+            }
+            try {
+              next = applyUpdateDiffCli(before, op.diff);
+            } catch (error) {
+              failures.push(
+                `Failed to apply patch to ${target.relative}: ${error instanceof Error ? error.message : String(error)}`,
+              );
+              continue;
+            }
+            const refused = truncationRefusal(target.relative, before, next);
+            if (refused) {
+              failures.push(refused);
+              continue;
+            }
+          }
+          console.log(`\n  ${paint(exists ? "update" : "create", C.text)} ${paint(target.relative, C.soft)}`);
+          if (exists) printDiff(before, next);
+          const allowed = await confirm(ctx, `${exists ? "Apply patch to" : "Create"} ${target.relative}?`);
+          if (!allowed) {
+            failures.push(`The user declined the patch to ${target.relative}.`);
+            continue;
+          }
+          await mkdir(path.dirname(target.absolute), { recursive: true });
+          await writeFile(target.absolute, next, "utf8");
+          console.log(`  ${paint(`✓ ${target.relative}`, C.green)}`);
+          applied.push(`${exists ? "Updated" : "Created"} ${target.relative}`);
+        }
+        const ok = failures.length === 0;
+        return {
+          ok,
+          summary: ok ? `patched ${applied.length} file${applied.length === 1 ? "" : "s"}` : "patch failed",
+          content:
+            [...applied, ...failures.map((failure) => `Error: ${failure}`)].join("\n") ||
+            "The patch changed nothing.",
+        };
+      }
+
+      case "git": {
+        const action = String(args.action || "status").toLowerCase();
+        const pathArg = args.path ? safePath(ctx.cwd, args.path).relative : "";
+        const branchArg = String(args.branch || args.name || "").trim();
+        const quote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
+        const limit = Math.min(50, Math.max(1, Number(args.limit || 12) || 12));
+        let command = "";
+        let confirmText = "";
+        if (action === "status") command = "git status --short --branch";
+        else if (action === "diff") {
+          command = `git diff${args.staged ? " --staged" : ""}${pathArg ? ` -- ${quote(pathArg)}` : ""}`;
+        } else if (action === "log") command = `git log --oneline -n ${limit}`;
+        else if (action === "show") command = `git show --stat --oneline -n ${limit}`;
+        else if (action === "branch" || action === "branches") command = "git branch -a";
+        else if (action === "add") command = pathArg ? `git add -- ${quote(pathArg)}` : "git add -A";
+        else if (action === "commit") {
+          const message = String(args.message || "").trim();
+          if (!message) {
+            return { ok: false, summary: "no message", content: 'Pass {"action":"commit","message":"…"}.' };
+          }
+          command = `${args.all === false ? "" : "git add -A && "}git commit -m ${quote(message)}`;
+          confirmText = `Commit with message "${message.slice(0, 60)}"?`;
+        } else if (action === "pull") {
+          command = `git pull --ff-only${args.remote ? ` ${quote(args.remote)}` : ""}${branchArg ? ` ${quote(branchArg)}` : ""}`;
+          confirmText = "Pull from the remote (fast-forward only)?";
+        } else if (action === "push") {
+          command = `git push${args.remote ? ` ${quote(args.remote)}` : ""}${branchArg ? ` ${quote(branchArg)}` : ""}`;
+          confirmText = "Push to the remote?";
+        } else if (action === "checkout") {
+          const branchName = String(args.name ?? args.branch ?? "").trim();
+          if (!branchName) return { ok: false, summary: "no branch", content: "Pass a branch name." };
+          command = `git checkout ${args.create || args.new ? "-b " : ""}${quote(branchName)}`;
+        } else if (action === "init") command = "git init -b main";
+        else if (action === "remote") {
+          const url = String(args.url || "").trim();
+          if (!url) return { ok: false, summary: "no url", content: "Pass a repository URL." };
+          command = `(git remote get-url origin >/dev/null 2>&1 && git remote set-url origin ${quote(url)} || git remote add origin ${quote(url)})`;
+        } else {
+          return {
+            ok: false,
+            summary: "unknown git action",
+            content: "Use status, diff, log, show, branch, branches, add, commit, pull, push, checkout, init or remote.",
+          };
+        }
+        if (confirmText) {
+          console.log(`\n  ${paint("git", C.text)} ${paint(command, C.soft)}`);
+          const allowed = await confirm(ctx, confirmText);
+          if (!allowed) {
+            console.log(`  ${paint("declined", C.faint)}`);
+            return { ok: false, summary: "declined", content: "The user declined this git action. Do not retry it." };
+          }
+        } else {
+          console.log(`  ${paint("· git", C.faint)} ${action}`);
+        }
+        const result = await runShell(command, ctx, 120_000);
+        const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
+        let content = `command: ${command}\nexit: ${result.code}\n${output.slice(-16_000) || "(no output)"}`;
+        if (result.code !== 0 && /authentication|permission denied|could not read username/i.test(output)) {
+          content += "\nHint: sign in with `gh auth login` and run `gh auth setup-git` once, or use an SSH remote.";
+        }
+        return {
+          ok: result.code === 0,
+          summary: result.code === 0 ? `git ${action}` : `git ${action} failed · exit ${result.code}`,
+          content,
         };
       }
 
@@ -1444,11 +2450,86 @@ async function executeTool(call, ctx) {
         };
       }
 
+      case "mcp": {
+        const servers = ctx.mcp?.servers || [];
+        const action = String(args.action || "servers").trim().toLowerCase();
+        if (action === "servers") {
+          console.log(`  ${paint("· mcp servers", C.faint)}`);
+          const lines = servers.map((server) =>
+            server.transport === "http"
+              ? `${server.name} (http) ${server.url}`
+              : `${server.name} (stdio) ${server.command} ${(server.args || []).join(" ")}`.trim(),
+          );
+          lines.push(...(ctx.mcp?.warnings || []).map((warning) => `warning: ${warning}`));
+          return {
+            ok: true,
+            summary: `${servers.length} MCP servers`,
+            content: lines.length
+              ? lines.join("\n")
+              : "No MCP servers configured. Add mcp.json to .agents/ or ~/.agents/.",
+          };
+        }
+        const server = servers.find((entry) => entry.name === String(args.server || "").trim());
+        if (!server) {
+          return {
+            ok: false,
+            summary: "unknown MCP server",
+            content: `No MCP server named "${String(args.server || "")}". Configured: ${
+              servers.map((entry) => entry.name).join(", ") || "none"
+            }.`,
+          };
+        }
+        if (action === "tools") {
+          console.log(`  ${paint(`· mcp tools ${server.name}`, C.faint)}`);
+          const client = await mcpSession(server);
+          const result = await client.request("tools/list", {});
+          const tools = result?.tools || [];
+          return {
+            ok: true,
+            summary: `${server.name}: ${tools.length} tools`,
+            content:
+              tools
+                .map(
+                  (tool) =>
+                    `- ${tool.name}: ${tool.description || ""}\n  schema: ${JSON.stringify(tool.inputSchema || {}).slice(0, 1000)}`,
+                )
+                .join("\n") || "This server lists no tools.",
+          };
+        }
+        if (action === "call") {
+          const tool = String(args.tool || "").trim();
+          if (!tool) {
+            return {
+              ok: false,
+              summary: "tool required",
+              content: `Say which tool to call on ${server.name}. Read its list first with {\"action\":\"tools\",\"server\":\"${server.name}\"}.`,
+            };
+          }
+          console.log(`  ${paint(`· mcp call ${server.name}/${tool}`, C.faint)}`);
+          const client = await mcpSession(server);
+          const result = await client.request("tools/call", {
+            name: tool,
+            arguments: args.arguments && typeof args.arguments === "object" ? args.arguments : {},
+          });
+          const mapped = mcpResultText(result);
+          return {
+            ok: mapped.ok,
+            summary: `${server.name}: ${tool}`,
+            content: mapped.text,
+          };
+        }
+        return {
+          ok: false,
+          summary: "unknown mcp action",
+          content: "Actions are servers, tools and call.",
+        };
+      }
+
       default:
         return {
           ok: false,
           summary: "unknown tool",
-          content: `There is no tool named ${name}. Use read, glob, grep, write, edit or bash.`,
+          content: `There is no tool named ${name}. Use read, glob, grep, write, edit, bash or mcp.`,
         };
     }
   } catch (error) {
@@ -1660,10 +2741,11 @@ async function projectRules(cwd) {
   return "";
 }
 
-async function systemPrompt(cwd, mode, harness = "native") {
+async function systemPrompt(cwd, mode, harness = "native", mcp = null) {
   const rules = await projectRules(cwd);
   const harnessId = resolveHarness(harness) || "native";
   const profile = HARNESSES[harnessId];
+  const mcpServers = mcp?.servers || [];
   const toolLines =
     profile.format === "bash-fence"
       ? [
@@ -1679,13 +2761,21 @@ async function systemPrompt(cwd, mode, harness = "native") {
           '<tool_call>{"name":"read","args":{"path":"src/App.tsx","offset":0,"limit":300}}</tool_call>',
           "",
           "Tools:",
-          '  read {"path": string, "offset"?: number, "limit"?: number} — numbered lines',
+          '  read {"path"?: string, "paths"?: (string|{path,offset?,limit?})[], "offset"?: number, "limit"?: number} — numbered lines; read several files in one call with paths',
+          '  list {"path"?: string} — list a folder (folders end with /)',
           '  glob {"pattern": string} — find paths, e.g. "src/**/*.ts"',
           '  grep {"pattern": string, "path"?: string, "limit"?: number} — search contents',
-          '  write {"path": string, "content": string} — create or replace a file',
-          '  edit {"path": string, "oldString": string, "newString": string, "replaceAll"?: boolean}',
+          '  write {"path": string, "content": string} — create or replace a complete file',
+          '  edit {"path": string, "oldString"?: string, "newString"?: string, "replaceAll"?: boolean, "replacements"?: [{oldString,newString,replaceAll?}]} — exact replacements; several apply in order',
+          '  apply_patch {"input"?: string, "operation"?: {type,path,diff}, "operations"?: [...]} — Codex-style patch: *** Add File, *** Update File with @@ hunks, *** Delete File',
+          '  git {"action": string, "message"?: string, "path"?: string, "name"?: string, "url"?: string, "create"?: boolean, "staged"?: boolean} — status, diff, log, show, branch, branches, add, commit, pull, push, checkout, init, remote. Read actions run without approval; commit, push and pull ask first.',
           '  bash {"command": string} — run one shell command in the folder',
           '  web {"url": string} — read a public http(s) page as text',
+          ...(mcpServers.length
+            ? [
+                '  mcp {"action": "servers"|"tools"|"call", "server"?: string, "tool"?: string, "arguments"?: object} — MCP servers from .agents/mcp.json or ~/.agents/mcp.json. servers lists them, tools lists one server\'s tools and schemas, call runs one. Read the tool list before you call.',
+              ]
+            : []),
         ];
   return [
     "You are Lantas, a coding agent running in the user's terminal.",
@@ -1697,10 +2787,13 @@ async function systemPrompt(cwd, mode, harness = "native") {
       : "Mode: BUILD. You may change files and run commands, but each one needs the user's approval.",
     "",
     "Use tools to look at the real repository. Never invent file contents or command output.",
-    "One tool call at a time, then read its result and decide the next step.",
-    "Read a file before editing it. Copy oldString exactly, including indentation.",
-    "Prefer the smallest change that fixes the cause. Do not add dependencies or restructure without being asked.",
-    "When the task is done, answer directly with no tool call.",
+    "Work in batches: put every independent tool call that does not need another result in the same reply, as separate <tool_call> blocks. Read several files with read paths, make all known edits with edit replacements or apply_patch, then run one check command that echoes each exit status. Fewer round trips is faster; never do less of the task.",
+    "Do all of what the user asked and nothing more. A question gets an answer, not a change. A small request gets a direct fix. If a request is broad, choose the smallest version that meets the goal, build it, and say what you chose.",
+    "Follow the project's conventions. Use a library only if the project already uses it. Edit existing files before you create new ones. Stay in the project folder.",
+    "Read a file before editing it. Copy oldString exactly, including indentation. Prefer edit, apply_patch and write; use apply_patch for multi-hunk or multi-file changes.",
+    "Check the result against the request: paths, names and formats. Keep verification minimal: run the smallest relevant compile, typecheck or build check, not broad suites unless asked.",
+    "When the task is done, answer directly with no tool call. Start the final message with what you changed, not a verdict. Say what you checked, what failed, and what you could not check.",
+    "For GitHub: commit and push with the git tool only when the user asks to commit or push, or when they ask you to save to GitHub. Never force push or reset. If push fails on authentication, suggest gh auth login and gh auth setup-git once.",
     `Harness: ${profile.name}${harnessId === "native" ? "" : ` — ${profile.note}`}.`,
     ...profile.rules.map((rule) => `- ${rule}`),
     ...(profile.guidance ? [`- ${profile.guidance}`] : []),
@@ -1716,6 +2809,15 @@ async function systemPrompt(cwd, mode, harness = "native") {
     "<files>",
     await fileMap(cwd),
     "</files>",
+    mcpServers.length || mcp?.warnings?.length
+      ? `<mcp_servers>\n${[
+          ...mcpServers.map(
+            (server) =>
+              `${server.name} (${server.transport})${server.transport === "http" ? ` ${server.url}` : ` ${server.command}`}`,
+          ),
+          ...(mcp?.warnings || []).map((warning) => `warning: ${warning}`),
+        ].join("\n")}\n</mcp_servers>`
+      : "",
     rules,
   ].join("\n");
 }
@@ -1725,7 +2827,7 @@ async function runAgent(question, ctx) {
   ctx.harnessId = harnessId;
   const profile = HARNESSES[harnessId];
   const fence = profile.format === "bash-fence";
-  const system = await systemPrompt(ctx.cwd, ctx.mode, harnessId);
+  const system = await systemPrompt(ctx.cwd, ctx.mode, harnessId, ctx.mcp);
   let messages = [...ctx.history, { role: "user", content: question }];
   if (profile.setup) {
     let listing = "";
@@ -2105,6 +3207,8 @@ function help() {
   console.log(`    ${paint("--provider <id>", C.soft)}     use a provider for this run`);
       console.log(`    ${paint("--harness <id>", C.soft)}      prompt profile: auto, ${HARNESS_IDS.join(", ")}`);
   console.log(`    ${paint("--cwd <folder>", C.soft)}      work in another folder`);
+  console.log(`    ${paint("--continue[=<id>]", C.soft)}   resume this folder's last session, or an id`);
+  console.log(`    ${paint("--trust-agents", C.soft)}      trust this project's .agents/mcp.json and rules`);
   console.log(`    ${paint("--base-url <url>", C.soft)}    send requests to another endpoint`);
   console.log(`    ${paint("--light / --dark", C.soft)}    override the terminal palette`);
   console.log(`    ${paint("--version", C.soft)}           print the version`);
@@ -2125,7 +3229,7 @@ function help() {
 /* -------------------------------------------------------------------- main */
 
 function parseArgs(argv) {
-  const options = { cwd: process.cwd(), mode: null, yes: false, light: null };
+  const options = { cwd: process.cwd(), mode: null, yes: false, light: null, trustAgents: false };
   const rest = [];
   let index = 0;
   // A flag that takes a value must get one; without this, `--cwd` with nothing
@@ -2154,7 +3258,15 @@ function parseArgs(argv) {
     else if (arg === "--provider") options.provider = valueFor(arg);
     else if (arg === "--harness") options.harness = valueFor(arg);
     else if (arg === "--cwd") options.cwd = valueFor(arg);
-    else if (arg === "--base-url") options.baseUrl = valueFor(arg);
+    else if (arg === "--trust-agents") options.trustAgents = true;
+    else if (arg === "--continue" || arg === "-c") options.resume = true;
+    else if (arg.startsWith("--continue=")) {
+      options.resume = true;
+      options.resumeId = arg.slice("--continue=".length).trim();
+    } else if (arg === "--session") {
+      options.resume = true;
+      options.resumeId = valueFor(arg);
+    } else if (arg === "--base-url") options.baseUrl = valueFor(arg);
     else if (arg.startsWith("--")) {
       console.error(`Unknown option ${arg}. Try lantas --help.`);
       process.exit(2);
@@ -2188,12 +3300,20 @@ async function interactive(config, options) {
     mode: options.mode || config.mode || "build",
     harness: config.harness || "auto",
     autoApprove: options.yes,
-    history: [],
+    sessionId: options.resumed?.id || `chat-${Date.now().toString(36)}`,
+    history: options.resumed ? options.resumed.history.slice(-40) : [],
+    mcp: await loadMcpConfig(options.cwd, options.trustAgents),
     signal: null,
   };
 
   printBrand();
   printHeader(config, ctx.cwd, ctx.mode);
+  if (options.resumed) {
+    console.log(`  ${paint(`Resumed session · ${ctx.history.length} messages`, C.green)}`);
+  }
+  for (const warning of ctx.mcp.warnings) {
+    console.log(`  ${paint("warning:", C.yellow)} ${paint(warning, C.faint)}`);
+  }
 
   let abortController = null;
   let exiting = false;
@@ -2238,6 +3358,7 @@ async function interactive(config, options) {
       }
       if (command === "clear") {
         ctx.history = [];
+        await rememberSession(ctx).catch(() => {});
         console.log(`  ${paint("Thread cleared", C.faint)}`);
         continue;
       }
@@ -2356,6 +3477,7 @@ async function interactive(config, options) {
     ctx.signal = abortController.signal;
     try {
       await runAgent(text, ctx);
+      await rememberSession(ctx).catch(() => {});
       console.log();
     } catch (error) {
       if (error?.name === "AbortError") {
@@ -2380,13 +3502,22 @@ async function interactive(config, options) {
 async function oneShot(config, options, prompt) {
   printBrand({ compact: true });
   printHeader(config, options.cwd, options.mode || config.mode || "build");
+  if (options.resumed) {
+    console.log(`  ${paint(`Resumed session · ${options.resumed.history.length} messages`, C.green)}`);
+  }
+  const mcp = await loadMcpConfig(options.cwd, options.trustAgents);
+  for (const warning of mcp.warnings) {
+    console.log(`  ${paint("warning:", C.yellow)} ${paint(warning, C.faint)}`);
+  }
   const ctx = {
     cwd: options.cwd,
     config,
     mode: options.mode || config.mode || "build",
     harness: config.harness || "auto",
     autoApprove: options.yes,
-    history: [],
+    sessionId: options.resumed?.id || `chat-${Date.now().toString(36)}`,
+    history: options.resumed ? options.resumed.history.slice(-40) : [],
+    mcp,
     signal: null,
   };
   const controller = new AbortController();
@@ -2396,6 +3527,7 @@ async function oneShot(config, options, prompt) {
   interruptHandler = () => controller.abort();
   try {
     await runAgent(prompt, ctx);
+    await rememberSession(ctx).catch(() => {});
     console.log();
   } catch (error) {
     if (error?.name === "AbortError") {
@@ -2407,6 +3539,8 @@ async function oneShot(config, options, prompt) {
     }
   } finally {
     if (rl) rl.close();
+    // A stdio MCP server keeps the process alive until its pipes close.
+    closeMcpClients();
   }
 }
 
@@ -2431,6 +3565,7 @@ async function main() {
     return;
   }
   options.cwd = cwd;
+  options.trustAgents = Boolean(options.trustAgents || process.env.LANTAS_TRUST_AGENTS === "1");
 
   const config = await loadConfig();
   if (options.baseUrl) process.env.LANTAS_BASE_URL = options.baseUrl;
@@ -2456,6 +3591,23 @@ async function main() {
         return;
       }
       config.harness = resolved;
+    }
+  }
+
+  if (options.resume) {
+    const sessions = await loadSessions();
+    const wanted = String(options.resumeId || "").trim();
+    const entry = wanted
+      ? Object.values(sessions).find((item) => item && item.id === wanted)
+      : sessions[cwd];
+    if (entry && Array.isArray(entry.history)) {
+      options.resumed = entry;
+    } else if (wanted) {
+      console.error(`No session named ${wanted}. Try lantas --continue.`);
+      process.exitCode = 2;
+      return;
+    } else {
+      console.log(`  ${paint("No earlier session in this folder; starting fresh.", C.faint)}`);
     }
   }
 

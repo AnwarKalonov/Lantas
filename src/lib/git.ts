@@ -30,6 +30,8 @@ export interface GitCommit {
 
 export interface GitStatus {
   repo: boolean;
+  /** True when the repository has no commits yet. */
+  unborn?: boolean;
   branch: string;
   upstream: string;
   ahead: number;
@@ -43,6 +45,7 @@ export async function gitStatus(root: string): Promise<GitStatus> {
   if (!root) {
     return {
       repo: false,
+      unborn: false,
       branch: "",
       upstream: "",
       ahead: 0,
@@ -68,11 +71,15 @@ export const gitUnstage = (root: string, paths: string[] = []) =>
 export const gitCommit = (root: string, message: string) =>
   call<string>("git_commit", { root, message });
 
-export const gitPush = (root: string) =>
-  call<string>("git_push", { root, token: getGithubToken() || null });
+export const gitPush = (root: string, token?: string) =>
+  call<string>("git_push", { root, token: (token ?? getGithubToken()) || null });
 
-export const gitPull = (root: string) =>
-  call<string>("git_pull", { root, token: getGithubToken() || null });
+export const gitPull = (root: string, token?: string, branch?: string) =>
+  call<string>("git_pull", {
+    root,
+    token: (token ?? getGithubToken()) || null,
+    branch: branch || null,
+  });
 
 export const gitInit = (root: string) => call<string>("git_init", { root });
 
@@ -81,8 +88,19 @@ export const gitSetRemote = (root: string, url: string) =>
 
 export const gitBranches = (root: string) => call<string[]>("git_branches", { root });
 
+/** Branch names that exist on `origin` (empty when the remote has no commits). */
+export const gitRemoteBranches = (root: string, token?: string) =>
+  call<string[]>("git_remote_branches", { root, token: (token ?? getGithubToken()) || null });
+
 export const gitCheckout = (root: string, branch: string, create = false) =>
   call<string>("git_checkout", { root, branch, create });
+
+/** Clone a repository into a folder. The token is used only for this clone. */
+export const gitClone = (url: string, dest: string, token?: string, branch?: string) =>
+  call<string>("git_clone", { url, dest, token: token || null, branch: branch || null });
+
+/** Token from a signed-in GitHub CLI (`gh auth token`). Desktop only. */
+export const githubCliToken = () => call<string>("github_cli_token");
 
 /** `owner/repo` from an https or ssh remote, for a GitHub link. */
 export function repoNamespace(remote: string | undefined): string | null {

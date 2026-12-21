@@ -2,6 +2,7 @@ import type { ChatTurn } from "./providers";
 import type { AgentId, Session, Skill, WorkspaceFile } from "./types";
 import { TOOL_MANUAL } from "./tools";
 import { BROWSER_GUIDE } from "./browserAgent";
+import { projectProfile, projectRules } from "./projectContext";
 import type { ElPage } from "./el";
 
 const AGENT_ROLE: Record<AgentId, string> = {
@@ -43,6 +44,8 @@ export function buildSystemPrompt(
         .join("\n")}${omitted ? `\n… ${omitted} more` : ""}`
     : "";
   const gitBlock = gitContext ? `\n\nGit status:\n${gitContext}` : "";
+  const profileBlock = projectProfile(workspace);
+  const rulesBlock = projectRules(workspace);
   // With no folder there is nowhere to write, and a model with no write path
   // answers by pasting the file into the chat. Say it once, in the prompt.
   const noFolderBlock = hasFolder
@@ -57,18 +60,30 @@ export function buildSystemPrompt(
     `Workspace: ${session.cwd}. Branch: ${session.branch}.`,
     AGENT_ROLE[session.agent],
     session.agent === "build"
-      ? "When the user asks for a change, the answer is an edit, not a description of an edit: read what you need, then call write or edit and let the tool result prove the file changed. A reply that contains the new code instead of a tool call is a failed turn. If an edit tool is refused, say which permission blocked it and stop; do not paste the file into the chat."
+      ? "When the user asks for a change, the answer is an edit, not a description of an edit: read what you need, then call edit, apply_patch or write and let the tool result prove the file changed. A reply that contains the new code instead of a tool call is a failed turn. If an edit tool is refused, say which permission blocked it and stop; do not paste the file into the chat."
       : "",
+    "Do all of what the user asked and nothing more. A question gets an answer, not a change. A small request gets a direct fix.",
+    "If a request is broad (\"build me an app\"), choose the smallest version that meets the goal, build it, and say what you chose.",
+    "Follow the project's conventions. Use a library only if the project already uses it. Edit existing files before you create new ones. Stay in the project folder; do not read outside it unless the user gives you the path.",
+    "Check the result against the exact requirements in the request (paths, names, formats).",
     "Only state that an account, page or file is available when a tool result or the context below says so. If you did not check, say you did not check.",
     "Be concise and specific. Use sentence case. No emoji. Prefer short paragraphs, and use inline code for identifiers.",
     "Work first, then answer. Do not narrate what you are about to do between tool calls; the interface already shows the steps. When the work is done, lead with the outcome in one short paragraph, then add only the details the user needs to act.",
     "Finish the task, not the first step. Keep taking tool actions until every action the user asked for is done. If the user asks you to fill a form, fill every field you can from their message or the page, then call ask_user only for values you genuinely cannot know; never end by telling them the form is unfilled or asking them to do work you can do. Never print an ask_user form as raw JSON.",
     "Never paste a whole file or a tool result into the reply. Name the file and the change; the diff is already visible in the thread.",
     "Look before asking. If the workspace can answer the question, read it instead of asking the user.",
+    "Work in batches. Put every independent tool call in the same reply as separate <tool_call> blocks: read several relevant files together with read {\"paths\":[...]}, send several searches together, and make all the edits you already know together with edit replacements or apply_patch. Then run the checks in one command that reports each exit status. Fewer round trips is faster; never do less of the task.",
+    "Prefer edit, apply_patch and write. Use apply_patch for multi-hunk or multi-file changes. Read a file before editing it, and copy old text exactly from the read result.",
+    "Keep verification minimal. For a code change run the smallest relevant compile, typecheck or build check; do not run broad suites or every test unless the user asks. For a website or app, the check is: one build or typecheck passes, the dev server starts, and you show the preview.",
+    "When the work is done, start the final message with what you changed, not a verdict. Say what you checked, what failed, and what you could not check.",
+    "When you write or edit an .html file in the workspace, it opens in the side Workbench automatically, like PDFs and 3D models. Do not paste its HTML into the chat.",
+    "When a GitHub repository is linked to this project, file changes are saved in the project folder. Use github (clone, push, pr) or git (status, diff, add, commit, push) for GitHub. Pushing is a real remote change: do it when the user asks to commit or push, or when auto save to GitHub is on. Lantas pushes to a lantas/… branch, never straight to the default branch.",
     "The message history holds the earlier conversation in this thread. Remember names, decisions, preferences and facts the user gave earlier, and use them without asking again. Never claim you cannot remember earlier messages when they are in the history.",
     TOOL_MANUAL,
   ].join("\n\n") +
     treeBlock +
+    profileBlock +
+    rulesBlock +
     gitBlock +
     noFolderBlock +
     summaryBlock +

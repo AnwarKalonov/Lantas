@@ -22,6 +22,13 @@ public final class InputInjector: @unchecked Sendable {
     /// C8: Hold-to-Talk Push-to-Talk callbacks (strictly disabled when `pushToTalkTrigger == .off`).
     public var onPushToTalkDown: (@Sendable () -> Void)?
     public var onPushToTalkUp: (@Sendable () -> Void)?
+    /// Hold Control+Space or Control+Option (OpenClicky's talk keys) for the
+    /// notch: a small mic shows while the keys are held and the pointer gets a
+    /// blue highlight so Lantas can see.
+    public var onCtrlSpaceDown: (@Sendable () -> Void)?
+    public var onCtrlSpaceUp: (@Sendable () -> Void)?
+    /// Another key went down during the hold (a keyboard shortcut, not a voice turn).
+    public var onVoiceHoldCancelled: (@Sendable () -> Void)?
     /// C10: Non-blocking observer for user physical clicks (used by Interactive Guide Mode).
     public var onUserClickObserved: (@Sendable (CGPoint) -> Void)?
     /// Keyboard answer to a pending confirmation card: `true` = confirm (Control+Option+Return),
@@ -48,6 +55,8 @@ public final class InputInjector: @unchecked Sendable {
         var abortHotkey: AbortHotkey = .optionEsc
         var pttTrigger: PushToTalkTrigger = .off
         var pttIsDown: Bool = false
+        var ctrlSpaceDown: Bool = false
+        var ctrlOptionDown: Bool = false
         var rightCmdHeld: Bool = false
         var rightOptionHeld: Bool = false
         var carbonNotchHotkeyActive: Bool = false
@@ -530,6 +539,15 @@ public final class InputInjector: @unchecked Sendable {
                 UnregisterEventHotKey(existing)
                 self.carbonNotchHotKeyRef = nil
             }
+            // Control+Space is the hold-to-talk shortcut in Lantas Live. A
+            // Carbon hotkey would swallow the key-up, so the event tap keeps
+            // this chord and the notch opens when the shortcut is released.
+            if latestHotkey == .ctrlSpace {
+                self.lifecycleLock.unlock()
+                self.tapState.withLock { $0.carbonNotchHotkeyActive = false }
+                self.onNotchHotkeyRegistration?(latestHotkey, true)
+                return
+            }
             self.installCarbonHandlerIfNeededLocked()
             let spec = Self.carbonHotKeySpec(for: latestHotkey)
             self.carbonNotchHotKeyRef = self.registerCarbonHotKeyLocked(
@@ -584,6 +602,7 @@ public final class InputInjector: @unchecked Sendable {
     private func runEventTapLoop() {
         let mask: CGEventMask =
             (1 << CGEventType.keyDown.rawValue) |
+            (1 << CGEventType.keyUp.rawValue) |
             (1 << CGEventType.flagsChanged.rawValue) |
             (1 << CGEventType.leftMouseDown.rawValue) |
             (1 << CGEventType.mouseMoved.rawValue)
@@ -665,8 +684,46 @@ public final class InputInjector: @unchecked Sendable {
             return
         }
 
-        // C8: Hold-to-Talk Push-to-Talk modifier edge detection (strictly no-op when trigger == .off!)
+        // Control released before Space ends the Control+Space hold-to-talk.
         if type == .flagsChanged {
+            let ctrlStillHeld = event.flags.contains(.maskControl)
+            let ctrlEnded = tapState.withLock { state -> Bool in
+                guard state.ctrlSpaceDown, !ctrlStillHeld else { return false }
+                state.ctrlSpaceDown = false
+                return true
+            }
+            if ctrlEnded {
+                onCtrlSpaceUp?()
+            }
+            // Hold Control+Option to talk (the OpenClicky gesture). Only those
+            // two keys count: adding Shift or Command makes it a shortcut.
+            let ctrlHeld = event.flags.contains(.maskControl)
+            let optionHeld = event.flags.contains(.maskAlternate)
+            let extraHeld = event.flags.contains(.maskCommand) || event.flags.contains(.maskShift)
+            // 0 = no change, 1 = started, 2 = ended, 3 = cancelled by another modifier.
+            let holdChange: Int = tapState.withLock { state in
+                if state.ctrlOptionDown {
+                    if !(ctrlHeld && optionHeld) {
+                        state.ctrlOptionDown = false
+                        return 2
+                    }
+                    if extraHeld {
+                        state.ctrlOptionDown = false
+                        return 3
+                    }
+                    return 0
+                }
+                guard ctrlHeld, optionHeld, !extraHeld, !state.ctrlSpaceDown else { return 0 }
+                state.ctrlOptionDown = true
+                return 1
+            }
+            if holdChange == 1 {
+                onCtrlSpaceDown?()
+            } else if holdChange == 2 {
+                onCtrlSpaceUp?()
+            } else if holdChange == 3 {
+                onVoiceHoldCancelled?()
+            }
             let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
             let flags = event.flags
             let transition: Int = tapState.withLock { state in
@@ -714,6 +771,34 @@ public final class InputInjector: @unchecked Sendable {
         if type == .keyDown {
             let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
             let flags = event.flags
+
+            // Any real key while Control+Option is held makes it a keyboard
+            // shortcut, not a question: drop the hold without sending.
+            let cancelledHold = tapState.withLock { state -> Bool in
+                guard state.ctrlOptionDown else { return false }
+                state.ctrlOptionDown = false
+                return true
+            }
+            if cancelledHold {
+                onVoiceHoldCancelled?()
+                return
+            }
+
+            // Control+Space hold-to-talk. While it is held the pointer shows a
+            // blue highlight and Lantas listens; release sends the command.
+            if keyCode == Int64(kVK_Space), flags.contains(.maskControl),
+               !flags.contains(.maskCommand), !flags.contains(.maskAlternate), !flags.contains(.maskShift) {
+                let started = tapState.withLock { state -> Bool in
+                    guard !state.ctrlSpaceDown else { return false }
+                    state.ctrlSpaceDown = true
+                    return true
+                }
+                if started {
+                    onCtrlSpaceDown?()
+                }
+                return
+            }
+
             let (notchHot, abortHot, carbonAbortActive) = tapState.withLock {
                 ($0.notchHotkey, $0.abortHotkey, $0.carbonAbortHotkeyActive)
             }
@@ -769,6 +854,21 @@ public final class InputInjector: @unchecked Sendable {
                     triggerNotchBarDebounced()
                 }
             }
+        }
+
+        if type == .keyUp {
+            let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+            if keyCode == Int64(kVK_Space) {
+                let ended = tapState.withLock { state -> Bool in
+                    guard state.ctrlSpaceDown else { return false }
+                    state.ctrlSpaceDown = false
+                    return true
+                }
+                if ended {
+                    onCtrlSpaceUp?()
+                }
+            }
+            return
         }
     }
 

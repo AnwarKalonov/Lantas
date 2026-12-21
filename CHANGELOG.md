@@ -2,6 +2,34 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.33.0 — 21 December 2026
+
+### Added
+- **Code without an IDE.** `read` accepts several paths in one call (`paths`), `edit` applies several replacements in order (`replacements`/`edits`), new `list` lists folders, and new `apply_patch` applies Codex-style patches (`*** Add File`, `*** Update File` with `@@` hunks, `*** Delete File`) for one or many files. `subagent` runs up to six read-only helper agents in parallel.
+- **GitHub, end to end.** The GitHub tab connects with GitHub CLI sign-in (`gh auth login`) or a token. Clone a repository into `~/Lantas/<name>` and it opens as the project, linked and ready. Build turns that change files auto-commit and push to a `lantas/<slug>` branch (auto save switch in the tab). Commit & push, Pull, Create PR, Open on GitHub and Unlink sit in the same card.
+- **GitHub tools for the assistant.** `github` adds `clone` and `push` (repo defaults to the linked one), `pr` defaults to the linked branch and base, and `git` runs through Lantas git in the desktop app so push and pull carry the token in a one-command header, never in the URL or argv.
+- **HTML opens in the Workbench.** Writing or editing an `.html` or `.htm` file in the workspace opens it in the side Workbench with live preview, the same way PDFs and 3D models open.
+- **CLI parity.** `lantas` in the terminal gains `list`, multi-path `read`, multi-replacement `edit`, `apply_patch`, a `git` tool with approval prompts, the cut-off rewrite guard and batching/verification rules.
+- **Sign in with Composio (from OpenMausBot).** The Marketplace has a **Sign in with Composio** button: it opens Composio's own approval page with a PKCE-bound CLI session and saves the personal key (`uak_`) it returns. Personal keys resolve their Composio For You organization, project and user, connect apps through a tool-router session, and use the same tools, inbox and search actions. Project keys (`ak_`) still work.
+- **Searching step, live on the notch (from OpenClicky).** Hold Control+Option (or Control+Space), or say “Hey Lantas”. The notch opens on the listening turn by itself. Its Lantas view is now one simple live strip: the current step with a turning magnifier while it searches or browses, the steps it ran, and the reply. The tab bar, the overview cards and the extra menus are gone.
+- **Browser actions from OpenMausBot.** The browser tool also accepts `read`, `read_page`, `status`, `eval`, `open` and `visit`, and the browser dock starts with the same human step caption the chat shows.
+- **Routines and automations (from OpenMausBot).** A new Routines page in the sidebar runs a prompt on a schedule (daily, weekdays, hourly, every 15 minutes or any cron rule) in its own chat thread. Run now, pause, resume, edit and delete; every routine keeps a run history with status, duration, summary and an Open chat button. Four templates ship with it: Morning brief, Inbox check, Monitor the web and Weekly review.
+- **Your own voices with Qwen3-TTS.** Settings → Voice has a third engine, Custom voice. Add any OpenAI-compatible speech server, with presets for Qwen3-TTS CustomVoice, VoiceDesign and Base voice cloning (vLLM-Omni, SGLang or Libre WebUI). Set name, server URL, model, speaker, language, style instructions, reference audio and transcript, API key and speed, then pick the voice or press Play sample. If the server fails, the system voice speaks and the reason is shown.
+- **A cleaner PDF viewer (Genspark-style).** PDFs in the Workbench get a toolbar with page navigation, zoom, fit width, search with match count and highlight, download and full screen. Pages are continuous cards, render lazily as you scroll and keep the selectable text layer for quoting into the composer.
+- **Jump to latest in chat.** New output no longer pulls the thread down while you read older messages. A Jump to latest button appears above the composer; at the bottom the reply still follows.
+- **OpenCode on this Mac.** Provider `OpenCode (this Mac)` reads the models from `opencode models` and runs them through a local `opencode serve`, so the sign-ins from `opencode auth login` work without a second key. The `opencode` provider keeps the paid opencode.ai gateway.
+- **Computer control in chat.** The screen tool opens and focuses apps, clicks, types, fills, scrolls and drags, and reads the accessibility tree; opening an app or file does not need Screen Recording.
+
+### Changed
+- **Cut-off edits are refused.** A whole-file rewrite that is far shorter than the existing file and leaves brackets open is rejected and the file on disk stays unchanged.
+- **Coding rules and smaller checks.** The system prompt now says to do only what was asked, edit existing files before creating new ones, batch tool calls, keep verification minimal (one compile, typecheck or build; a dev server plus preview for web apps), and start the final message with what changed.
+- **Terminal timeout.** Commands can run up to 10 minutes; a timeout says to split long jobs or use the preview tool.
+- **Notch header while Lantas works.** The notch hides its tabs and side buttons while a Lantas turn runs, and the Lantas Live helper publishes its steps to the notch during voice turns.
+
+### Fixed
+- **Held voice keys cancel cleanly.** An extra modifier (Shift or Command) during a Control+Option hold cancels the capture without sending a turn, and a pending safety card keeps the keys to itself.
+- **Download page.** The developer page now points at a built 1.33.0 for every platform, with real sizes and SHA-256 checksums.
+
 ## 1.32.0 — 21 December 2026
 
 ### Added

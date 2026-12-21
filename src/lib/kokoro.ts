@@ -179,6 +179,94 @@ export function getKokoroStatus(): KokoroStatus {
 }
 
 let kokoroModel: Promise<KokoroTTS> | null = null;
+let kokoroBlobUrl: string | null = null;
+
+/**
+ * The plain WASM build of ONNX Runtime, not the JSEP/WebGPU build. In WebKit
+ * (WKWebView on macOS) the JSEP build pins gigabytes of memory and stalls on a
+ * model as small as Kokoro, while the plain SIMD build runs in normal memory.
+ */
+const ORT_MJS = "ort-wasm-simd-threaded.mjs";
+const ORT_WASM = "ort-wasm-simd-threaded.wasm";
+
+async function ortModuleUrl(useBlob: boolean): Promise<string> {
+  const plain = `${assetBase()}models/ort/${ORT_MJS}`;
+  if (!useBlob) return plain;
+  // Vite's dev server refuses to import a file that lives in /public, and a
+  // WebKit webview can be picky about module imports from a custom scheme.
+  // Fetching the same file and importing it as a blob module works in both.
+  if (kokoroBlobUrl) return kokoroBlobUrl;
+  const response = await fetch(plain);
+  if (!response.ok) throw new Error(`ONNX runtime missing (${response.status})`);
+  const source = await response.text();
+  kokoroBlobUrl = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+  return kokoroBlobUrl;
+}
+
+async function loadKokoroOnce(useBlob: boolean): Promise<KokoroTTS> {
+  const onnx = (
+    env.backends as unknown as {
+      onnx?: {
+        wasm?: {
+          wasmPaths?: string | { mjs?: string; wasm?: string };
+          numThreads?: number;
+          proxy?: boolean;
+        };
+      };
+    }
+  )?.onnx;
+  if (onnx?.wasm) {
+    onnx.wasm.wasmPaths = {
+      mjs: await ortModuleUrl(useBlob),
+      wasm: `${assetBase()}models/ort/${ORT_WASM}`,
+    };
+    // One thread needs no SharedArrayBuffer and no cross-origin isolation,
+    // which a desktop webview does not have.
+    onnx.wasm.numThreads = 1;
+    onnx.wasm.proxy = false;
+  }
+  redirectKokoroVoices();
+  const { KokoroTTS } = await import("kokoro-js");
+  // Read the model from this app's own bundle. Remote access is off so a
+  // missing file fails clearly instead of calling out to the internet.
+  env.allowLocalModels = true;
+  env.localModelPath = `${assetBase()}models/`;
+  env.allowRemoteModels = false;
+  env.useBrowserCache = false;
+  let lastPercent = -1;
+  return KokoroTTS.from_pretrained(KOKORO_MODEL, {
+    dtype: "q8",
+    device: "wasm",
+    progress_callback: (event: {
+      status?: string;
+      file?: string;
+      progress?: number;
+      loaded?: number;
+      total?: number;
+    }) => {
+      if (event?.status !== "progress") return;
+      const file = String(event.file ?? "");
+      const percent =
+        typeof event.progress === "number" && Number.isFinite(event.progress)
+          ? Math.max(0, Math.min(100, Math.round(event.progress)))
+          : typeof event.loaded === "number" && typeof event.total === "number" && event.total > 0
+            ? Math.round((event.loaded / event.total) * 100)
+            : 0;
+      if (percent === lastPercent && percent < 100) return;
+      lastPercent = percent;
+      const which = /model/i.test(file)
+        ? "Voice model"
+        : /tokenizer|vocab|config/i.test(file)
+          ? "Vocabulary"
+          : "Voice files";
+      setKokoroStatus({
+        state: "loading",
+        progress: percent,
+        message: `${which} · ${percent}%`,
+      });
+    },
+  });
+}
 
 /** Loads Kokoro once, with one download for the whole app session. */
 export async function loadKokoro(): Promise<KokoroTTS> {
@@ -189,72 +277,16 @@ export async function loadKokoro(): Promise<KokoroTTS> {
       message: "Loading the on-device Kokoro voice…",
     });
     kokoroModel = (async () => {
-      // Keep the ONNX WebAssembly runtime in the app bundle too. Without
-      // this, Transformers.js downloads its .mjs and .wasm from a CDN, so a
-      // fresh offline install cannot speak with Kokoro.
-      const onnx = (
-        env.backends as unknown as {
-          onnx?: {
-            wasm?: {
-              wasmPaths?: string | { mjs?: string; wasm?: string };
-              numThreads?: number;
-              proxy?: boolean;
-            };
-          };
-        }
-      )?.onnx;
-      if (onnx?.wasm) {
-        // Load the ONNX runtime from the app bundle. Plain URLs are imported
-        // directly (no blob URL wrapper, which WebKit can refuse), and one
-        // thread runs in every webview without cross-origin isolation.
-        onnx.wasm.wasmPaths = {
-          mjs: `${assetBase()}models/ort/ort-wasm-simd-threaded.jsep.mjs`,
-          wasm: `${assetBase()}models/ort/ort-wasm-simd-threaded.jsep.wasm`,
-        };
-        onnx.wasm.numThreads = 1;
-        onnx.wasm.proxy = false;
+      let tts: KokoroTTS;
+      try {
+        tts = await loadKokoroOnce(false);
+      } catch (first) {
+        // The direct module URL failed (Vite dev server, or a webview that
+        // blocks module imports from the app scheme): retry through a blob.
+        tts = await loadKokoroOnce(true).catch(() => {
+          throw first;
+        });
       }
-      redirectKokoroVoices();
-      const { KokoroTTS } = await import("kokoro-js");
-      // Read the model from this app's own bundle. Remote access is off so a
-      // missing file fails clearly instead of calling out to the internet.
-      env.allowLocalModels = true;
-      env.localModelPath = `${assetBase()}models/`;
-      env.allowRemoteModels = false;
-      env.useBrowserCache = false;
-      let lastPercent = -1;
-      const tts = await KokoroTTS.from_pretrained(KOKORO_MODEL, {
-        dtype: "q8",
-        device: "wasm",
-        progress_callback: (event: {
-          status?: string;
-          file?: string;
-          progress?: number;
-          loaded?: number;
-          total?: number;
-        }) => {
-          if (event?.status !== "progress") return;
-          const file = String(event.file ?? "");
-          const percent =
-            typeof event.progress === "number" && Number.isFinite(event.progress)
-              ? Math.max(0, Math.min(100, Math.round(event.progress)))
-              : typeof event.loaded === "number" && typeof event.total === "number" && event.total > 0
-                ? Math.round((event.loaded / event.total) * 100)
-                : 0;
-          if (percent === lastPercent && percent < 100) return;
-          lastPercent = percent;
-          const which = /model/i.test(file)
-            ? "Voice model"
-            : /tokenizer|vocab|config/i.test(file)
-              ? "Vocabulary"
-              : "Voice files";
-          setKokoroStatus({
-            state: "loading",
-            progress: percent,
-            message: `${which} · ${percent}%`,
-          });
-        },
-      });
       setKokoroStatus({
         state: "ready",
         progress: 100,
@@ -282,6 +314,68 @@ let kokoroAudio: HTMLAudioElement | null = null;
 let kokoroObjectUrl: string | null = null;
 let kokoroRun = 0;
 let kokoroPlayResolve: (() => void) | null = null;
+let kokoroContext: AudioContext | null = null;
+let kokoroSource: AudioBufferSourceNode | null = null;
+let kokoroUnlockInstalled = false;
+
+function audioContextCtor(): typeof AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    AudioContext?: typeof AudioContext;
+    webkitAudioContext?: typeof AudioContext;
+  };
+  return w.AudioContext ?? w.webkitAudioContext ?? null;
+}
+
+function ensureKokoroContext(): AudioContext | null {
+  if (kokoroContext) return kokoroContext;
+  const Ctor = audioContextCtor();
+  if (!Ctor) return null;
+  try {
+    kokoroContext = new Ctor();
+  } catch {
+    kokoroContext = null;
+  }
+  return kokoroContext;
+}
+
+/**
+ * WebKit only lets a webview start audio after a real click or key press, and
+ * that permission expires while the first Kokoro sentence is still being made
+ * (12 seconds or more). Opening the audio context once on the first gesture
+ * keeps playback allowed for the rest of the session, including replies that
+ * Lantas Live speaks on its own.
+ */
+function installKokoroUnlock(): void {
+  if (kokoroUnlockInstalled || typeof window === "undefined") return;
+  kokoroUnlockInstalled = true;
+  const unlock = () => {
+    const ctx = ensureKokoroContext();
+    if (!ctx) return;
+    try {
+      if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+      const frame = ctx.createBuffer(1, 1, 22050);
+      const source = ctx.createBufferSource();
+      source.buffer = frame;
+      source.connect(ctx.destination);
+      source.start(0);
+    } catch {
+      /* the next play attempt asks again */
+    }
+    window.removeEventListener("pointerdown", unlock, true);
+    window.removeEventListener("keydown", unlock, true);
+    window.removeEventListener("touchstart", unlock, true);
+  };
+  window.addEventListener("pointerdown", unlock, true);
+  window.addEventListener("keydown", unlock, true);
+  window.addEventListener("touchstart", unlock, true);
+}
+
+try {
+  installKokoroUnlock();
+} catch {
+  /* non-browser runtime */
+}
 
 function releaseKokoroAudio(): void {
   const audio = kokoroAudio;
@@ -291,7 +385,28 @@ function releaseKokoroAudio(): void {
     audio.onerror = null;
     try {
       audio.pause();
-      audio.src = "";
+      audio.removeAttribute("src");
+      audio.load();
+    } catch {
+      /* ignore */
+    }
+    try {
+      audio.remove();
+    } catch {
+      /* ignore */
+    }
+  }
+  const source = kokoroSource;
+  kokoroSource = null;
+  if (source) {
+    source.onended = null;
+    try {
+      source.stop();
+    } catch {
+      /* already ended */
+    }
+    try {
+      source.disconnect();
     } catch {
       /* ignore */
     }
@@ -345,31 +460,121 @@ function splitForSpeech(text: string): string[] {
   return chunks.filter(Boolean);
 }
 
-function playAudioBlob(blob: Blob, run: number): Promise<void> {
+/** Plays PCM WAV through Web Audio. Works in WKWebView where blob <audio> is flaky. */
+async function playViaWebAudio(blob: Blob, run: number): Promise<boolean> {
+  const ctx = ensureKokoroContext();
+  if (!ctx) return false;
+  try {
+    if (ctx.state === "suspended") {
+      await Promise.race([
+        ctx.resume().catch(() => undefined),
+        new Promise((resolve) => window.setTimeout(resolve, 600)),
+      ]);
+    }
+    if (ctx.state !== "running") return false;
+    const bytes = await blob.arrayBuffer();
+    if (run !== kokoroRun) return true;
+    const decoded = await ctx.decodeAudioData(bytes.slice(0));
+    if (run !== kokoroRun) return true;
+    releaseKokoroAudio();
+    await new Promise<void>((resolve) => {
+      const source = ctx.createBufferSource();
+      source.buffer = decoded;
+      source.connect(ctx.destination);
+      kokoroSource = source;
+      kokoroPlayResolve = resolve;
+      const done = () => {
+        if (kokoroSource === source) {
+          kokoroSource = null;
+          try {
+            source.disconnect();
+          } catch {
+            /* ignore */
+          }
+        }
+        if (kokoroPlayResolve === resolve) kokoroPlayResolve = null;
+        resolve();
+      };
+      source.onended = done;
+      try {
+        source.start(0);
+      } catch {
+        done();
+      }
+      // Safety net: a webview that never fires onended must not hang speech.
+      const limit = Math.max(5, Math.ceil(decoded.duration + 4)) * 1000;
+      window.setTimeout(() => {
+        if (kokoroSource === source && kokoroPlayResolve === resolve) done();
+      }, limit);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Plays WAV through an <audio> element attached to the page. */
+function playViaAudioElement(blob: Blob, run: number): Promise<boolean> {
   return new Promise((resolve) => {
     if (run !== kokoroRun) {
-      resolve();
+      resolve(true);
       return;
     }
     releaseKokoroAudio();
+    let settled = false;
+    let played = false;
+    let resolvePlayback: (() => void) | null = null;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (resolvePlayback && kokoroPlayResolve === resolvePlayback) kokoroPlayResolve = null;
+      releaseKokoroAudio();
+      resolve(ok);
+    };
+    resolvePlayback = () => finish(true);
+    const audio = document.createElement("audio");
+    audio.preload = "auto";
+    audio.style.position = "fixed";
+    audio.style.width = "0";
+    audio.style.height = "0";
+    audio.style.opacity = "0";
+    audio.style.pointerEvents = "none";
+    audio.setAttribute("playsinline", "");
     const url = URL.createObjectURL(blob);
     kokoroObjectUrl = url;
-    const audio = new Audio(url);
+    audio.src = url;
+    document.body.appendChild(audio);
     kokoroAudio = audio;
-    kokoroPlayResolve = () => resolve();
-    const finish = () => {
-      if (run !== kokoroRun) {
-        resolve();
-        return;
-      }
-      kokoroPlayResolve = null;
-      releaseKokoroAudio();
-      resolve();
+    kokoroPlayResolve = resolvePlayback;
+    audio.onended = () => finish(true);
+    audio.onerror = () => finish(false);
+    // Some webviews resolve play() but never fire ended. Release speech after
+    // the clip length plus a margin so Kokoro is never left "busy" forever.
+    audio.onloadedmetadata = () => {
+      const seconds = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 30;
+      window.setTimeout(() => {
+        if (!settled) finish(true);
+      }, Math.max(5, Math.ceil(seconds + 4)) * 1000);
     };
-    audio.onended = finish;
-    audio.onerror = finish;
-    audio.play().catch(() => finish());
+    const attempt = audio.play();
+    if (attempt && typeof attempt.then === "function") {
+      attempt
+        .then(() => {
+          played = true;
+        })
+        .catch(() => finish(false));
+    }
+    window.setTimeout(() => {
+      if (!settled && !played) finish(false);
+    }, 2500);
   });
+}
+
+async function playAudioBlob(blob: Blob, run: number): Promise<boolean> {
+  if (run !== kokoroRun) return true;
+  if (await playViaWebAudio(blob, run)) return run === kokoroRun;
+  if (run !== kokoroRun) return true;
+  return playViaAudioElement(blob, run);
 }
 
 /**
@@ -412,8 +617,23 @@ export async function speakWithKokoro(
       if (index + 1 < chunks.length) {
         pending = tts.generate(chunks[index + 1], { voice: voice as never, speed });
       }
-      await playAudioBlob(audio.toBlob(), run);
+      const played = await playAudioBlob(audio.toBlob(), run);
       if (run !== kokoroRun) return "interrupted";
+      if (!played) {
+        setKokoroStatus({
+          state: "error",
+          progress: 0,
+          message: "Kokoro made the audio, but this webview blocked playback.",
+        });
+        return "failed";
+      }
+      if (kokoroStatus.state === "error") {
+        setKokoroStatus({
+          state: "ready",
+          progress: 100,
+          message: "Kokoro is installed on this Mac and ready.",
+        });
+      }
     }
     return "ok";
   } catch {

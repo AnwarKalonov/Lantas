@@ -279,6 +279,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // Lantas asks the notch to collapse again once a voice command is done.
+        NotificationCenter.default.addObserver(
+            forName: .lantasNotchCloseRequested, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.vm.close()
+            }
+        }
+
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(screenConfigurationDidChange),

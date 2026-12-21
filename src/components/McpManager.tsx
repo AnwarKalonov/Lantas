@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AUTH_LABEL, MARKET_GROUPS, MCP_CATALOG, installNote } from "../lib/mcpCatalog";
 import type { CatalogEntry } from "../lib/mcpCatalog";
 import { fetchMcpMarket } from "../lib/mcpMarket";
-import { listMcpTools } from "../lib/mcp";
+import { listMcpTools, parseMcpConfig } from "../lib/mcp";
 import { inTauri } from "../lib/native";
 import { httpFetch } from "../lib/providers";
 import { useStore } from "../lib/store";
@@ -272,6 +272,45 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
     notify(`${entry.name} added. ${installNote(entry)}`);
   };
 
+  const importConfig = () => {
+    const file = state.workspace
+      .filter((item) => !item.dir && /(^|\/)\.agents\/mcp\.json$/.test(item.path.replace(/\\/g, "/")))
+      .sort((a, b) => a.path.split("/").length - b.path.split("/").length)[0];
+    if (!file) {
+      notify("Open a folder that has .agents/mcp.json to import it", "error");
+      return;
+    }
+    try {
+      const { servers, warnings } = parseMcpConfig(file.text);
+      let added = 0;
+      for (const entry of servers) {
+        if (
+          installed(entry.url, entry.command) ||
+          state.mcpServers.some((server) => server.name === entry.name)
+        ) {
+          continue;
+        }
+        addMcp({
+          id: uid("mcp"),
+          name: entry.name,
+          transport: entry.transport,
+          url: entry.url,
+          command: entry.command,
+          headers: entry.headers,
+          env: entry.env,
+          enabled: true,
+          status: "untested",
+          detail: "Imported from .agents/mcp.json",
+        });
+        added += 1;
+      }
+      if (added) notify(`Imported ${added} server${added === 1 ? "" : "s"} from .agents/mcp.json`);
+      else notify(warnings[0] || "Servers from .agents/mcp.json are already added", "error");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not read .agents/mcp.json", "error");
+    }
+  };
+
   const submit = () => {
     const name = draft.name.trim();
     if (!name) {
@@ -479,6 +518,9 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
             {state.mcpServers.filter((server) => server.enabled).length} of{" "}
             {state.mcpServers.length} on
           </span>
+          <button type="button" className="button-quiet small" onClick={importConfig}>
+            Import .agents/mcp.json
+          </button>
         </div>
 
         <div className="mm-list">

@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useStore } from "../lib/store";
-import { cx } from "../lib/util";
+import { cx, uid } from "../lib/util";
+import type { CustomVoice } from "../lib/types";
+import { customVoiceError } from "../lib/customVoice";
 import {
   DEFAULT_KOKORO_VOICE,
   KOKORO_VOICES,
@@ -9,11 +11,13 @@ import {
   speakFromSettings,
   stopSpeaking,
   subscribeKokoroStatus,
+  getKokoroStatus,
   type KokoroStatus,
   type VoiceInfo,
 } from "../lib/voice";
 import { Icon } from "./Icons";
 import { kokoroBundleReady } from "../lib/kokoro";
+import "../styles-voices.css";
 
 const VOICE_LANGUAGES: Array<{ id: string; label: string }> = [
   { id: "en-US", label: "English (United States)" },
@@ -36,6 +40,98 @@ const VOICE_LANGUAGES: Array<{ id: string; label: string }> = [
   { id: "zh-CN", label: "Chinese (Simplified)" },
   { id: "zh-TW", label: "Chinese (Traditional)" },
 ];
+
+type PresetFields = Pick<
+  CustomVoice,
+  "endpoint" | "model" | "voice" | "language" | "instructions" | "refAudio" | "refText"
+>;
+
+interface CustomPreset {
+  id: string;
+  label: string;
+  note: string;
+  fields: PresetFields;
+}
+
+const CUSTOM_PRESETS: CustomPreset[] = [
+  {
+    id: "qwen-custom",
+    label: "Qwen3-TTS CustomVoice",
+    note: "Use a built-in speaker such as Vivian or Ryan.",
+    fields: {
+      endpoint: "http://localhost:8000/v1/audio/speech",
+      model: "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+      voice: "Vivian",
+      language: "English",
+      instructions: "",
+      refAudio: "",
+      refText: "",
+    },
+  },
+  {
+    id: "qwen-design",
+    label: "Qwen3-TTS VoiceDesign",
+    note: "Describe the voice you want in words.",
+    fields: {
+      endpoint: "http://localhost:8000/v1/audio/speech",
+      model: "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+      voice: "",
+      language: "English",
+      instructions: "A warm, calm female voice with a slight British accent.",
+      refAudio: "",
+      refText: "",
+    },
+  },
+  {
+    id: "qwen-clone",
+    label: "Qwen3-TTS Base (clone)",
+    note: "Clone a voice from a short reference clip and its transcript.",
+    fields: {
+      endpoint: "http://localhost:8000/v1/audio/speech",
+      model: "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+      voice: "",
+      language: "English",
+      instructions: "",
+      refAudio: "",
+      refText: "",
+    },
+  },
+  {
+    id: "openai",
+    label: "OpenAI-compatible server",
+    note: "Any server with a speech endpoint and your own model.",
+    fields: {
+      endpoint: "http://localhost:8000/v1/audio/speech",
+      model: "",
+      voice: "",
+      language: "English",
+      instructions: "",
+      refAudio: "",
+      refText: "",
+    },
+  },
+];
+
+type Draft = CustomVoice & { preset: string };
+
+function newDraft(preset: CustomPreset): Draft {
+  return {
+    id: uid("cv"),
+    name: "",
+    apiKey: "",
+    speed: 1,
+    ...preset.fields,
+    preset: preset.id,
+  };
+}
+
+function endpointHost(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return endpoint;
+  }
+}
 
 function Collapsible({
   title,
@@ -106,6 +202,7 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
     progress: 0,
     message: "Kokoro loads when you first speak.",
   });
+  const [form, setForm] = useState<Draft | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({
     engine: true,
     playback: true,
@@ -157,10 +254,24 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
   const patchVoice = (patch: Partial<typeof voice>) =>
     setSettings({ voice: { ...voice, ...patch } });
 
-  const isKokoro = voice.engine !== "system";
+  const isKokoro = voice.engine === "kokoro";
+  const isCustom = voice.engine === "custom";
+  const isSystem = voice.engine === "system";
   const selectedKokoro = kokoroVoice(voice.kokoroVoice || DEFAULT_KOKORO_VOICE);
+  const selectedCustom =
+    voice.customVoices.find((item) => item.id === voice.customVoiceId) ??
+    voice.customVoices[0] ??
+    null;
   const systemInstalled = !voice.voiceId || voices.some((entry) => entry.id === voice.voiceId);
   const natural = voices.filter((entry) => entry.quality !== "default").length;
+  const engineHint = isKokoro
+    ? "Kokoro · local AI"
+    : isCustom
+      ? selectedCustom
+        ? `${selectedCustom.name} · custom server`
+        : "Custom voice · your server"
+      : "System voices";
+  const editing = form ? voice.customVoices.some((item) => item.id === form.id) : false;
 
   const preview = async () => {
     if (testing) {
@@ -168,17 +279,87 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
       setTesting(false);
       return;
     }
+    if (isCustom && !selectedCustom) {
+      notify("Add a custom voice first, then press Play sample.", "error");
+      return;
+    }
     setTesting(true);
     const ok = await speakFromSettings(SAMPLE, voice);
-    if (status.state === "error" && isKokoro) {
-      notify("Kokoro could not load — the system voice was used instead", "error");
+    const latest = getKokoroStatus();
+    if (isCustom) {
+      const error = customVoiceError();
+      if (error) {
+        notify(`${error} The system voice was used instead.`, "error");
+      } else if (!ok) {
+        notify("This device has no voice to play. Pick another voice.", "error");
+      }
+    } else if (latest.state === "error" && isKokoro) {
+      notify(latest.message || "Kokoro could not play. The system voice was used instead.", "error");
     } else if (!ok) {
       notify("This device has no voice to play. Pick another voice.", "error");
     }
     setTesting(false);
   };
 
+  const patchDraft = (patch: Partial<Draft>) =>
+    setForm((current) => (current ? { ...current, ...patch } : current));
+
+  const applyPreset = (preset: CustomPreset) =>
+    setForm((current) =>
+      current ? { ...current, ...preset.fields, preset: preset.id } : current,
+    );
+
+  const saveDraft = () => {
+    if (!form) return;
+    const name = form.name.trim();
+    const endpoint = form.endpoint.trim();
+    if (!name) {
+      notify("Give the voice a name.", "error");
+      return;
+    }
+    if (!/^https?:\/\//i.test(endpoint)) {
+      notify("Enter the server URL, for example http://localhost:8000/v1/audio/speech.", "error");
+      return;
+    }
+    const speedValue = Number.isFinite(form.speed) ? Math.min(2, Math.max(0.5, form.speed)) : 1;
+    const next: CustomVoice = {
+      id: form.id || uid("cv"),
+      name,
+      endpoint,
+      model: form.model.trim(),
+      voice: form.voice.trim(),
+      language: form.language.trim() || "English",
+      instructions: form.instructions.trim(),
+      refAudio: form.refAudio.trim(),
+      refText: form.refText.trim(),
+      apiKey: form.apiKey.trim(),
+      speed: speedValue,
+    };
+    const exists = voice.customVoices.some((item) => item.id === next.id);
+    const customVoices = exists
+      ? voice.customVoices.map((item) => (item.id === next.id ? next : item))
+      : [...voice.customVoices, next];
+    patchVoice({ engine: "custom", customVoices, customVoiceId: next.id });
+    setForm(null);
+    notify(exists ? `Updated ${name}` : `Added ${name}`);
+  };
+
+  const removeVoice = (id: string) => {
+    const target = voice.customVoices.find((item) => item.id === id);
+    if (!target) return;
+    if (!window.confirm(`Delete “${target.name}”?`)) return;
+    const customVoices = voice.customVoices.filter((item) => item.id !== id);
+    const customVoiceId =
+      voice.customVoiceId === id ? (customVoices[0]?.id ?? "") : voice.customVoiceId;
+    patchVoice({ customVoices, customVoiceId });
+    if (form?.id === id) setForm(null);
+    notify(`Deleted ${target.name}`);
+  };
+
   const groups = Array.from(new Set(KOKORO_VOICES.map((entry) => entry.languageLabel)));
+  const activePreset = form
+    ? CUSTOM_PRESETS.find((preset) => preset.id === form.preset)
+    : undefined;
 
   return (
     <section className="settings-section voice-settings glass-settings">
@@ -186,8 +367,9 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
         <div>
           <h2>Voice</h2>
           <p className="settings-lede">
-            Kokoro is a local neural voice that runs in Lantas with no key. Pick a voice, then talk
-            with the Talk button in the composer.
+            Kokoro is a local neural voice that runs in Lantas with no key. You can also add your
+            own voice server, such as Qwen3-TTS. Pick a voice, then talk with the Talk button in the
+            composer.
           </p>
         </div>
         <button
@@ -202,11 +384,11 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
 
       <Collapsible
         title="Engine"
-        hint={isKokoro ? "Kokoro · local AI" : "System voices"}
+        hint={engineHint}
         open={open.engine}
         onToggle={() => setOpen((prev) => ({ ...prev, engine: !prev.engine }))}
       >
-        <div className="engine-switch" role="radiogroup" aria-label="Voice engine">
+        <div className="engine-switch has-three" role="radiogroup" aria-label="Voice engine">
           <button
             type="button"
             role="radio"
@@ -223,8 +405,21 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
           <button
             type="button"
             role="radio"
-            aria-checked={!isKokoro}
-            className={cx("engine-option", !isKokoro && "is-active")}
+            aria-checked={isCustom}
+            className={cx("engine-option", isCustom && "is-active")}
+            onClick={() => patchVoice({ engine: "custom" })}
+          >
+            <span className="engine-option-title">
+              <Icon name="mic" size={14} />
+              Custom voice
+            </span>
+            <span className="engine-option-sub">Qwen3-TTS · your own server</span>
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={isSystem}
+            className={cx("engine-option", isSystem && "is-active")}
             onClick={() => patchVoice({ engine: "system" })}
           >
             <span className="engine-option-title">
@@ -249,6 +444,18 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
                 <span style={{ width: `${Math.max(4, status.progress)}%` }} />
               </div>
             )}
+          </div>
+        )}
+        {isCustom && (
+          <div className="kokoro-status is-ready">
+            <div className="kokoro-status-row">
+              <span className="kokoro-status-dot" aria-hidden="true" />
+              <span className="kokoro-status-text">
+                {selectedCustom
+                  ? `Lantas speaks through ${selectedCustom.name} at ${endpointHost(selectedCustom.endpoint)}.`
+                  : "Add a voice server below. Qwen3-TTS and any OpenAI-compatible speech server work."}
+              </span>
+            </div>
           </div>
         )}
       </Collapsible>
@@ -280,6 +487,250 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
                 every voice ship inside Lantas and run on this device with no network call.
               </span>
             </label>
+          </div>
+        </div>
+      ) : isCustom ? (
+        <div className="glass-block is-open custom-voice-block">
+          <div className="glass-block-body glass-block-body-first">
+            {voice.customVoices.length === 0 ? (
+              <p className="custom-voice-empty">
+                No custom voices yet. Add a Qwen3-TTS server or any OpenAI-compatible voice server
+                below.
+              </p>
+            ) : (
+              <div className="custom-voice-list" role="radiogroup" aria-label="Custom voice">
+                {voice.customVoices.map((item) => {
+                  const active = selectedCustom?.id === item.id;
+                  const meta = [item.model || "OpenAI-compatible", endpointHost(item.endpoint)]
+                    .filter(Boolean)
+                    .join(" · ");
+                  return (
+                    <div
+                      key={item.id}
+                      className={cx("custom-voice-item", active && "is-active")}
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className="custom-voice-main"
+                        onClick={() => patchVoice({ customVoiceId: item.id })}
+                      >
+                        <span className="custom-voice-dot" aria-hidden="true" />
+                        <span className="custom-voice-text">
+                          <span className="custom-voice-name">{item.name}</span>
+                          <span className="custom-voice-meta">{meta}</span>
+                        </span>
+                      </button>
+                      <div className="custom-voice-row-actions">
+                        <button
+                          type="button"
+                          className="custom-voice-icon"
+                          aria-label={`Edit ${item.name}`}
+                          title="Edit"
+                          onClick={() => setForm({ ...item, preset: "" })}
+                        >
+                          <Icon name="pencil" size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="custom-voice-icon"
+                          aria-label={`Delete ${item.name}`}
+                          title="Delete"
+                          onClick={() => removeVoice(item.id)}
+                        >
+                          <Icon name="trash" size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {form ? (
+              <div
+                className="custom-voice-editor"
+                role="group"
+                aria-label={editing ? "Edit custom voice" : "New custom voice"}
+              >
+                <div className="custom-voice-presets" role="group" aria-label="Voice presets">
+                  {CUSTOM_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className={cx(
+                        "custom-voice-preset",
+                        form.preset === preset.id && "is-active",
+                      )}
+                      onClick={() => applyPreset(preset)}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="custom-voice-preset-note">
+                  {activePreset?.note ?? "Edit the fields for this server."}
+                </p>
+                <div className="custom-voice-grid">
+                  <label className="custom-voice-field">
+                    <span className="field-label">Name</span>
+                    <input
+                      className="text-input"
+                      type="text"
+                      value={form.name}
+                      placeholder="My Qwen voice"
+                      onChange={(event) => patchDraft({ name: event.target.value })}
+                    />
+                  </label>
+                  <label className="custom-voice-field">
+                    <span className="field-label">Server URL</span>
+                    <input
+                      className="text-input"
+                      type="url"
+                      value={form.endpoint}
+                      placeholder="http://localhost:8000/v1/audio/speech"
+                      spellCheck={false}
+                      onChange={(event) => patchDraft({ endpoint: event.target.value })}
+                    />
+                  </label>
+                  <label className="custom-voice-field">
+                    <span className="field-label">Model</span>
+                    <input
+                      className="text-input"
+                      type="text"
+                      value={form.model}
+                      placeholder="Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+                      spellCheck={false}
+                      onChange={(event) => patchDraft({ model: event.target.value })}
+                    />
+                  </label>
+                  <label className="custom-voice-field">
+                    <span className="field-label">Speaker or voice</span>
+                    <input
+                      className="text-input"
+                      type="text"
+                      value={form.voice}
+                      placeholder="Vivian"
+                      spellCheck={false}
+                      onChange={(event) => patchDraft({ voice: event.target.value })}
+                    />
+                  </label>
+                  <label className="custom-voice-field">
+                    <span className="field-label">Language</span>
+                    <input
+                      className="text-input"
+                      type="text"
+                      value={form.language}
+                      placeholder="English"
+                      spellCheck={false}
+                      onChange={(event) => patchDraft({ language: event.target.value })}
+                    />
+                  </label>
+                  <label className="custom-voice-field">
+                    <span className="field-label">Speed multiplier</span>
+                    <input
+                      className="text-input"
+                      type="number"
+                      min={0.5}
+                      max={2}
+                      step={0.05}
+                      value={form.speed}
+                      onChange={(event) =>
+                        patchDraft({
+                          speed: Number.isFinite(Number(event.target.value))
+                            ? Number(event.target.value)
+                            : 1,
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="custom-voice-field is-wide">
+                    <span className="field-label">Style instructions</span>
+                    <textarea
+                      className="text-input"
+                      rows={2}
+                      value={form.instructions}
+                      placeholder="Speak in a calm, warm tone."
+                      onChange={(event) => patchDraft({ instructions: event.target.value })}
+                    />
+                  </label>
+                  <label className="custom-voice-field">
+                    <span className="field-label">Reference audio URL</span>
+                    <input
+                      className="text-input"
+                      type="text"
+                      value={form.refAudio}
+                      placeholder="https://…/voice.wav"
+                      spellCheck={false}
+                      onChange={(event) => patchDraft({ refAudio: event.target.value })}
+                    />
+                  </label>
+                  <label className="custom-voice-field">
+                    <span className="field-label">Reference transcript</span>
+                    <input
+                      className="text-input"
+                      type="text"
+                      value={form.refText}
+                      placeholder="Words spoken in the clip"
+                      onChange={(event) => patchDraft({ refText: event.target.value })}
+                    />
+                  </label>
+                  <label className="custom-voice-field is-wide">
+                    <span className="field-label">API key (optional)</span>
+                    <input
+                      className="text-input"
+                      type="password"
+                      value={form.apiKey}
+                      placeholder="Only for a hosted server"
+                      autoComplete="off"
+                      onChange={(event) => patchDraft({ apiKey: event.target.value })}
+                    />
+                  </label>
+                </div>
+                <span className="field-help">
+                  The endpoint takes POST with JSON like OpenAI&apos;s speech API. Empty fields are
+                  not sent. Reference audio and its transcript clone a voice with a Base model.
+                </span>
+                <div className="custom-voice-form-actions">
+                  <button type="button" className="text-button" onClick={() => setForm(null)}>
+                    Cancel
+                  </button>
+                  <button type="button" className="button-primary small" onClick={saveDraft}>
+                    {editing ? "Save changes" : "Save voice"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="custom-voice-add"
+                onClick={() => setForm(newDraft(CUSTOM_PRESETS[0]))}
+              >
+                <Icon name="plus" size={13} />
+                Add voice
+              </button>
+            )}
+
+            <div className="custom-voice-howto">
+              <p>
+                <strong>Qwen3-TTS</strong> runs on your own computer. Start a server, then add its
+                address above.
+              </p>
+              <code className="custom-voice-code">
+                vllm serve Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice --omni --port 8000
+              </code>
+              <p>
+                vLLM-Omni, SGLang and Libre WebUI work.{" "}
+                <a
+                  href="https://github.com/QwenLM/Qwen3-TTS"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Qwen3-TTS on GitHub
+                </a>
+              </p>
+            </div>
           </div>
         </div>
       ) : (
@@ -348,7 +799,7 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
               className="settings-range"
               type="range"
               min={0.5}
-              max={isKokoro ? 1.7 : 1.7}
+              max={1.7}
               step={0.05}
               value={voice.rate}
               onChange={(event) => patchVoice({ rate: Number(event.target.value) })}
@@ -357,7 +808,7 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
             <span className="settings-mono-value">{Number(voice.rate).toFixed(2)}×</span>
           </div>
         </div>
-        {!isKokoro && (
+        {isSystem && (
           <div className="settings-field glass-field">
             <span className="field-label">Pitch</span>
             <div className="settings-inline">
@@ -418,7 +869,8 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
 
       {onOpenLive && (
         <p className="glass-note">
-          Lantas Live uses the voice you pick here.{" "}
+          Lantas Live uses the Kokoro or system voice you pick here. Custom voices play in Lantas
+          chat.{" "}
           <button type="button" className="text-button" onClick={onOpenLive}>
             Open Lantas Live settings
           </button>

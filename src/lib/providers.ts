@@ -1,7 +1,7 @@
 import type { ProviderConfig, ProviderId, ProviderMeta } from "./types";
 import { PROVIDERS } from "./data";
 import { opencodeBase, opencodeStatus } from "./opencode";
-import { MarkerFilter } from "./text";
+import { MarkerFilter, ThinkTagFilter } from "./text";
 
 /* ------------------------------------------------------------------ *
  * HTTP bridge
@@ -713,15 +713,22 @@ export async function streamChat(options: StreamOptions): Promise<void> {
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     let started = false;
     // Strip provider control markers before they reach the transcript, while
-    // keeping the raw text available to the tool parser.
+    // keeping the raw text available to the tool parser. Inline think tags
+    // are split out first so thinking never appears in the answer.
     const filter = new MarkerFilter();
+    const think = new ThinkTagFilter();
+    const forward = (chunk: string) => {
+      const clean = filter.push(chunk);
+      if (!clean) return;
+      started = true;
+      options.onDelta(clean);
+    };
     const wrapped: StreamOptions = {
       ...options,
       onDelta: (chunk) => {
-        const clean = filter.push(chunk);
-        if (!clean) return;
-        started = true;
-        options.onDelta(clean);
+        const split = think.push(chunk);
+        if (split.reasoning) options.onReasoning?.(split.reasoning);
+        if (split.text) forward(split.text);
       },
       onReasoning: options.onReasoning,
     };
@@ -732,8 +739,14 @@ export async function streamChat(options: StreamOptions): Promise<void> {
       else if (meta.kind === "ollama") await streamOllama(wrapped);
       else if (meta.kind === "opencode") await streamOpenCodeLocal(wrapped);
       else await streamOpenAI(wrapped);
+      const splitTail = think.end();
+      if (splitTail.reasoning) options.onReasoning?.(splitTail.reasoning);
+      if (splitTail.text) forward(splitTail.text);
       const rest = filter.end();
-      if (rest) options.onDelta(rest);
+      if (rest) {
+        started = true;
+        options.onDelta(rest);
+      }
       return;
     } catch (error) {
       lastError = error;

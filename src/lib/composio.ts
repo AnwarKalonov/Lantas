@@ -3,11 +3,30 @@ import { httpFetch } from "./providers";
 const KEY = "lantas.composio.v1";
 const AUTH_CACHE = "lantas.composio.auth.v1";
 const DEVICE_KEY = "lantas.device.v1";
+const ROUTER_KEY = "lantas.composio.router.v1";
 const BASE = "https://backend.composio.dev/api/v3.1";
 
 export interface ComposioConfig {
   apiKey: string;
   userId: string;
+  /** A personal key (uak_) opens this person's own Composio For You apps. */
+  personal?: boolean;
+  orgId?: string;
+  orgName?: string;
+  projectId?: string;
+  forYouUserId?: string;
+}
+
+export interface ComposioOrganization {
+  id: string;
+  name: string;
+}
+
+export interface PersonalScope {
+  orgId: string;
+  orgName: string;
+  projectId: string;
+  forYouUserId: string;
 }
 
 export interface Connection {
@@ -91,33 +110,215 @@ export function keyPresent(): boolean {
   return Boolean(getStoredKey());
 }
 
-function getStoredKey(): string {
+interface StoredComposio {
+  apiKey?: string;
+  personal?: boolean;
+  orgId?: string;
+  orgName?: string;
+  projectId?: string;
+  forYouUserId?: string;
+}
+
+function readStored(): StoredComposio {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "{}").apiKey ?? "";
+    const parsed = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+    return parsed && typeof parsed === "object" ? (parsed as StoredComposio) : {};
   } catch {
-    return "";
+    return {};
   }
 }
 
-/** Each person brings their own Composio project key; it stays on this Mac. */
+function writeStored(config: StoredComposio | null) {
+  try {
+    if (config?.apiKey) localStorage.setItem(KEY, JSON.stringify(config));
+    else localStorage.removeItem(KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function getStoredKey(): string {
+  return readStored().apiKey?.trim() ?? "";
+}
+
+/** A personal Composio key from the Composio CLI or sign-in. */
+export function isPersonalKey(apiKey: string): boolean {
+  return apiKey.trim().startsWith("uak_");
+}
+
+export function keyFormatRefusal(apiKey: string): string | null {
+  const hidden = [...apiKey.trim()].some((char) => {
+    const code = char.charCodeAt(0);
+    return code < 0x20 || code === 0x7f;
+  });
+  return hidden
+    ? "This Composio key contains a line break or another hidden character. Copy it again and paste it as one line."
+    : null;
+}
+
+/** Each person brings their own Composio key; it stays on this Mac. */
 export function setComposioKey(apiKey: string) {
-  if (apiKey.trim()) localStorage.setItem(KEY, JSON.stringify({ apiKey: apiKey.trim() }));
-  else localStorage.removeItem(KEY);
+  const value = apiKey.trim();
+  if (!value) {
+    writeStored(null);
+    clearConnectionCache();
+    return;
+  }
+  writeStored(isPersonalKey(value) ? { apiKey: value, personal: true } : { apiKey: value });
+  clearConnectionCache();
 }
 
 export function getComposio(): ComposioConfig | null {
-  const apiKey = getStoredKey();
+  const stored = readStored();
+  const apiKey = stored.apiKey?.trim();
   if (!apiKey) return null;
   // A stable device id, not the browser profile email. The email used to be the
   // user id, so filling in a profile after connecting Gmail made the existing
   // account invisible; connections are now listed for the whole project and
-  // calls use the connected account id instead.
-  return { apiKey, userId: deviceId() };
+  // calls use the connected account id instead. A personal key uses the
+  // Composio For You user that holds the person's apps.
+  const personal = isPersonalKey(apiKey);
+  return {
+    apiKey,
+    userId: personal ? stored.forYouUserId || deviceId() : deviceId(),
+    personal,
+    orgId: stored.orgId,
+    orgName: stored.orgName,
+    projectId: stored.projectId,
+    forYouUserId: stored.forYouUserId,
+  };
 }
 
 export class ComposioError extends Error {}
 
+async function rawComposio(path: string, init: RequestInit = {}): Promise<any> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  const response = await httpFetch(`${BASE}${path}`, {
+    ...init,
+    signal: controller.signal,
+  }).finally(() => clearTimeout(timer));
+  const text = await response.text();
+  if (!response.ok) {
+    let detail = text.slice(0, 300);
+    try {
+      const parsed = JSON.parse(text);
+      detail = parsed?.error?.message ?? parsed?.message ?? detail;
+    } catch {
+      /* raw */
+    }
+    throw new ComposioError(`${response.status} · ${detail}`);
+  }
+  return text ? JSON.parse(text) : {};
+}
+
+function personalHeaders(key: string, orgId?: string): Record<string, string> {
+  return {
+    "x-user-api-key": key,
+    accept: "application/json",
+    ...(orgId ? { "x-org-id": orgId } : {}),
+  };
+}
+
+async function listPersonalOrganizations(key: string): Promise<ComposioOrganization[]> {
+  const found: ComposioOrganization[] = [];
+  let cursor = "";
+  for (let page = 0; page < 5; page += 1) {
+    const query = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+    const body = await rawComposio(`/org/list${query}`, { headers: personalHeaders(key) });
+    for (const org of Array.isArray(body?.organizations) ? body.organizations : []) {
+      if (org?.id) found.push({ id: String(org.id), name: String(org.name ?? org.id) });
+    }
+    const next = body?.next_cursor ? String(body.next_cursor) : "";
+    if (!next || next === cursor) break;
+    cursor = next;
+  }
+  return found;
+}
+
+/**
+ * Resolve a personal key (uak_) to its Composio For You organization, project
+ * and user, as Composio's own CLI and OpenMausBot do.
+ */
+export async function resolvePersonalKey(key: string, orgId?: string): Promise<PersonalScope> {
+  const trimmed = key.trim();
+  const info = await rawComposio("/auth/session/info", { headers: personalHeaders(trimmed) });
+  const organizations = await listPersonalOrganizations(trimmed);
+  if (!organizations.length) {
+    throw new ComposioError(
+      "This personal Composio account has no organization yet. Open composio.dev once, then try again.",
+    );
+  }
+  const sessionOrg = info?.project?.org?.id ? String(info.project.org.id) : "";
+  const wanted = orgId || sessionOrg || (organizations.length === 1 ? organizations[0].id : "");
+  if (!wanted) {
+    throw new ComposioError(
+      `This key belongs to several Composio organizations (${organizations.map((org) => org.name).join(", ")}). Use a project key (ak_…) or open composio.dev first.`,
+    );
+  }
+  const chosen = organizations.find((org) => org.id === wanted);
+  if (!chosen) throw new ComposioError("That Composio organization is not one this personal key belongs to.");
+  const resolved = await rawComposio("/org/consumer/project/resolve", {
+    method: "POST",
+    headers: { ...personalHeaders(trimmed, chosen.id), "content-type": "application/json" },
+  });
+  const projectId = String(resolved?.project_nano_id ?? resolved?.project_id ?? "");
+  const consumer = String(resolved?.consumer_user_id ?? "");
+  if (!projectId || !consumer) throw new ComposioError("Composio did not return your For You apps for this key.");
+  return { orgId: chosen.id, orgName: chosen.name, projectId, forYouUserId: consumer };
+}
+
+/** Validate and save a key: a project key (ak_) or a personal key (uak_). */
+export async function saveComposioKey(apiKey: string, orgId?: string): Promise<ComposioConfig> {
+  const value = apiKey.trim();
+  const refusal = keyFormatRefusal(value);
+  if (refusal) throw new ComposioError(refusal);
+  if (!/^(ak_|uak_)/.test(value)) {
+    throw new ComposioError("Composio keys start with ak_ (project) or uak_ (personal).");
+  }
+  if (!isPersonalKey(value)) {
+    writeStored({ apiKey: value });
+    clearConnectionCache();
+    return getComposio()!;
+  }
+  const scope = await resolvePersonalKey(value, orgId);
+  writeStored({ apiKey: value, personal: true, ...scope });
+  clearConnectionCache();
+  return getComposio()!;
+}
+
+let resolvingScope: Promise<void> | null = null;
+
+async function ensurePersonalScope(): Promise<void> {
+  const config = getComposio();
+  if (!config?.personal || (config.orgId && config.projectId && config.forYouUserId)) return;
+  if (!resolvingScope) {
+    resolvingScope = (async () => {
+      const stored = readStored();
+      const scope = await resolvePersonalKey(config.apiKey, stored.orgId);
+      writeStored({ ...stored, apiKey: config.apiKey, personal: true, ...scope });
+      clearConnectionCache();
+    })().finally(() => {
+      resolvingScope = null;
+    });
+  }
+  await resolvingScope;
+}
+
+function composioHeaders(config: ComposioConfig, json: boolean): Record<string, string> {
+  const headers: Record<string, string> = config.personal
+    ? { "x-user-api-key": config.apiKey }
+    : { "x-api-key": config.apiKey };
+  if (config.personal && config.orgId) headers["x-org-id"] = config.orgId;
+  if (config.personal && config.projectId) headers["x-project-id"] = config.projectId;
+  headers.accept = "application/json";
+  if (json) headers["content-type"] = "application/json";
+  return headers;
+}
+
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (!getComposio()) throw new ComposioError("This build has no Composio app key.");
+  if (getComposio()?.personal) await ensurePersonalScope();
   const config = getComposio();
   if (!config) throw new ComposioError("This build has no Composio app key.");
   const controller = new AbortController();
@@ -126,9 +327,7 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     ...init,
     signal: controller.signal,
     headers: {
-      "x-api-key": config.apiKey,
-      accept: "application/json",
-      ...(init.body ? { "content-type": "application/json" } : {}),
+      ...composioHeaders(config, Boolean(init.body)),
       ...(init.headers ?? {}),
     },
   }).finally(() => clearTimeout(timer));
@@ -157,10 +356,16 @@ function list<T>(payload: any): T[] {
 export async function listConnections(): Promise<Connection[]> {
   const config = getComposio();
   if (!config) return [];
+  if (config.personal) await ensurePersonalScope();
+  const scoped = getComposio();
   // A project key belongs to one person, so every account in the project is
   // theirs. Filtering by user id used to hide connections created before a
-  // profile change (or by an older build with a different id rule).
-  const data = await api<any>(`/connected_accounts?limit=100`);
+  // profile change (or by an older build with a different id rule). A personal
+  // key reads the accounts of its Composio For You user.
+  const query = scoped?.personal && scoped.forYouUserId
+    ? `/connected_accounts?limit=100&user_ids=${encodeURIComponent(scoped.forYouUserId)}`
+    : `/connected_accounts?limit=100`;
+  const data = await api<any>(query);
   const seen = new Set<string>();
   return list<any>(data)
     .map((item) => ({
@@ -246,6 +451,67 @@ async function authConfigId(app: string): Promise<string> {
   return id;
 }
 
+function readRouterSession(): { key: string; id: string } | null {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(ROUTER_KEY) ?? "null");
+    return parsed?.id && parsed?.key ? (parsed as { key: string; id: string }) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeRouterSession(value: { key: string; id: string } | null) {
+  try {
+    if (value) localStorage.setItem(ROUTER_KEY, JSON.stringify(value));
+    else localStorage.removeItem(ROUTER_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/**
+ * A personal key (uak_) connects apps through a Composio tool-router session,
+ * like OpenMausBot: the session is made for the person's For You user and its
+ * link route returns the OAuth URL for one toolkit.
+ */
+async function personalConnect(app: string, callback?: string): Promise<string> {
+  const config = getComposio();
+  if (!config) throw new ComposioError("This build has no Composio app key.");
+  await ensurePersonalScope();
+  const scoped = getComposio()!;
+  const cached = readRouterSession();
+  const create = async (): Promise<string> => {
+    const created = await api<any>("/tool_router/session", {
+      method: "POST",
+      body: JSON.stringify({
+        user_id: scoped.forYouUserId || scoped.userId,
+        manage_connections: { enable: true, enable_wait_for_connections: true, enable_connection_removal: false },
+      }),
+    });
+    const id = String(created?.session_id ?? created?.id ?? "");
+    if (!id) throw new ComposioError("Composio did not create a tool session for your apps.");
+    writeRouterSession({ key: scoped.apiKey, id });
+    return id;
+  };
+  const link = async (id: string): Promise<string> => {
+    const linked = await api<any>(`/tool_router/session/${encodeURIComponent(id)}/link`, {
+      method: "POST",
+      body: JSON.stringify({ toolkit: app, ...(callback ? { callback_url: callback } : {}) }),
+    });
+    const url = linked?.redirect_url ?? linked?.redirectUrl;
+    if (!url) throw new ComposioError("Composio did not return a redirect URL for this app.");
+    return url;
+  };
+  if (cached && cached.key === scoped.apiKey) {
+    try {
+      return await link(cached.id);
+    } catch {
+      writeRouterSession(null);
+    }
+  }
+  return link(await create());
+}
+
 /** Starts hosted OAuth and returns the URL the user finishes in a browser. */
 export async function connectToolkit(app: string): Promise<string> {
   const config = getComposio();
@@ -254,6 +520,7 @@ export async function connectToolkit(app: string): Promise<string> {
   // shows its own success page and the app picks the account up by polling.
   const here = window.location.href;
   const callback = /^https?:/i.test(here) ? here : undefined;
+  if (config.personal) return personalConnect(app, callback);
 
   const withAuthConfig = async (authConfig: string): Promise<string> => {
     let linkError = "";
@@ -325,8 +592,10 @@ export async function executeTool(
   args: Record<string, unknown>,
   accountId?: string,
 ): Promise<unknown> {
-  const config = getComposio();
-  if (!config) throw new ComposioError("This build has no Composio app key.");
+  const initial = getComposio();
+  if (!initial) throw new ComposioError("This build has no Composio app key.");
+  if (initial.personal) await ensurePersonalScope();
+  const config = getComposio() ?? initial;
 
   // Prefer the connected account itself and its own user id. Both may predate
   // this install, and an account made under the browser profile email used to
@@ -604,4 +873,71 @@ export async function activeToolkits(): Promise<string[]> {
 
 export function clearConnectionCache() {
   connectionsCache = null;
+}
+
+function base64url(bytes: Uint8Array): string {
+  let raw = "";
+  bytes.forEach((byte) => {
+    raw += String.fromCharCode(byte);
+  });
+  return btoa(raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/**
+ * Sign in with Composio, copied from OpenMausBot's composio-sign-in.ts and the
+ * Composio CLI: create a browser session bound to a PKCE secret, let the person
+ * approve it at dashboard.composio.dev, then poll for their personal key (uak_).
+ * The key is resolved and saved only after it arrives.
+ */
+export async function signInWithComposio(
+  onUrl?: (url: string) => void,
+  signal?: AbortSignal,
+): Promise<ComposioConfig> {
+  if (typeof crypto === "undefined" || !crypto.subtle) {
+    throw new ComposioError("Composio sign-in needs a secure window.");
+  }
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const challenge = base64url(new Uint8Array(digest));
+  const created = await rawComposio("/cli/create-session", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({
+      scope: "user",
+      source: "Lantas",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+    }),
+  });
+  const id = String(created?.id ?? "");
+  if (!id) throw new ComposioError("Composio did not start a sign-in session.");
+  const url = `https://dashboard.composio.dev/?${new URLSearchParams({ cliKey: id })}`;
+  onUrl?.(url);
+  const deadline = Date.now() + 10 * 60_000;
+  while (Date.now() < deadline) {
+    if (signal?.aborted) throw new ComposioError("Composio sign-in was cancelled.");
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    let response: Response;
+    try {
+      response = await httpFetch(`${BASE}/cli/get-session?${new URLSearchParams({ id })}`, {
+        headers: { "x-cli-session-secret": verifier, accept: "application/json" },
+      });
+    } catch {
+      continue;
+    }
+    if (!response.ok) {
+      if (response.status >= 400 && response.status < 500) {
+        throw new ComposioError(`Composio sign-in was refused (${response.status}). Try again.`);
+      }
+      continue;
+    }
+    const body = await response.json().catch(() => null);
+    if (String(body?.status ?? "") !== "linked") continue;
+    const key = String(body?.api_key ?? "").trim();
+    if (!key.startsWith("uak_")) {
+      throw new ComposioError("Composio linked the sign-in but sent no personal key.");
+    }
+    return saveComposioKey(key);
+  }
+  throw new ComposioError("Composio sign-in timed out. Try again.");
 }

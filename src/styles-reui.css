@@ -25,9 +25,9 @@
   --accent-soft: rgba(255, 255, 255, 0.1);
   --sel: rgba(255, 255, 255, 0.055);
 
-  --probe: #3b82f6;
-  --probe-soft: rgba(59, 130, 246, 0.15);
-  --probe-line: rgba(59, 130, 246, 0.38);
+  --probe: #ededed;
+  --probe-soft: rgba(255, 255, 255, 0.08);
+  --probe-line: rgba(255, 255, 255, 0.3);
 
   --code-bg: #1f1f1f;
   --code-fg: #d4d4d4;
@@ -547,7 +547,7 @@
 
 .session.chat .stream-caret,
 .session.chat .compare-caret {
-  background: #3b82f6;
+  background: var(--text);
 }
 
 /* Sources */
@@ -3294,9 +3294,9 @@
 }
 
 .trust-question-choice > button.is-picked {
-  border-color: #6f9dff;
-  background: rgba(80, 140, 255, 0.13);
-  color: #eef4ff;
+  border-color: #d9d9dc;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f7f7f8;
 }
 
 .trust-question-choice-mark {
@@ -3311,8 +3311,9 @@
 }
 
 .trust-question-choice > button.is-picked .trust-question-choice-mark {
-  border-color: #3f7bff;
-  background: #3f7bff;
+  border-color: #ececee;
+  background: #ececee;
+  color: #111112;
 }
 
 .trust-question-other {
@@ -3328,8 +3329,8 @@
 }
 
 [data-theme="light"] .trust-panel .trust-question-choice > button.is-picked {
-  border-color: #3f6fd8;
-  background: rgba(63, 111, 216, 0.1);
+  border-color: #26231d;
+  background: rgba(38, 35, 29, 0.06);
   color: var(--text);
 }
 

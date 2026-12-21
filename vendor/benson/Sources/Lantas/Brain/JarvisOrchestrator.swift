@@ -6555,7 +6555,8 @@ public final class LantasOrchestrator {
         coordinateSpace: ModelCoordinateSpace = .pixels,
         targetDescription: String? = nil
     ) async -> SingleExecResult {
-        await executeSingleCore(
+        LiveStepRecorder.begin(action: a)
+        let result = await executeSingleCore(
             a,
             frame: frame,
             excludedApps: excludedApps,
@@ -6569,6 +6570,8 @@ public final class LantasOrchestrator {
             coordinateSpace: coordinateSpace,
             targetDescription: targetDescription
         )
+        LiveStepRecorder.end(failed: result.failed)
+        return result
     }
 
     /// Checks a step's optional `expect` text locally outside overlay dodge and agent-acting windows.

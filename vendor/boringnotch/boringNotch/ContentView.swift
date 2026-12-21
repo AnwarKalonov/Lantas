@@ -38,7 +38,19 @@ struct ContentView: View {
     @Default(.showNotHumanFace) var showNotHumanFace
     @ObservedObject private var lantasBridge = LantasBridge.shared
 
-    private var lantasLiveControl: Bool { lantasBridge.state.live?.control ?? false }
+    /// True only while Lantas has something to show in the collapsed notch:
+    /// listening, thinking, working, waiting for approval or an error. At idle
+    /// the notch stays plain black with nothing in it.
+    private var lantasLiveActive: Bool {
+        guard let live = lantasBridge.state.live else { return false }
+        if live.streaming == true { return true }
+        let phase = (live.phase ?? "").lowercased()
+        if ["listening", "thinking", "acting", "confirming", "error"].contains(phase) { return true }
+        if !(live.confirmSummary ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        if !(live.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        if (live.steps ?? []).contains(where: { $0.state == "run" }) { return true }
+        return false
+    }
 
     // Shared interactive spring for movement/resizing to avoid conflicting animations
     private let animationSpring = Animation.interactiveSpring(response: 0.38, dampingFraction: 0.8, blendDuration: 0)
@@ -75,10 +87,10 @@ struct ContentView: View {
             chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + 20)
         } else if !coordinator.expandingView.show && vm.notchState == .closed
             && (!musicManager.isPlaying && musicManager.isPlayerIdle)
-            && (Defaults[.showNotHumanFace] || lantasLiveControl)
+            && (Defaults[.showNotHumanFace] || lantasLiveActive)
             && !vm.hideOnClosed
         {
-            chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + (lantasLiveControl ? 34 : 20))
+            chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + (lantasLiveActive ? 34 : 20))
         }
 
         return chinWidth
@@ -294,7 +306,7 @@ struct ContentView: View {
                       } else if (!coordinator.expandingView.show || coordinator.expandingView.type == .music) && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle) && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed {
                           MusicLiveActivity()
                               .frame(alignment: .center)
-                      } else if !coordinator.expandingView.show && vm.notchState == .closed && (!musicManager.isPlaying && musicManager.isPlayerIdle) && lantasLiveControl && !vm.hideOnClosed {
+                      } else if !coordinator.expandingView.show && vm.notchState == .closed && (!musicManager.isPlaying && musicManager.isPlayerIdle) && lantasLiveActive && !vm.hideOnClosed {
                           LantasClosedLiveActivity()
                               .frame(width: vm.closedNotchSize.width - 20, height: vm.effectiveClosedNotchHeight, alignment: .center)
                       } else if !coordinator.expandingView.show && vm.notchState == .closed && (!musicManager.isPlaying && musicManager.isPlayerIdle) && Defaults[.showNotHumanFace] && !vm.hideOnClosed  {

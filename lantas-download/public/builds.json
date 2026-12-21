@@ -1,6 +1,89 @@
 {
   "builds": [
     {
+      "version": "1.33.0",
+      "label": "Lantas 1.33.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-21T18:29:52Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.33.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.33.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.33.0-arm64.dmg",
+          "size": null,
+          "sha256": null
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.33.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.33.0-x64-setup.exe",
+          "size": null,
+          "sha256": null
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.33.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.33.0-amd64.AppImage",
+          "size": null,
+          "sha256": null
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.33.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.33.0-amd64.deb",
+          "size": null,
+          "sha256": null
+        }
+      },
+      "sections": [
+        {
+          "title": "Code without an IDE",
+          "items": [
+            "Read several files in one read call, apply several edit replacements in order, list folders, and patch files with apply_patch (*** Add File, *** Update File with @@ hunks, *** Delete File).",
+            "A cut-off rewrite of an existing file is refused, so the file on disk stays unchanged. Helper agents can run up to six read-only tasks in parallel.",
+            "Lantas follows coding-agent rules: do only what was asked, edit before create, batch tool calls, keep checks minimal, and start the final message with what changed."
+          ]
+        },
+        {
+          "title": "GitHub, end to end",
+          "items": [
+            "Connect with GitHub CLI sign-in (gh auth login) or a personal access token. Clone a repository into ~/Lantas/<name> and it opens as the project, linked and ready.",
+            "Build turns that change files auto-commit and push to a lantas/<slug> branch; the GitHub tab has the auto save switch, Commit & push, Pull, Create PR, Open on GitHub and Unlink.",
+            "The assistant can clone, push and open pull requests with the github tool, and the git tool runs through Lantas git with the token in a one-command header, never in the URL."
+          ]
+        },
+        {
+          "title": "HTML in the side panel",
+          "items": [
+            "Writing or editing an .html or .htm file in the workspace opens it in the Workbench side panel with a live preview, like PDFs and 3D models."
+          ]
+        },
+        {
+          "title": "Lantas CLI",
+          "items": [
+            "The terminal agent gets list, multi-path read, multi-replacement edit, apply_patch, a git tool with approval prompts, the cut-off rewrite guard and the batching rules."
+          ]
+        },
+        {
+          "title": "Notes",
+          "items": [
+            "Clone, commit and push run in the desktop app with git installed. GitHub CLI sign-in needs gh. A browser tab cannot run git.",
+            "The Windows and Linux builds are produced by the release workflow after the version tag is pushed."
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.32.0",
       "label": "Lantas 1.32.0 development build",
       "dev": true,

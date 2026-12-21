@@ -115,6 +115,7 @@ export function PdfPreview({
   const scaleRef = useRef(1);
   const zoomRef = useRef(1);
   const currentPageRef = useRef(1);
+  const resumePageRef = useRef(0);
   const anchorRef = useRef<{ page: number; within: number } | null>(null);
   const zoomAnchorRef = useRef<{ page: number; fraction: number } | null>(null);
   const learnedRef = useRef<Map<number, PageSize>>(new Map());
@@ -283,6 +284,12 @@ export function PdfPreview({
     let loadingTask: LoadingTask | null = null;
     let loaded: PdfDoc | null = null;
 
+    // Rebuilding the same document (the live PDF editor does this after every
+    // edit) keeps the reader's page and zoom instead of jumping back to page 1.
+    const resumePage = currentPageRef.current;
+    const resumeZoom = zoomRef.current;
+    const hadDoc = Boolean(docRef.current) || resumePage > 1 || resumeZoom !== 1 || status === "ready";
+
     setStatus("loading");
     setError("");
     setDoc(null);
@@ -292,20 +299,23 @@ export function PdfPreview({
     setSizes(null);
     sizesRef.current = null;
     topsRef.current = null;
-    setZoom(1);
-    zoomRef.current = 1;
-    setCurrentPage(1);
-    currentPageRef.current = 1;
-    setPageInput("1");
+    setZoom(resumeZoom);
+    zoomRef.current = resumeZoom;
+    setCurrentPage(resumePage);
+    currentPageRef.current = resumePage;
+    setPageInput(String(resumePage));
     setRange([1, 0]);
     setSearchOpen(false);
     setQuery("");
     setMatches([]);
     setMatchIndex(0);
     setSearching(false);
-    setFullscreen(false);
-    setRoomWidth(0);
-    roomWidthRef.current = 0;
+    if (!hadDoc) {
+      setFullscreen(false);
+      setRoomWidth(0);
+      roomWidthRef.current = 0;
+    }
+    resumePageRef.current = hadDoc && resumePage > 1 ? resumePage : 0;
     anchorRef.current = null;
     zoomAnchorRef.current = null;
     textCache.current = new Map();
@@ -426,6 +436,14 @@ export function PdfPreview({
     }
     updateVisible();
   }, [tops, sizes, scale, updateVisible]);
+
+  // After a rebuilt PDF is laid out, return to the page the reader was on.
+  useEffect(() => {
+    const page = resumePageRef.current;
+    if (!page || status !== "ready" || !tops || !sizes) return;
+    resumePageRef.current = 0;
+    requestAnimationFrame(() => scrollToPage(page));
+  }, [status, tops, sizes, scrollToPage]);
 
   useEffect(() => {
     if (pageInputRef.current && document.activeElement === pageInputRef.current) return;

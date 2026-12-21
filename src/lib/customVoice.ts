@@ -301,6 +301,14 @@ export async function speakWithCustomVoice(
   if (voice.instructions.trim()) body.instructions = voice.instructions.trim();
   if (voice.refAudio.trim()) body.ref_audio = voice.refAudio.trim();
   if (voice.refText.trim()) body.ref_text = voice.refText.trim();
+  // Qwen3-TTS checkpoints served by vLLM-Omni and SGLang pick the task from
+  // `task_type`. Send it only for those model ids so other OpenAI-compatible
+  // servers never receive a field they do not know.
+  if (/qwen3-tts/i.test(voice.model)) {
+    if (/base/i.test(voice.model)) body.task_type = "Base";
+    else if (/voicedesign/i.test(voice.model)) body.task_type = "VoiceDesign";
+    else if (/customvoice/i.test(voice.model)) body.task_type = "CustomVoice";
+  }
   const rate = Number.isFinite(options.rate) && options.rate > 0 ? options.rate : 1;
   const speed = clampSpeed(rate * (Number.isFinite(voice.speed) && voice.speed > 0 ? voice.speed : 1));
   if (Math.abs(speed - 1) > 0.001) body.speed = Number(speed.toFixed(2));

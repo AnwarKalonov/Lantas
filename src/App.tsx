@@ -109,7 +109,13 @@ import {
 import { Home } from "./components/Home";
 import { IntegrationsView } from "./components/IntegrationsView";
 import { RoutinesView } from "./components/RoutinesView";
-import { finishRun, startRun, tickRoutines, type Routine } from "./lib/routines";
+import {
+  finishRun,
+  recoverInterruptedRuns,
+  startRun,
+  tickRoutines,
+  type Routine,
+} from "./lib/routines";
 import { SessionView } from "./components/SessionView";
 import { Onboarding } from "./components/Onboarding";
 import { PermissionsSheet } from "./components/PermissionsSheet";
@@ -1345,14 +1351,14 @@ export function App() {
     (
       text: string,
       attachments?: Attachment[],
-      options?: { agent?: AgentId; base?: Session; spoken?: boolean },
+      options?: { agent?: AgentId; base?: Session; spoken?: boolean; routine?: boolean },
     ) => Promise<void>
   >(async () => {});
   const handleSend = useCallback(
     async (
       raw: string,
       attachments: Attachment[] = [],
-      options: { agent?: AgentId; base?: Session; spoken?: boolean } = {},
+      options: { agent?: AgentId; base?: Session; spoken?: boolean; routine?: boolean } = {},
     ) => {
       let text = raw.trim();
       if (!text && attachments.length === 0) return;
@@ -1371,24 +1377,30 @@ export function App() {
         return;
       }
 
-      if (text.startsWith("/") && runCommand(text)) return;
+      // A routine prompt is always a normal agent turn: no slash commands, no
+      // app shortcuts, no instant answers, and never the Browser surface's
+      // browser-only prompt or tool list.
+      const routineTurn = Boolean(options.routine);
+      if (!routineTurn && text.startsWith("/") && runCommand(text)) return;
 
       const [head, ...rest] = text.split(/\s+/);
       let args = rest.join(" ");
-      let skill = state.skills.find((item) => `/${item.name}` === head.toLowerCase());
-      if (!skill && head.toLowerCase() === "/skill" && rest.length > 0) {
+      let skill = routineTurn
+        ? undefined
+        : state.skills.find((item) => `/${item.name}` === head.toLowerCase());
+      if (!routineTurn && !skill && head.toLowerCase() === "/skill" && rest.length > 0) {
         const [skillName, ...task] = rest;
         skill = state.skills.find(
           (item) => item.name.toLowerCase() === skillName.toLowerCase(),
         );
         if (skill) args = task.join(" ");
       }
-      const custom = state.commands.find(
-        (item) => `/${item.name}` === head.toLowerCase(),
-      );
-      const expansion = PROMPT_COMMANDS[head.toLowerCase()];
+      const custom = routineTurn
+        ? undefined
+        : state.commands.find((item) => `/${item.name}` === head.toLowerCase());
+      const expansion = routineTurn ? undefined : PROMPT_COMMANDS[head.toLowerCase()];
       const action =
-        !text.startsWith("/") && !skill
+        !routineTurn && !text.startsWith("/") && !skill
           ? runAppAction(text, {
               theme: state.settings.theme,
               providers: PROVIDERS.map((meta) => ({
@@ -1446,7 +1458,7 @@ export function App() {
 
       // Clock, date and day questions are answered here in under a millisecond.
       // No provider call, no tool loop, no waiting.
-      const instant = !attachments.length ? instantAnswer(text) : null;
+      const instant = !routineTurn && !attachments.length ? instantAnswer(text) : null;
       if (instant) {
         const instantSession = existing ? existing.id : createSession();
         const fresh = !existing || existing.messages.length === 0;
@@ -1596,7 +1608,10 @@ export function App() {
       updateSession(sessionId, (session) => ({
         ...session,
         updated: Date.now(),
-        title: isNew ? titleFrom(text || outgoing[0]?.name || "Attachment") : session.title,
+        title:
+          isNew && !routineTurn
+            ? titleFrom(text || outgoing[0]?.name || "Attachment")
+            : session.title,
       }));
 
       const controller = new AbortController();
@@ -1694,7 +1709,12 @@ export function App() {
           // at send time so "do this here" always means the tab on screen,
           // even if the cached context was captured before the last click.
           let page = getElContext();
-          if (state.mode === "browser" && state.browserUrl && page?.url !== state.browserUrl) {
+          if (
+            !routineTurn &&
+            state.mode === "browser" &&
+            state.browserUrl &&
+            page?.url !== state.browserUrl
+          ) {
             try {
               const fresh = await readPage(state.browserUrl);
               if (fresh?.url) {
@@ -1706,6 +1726,7 @@ export function App() {
             }
           }
           const wantsPage =
+            !routineTurn &&
             Boolean(page) &&
             (state.mode === "browser" ||
               /this page|the page|article|website|site|el\b/i.test(text));
@@ -1797,7 +1818,7 @@ export function App() {
           const runningSummary = smallContext
             ? context.summary.slice(-5_000)
             : context.summary;
-          const browserMode = state.mode === "browser";
+          const browserMode = !routineTurn && state.mode === "browser";
           let system = browserMode
             ? buildBrowserSystemPrompt(
                 snapshot ?? ({ cwd: "~/dev/lantas", branch: "main", agent } as Session),
@@ -2641,7 +2662,11 @@ export function App() {
         surface: "chat",
       };
       try {
-        await handleSendRef.current(routine.prompt, [], { base: synthetic, agent: "build" });
+        await handleSendRef.current(routine.prompt, [], {
+          base: synthetic,
+          agent: "build",
+          routine: true,
+        });
         // Let React flush the final message patches before reading the reply.
         await new Promise<void>((resolve) => setTimeout(resolve, 60));
         const finished = stateRef.current.sessions.find((item) => item.id === sessionId);
@@ -2666,10 +2691,17 @@ export function App() {
           summary: (reply || "Finished with no reply.").slice(0, 600),
         });
         if (routine.notify) {
-          notify(
-            failed ? `Routine needs attention: ${routine.name}` : `Routine finished: ${routine.name}`,
-            failed ? "error" : "default",
-          );
+          const message = failed
+            ? `Routine needs attention: ${routine.name}`
+            : `Routine finished: ${routine.name}`;
+          notify(message, failed ? "error" : "default");
+          if (
+            !document.hasFocus() &&
+            "Notification" in window &&
+            Notification.permission === "granted"
+          ) {
+            new Notification("Lantas", { body: message });
+          }
         }
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
@@ -2692,6 +2724,8 @@ export function App() {
   // Every 30 seconds, start any routine that is due. The cron helper advances
   // nextRunAt before returning it, so one run fires one time only.
   useEffect(() => {
+    // A run left "running" by a closed app must not keep Run now locked.
+    recoverInterruptedRuns();
     const check = () => {
       for (const routine of tickRoutines(Date.now())) {
         void runRoutineRef.current(routine);

@@ -117,6 +117,20 @@ export function SessionView({
     el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
   };
 
+  // Sending a message always returns to the bottom, even from far up the
+  // thread, so the new turn and its reply appear in view.
+  const sendFromComposer = (
+    text: string,
+    attachments?: Attachment[],
+    options?: { spoken?: boolean },
+  ) => {
+    stick.current = true;
+    setShowJump(false);
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    onSend(text, attachments, options);
+  };
+
   useEffect(() => {
     if (!streaming) return;
     const onKey = (event: KeyboardEvent) => {
@@ -325,7 +339,7 @@ export function SessionView({
           onCancelQueued={onCancelQueued}
           contextUsed={session.tokens}
           contextWindow={session.contextWindow}
-          onSend={onSend}
+          onSend={sendFromComposer}
           onStop={onStop}
           onAgentChange={onAgentChange}
           onModelChange={onModelChange}

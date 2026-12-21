@@ -223,6 +223,31 @@ export function loadRuns(): RoutineRun[] {
   }
 }
 
+/**
+ * Marks runs left "running" by a closed or crashed app as failed. Called once
+ * when Lantas starts, so a routine's Run now button is never stuck and the
+ * history does not claim a run is still going.
+ */
+export function recoverInterruptedRuns(): number {
+  const runs = loadRuns();
+  const now = Date.now();
+  let changed = 0;
+  const next = runs.map((run) => {
+    if (run.status !== "running") return run;
+    changed += 1;
+    return {
+      ...run,
+      status: "failed" as const,
+      finishedAt: run.finishedAt ?? now,
+      summary: run.summary || "Interrupted when Lantas closed.",
+    };
+  });
+  if (!changed) return 0;
+  persistRuns(next);
+  emit();
+  return changed;
+}
+
 export function subscribeRoutines(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
@@ -385,7 +410,7 @@ export function tickRoutines(now = Date.now()): Routine[] {
       continue;
     }
     if (routine.nextRunAt <= now) {
-      routine.nextRunAt = cronValid(routine.schedule) ? cronNext(routine.schedule, now + 1000) : null;
+      routine.nextRunAt = cronValid(routine.schedule) ? cronNext(routine.schedule, now) : null;
       due.push(routine);
       changed = true;
     }

@@ -1339,7 +1339,7 @@ export function Transcript({
     // Follow the reply only while the reader is at the bottom. Scrolled up,
     // the thread stays put and the session shows a jump-to-latest button.
     const nearBottom =
-      element.scrollHeight - element.scrollTop - element.clientHeight < 180;
+      element.scrollHeight - element.scrollTop - element.clientHeight < 96;
     if (nearBottom) element.scrollTop = element.scrollHeight;
   }, [list, ref]);
 

@@ -1,6 +1,100 @@
 {
   "builds": [
     {
+      "version": "1.32.0",
+      "label": "Lantas 1.32.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-21T05:32:36Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.32.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.32.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.32.0-arm64.dmg",
+          "size": 129717729,
+          "sha256": "07ad666284387e6b70c6924b9625fd28595fb26cd5537243d33828b264c3b6bc"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.32.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.32.0-x64-setup.exe",
+          "size": 91016005,
+          "sha256": "8dd68239d49a0647ce57b15cd39cc2bf79a92a5eabdd4cce34993ce73c82dc83"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.32.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.32.0-amd64.AppImage",
+          "size": 171076088,
+          "sha256": "324351d3c5a875f0e30f4f2d584b34211302c2fc25449229517328145a7e4ec2"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.32.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.32.0-amd64.deb",
+          "size": 93228806,
+          "sha256": "451bbb7795e7809fd9d0f18c2769b4a36f7778ecb11ddc75fdce6f881fd0647c"
+        }
+      },
+      "sections": [
+        {
+          "title": "The notch, rebuilt for voice",
+          "items": [
+            "The Lantas tab of Lantas Notch now feels like VoiceOS: an animated blue voice orb, one field with Agent, Ask, Dictate and Edit modes, and chips for email, files, screen and rewrite.",
+            "Live transcript, streaming reply, safety cards with Approve and Cancel, error cards, Point & Ask with a blue cursor trail, and animated waveform bars in the collapsed notch.",
+            "The separate top bar is gone. Hotkeys, the mic button and commands open the notch Live tab instead."
+          ]
+        },
+        {
+          "title": "Lantas Live and Kokoro fixes",
+          "items": [
+            "Lantas Live local models no longer stop with a server error: text-only models skip screenshots, failed requests retry with a simpler body, and local context is 16K.",
+            "Kokoro loads only from bundled files, including the WebAssembly runtime and voices, and Voice settings shows the real Kokoro error text.",
+            "Spoken replies arrive sooner and the mascot talking animation is slower and smoother."
+          ]
+        },
+        {
+          "title": "Documents and the Workbench",
+          "items": [
+            "Ask for a PDF and get a PDF: documents deliver without a hidden prompt and the Workbench opens by itself.",
+            "The Workbench side panel is resizable and has a full-screen button. Esc leaves full screen."
+          ]
+        },
+        {
+          "title": "Local models",
+          "items": [
+            "Settings > Local models shows a live performance card: generation speed, prompt speed, memory, CPU, context cache, active requests and uptime."
+          ]
+        },
+        {
+          "title": "Cleaner settings and chat",
+          "items": [
+            "Settings uses flat solid panels and controls. Liquid glass is gone.",
+            "The chat text box no longer has the Computer control button or the extra Settings gear.",
+            "3D model creation still works as before."
+          ]
+        },
+        {
+          "title": "Notes",
+          "items": [
+            "Darian voice binaries are not in the source, so those voices fall back to the macOS voice. Kokoro is the on-device voice.",
+            "Lantas Live needs macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11."
+          ]
+        }
+      ],
+      "size": 129717729,
+      "sha256": "07ad666284387e6b70c6924b9625fd28595fb26cd5537243d33828b264c3b6bc"
+    },
+    {
       "version": "1.31.0",
       "label": "Lantas 1.31.0 development build",
       "dev": true,

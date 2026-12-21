@@ -2,7 +2,7 @@
   "version": "1.33.0",
   "label": "Lantas 1.33.0 development build",
   "dev": true,
-  "builtAt": "2026-12-21T18:29:52Z",
+  "builtAt": "2026-12-21T21:49:50Z",
   "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.33.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
@@ -12,8 +12,8 @@
       "format": "dmg",
       "file": "Lantas-1.33.0-arm64.dmg",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.33.0-arm64.dmg",
-      "size": null,
-      "sha256": null
+      "size": 132540807,
+      "sha256": "4fb13e080403d7ec20c9248893136631280f764ea4ea2a9f0c98e68486e9fe0d"
     },
     "windows": {
       "label": "Windows",
@@ -21,8 +21,8 @@
       "format": "exe",
       "file": "Lantas-1.33.0-x64-setup.exe",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.33.0-x64-setup.exe",
-      "size": null,
-      "sha256": null
+      "size": 94130587,
+      "sha256": "38888e3900305fa084f1c2a8bea6e3feb7d7d8fc25f7906668e668f227effd13"
     },
     "linux": {
       "label": "Linux",
@@ -30,8 +30,8 @@
       "format": "AppImage",
       "file": "Lantas-1.33.0-amd64.AppImage",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.33.0-amd64.AppImage",
-      "size": null,
-      "sha256": null
+      "size": 174135800,
+      "sha256": "59db5fec9fc507bc4d369aa81d70b9db6f4d45e7bf69c67343fba9ebc7d37d08"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
@@ -39,8 +39,8 @@
       "format": "deb",
       "file": "Lantas-1.33.0-amd64.deb",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.33.0-amd64.deb",
-      "size": null,
-      "sha256": null
+      "size": 96300166,
+      "sha256": "f150454e52759dd0062e70d48d4e12eceec75b0531a3c6c2fead0d60ff0c136d"
     }
   },
   "sections": [
@@ -101,5 +101,7 @@
         "Custom voices need your own Qwen3-TTS or compatible server. Start one with: vllm serve Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice --omni --port 8000, then use http://localhost:8000/v1/audio/speech in Settings > Voice."
       ]
     }
-  ]
+  ],
+  "size": 132540807,
+  "sha256": "4fb13e080403d7ec20c9248893136631280f764ea4ea2a9f0c98e68486e9fe0d"
 }

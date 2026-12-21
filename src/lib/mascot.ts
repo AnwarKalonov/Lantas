@@ -420,14 +420,18 @@ export const EXPRESSIONS = [
   }, true),
 
   expr("speaking", "Speaking", "Conversation", "Mouth shapes words, body bobs on each", 0, (t) => {
-    const mouths = ["openA", "openO", "halfA", "openO", "openA", "tiny"];
-    const step = Math.floor(t / 170);
+    const mouths = ["openA", "openO", "halfA", "openO", "tiny", "openA", "halfA", "openO"];
+    // About three syllables a second. The old 170 ms flip read as a flicker
+    // and made the face look sped up, so the mouth and the small bob now move
+    // on a calm, continuous rhythm.
+    const step = Math.floor(t / 300);
+    const bob = Math.sin((t / 620) * Math.PI);
     return {
       eyeL: "open",
       eyeR: "open",
       mouth: mouths[step % mouths.length],
-      hy: step % 2 === 0 ? -2 : 0,
-      sy: 1 + Math.sin(t / 170) * 0.03,
+      hy: -1.2 + bob * 1.2,
+      sy: 1 + bob * 0.015,
     };
   }, true),
 

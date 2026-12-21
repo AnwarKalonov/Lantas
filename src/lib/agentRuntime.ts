@@ -630,6 +630,14 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
     /\b(fill|type|enter|click|tap|open|go to|navigate|submit|send|book|order|buy|download|apply|sign|log ?in|create|write|edit|fix|add|remove|build|run|install|commit|push|pull|delete|rename|move|copy|upload|schedule|set|turn|enable|disable|start|stop|make|change|update)\b/i.test(
       options.ctx.task ?? "",
     );
+  // A file request (PDF, document, slides, sheet) is only done once the
+  // deliver tool makes the file. A prose reply alone leaves the user with
+  // nothing to download.
+  const wantsArtifact =
+    /\b(pdf|document|docx|word file|report|essay|letter|resume|cv|slides?|presentation|pptx|spreadsheet|xlsx|excel|csv|poster|flyer|invoice|contract|proposal|ebook|worksheet)\b/i.test(
+      options.ctx.task ?? "",
+    );
+  let delivered = false;
 
   for (let step = 0; step < budget; step += 1) {
     if (options.signal.aborted) throw new DOMException("aborted", "AbortError");
@@ -752,6 +760,24 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         options.onNote?.("Not finished — continuing the task.");
         continue;
       }
+      if (wantsArtifact && !delivered && completionNudges < 3 && parsed.text.trim()) {
+        completionNudges += 1;
+        turns.push({ role: "assistant", content: raw.slice(0, 16_000) });
+        turns.push({
+          role: "user",
+          content: [
+            "The user asked for a file. A file only exists after you call the deliver tool, so the task is not finished.",
+            "Call deliver now with the complete content and the right format. Do not paste the whole document in chat.",
+            'Send exactly one complete block, valid JSON, no prose around it:',
+            '<tool_call>{"name":"deliver","arguments":{"name":"document.pdf","format":"pdf","content":"# Title\\n\\nFull document text in Markdown…"}}</tool_call>',
+            options.ctx.task ? `The user asked: ${options.ctx.task.slice(0, 600)}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+        });
+        options.onNote?.("No file yet — asking the model to build it with deliver.");
+        continue;
+      }
       return { steps: step + 1, toolCalls, stopped: "answer" };
     }
 
@@ -869,6 +895,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       }
       seen.set(signature, { outcome, step });
       if (call.name === "ask_user") askedUser = true;
+      if (call.name === "deliver" && outcome.ok) delivered = true;
       if (isActionCall(call)) actionCalls += 1;
       options.onToolDone(id, outcome, outcome.ok ? "done" : "error");
       results.push(encodeResult(call, outcome));

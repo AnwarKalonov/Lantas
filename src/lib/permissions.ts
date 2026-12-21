@@ -64,6 +64,11 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "grep", pattern: "*", effect: "allow" },
     { tool: "semantic_search", pattern: "*", effect: "allow" },
     { tool: "skill", pattern: "*", effect: "allow" },
+    // deliver builds a file in the app's own artifact store and shows it in
+    // the side panel. Nothing on disk changes until the user saves it, so it
+    // never needs an approval card; a PDF request that asked for approval
+    // looked like the app could not make files.
+    { tool: "deliver", pattern: "*", effect: "allow" },
     // Reading a PDF's page count and details changes nothing. Editing it
     // follows the same approval as writing a file.
     { tool: "pdf", pattern: "info*", effect: "allow" },

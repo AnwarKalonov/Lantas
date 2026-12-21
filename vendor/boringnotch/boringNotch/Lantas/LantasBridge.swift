@@ -92,8 +92,25 @@ struct LantasLive: Codable, Equatable {
     var phase: String?
     var status: String?
     var awake: Bool?
+    // Everything below comes from live.json (Lantas Live's snapshot).
+    var transcript: String?
+    var reply: String?
+    var streaming: Bool?
+    var confirmSummary: String?
+    var confirmReason: String?
+    var confirmPreview: String?
+    var error: String?
+    var watcher: String?
+    var pointing: Bool?
+    var paused: Bool?
+    var updatedAt: Double?
 
     init() {}
+}
+
+extension Notification.Name {
+    /// Opens the Lantas notch on its Live tab.
+    static let lantasNotchOpenRequested = Notification.Name("app.lantas.notch.open")
 }
 
 struct LantasBridgeState: Codable {
@@ -188,9 +205,12 @@ final class LantasBridge: ObservableObject {
     }
 
     @Published private(set) var state = LantasBridgeState(characters: true, avatar: nil, agents: [], live: nil)
+    /// Bumped when Lantas asks the notch to open on the Live tab.
+    @Published var openLiveTick = 0
 
     private var lastText = ""
     private var timer: Timer?
+    private var lastHeartbeat = Date.distantPast
 
     private init() {
         load()
@@ -226,14 +246,59 @@ final class LantasBridge: ObservableObject {
     }
 
     /// Sends a typed command from the notch to Lantas Live. The helper polls
-    /// `~/.lantas/live/command.request` and runs the text as a live command.
-    static func sendLiveCommand(_ text: String) {
+    /// `~/.lantas/live/command.request` and runs the text as a live command in
+    /// the chosen mode: "agent", "ask", "dictate" or "edit".
+    static func sendLiveCommand(_ text: String, mode: String = "agent") {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         writeJSON(
-            ["text": trimmed, "at": Date().timeIntervalSince1970],
+            [
+                "text": trimmed,
+                "mode": mode.lowercased(),
+                "at": Date().timeIntervalSince1970,
+            ],
             to: liveFolder.appendingPathComponent("command.request")
         )
+    }
+
+    /// Turns the blue cursor trail ("Point & Ask") on or off in Lantas Live.
+    static func setPointing(_ active: Bool) {
+        writeJSON(
+            ["active": active, "at": Date().timeIntervalSince1970],
+            to: liveFolder.appendingPathComponent("pointing.json")
+        )
+        applyLive { live in
+            live.pointing = active
+        }
+    }
+
+    /// Answers the safety confirmation card: true approves, false cancels.
+    static func answerConfirmation(_ approved: Bool) {
+        writeJSON(
+            ["approved": approved, "at": Date().timeIntervalSince1970],
+            to: liveFolder.appendingPathComponent("confirm.json")
+        )
+        applyLive { live in
+            live.confirmSummary = ""
+            live.confirmReason = ""
+            live.confirmPreview = ""
+        }
+    }
+
+    private static func applyLive(_ change: @escaping (inout LantasLive) -> Void) {
+        let apply = {
+            let bridge = LantasBridge.shared
+            var next = bridge.state
+            var live = next.live ?? LantasLive()
+            change(&live)
+            next.live = live
+            bridge.state = next
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
     }
 
     /// Ask Lantas to turn computer control on or off. When it turns on, Lantas
@@ -296,7 +361,40 @@ final class LantasBridge: ObservableObject {
         }
     }
 
+    /// Writes a small heartbeat so Lantas Live knows the notch helper is
+    /// running even when the app list does not match it by name or bundle id.
+    private func writeHeartbeat() {
+        let now = Date()
+        guard now.timeIntervalSince(lastHeartbeat) >= 1.5 else { return }
+        lastHeartbeat = now
+        let dir = LantasBridge.folder
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? Data("\(now.timeIntervalSince1970)".utf8).write(
+            to: dir.appendingPathComponent("helper.ping"),
+            options: .atomic
+        )
+    }
+
+    /// Opens the notch on the Live tab when Lantas writes `open.request`.
+    private func handleOpenRequest() {
+        let url = LantasBridge.folder.appendingPathComponent("open.request")
+        guard let data = try? Data(contentsOf: url),
+              (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else { return }
+        try? FileManager.default.removeItem(at: url)
+        let apply = {
+            self.openLiveTick += 1
+            NotificationCenter.default.post(name: .lantasNotchOpenRequested, object: nil)
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
+    }
+
     func load() {
+        handleOpenRequest()
+        writeHeartbeat()
         let bridgeText = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
         let liveText = (try? String(contentsOf: liveFileURL, encoding: .utf8)) ?? ""
         let key = bridgeText + "\u{1F}" + liveText
@@ -314,10 +412,27 @@ final class LantasBridge: ObservableObject {
                 // The app's bridge.json owns the selected model, provider,
                 // routes and control switch. live.json is the helper's
                 // liveness report (phase, status, awake) and only fills gaps.
-                if live.control == nil { live.control = liveState.control }
+                let fresh = liveState.updatedAt.map { Date().timeIntervalSince1970 - $0 < 12 } ?? false
+                if let control = liveState.control, fresh {
+                    live.control = control
+                } else if live.control == nil {
+                    live.control = liveState.control
+                }
                 live.phase = liveState.phase ?? live.phase
                 live.status = liveState.status ?? live.status
                 live.awake = liveState.awake ?? live.awake
+                live.transcript = liveState.transcript
+                live.reply = liveState.reply
+                live.streaming = liveState.streaming
+                live.confirmSummary = liveState.confirmSummary
+                live.confirmReason = liveState.confirmReason
+                live.confirmPreview = liveState.confirmPreview
+                live.error = liveState.error
+                live.watcher = liveState.watcher
+                live.pointing = liveState.pointing
+                live.paused = liveState.paused
+                if (live.engine ?? "").isEmpty { live.engine = liveState.engine }
+                if (live.wakeWord ?? "").isEmpty { live.wakeWord = liveState.wakeWord }
                 if (live.model ?? "").isEmpty { live.model = liveState.model }
                 if (live.provider ?? "").isEmpty { live.provider = liveState.provider }
                 decoded.live = live

@@ -1229,3 +1229,136 @@
     transition: none;
   }
 }
+
+/* ==========================================================================
+   Plain Settings surfaces
+   The frosted pane is gone. Settings uses the same flat solids, hairlines and
+   text ramp as the rest of Lantas: no backdrop blur, no translucent gradients,
+   no inner highlights. The glass-* class names stay so the markup is unchanged.
+   ========================================================================== */
+
+.overlay:has(> .settings) {
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+[data-theme="light"] .overlay:has(> .settings) {
+  background: rgba(30, 28, 24, 0.28);
+}
+
+#root .settings.settings,
+[data-theme="light"] #root .settings.settings {
+  --glass-pane: var(--surface);
+  --glass-rail: var(--surface);
+  --glass-card: var(--raised);
+  --glass-card-2: var(--sel);
+  --glass-border: var(--line);
+  --glass-highlight: var(--line-strong);
+  --glass-inset: transparent;
+  --glass-input: var(--surface);
+  --glass-shadow: none;
+  width: min(920px, 100%);
+  height: min(660px, calc(100vh - 100px));
+  border-radius: 18px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: var(--shadow-float);
+  animation: settings-sheet-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+#root .settings .settings-nav,
+[data-theme="light"] #root .settings .settings-nav {
+  background: var(--surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-right: 1px solid var(--line);
+}
+
+#root .settings .settings-tab.is-active,
+[data-theme="light"] #root .settings .settings-tab.is-active {
+  background: var(--sel);
+  border-color: var(--line);
+  box-shadow: none;
+}
+
+#root .settings .glass-block,
+#root .settings .glass-block.is-open,
+[data-theme="light"] #root .settings .glass-block {
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+#root .settings .glass-block-head:hover,
+[data-theme="light"] #root .settings .glass-block-head:hover {
+  background: var(--sel);
+}
+
+#root .settings .glass-block-head:hover .glass-block-chevron {
+  background: var(--sel);
+  color: var(--text-2);
+}
+
+#root .settings .text-input,
+#root .settings input[type="text"],
+#root .settings input[type="password"],
+#root .settings input[type="url"],
+#root .settings input[type="search"],
+#root .settings input[type="number"],
+#root .settings textarea,
+#root .settings select,
+#root .settings .settings-select,
+[data-theme="light"] #root .settings .text-input,
+[data-theme="light"] #root .settings input[type="text"],
+[data-theme="light"] #root .settings input[type="search"],
+[data-theme="light"] #root .settings textarea,
+[data-theme="light"] #root .settings select,
+[data-theme="light"] #root .settings .settings-select {
+  background: var(--surface);
+  box-shadow: none;
+}
+
+#root .settings .text-input:hover,
+#root .settings input[type="text"]:hover,
+#root .settings input[type="password"]:hover,
+#root .settings input[type="search"]:hover,
+#root .settings textarea:hover,
+#root .settings select:hover,
+#root .settings .settings-select:hover {
+  background: var(--surface);
+}
+
+#root .settings .text-input:focus,
+#root .settings input[type="text"]:focus,
+#root .settings input[type="password"]:focus,
+#root .settings input[type="search"]:focus,
+#root .settings textarea:focus,
+#root .settings select:focus,
+#root .settings .settings-select:focus {
+  background: var(--surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent);
+}
+
+#root .settings .switch.is-on,
+[data-theme="light"] #root .settings .switch.is-on {
+  box-shadow: none;
+}
+
+#root .settings .engine-option,
+[data-theme="light"] #root .settings .engine-option {
+  background: var(--surface);
+  box-shadow: none;
+}
+
+#root .settings .engine-option.is-active,
+[data-theme="light"] #root .settings .engine-option.is-active {
+  background: color-mix(in srgb, var(--brand) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
+  box-shadow: none;
+}

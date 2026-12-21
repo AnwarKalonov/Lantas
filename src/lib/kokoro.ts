@@ -25,12 +25,38 @@ export function kokoroAssetUrl(path = ""): string {
   return `${assetBase()}models/kokoro/${path}`;
 }
 
+let kokoroFetchPatched = false;
+
+/**
+ * kokoro-js loads every voice from a fixed Hugging Face URL and only checks
+ * Cache Storage before it. Cache Storage is not always available inside the
+ * desktop webview, and the library then calls the network. Redirect those
+ * voice requests to the files shipped in the app bundle before the library
+ * sees them, so voices load offline too.
+ */
+function redirectKokoroVoices(): void {
+  if (kokoroFetchPatched || typeof window === "undefined" || typeof window.fetch !== "function") return;
+  kokoroFetchPatched = true;
+  const original = window.fetch.bind(window);
+  const voiceUrl = new RegExp(
+    `^https://huggingface\\.co/${KOKORO_BUNDLE}/resolve/main/(voices/[a-z0-9_]+\\.bin)(?:\\?.*)?$`,
+    "i",
+  );
+  window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const match = voiceUrl.exec(raw);
+    if (match) return original(kokoroAssetUrl(match[1]), init);
+    return original(input, init);
+  }) as typeof window.fetch;
+}
+
 /**
  * kokoro-js looks voices up under a Hugging Face URL and checks Cache Storage
- * first. Putting the bundled voice file in that cache under the same key makes
- * voice loading fully local without patching the library.
+ * first. Putting the bundled voice file in that cache under the same key is a
+ * second path to the same bundled file; the fetch redirect above is the first.
  */
 async function primeKokoroVoice(voice: string): Promise<void> {
+  redirectKokoroVoices();
   if (typeof caches === "undefined") return;
   const remoteKey = `https://huggingface.co/${KOKORO_BUNDLE}/resolve/main/voices/${voice}.bin`;
   try {
@@ -44,7 +70,7 @@ async function primeKokoroVoice(voice: string): Promise<void> {
       new Response(bytes, { headers: { "content-type": "application/octet-stream" } }),
     );
   } catch {
-    /* Cache Storage unavailable: kokoro-js falls back to its own fetch. */
+    /* Cache Storage unavailable: the fetch redirect still loads the voice. */
   }
 }
 
@@ -168,25 +194,27 @@ export async function loadKokoro(): Promise<KokoroTTS> {
       // fresh offline install cannot speak with Kokoro.
       const onnx = (
         env.backends as unknown as {
-          onnx?: { wasm?: { wasmPaths?: string | { mjs?: string; wasm?: string } } };
+          onnx?: {
+            wasm?: {
+              wasmPaths?: string | { mjs?: string; wasm?: string };
+              numThreads?: number;
+              proxy?: boolean;
+            };
+          };
         }
       )?.onnx;
       if (onnx?.wasm) {
-        const mjsUrl = `${assetBase()}models/ort/ort-wasm-simd-threaded.jsep.mjs`;
-        const wasmUrl = `${assetBase()}models/ort/ort-wasm-simd-threaded.jsep.wasm`;
-        try {
-          // Import the runtime module through a blob URL. The Vite dev server
-          // adds ?import to dynamic imports of paths in /public and refuses to
-          // serve them; blob URLs are left alone in both dev and the build.
-          const response = await fetch(mjsUrl);
-          if (!response.ok) throw new Error(`ONNX runtime: ${response.status}`);
-          const source = await response.text();
-          const mjs = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
-          onnx.wasm.wasmPaths = { mjs, wasm: wasmUrl };
-        } catch {
-          onnx.wasm.wasmPaths = `${assetBase()}models/ort/`;
-        }
+        // Load the ONNX runtime from the app bundle. Plain URLs are imported
+        // directly (no blob URL wrapper, which WebKit can refuse), and one
+        // thread runs in every webview without cross-origin isolation.
+        onnx.wasm.wasmPaths = {
+          mjs: `${assetBase()}models/ort/ort-wasm-simd-threaded.jsep.mjs`,
+          wasm: `${assetBase()}models/ort/ort-wasm-simd-threaded.jsep.wasm`,
+        };
+        onnx.wasm.numThreads = 1;
+        onnx.wasm.proxy = false;
       }
+      redirectKokoroVoices();
       const { KokoroTTS } = await import("kokoro-js");
       // Read the model from this app's own bundle. Remote access is off so a
       // missing file fails clearly instead of calling out to the internet.
@@ -235,11 +263,14 @@ export async function loadKokoro(): Promise<KokoroTTS> {
       return tts;
     })().catch((error) => {
       kokoroModel = null;
+      const detail = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
+      const short = detail.length > 160 ? `${detail.slice(0, 159)}…` : detail;
       setKokoroStatus({
         state: "error",
         progress: 0,
-        message:
-          "The bundled Kokoro voice could not load. Lantas will use the system voice instead.",
+        message: short
+          ? `Kokoro could not load: ${short}`
+          : "The bundled Kokoro voice could not load. Lantas will use the system voice instead.",
       });
       throw error;
     });
@@ -367,8 +398,15 @@ export async function speakWithKokoro(
       let audio: { toBlob: () => Blob };
       try {
         audio = await pending;
-      } catch {
-        return run === kokoroRun ? "failed" : "interrupted";
+      } catch (error) {
+        if (run !== kokoroRun) return "interrupted";
+        const detail = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
+        setKokoroStatus({
+          state: "error",
+          progress: 0,
+          message: detail ? `Kokoro could not speak: ${detail.slice(0, 160)}` : "Kokoro could not speak.",
+        });
+        return "failed";
       }
       if (run !== kokoroRun) return "interrupted";
       if (index + 1 < chunks.length) {

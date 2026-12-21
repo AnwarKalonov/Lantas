@@ -8,10 +8,13 @@ import SwiftUI
 /// the screen while Lantas is idle, so typing or speaking never starts with hunting for a button.
 enum RestingTypeBarSettings {
     static let defaultsKey = "lantas.alwaysShowTypeBar"
-    static let defaultValue = true
+    static let defaultValue = false
 
+    /// The resting top-center bar is retired: typing, status and replies live
+    /// in the Lantas notch. Any old `true` value saved in defaults is ignored
+    /// so the bar cannot come back after an update.
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: defaultsKey) as? Bool ?? defaultValue
+        false
     }
 }
 

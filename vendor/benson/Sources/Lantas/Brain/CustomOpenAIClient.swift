@@ -9,11 +9,16 @@ import Foundation
 public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
     public static let shared = CustomOpenAIClient()
 
-    private struct EndpointCapabilities: Sendable {
+    private struct EndpointCapabilities: Sendable, Equatable {
         var forceToolChoice: Bool = true
         var includeReasoningEffort: Bool = true
         var includeThinkingToggle: Bool = true
         var supportsStreaming: Bool = true
+        /// Local endpoints: screenshots go only to models that accept images.
+        var includeImages: Bool = true
+        /// Local endpoints: the last fallback drops the tools array and lets
+        /// the model answer in plain text instead of failing the request.
+        var includeTools: Bool = true
     }
 
     private let session: URLSession = LLMNetworking.makeHardenedSession(requestTimeout: 35, resourceTimeout: 70)
@@ -109,6 +114,50 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
         return body.isEmpty ? hint : "\(hint)\n\(body)"
     }
 
+    /// Local GGUF models are usually text-only. Sending a screenshot to one
+    /// makes llama-server reject the whole request (HTTP 500), so images go
+    /// only to local models whose name says they accept vision input.
+    public static func localModelSupportsVision(_ modelID: String) -> Bool {
+        let id = modelID.lowercased()
+        let markers = [
+            "vision", "-vl", "vl-", "llava", "bakllava", "moondream", "minicpm-v",
+            "pixtral", "internvl", "smolvlm", "idefics", "granite-vision",
+            "gemma-3", "gemma3", "phi-3.5-vision", "phi-4-multimodal", "mistral-small-3.1",
+            "kimi-vl", "llama-3.2-11b-vision", "llama-3.2-90b-vision",
+            "qwen2-vl", "qwen2.5-vl", "qwen3-vl",
+        ]
+        return markers.contains { id.contains($0) }
+    }
+
+    /// Options to try, in order, when a local endpoint rejects a request. The
+    /// first retry drops the strict tool choice and thinking options, the next
+    /// removes screenshots, and the last sends plain text with no tools.
+    private static func relaxedLocalCapabilities(from caps: EndpointCapabilities) -> EndpointCapabilities? {
+        var next = caps
+        if next.forceToolChoice || next.includeReasoningEffort || next.includeThinkingToggle {
+            next.forceToolChoice = false
+            next.includeReasoningEffort = false
+            next.includeThinkingToggle = false
+            return next
+        }
+        if next.includeImages {
+            next.includeImages = false
+            return next
+        }
+        if next.includeTools {
+            next.includeTools = false
+            return next
+        }
+        return nil
+    }
+
+    /// A local server answers 400/422 for a request it cannot read and 500 for
+    /// an internal failure such as an unsupported screenshot or a context that
+    /// is too long. Both can be fixed by sending a smaller, simpler request.
+    private static func shouldRetryLocal(status: Int) -> Bool {
+        status == 400 || status == 422 || status == 500
+    }
+
     private func capKey(url: URL, modelID: String) -> String {
         "\(url.host?.lowercased() ?? "")|\(modelID.lowercased())"
     }
@@ -126,40 +175,62 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
         let clock = ContinuousClock()
         let start = clock.now
         let key = capKey(url: endpointURL, modelID: payload.modelID)
-        let caps = capLock.withLock { capabilities[key] ?? EndpointCapabilities() }
+        let storedCaps = capLock.withLock { capabilities[key] ?? EndpointCapabilities() }
+        var activeCaps = storedCaps
+        if isLocal && !Self.localModelSupportsVision(payload.modelID) {
+            activeCaps.includeImages = false
+        }
 
-        let (data, status) = try await sendRequest(
-            payload: payload,
-            endpointURL: endpointURL,
-            forceToolChoice: caps.forceToolChoice,
-            includeReasoningEffort: caps.includeReasoningEffort,
-            includeThinkingToggle: caps.includeThinkingToggle,
-            isLocal: isLocal
-        )
-
-        let finalData: Data
-        if (status == 400 || status == 422) && (caps.forceToolChoice || caps.includeReasoningEffort || caps.includeThinkingToggle) {
-            capLock.withLock {
-                var c = capabilities[key] ?? EndpointCapabilities()
-                c.forceToolChoice = false
-                c.includeReasoningEffort = false
-                c.includeThinkingToggle = false
-                capabilities[key] = c
-            }
-            let retry = try await sendRequest(
+        func send(_ caps: EndpointCapabilities) async throws -> (data: Data, status: Int) {
+            try await sendRequest(
                 payload: payload,
                 endpointURL: endpointURL,
-                forceToolChoice: false,
-                includeReasoningEffort: false,
-                includeThinkingToggle: false,
-                isLocal: isLocal
+                forceToolChoice: caps.forceToolChoice,
+                includeReasoningEffort: caps.includeReasoningEffort,
+                includeThinkingToggle: caps.includeThinkingToggle,
+                isLocal: isLocal,
+                includeImages: caps.includeImages,
+                includeTools: caps.includeTools
             )
-            guard (200..<300).contains(retry.status) else {
-                let errText = LLMNetworking.scrubErrorBody(String(decoding: retry.data, as: UTF8.self), secretKey: payload.apiKey)
-                throw LLMClientError.httpError(retry.status, Self.describeHTTPFailure(status: retry.status, body: errText, isLocal: isLocal))
+        }
+
+        var (data, status) = try await send(activeCaps)
+        var attempts = 0
+        while !(200..<300).contains(status), attempts < 3 {
+            let next: EndpointCapabilities
+            if isLocal {
+                guard Self.shouldRetryLocal(status: status),
+                      let relaxed = Self.relaxedLocalCapabilities(from: activeCaps) else { break }
+                next = relaxed
+            } else {
+                guard status == 400 || status == 422,
+                      activeCaps.forceToolChoice || activeCaps.includeReasoningEffort || activeCaps.includeThinkingToggle else { break }
+                next = EndpointCapabilities(
+                    forceToolChoice: false,
+                    includeReasoningEffort: false,
+                    includeThinkingToggle: false,
+                    supportsStreaming: true,
+                    includeImages: activeCaps.includeImages,
+                    includeTools: activeCaps.includeTools
+                )
             }
-            finalData = retry.data
-        } else if (200..<300).contains(status) {
+            activeCaps = next
+            attempts += 1
+            (data, status) = try await send(activeCaps)
+        }
+        if activeCaps != storedCaps {
+            capLock.withLock {
+                var c = capabilities[key] ?? EndpointCapabilities()
+                c.forceToolChoice = activeCaps.forceToolChoice
+                c.includeReasoningEffort = activeCaps.includeReasoningEffort
+                c.includeThinkingToggle = activeCaps.includeThinkingToggle
+                c.includeImages = activeCaps.includeImages
+                c.includeTools = activeCaps.includeTools
+                capabilities[key] = c
+            }
+        }
+        let finalData: Data
+        if (200..<300).contains(status) {
             finalData = data
         } else {
             let errText = LLMNetworking.scrubErrorBody(String(decoding: data, as: UTF8.self), secretKey: payload.apiKey)
@@ -230,29 +301,56 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
                 includeReasoningEffort: c.includeReasoningEffort,
                 includeThinkingToggle: c.includeThinkingToggle,
                 isLocal: isLocal,
-                streaming: true
+                streaming: true,
+                includeImages: c.includeImages,
+                includeTools: c.includeTools
             )
         }
 
-        var activeCaps = caps
+        let storedCaps = caps
+        var activeCaps = storedCaps
+        if isLocal && !Self.localModelSupportsVision(payload.modelID) {
+            activeCaps.includeImages = false
+        }
         let initialReq = try makeStreamingRequest(for: activeCaps)
         var (status, chunkStream) = try await LLMNetworking.streamData(for: initialReq)
-        if (status == 400 || status == 422) && (activeCaps.forceToolChoice || activeCaps.includeReasoningEffort || activeCaps.includeThinkingToggle) {
+        var attempts = 0
+        while !(200..<300).contains(status), attempts < 3 {
             _ = await LLMNetworking.collectErrorBody(from: chunkStream, maxBytes: 4096)
-            let relaxed = EndpointCapabilities(
-                forceToolChoice: false,
-                includeReasoningEffort: false,
-                includeThinkingToggle: false,
-                supportsStreaming: true
-            )
-            capLock.withLock {
-                capabilities[key] = relaxed
+            let next: EndpointCapabilities
+            if isLocal {
+                guard Self.shouldRetryLocal(status: status),
+                      let relaxed = Self.relaxedLocalCapabilities(from: activeCaps) else { break }
+                next = relaxed
+            } else {
+                guard status == 400 || status == 422,
+                      activeCaps.forceToolChoice || activeCaps.includeReasoningEffort || activeCaps.includeThinkingToggle else { break }
+                next = EndpointCapabilities(
+                    forceToolChoice: false,
+                    includeReasoningEffort: false,
+                    includeThinkingToggle: false,
+                    supportsStreaming: true,
+                    includeImages: activeCaps.includeImages,
+                    includeTools: activeCaps.includeTools
+                )
             }
-            activeCaps = relaxed
+            activeCaps = next
+            attempts += 1
             let retryReq = try makeStreamingRequest(for: activeCaps)
             (status, chunkStream) = try await LLMNetworking.streamData(for: retryReq)
         }
-        if status == 400 || status == 422 {
+        if activeCaps != storedCaps {
+            capLock.withLock {
+                var c = capabilities[key] ?? EndpointCapabilities()
+                c.forceToolChoice = activeCaps.forceToolChoice
+                c.includeReasoningEffort = activeCaps.includeReasoningEffort
+                c.includeThinkingToggle = activeCaps.includeThinkingToggle
+                c.includeImages = activeCaps.includeImages
+                c.includeTools = activeCaps.includeTools
+                capabilities[key] = c
+            }
+        }
+        if !isLocal && (status == 400 || status == 422) {
             _ = await LLMNetworking.collectErrorBody(from: chunkStream, maxBytes: 4096)
             // Stripped streaming request still rejected -> remember endpoint prefers non-streaming and retry once
             capLock.withLock {
@@ -260,7 +358,9 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
                     forceToolChoice: false,
                     includeReasoningEffort: false,
                     includeThinkingToggle: false,
-                    supportsStreaming: false
+                    supportsStreaming: false,
+                    includeImages: activeCaps.includeImages,
+                    includeTools: activeCaps.includeTools
                 )
             }
             return try await executePlan(payload)
@@ -399,14 +499,18 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
         includeReasoningEffort: Bool = true,
         includeThinkingToggle: Bool = true,
         isLocal: Bool = false,
-        streaming: Bool = false
+        streaming: Bool = false,
+        includeImages: Bool = true,
+        includeTools: Bool = true
     ) throws -> URLRequest {
         var body = buildRequestBody(
             payload,
             forceToolChoice: forceToolChoice,
             includeReasoningEffort: includeReasoningEffort,
             includeThinkingToggle: includeThinkingToggle,
-            isLocal: isLocal
+            isLocal: isLocal,
+            includeImages: includeImages,
+            includeTools: includeTools
         )
         if streaming {
             body["stream"] = true
@@ -433,7 +537,9 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
         forceToolChoice: Bool,
         includeReasoningEffort: Bool,
         includeThinkingToggle: Bool,
-        isLocal: Bool
+        isLocal: Bool,
+        includeImages: Bool = true,
+        includeTools: Bool = true
     ) async throws -> (data: Data, status: Int) {
         let req = try makeURLRequest(
             payload: payload,
@@ -442,7 +548,9 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
             includeReasoningEffort: includeReasoningEffort,
             includeThinkingToggle: includeThinkingToggle,
             isLocal: isLocal,
-            streaming: false
+            streaming: false,
+            includeImages: includeImages,
+            includeTools: includeTools
         )
 
         let (data, response) = try await session.data(for: req)
@@ -456,7 +564,9 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
         forceToolChoice: Bool = true,
         includeReasoningEffort: Bool = true,
         includeThinkingToggle: Bool = true,
-        isLocal: Bool = false
+        isLocal: Bool = false,
+        includeImages: Bool = true,
+        includeTools: Bool = true
     ) -> [String: Any] {
         var apiMessages: [[String: Any]] = [
             [
@@ -471,9 +581,9 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
                     "role": "assistant",
                     "content": msg.text
                 ])
-            } else if let b64 = msg.resolvedImageBase64() {
+            } else if includeImages, let b64 = msg.resolvedImageBase64() {
                 let parts: [[String: Any]] = [
-                    ["type": "text", "text": msg.text],
+                    ["type": "text", "text": msg.text.isEmpty ? " " : msg.text],
                     [
                         "type": "image_url",
                         "image_url": [
@@ -488,24 +598,25 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
             } else {
                 apiMessages.append([
                     "role": "user",
-                    "content": msg.text
+                    "content": msg.text.isEmpty ? " " : msg.text
                 ])
             }
-        }
-
-        let toolChoice: Any
-        if forceToolChoice {
-            let fnChoice: [String: Any] = ["type": "function", "function": ["name": "execute_batch"]]
-            toolChoice = fnChoice
-        } else {
-            toolChoice = "auto"
         }
 
         var body: [String: Any] = [
             "model": payload.modelID,
             "messages": apiMessages,
-            "max_tokens": (payload.reasoningEffort == .high || payload.reasoningEffort == .max) ? 4096 : 2048,
-            "tools": [
+            "max_tokens": (payload.reasoningEffort == .high || payload.reasoningEffort == .max) ? 4096 : 2048
+        ]
+        if includeTools {
+            let toolChoice: Any
+            if forceToolChoice {
+                let fnChoice: [String: Any] = ["type": "function", "function": ["name": "execute_batch"]]
+                toolChoice = fnChoice
+            } else {
+                toolChoice = "auto"
+            }
+            body["tools"] = [
                 [
                     "type": "function",
                     "function": [
@@ -514,9 +625,9 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
                         "parameters": LantasPrompts.executeBatchJSONSchema
                     ]
                 ]
-            ],
-            "tool_choice": toolChoice
-        ]
+            ]
+            body["tool_choice"] = toolChoice
+        }
         if includeReasoningEffort, let effort = payload.reasoningEffort.customOpenAIValue(isLocal: isLocal) {
             body["reasoning_effort"] = effort
         }

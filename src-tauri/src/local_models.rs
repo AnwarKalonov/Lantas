@@ -23,6 +23,7 @@ struct Engine {
     child: Child,
     model: String,
     port: u16,
+    started: Instant,
 }
 
 static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
@@ -59,6 +60,50 @@ pub struct EngineStatus {
     model: String,
     port: u16,
     message: String,
+}
+
+/// Live figures for the running local model: process load and llama.cpp's own
+/// Prometheus metrics (`/metrics`, enabled with `--metrics`).
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineStats {
+    running: bool,
+    pid: u32,
+    model: String,
+    port: u16,
+    uptime_sec: u64,
+    cpu_percent: f64,
+    memory_mb: f64,
+    tokens_per_second: f64,
+    prompt_tokens_per_second: f64,
+    kv_cache_usage: f64,
+    requests_processing: f64,
+    requests_deferred: f64,
+    prompt_tokens_total: f64,
+    generated_tokens_total: f64,
+    metrics: bool,
+}
+
+impl EngineStats {
+    fn idle() -> Self {
+        Self {
+            running: false,
+            pid: 0,
+            model: String::new(),
+            port: 0,
+            uptime_sec: 0,
+            cpu_percent: 0.0,
+            memory_mb: 0.0,
+            tokens_per_second: 0.0,
+            prompt_tokens_per_second: 0.0,
+            kv_cache_usage: 0.0,
+            requests_processing: 0.0,
+            requests_deferred: 0.0,
+            prompt_tokens_total: 0.0,
+            generated_tokens_total: 0.0,
+            metrics: false,
+        }
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -575,6 +620,7 @@ pub async fn local_model_start(app: tauri::AppHandle, filename: String, context:
         .arg("127.0.0.1")
         .arg("--port")
         .arg(PORT.to_string())
+        .arg("--metrics")
         .arg("--jinja")
         .stdin(Stdio::null())
         .stdout(Stdio::from(log))
@@ -594,6 +640,7 @@ pub async fn local_model_start(app: tauri::AppHandle, filename: String, context:
             child,
             model: file.clone(),
             port: PORT,
+            started: Instant::now(),
         });
     }
 
@@ -664,6 +711,118 @@ pub async fn local_model_start(app: tauri::AppHandle, filename: String, context:
     } else {
         format!("llama-server stopped before it was ready:\n{tail}")
     })
+}
+
+/// Reads one numeric Prometheus metric by any of its known names.
+fn metric_value(text: &str, names: &[&str]) -> f64 {
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let (Some(key), Some(raw)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        if names.iter().any(|name| name.eq_ignore_ascii_case(key)) {
+            if let Ok(value) = raw.parse::<f64>() {
+                if value.is_finite() {
+                    return value;
+                }
+            }
+        }
+    }
+    0.0
+}
+
+/// Live performance of the running local model: tokens per second, prompt
+/// speed, KV cache use, CPU and memory. Polled by the Local models page.
+#[tauri::command]
+pub async fn local_engine_stats() -> Result<EngineStats, String> {
+    let live = match ENGINE.lock() {
+        Ok(mut guard) => match guard.as_mut() {
+            Some(engine) => match engine.child.try_wait() {
+                Ok(Some(_)) => {
+                    *guard = None;
+                    None
+                }
+                _ => Some((
+                    engine.child.id(),
+                    engine.model.clone(),
+                    engine.port,
+                    engine.started.elapsed().as_secs(),
+                )),
+            },
+            None => None,
+        },
+        Err(_) => None,
+    };
+    let Some((pid, model, port, uptime_sec)) = live else {
+        return Ok(EngineStats::idle());
+    };
+    let mut stats = EngineStats {
+        running: true,
+        pid,
+        model,
+        port,
+        uptime_sec,
+        ..EngineStats::idle()
+    };
+
+    // CPU share and resident memory of the llama-server process itself.
+    #[cfg(unix)]
+    {
+        if let Ok(output) = Command::new("ps")
+            .args(["-o", "%cpu=,rss=", "-p", &pid.to_string()])
+            .output()
+        {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout);
+                let mut parts = text.split_whitespace();
+                if let Some(cpu) = parts.next().and_then(|value| value.parse::<f64>().ok()) {
+                    stats.cpu_percent = cpu.max(0.0);
+                }
+                if let Some(rss) = parts.next().and_then(|value| value.parse::<f64>().ok()) {
+                    stats.memory_mb = (rss / 1024.0).max(0.0);
+                }
+            }
+        }
+    }
+
+    // llama.cpp metrics. Older builds may not expose /metrics; the process
+    // figures above still arrive, so the page never fails to update.
+    if let Ok(client) = reqwest::Client::builder()
+        .timeout(Duration::from_millis(700))
+        .build()
+    {
+        if let Ok(response) = client
+            .get(format!("http://127.0.0.1:{port}/metrics"))
+            .send()
+            .await
+        {
+            if response.status().is_success() {
+                if let Ok(text) = response.text().await {
+                    stats.metrics = true;
+                    stats.tokens_per_second = metric_value(
+                        &text,
+                        &["llamacpp:predicted_tokens_seconds", "llamacpp:predicted_tokens_per_second"],
+                    );
+                    stats.prompt_tokens_per_second =
+                        metric_value(&text, &["llamacpp:prompt_tokens_seconds"]);
+                    stats.kv_cache_usage = metric_value(&text, &["llamacpp:kv_cache_usage_ratio"]);
+                    stats.requests_processing = metric_value(&text, &["llamacpp:requests_processing"]);
+                    stats.requests_deferred = metric_value(&text, &["llamacpp:requests_deferred"]);
+                    stats.prompt_tokens_total = metric_value(&text, &["llamacpp:prompt_tokens_total"]);
+                    stats.generated_tokens_total = metric_value(
+                        &text,
+                        &["llamacpp:predicted_tokens_total", "llamacpp:tokens_predicted_total"],
+                    );
+                }
+            }
+        }
+    }
+
+    Ok(stats)
 }
 
 #[tauri::command]

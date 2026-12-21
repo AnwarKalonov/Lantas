@@ -267,6 +267,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
 
+        // Lantas asks the notch to open on its Live tab (hotkey, mic button or
+        // a command from the main app).
+        NotificationCenter.default.addObserver(
+            forName: .lantasNotchOpenRequested, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                BoringViewCoordinator.shared.currentView = .coucou
+                self.vm.open()
+            }
+        }
+
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(screenConfigurationDidChange),

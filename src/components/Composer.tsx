@@ -3,8 +3,6 @@ import { useStore } from "../lib/store";
 import { AGENTS, PROVIDERS, SLASH_COMMANDS } from "../lib/data";
 import { isConfigured, isFreeModel, prettyModel } from "../lib/providers";
 import { fileKind } from "../lib/workspace";
-import { inTauri } from "../lib/native";
-import { openComputer } from "../lib/liveSync";
 import { COMPOSER_CONTEXT_EVENT, type SelectionContext } from "../lib/workbenchBus";
 import {
   cancelListening,
@@ -259,15 +257,6 @@ export function Composer({
     setListeningState(true);
     const started = await startListening(state.settings.voice.language || "en-US");
     if (!started) setListeningState(false);
-  };
-
-  const handleComputer = async () => {
-    if (!inTauri()) {
-      notify("Lantas Live opens in the desktop app");
-      return;
-    }
-    const opened = await openComputer(state.settings, { provider, model });
-    if (!opened) notify("Could not open Lantas Live", "error");
   };
 
   // Closing the compare box hands the caret back to the draft.
@@ -557,26 +546,6 @@ export function Composer({
               {listening ? "Listening…" : "Talk"}
             </button>
 
-            <button
-              type="button"
-              className="bar-pill bar-computer"
-              onClick={() => void handleComputer()}
-              title="Open Lantas Live and control this Mac"
-            >
-              <Icon name="screen" size={13} />
-              Computer
-            </button>
-            <button
-              type="button"
-              className="bar-icon bar-live-settings"
-              onClick={() =>
-                window.dispatchEvent(new CustomEvent("lantas:settings", { detail: { tab: "live" } }))
-              }
-              title="Lantas Live settings"
-              aria-label="Lantas Live settings"
-            >
-              <Icon name="settings" size={14} />
-            </button>
           </div>
 
           <div className="composer-end">

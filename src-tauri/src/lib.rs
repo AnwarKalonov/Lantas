@@ -1741,6 +1741,7 @@ pub fn run() {
             local_models::local_hardware,
             local_models::local_models_list,
             local_models::local_engine_status,
+            local_models::local_engine_stats,
             local_models::local_engine_install,
             local_models::local_model_start,
             local_models::local_model_stop,

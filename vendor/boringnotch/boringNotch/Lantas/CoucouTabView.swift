@@ -55,6 +55,9 @@ struct CoucouTabView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onChange(of: bridge.openLiveTick) { _, _ in
+            section = 0
+        }
     }
 
     private var sectionBar: some View {
@@ -71,7 +74,7 @@ struct CoucouTabView: View {
                     Text("Open Lantas")
                         .font(.system(size: 9.5, weight: .semibold))
                 }
-                .foregroundStyle(Color.white.opacity(0.7))
+                .foregroundStyle(Color.white.opacity(0.68))
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2.5)
                 .background(Capsule().fill(Color.white.opacity(0.06)))
@@ -81,20 +84,21 @@ struct CoucouTabView: View {
     }
 
     private func sectionButton(_ title: String, icon: String, index: Int) -> some View {
-        Button {
+        let active = section == index
+        return Button {
             section = index
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: icon)
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 9, weight: .bold))
                 Text(title)
                     .font(.system(size: 9.5, weight: .semibold))
             }
-            .foregroundStyle(section == index ? Color.white : Color.white.opacity(0.45))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2.5)
+            .foregroundStyle(active ? LantasVoiceStyle.ink : Color.white.opacity(0.5))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
             .background(
-                Capsule().fill(Color.white.opacity(section == index ? 0.14 : 0.04))
+                Capsule().fill(active ? LantasVoiceStyle.blue : Color.white.opacity(0.045))
             )
         }
         .buttonStyle(.plain)

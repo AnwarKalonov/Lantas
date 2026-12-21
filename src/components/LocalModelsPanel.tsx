@@ -4,11 +4,13 @@ import { inTauri } from "../lib/native";
 import { syncLiveConfig } from "../lib/liveSync";
 import {
   LOCAL_CATALOG,
+  contextForModel,
   deleteLocalModel,
   downloadLocalModel,
   fitFor,
   formatBytesShort,
   formatGb,
+  getEngineStats,
   getEngineStatus,
   getHardware,
   installEngine,
@@ -19,6 +21,7 @@ import {
   startLocalModel,
   stopLocalModel,
   type DownloadProgress,
+  type EngineStats,
   type EngineStatus,
   type HardwareInfo,
   type LocalCatalogModel,
@@ -26,6 +29,22 @@ import {
 } from "../lib/localModels";
 import { cx } from "../lib/util";
 import { Icon } from "./Icons";
+
+function formatUptime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "just started";
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${secs}s`;
+  return `${secs}s`;
+}
+
+function formatMemory(mb: number): string {
+  if (!Number.isFinite(mb) || mb <= 0) return "—";
+  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${Math.round(mb)} MB`;
+}
 
 /**
  * Lantas Local: shows what this computer can run, downloads a model in one
@@ -36,6 +55,7 @@ export function LocalModelsPanel({ onOpenProviders }: { onOpenProviders?: () => 
   const [hardware, setHardware] = useState<HardwareInfo | null>(null);
   const [files, setFiles] = useState<LocalModelFile[]>([]);
   const [engine, setEngine] = useState<EngineStatus | null>(null);
+  const [stats, setStats] = useState<EngineStats | null>(null);
   const [progress, setProgress] = useState<Record<string, DownloadProgress>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
@@ -79,6 +99,29 @@ export function LocalModelsPanel({ onOpenProviders }: { onOpenProviders?: () => 
       unlisten?.();
     };
   }, [refresh]);
+
+  // Live performance while a model runs: tokens/s, memory, CPU and KV cache.
+  const engineRunning = Boolean(engine?.running);
+  useEffect(() => {
+    if (!inTauri() || !engineRunning) {
+      setStats(null);
+      return;
+    }
+    let cancelled = false;
+    const tick = () => {
+      void getEngineStats()
+        .then((next) => {
+          if (!cancelled) setStats(next);
+        })
+        .catch(() => undefined);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [engineRunning, engine?.model]);
 
   // Keep the Lantas Local provider's model list equal to what is installed,
   // so every model picker in the app shows the same local models.
@@ -162,7 +205,7 @@ export function LocalModelsPanel({ onOpenProviders }: { onOpenProviders?: () => 
     setNotice(null);
     setStarting(filename);
     try {
-      const status = await startLocalModel(filename, 8192);
+      const status = await startLocalModel(filename, contextForModel(filename));
       setEngine(status);
       const nextSettings = {
         ...state.settings,
@@ -418,6 +461,81 @@ export function LocalModelsPanel({ onOpenProviders }: { onOpenProviders?: () => 
           )}
         </div>
       </div>
+
+      {engine?.running && (
+        <div className="local-live-card" aria-live="polite">
+          <div className="local-live-head">
+            <div className="local-live-title">
+              <span className="local-live-dot" aria-hidden="true" />
+              <strong>Live performance</strong>
+              <span className="local-live-model" title={engine.model}>
+                {engine.model}
+              </span>
+            </div>
+            <span className="local-live-uptime">
+              {hardware?.appleSilicon
+                ? "Apple GPU (Metal) + CPU"
+                : hardware?.gpu || "GPU / CPU"}{" "}
+              · up {formatUptime(stats?.uptimeSec ?? 0)}
+            </span>
+          </div>
+          <div className="local-live-grid">
+            <div className="local-live-stat">
+              <span className="local-live-label">Generation speed</span>
+              <strong>
+                {stats?.metrics
+                  ? stats.tokensPerSecond > 0
+                    ? `${stats.tokensPerSecond.toFixed(1)} tok/s`
+                    : "Idle"
+                  : "Reading…"}
+              </strong>
+              <span className="local-live-sub">Tokens written per second</span>
+            </div>
+            <div className="local-live-stat">
+              <span className="local-live-label">Prompt speed</span>
+              <strong>
+                {stats?.metrics && stats.promptTokensPerSecond > 0
+                  ? `${Math.round(stats.promptTokensPerSecond)} tok/s`
+                  : "—"}
+              </strong>
+              <span className="local-live-sub">Reading speed for your message</span>
+            </div>
+            <div className="local-live-stat">
+              <span className="local-live-label">Memory</span>
+              <strong>{formatMemory(stats?.memoryMb ?? 0)}</strong>
+              <span className="local-live-sub">RAM used by the model</span>
+            </div>
+            <div className="local-live-stat">
+              <span className="local-live-label">CPU</span>
+              <strong>
+                {stats?.running ? `${Math.round(stats.cpuPercent)}%` : "—"}
+              </strong>
+              <span className="local-live-sub">
+                {hardware ? `${hardware.cores} cores · power follows load` : "Processor load"}
+              </span>
+            </div>
+            <div className="local-live-stat">
+              <span className="local-live-label">Context cache</span>
+              <strong>{stats?.metrics ? `${Math.round(stats.kvCacheUsage * 100)}%` : "—"}</strong>
+              <span className="local-live-sub">KV cache in use</span>
+            </div>
+            <div className="local-live-stat">
+              <span className="local-live-label">Requests</span>
+              <strong>{stats?.running ? `${Math.round(stats.requestsProcessing)} active` : "—"}</strong>
+              <span className="local-live-sub">
+                {stats && stats.requestsDeferred > 0
+                  ? `${Math.round(stats.requestsDeferred)} waiting`
+                  : "No queue"}
+              </span>
+            </div>
+          </div>
+          {stats?.running && !stats.metrics && (
+            <p className="local-live-note">
+              The engine has not reported speed figures yet. They appear after the next reply.
+            </p>
+          )}
+        </div>
+      )}
 
       {notice && (
         <div className="local-notice">

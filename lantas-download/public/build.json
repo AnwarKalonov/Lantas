@@ -45,60 +45,46 @@
   },
   "sections": [
     {
-      "title": "Kokoro on your Mac",
+      "title": "The notch, rebuilt for voice",
       "items": [
-        "Kokoro-82M now ships inside Lantas with 28 English voices and its ONNX runtime. No API key, no first-use download and no network request.",
-        "Lantas Live speaks through the Lantas app's on-device Kokoro voice. If Lantas is closed it falls back to the macOS voice. Stop or talk over it and the voice stops."
+        "The Lantas tab of Lantas Notch now feels like VoiceOS: an animated blue voice orb, one field with Agent, Ask, Dictate and Edit modes, and chips for email, files, screen and rewrite.",
+        "Live transcript, streaming reply, safety cards with Approve and Cancel, error cards, Point & Ask with a blue cursor trail, and animated waveform bars in the collapsed notch.",
+        "The separate top bar is gone. Hotkeys, the mic button and commands open the notch Live tab instead."
       ]
     },
     {
-      "title": "More API providers",
+      "title": "Lantas Live and Kokoro fixes",
       "items": [
-        "Settings > Providers now has 22 providers, including NVIDIA NIM, xAI, DeepSeek, Mistral, Together, Fireworks, Cerebras, SambaNova, Perplexity, Moonshot and GitHub Models.",
-        "Search providers or tap a quick chip. Custom endpoints and every new provider host work in the desktop app."
+        "Lantas Live local models no longer stop with a server error: text-only models skip screenshots, failed requests retry with a simpler body, and local context is 16K.",
+        "Kokoro loads only from bundled files, including the WebAssembly runtime and voices, and Voice settings shows the real Kokoro error text.",
+        "Spoken replies arrive sooner and the mascot talking animation is slower and smoother."
       ]
     },
     {
-      "title": "Instant time and date",
+      "title": "Documents and the Workbench",
       "items": [
-        "Ask for the time, date or day of the week in Lantas, the notch or Lantas Live. The answer comes from your Mac at once, with no model call."
+        "Ask for a PDF and get a PDF: documents deliver without a hidden prompt and the Workbench opens by itself.",
+        "The Workbench side panel is resizable and has a full-screen button. Esc leaves full screen."
       ]
     },
     {
-      "title": "Lantas Local",
+      "title": "Local models",
       "items": [
-        "Settings > Local models reads your computer's memory and GPU, shows which models fit and how fast they should feel, and lets you download, run and delete models with one click.",
-        "Lantas installs the llama.cpp engine when you ask, then runs the model only on this computer at 127.0.0.1:1337. The model picker and Lantas Live use it too."
+        "Settings > Local models shows a live performance card: generation speed, prompt speed, memory, CPU, context cache, active requests and uptime."
       ]
     },
     {
-      "title": "Voice control in the notch",
+      "title": "Cleaner settings and chat",
       "items": [
-        "The Lantas tab of Lantas Notch has a live panel: computer control on/off, the synced model picker, a command field, status and voice.",
-        "Turn computer control on and it lives in your collapsed notch with a compact status. Lantas Live's separate top bars stay hidden while the notch helper is running.",
-        "Pick a model in the notch and Lantas, Settings and Lantas Live all switch to it."
-      ]
-    },
-    {
-      "title": "Live documents",
-      "items": [
-        "PDFs open in a live editor where every block is yours to change: fonts, size, colour, bold, italic, alignment, add, delete and reorder, with a live PDF preview beside it.",
-        "Save PDF builds the latest edits first, and justify, table alignment and inline styling now match the editor."
-      ]
-    },
-    {
-      "title": "Memory and fixes",
-      "items": [
-        "Chat history sends the whole thread up to a large limit. The summary covers exactly the older turns that did not fit, and local models get an 8K context window.",
-        "3D model creation with OpenSCAD is allowed again in every agent, even after saved permission rules.",
-        "Settings > About has Erase everything: all chats, settings, keys, models, voice caches, helper files and Lantas Live Keychain entries are removed, and the app restarts like a fresh install."
+        "Settings uses flat solid panels and controls. Liquid glass is gone.",
+        "The chat text box no longer has the Computer control button or the extra Settings gear.",
+        "3D model creation still works as before."
       ]
     },
     {
       "title": "Notes",
       "items": [
-        "The bundled Kokoro files add about 125 MB to the download.",
-        "Lantas Local downloads the llama.cpp engine and models only when you press Install or Download, and stores them in ~/.lantas.",
+        "Darian voice binaries are not in the source, so those voices fall back to the macOS voice. Kokoro is the on-device voice.",
         "Lantas Live needs macOS 14 (Sonoma) or newer. Lantas still runs on macOS 11."
       ]
     }

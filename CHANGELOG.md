@@ -2,6 +2,26 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.32.0 — 21 December 2026
+
+### Added
+- **VoiceOS-style notch workspace.** The Lantas tab of Lantas Notch has an animated blue voice orb, one field with Agent, Ask, Dictate and Edit modes, suggestion chips (write an email, find a file, what's on screen, rewrite text), live transcript and streaming reply, a safety confirmation card with Approve and Cancel, and an error card with the real message. The collapsed notch shows animated waveform bars and the current phase.
+- **Point & Ask.** A new toggle draws a blue cursor trail, a lens ring and the label "Point to show Lantas". While it is on, the helper adds the cursor position to the next command.
+- **Live local model monitor.** Settings → Local models shows generation speed, prompt speed, memory, CPU, context cache, active requests and uptime while a local model runs. llama-server starts with metrics enabled.
+- **Resizable, full-screen Workbench.** Drag the left edge of the side panel to resize it, double-click the edge to reset it, and use the full-screen button (Esc exits).
+
+### Changed
+- **The top bar moved into the notch.** The resting top bar is off for good. Hotkeys, the mic button and commands open the notch Live tab through `~/.lantas/notch/open.request`, and the notch helper writes a heartbeat so Lantas Live knows it is running.
+- **Flat Settings.** Liquid glass is replaced with solid panels, inputs, buttons, tabs and toggles in both themes.
+- **Cleaner chat text box.** Removed the Computer control button and the second Settings gear.
+- **Natural mascot speech.** Slower mouth steps and a smooth head bob and squash.
+- **Faster spoken replies.** The speech bridge polls every 140 ms and Kokoro speech reply polls every 70 ms.
+
+### Fixed
+- **Lantas Live with a local model.** Text-only local models no longer receive screenshots, and a local 400/422/500 answer is retried with relaxed tool choice and thinking, then no images, then no tools. Local context is 16K (8K for gemma-2-2b).
+- **Kokoro loads from bundled files.** The ONNX runtime and voice files load from the app bundle with plain URLs and one thread, and voice requests to Hugging Face are redirected to the bundled voices. Voice settings shows the real Kokoro error text.
+- **PDFs and the side view.** `deliver` is allowed so PDFs are created without a hidden prompt, and the Workbench opens by itself when a document is delivered.
+
 ## 1.31.0 — 20 December 2026
 
 ### Added

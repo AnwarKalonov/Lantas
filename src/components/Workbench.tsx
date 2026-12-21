@@ -4,7 +4,9 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import "../styles-workbench.css";
@@ -1449,8 +1451,81 @@ export function Workbench({
   const [selection, setSelection] = useState<SelectionContext | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [filter, setFilter] = useState("");
+  // The side view resizes by dragging its left edge and can fill the window.
+  const [width, setWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem("lantas.workbench.width"));
+      if (Number.isFinite(saved) && saved >= 320) return Math.min(1280, saved);
+    } catch {
+      /* storage can be disabled; the default width still works */
+    }
+    return 388;
+  });
+  const [fullscreen, setFullscreen] = useState(false);
+  const [resizing, setResizing] = useState(false);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
+
+  const clampWidth = useCallback((next: number) => {
+    const viewport = typeof window === "undefined" ? 1440 : window.innerWidth;
+    const max = Math.max(360, viewport - 340);
+    return Math.round(Math.min(max, Math.max(320, next)));
+  }, []);
+
+  useEffect(() => {
+    if (resizing) return;
+    try {
+      localStorage.setItem("lantas.workbench.width", String(width));
+    } catch {
+      /* ignore a full store */
+    }
+  }, [width, resizing]);
+
+  useEffect(() => {
+    const onResize = () => setWidth((current) => clampWidth(current));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [clampWidth]);
+
+  useEffect(() => {
+    if (!fullscreen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFullscreen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [fullscreen]);
+
+  const startResize = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (fullscreen) return;
+      event.preventDefault();
+      const handle = event.currentTarget;
+      try {
+        handle.setPointerCapture(event.pointerId);
+      } catch {
+        /* capture is a nicety; the window listeners still work */
+      }
+      setResizing(true);
+      const previousCursor = document.body.style.cursor;
+      const previousSelect = document.body.style.userSelect;
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+      const onMove = (move: PointerEvent) => setWidth(clampWidth(window.innerWidth - move.clientX));
+      const onUp = () => {
+        handle.removeEventListener("pointermove", onMove);
+        handle.removeEventListener("pointerup", onUp);
+        handle.removeEventListener("pointercancel", onUp);
+        document.body.style.cursor = previousCursor;
+        document.body.style.userSelect = previousSelect;
+        setResizing(false);
+      };
+      handle.addEventListener("pointermove", onMove);
+      handle.addEventListener("pointerup", onUp);
+      handle.addEventListener("pointercancel", onUp);
+    },
+    [clampWidth, fullscreen],
+  );
 
   // Remember open tabs while the panel is hidden and shown again.
   useEffect(() => {
@@ -1597,7 +1672,22 @@ export function Workbench({
   );
 
   return (
-    <aside className="context-panel workbench" aria-label="Workbench">
+    <aside
+      className={cx("context-panel workbench", fullscreen && "is-fullscreen", resizing && "is-resizing")}
+      style={{ "--wb-width": `${width}px` } as CSSProperties}
+      aria-label="Workbench"
+    >
+      {!fullscreen && (
+        <div
+          className="wb-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize panel"
+          title="Drag to resize · double-click to reset"
+          onPointerDown={startResize}
+          onDoubleClick={() => setWidth(388)}
+        />
+      )}
       <div className="wb-head">
         {tabStrip}
         <div className="wb-head-actions">
@@ -1609,6 +1699,15 @@ export function Workbench({
             title="Open a workspace file"
           >
             <Icon name="plus" size={14} />
+          </button>
+          <button
+            type="button"
+            className={cx("wb-icon-btn", fullscreen && "is-active")}
+            onClick={() => setFullscreen((open) => !open)}
+            aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+            title={fullscreen ? "Exit full screen (Esc)" : "Full screen panel"}
+          >
+            <Icon name="frame" size={14} />
           </button>
           <button
             type="button"

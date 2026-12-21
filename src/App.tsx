@@ -97,6 +97,7 @@ import type { CompareSetupProps } from "./components/CompareSetup";
 import { Workbench } from "./components/Workbench";
 import {
   WORKBENCH_EVENT,
+  openWorkbenchArtifact,
   openWorkbenchFile,
   rememberPendingWorkbenchOpen,
 } from "./lib/workbenchBus";
@@ -616,7 +617,7 @@ export function App() {
         busy = false;
       }
     };
-    const timer = window.setInterval(() => void tick(), 250);
+    const timer = window.setInterval(() => void tick(), 140);
     return () => {
       stopped = true;
       window.clearInterval(timer);
@@ -2205,6 +2206,14 @@ export function App() {
                       format: outcome.artifact.format,
                       bytes: outcome.artifact.bytes,
                     });
+                    // Show the new file beside the chat at once, like the
+                    // side preview in GenOffice. The panel opens if it was
+                    // closed and the artifact tab takes focus.
+                    const artifact = outcome.artifact;
+                    window.setTimeout(
+                      () => openWorkbenchArtifact(artifact.id, artifact.name, artifact.format),
+                      0,
+                    );
                   }
                   if (
                     outcome.shell &&

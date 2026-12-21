@@ -83,7 +83,7 @@ struct KokoroSpeechClient: Sendable {
             } else if Date() >= deadline {
                 return false
             }
-            try? await Task.sleep(nanoseconds: 120_000_000)
+            try? await Task.sleep(nanoseconds: 70_000_000)
         }
         return false
     }

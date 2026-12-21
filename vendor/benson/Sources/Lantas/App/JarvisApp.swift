@@ -145,15 +145,10 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
         state.$phase
             .combineLatest(state.$liveStatusText, state.$isSessionAwake, state.$isWakeListeningEnabled)
             .receive(on: RunLoop.main)
-            .sink { phase, status, awake, listening in
-                let config = LiveSyncConfig.loadAny()
-                LiveNotchBridge.publish(
-                    phase: phase.rawValue,
-                    status: status,
-                    awake: awake,
-                    model: config?.trimmedModel ?? "",
-                    control: config?.control ?? listening
-                )
+            .sink { _, _, _, _ in
+                Task { @MainActor in
+                    LiveNotchBridge.publish(state: AppState.shared)
+                }
             }
             .store(in: &cancellables)
 
@@ -571,24 +566,79 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
         // through the live command path, so computer control never needs a top
         // bar when the notch helper owns the notch.
         let commandFile = liveFolder.appendingPathComponent("command.request")
-        let timer = Timer(timeInterval: 0.4, repeats: true) { _ in
+        let pointingFile = liveFolder.appendingPathComponent("pointing.json")
+        let confirmFile = liveFolder.appendingPathComponent("confirm.json")
+        let timer = Timer(timeInterval: 0.35, repeats: true) { _ in
             Task { @MainActor in
                 // Pick up a changed wake word, voice or command list without a relaunch.
                 LiveSyncRuntime.refreshIfNeeded()
+
+                // Point mode from the notch: blue cursor trail while active.
+                if let data = try? Data(contentsOf: pointingFile),
+                   let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let active = payload["active"] as? Bool {
+                    try? FileManager.default.removeItem(at: pointingFile)
+                    PointTrailController.shared.setActive(active)
+                }
+
+                // Approve or cancel a safety confirmation from the notch card.
+                if let data = try? Data(contentsOf: confirmFile),
+                   let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let approved = payload["approved"] as? Bool {
+                    try? FileManager.default.removeItem(at: confirmFile)
+                    if AppState.shared.pendingConfirmation != nil {
+                        SafetyGate.shared.resolveConfirmation(approved: approved)
+                    }
+                }
+
+                // A typed, dictated or edited command from the notch. Sending
+                // one is clear intent to act, so computer control turns on.
                 if let data = try? Data(contentsOf: commandFile),
                    let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let text = (payload["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   !text.isEmpty {
+                   let raw = (payload["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !raw.isEmpty {
                     try? FileManager.default.removeItem(at: commandFile)
-                    guard AppState.shared.isWakeListeningEnabled else { return }
-                    LantasOrchestrator.shared.handleUserCommand(text)
-                    return
+                    if !AppState.shared.isWakeListeningEnabled {
+                        AppState.shared.isWakeListeningEnabled = true
+                    }
+                    var command = raw
+                    if let mode = (payload["mode"] as? String)?.lowercased(), !mode.isEmpty, mode != "agent" {
+                        switch mode {
+                        case "ask":
+                            command = "Answer this in one or two short sentences. Do not click or type on the screen: \(raw)"
+                        case "dictate":
+                            command = "Type exactly this text at the cursor in the front app, then stop: \(raw)"
+                        case "edit":
+                            command = "Rewrite the selected text in the front app as follows, then replace the selection: \(raw)"
+                        default:
+                            break
+                        }
+                    }
+                    if PointTrailController.shared.isActive {
+                        let mouse = NSEvent.mouseLocation
+                        let frame = NSScreen.main?.frame ?? .zero
+                        let px = Int(mouse.x - frame.minX)
+                        let py = Int(frame.maxY - mouse.y)
+                        command += " [The user is pointing at pixel (\(px), \(py)) of the \(Int(frame.width))x\(Int(frame.height)) screen. Look there first.]"
+                    }
+                    LantasOrchestrator.shared.handleUserCommand(command)
                 }
-                guard FileManager.default.fileExists(atPath: file.path) else { return }
-                try? FileManager.default.removeItem(at: file)
-                guard !NotchCompanion.isNotchHelperRunning else { return }
-                NSApp.activate(ignoringOtherApps: true)
-                NotchCommandBarController.shared.show()
+
+                // The main app's microphone button or menu asks for the command
+                // field: in the notch, never as a second bar on top of the screen.
+                if FileManager.default.fileExists(atPath: file.path) {
+                    try? FileManager.default.removeItem(at: file)
+                    if NotchCompanion.isNotchHelperRunning {
+                        NotchCompanion.openNotch(section: "live")
+                    } else {
+                        NSApp.activate(ignoringOtherApps: true)
+                        NotchCommandBarController.shared.show()
+                    }
+                }
+
+                // Keep the notch tab in step with transcript, reply, safety
+                // confirmation, point mode and errors.
+                LiveNotchBridge.publish(state: AppState.shared)
             }
         }
         RunLoop.main.add(timer, forMode: .common)

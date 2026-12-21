@@ -94,13 +94,22 @@ public final class NotchCommandBarController: NSObject {
     }
 
     public func toggle() {
+        // When the notch helper is running the command field lives in the
+        // Lantas notch tab, so the hotkey opens the notch instead of a top bar.
+        if NotchCompanion.isNotchHelperRunning {
+            NotchCompanion.openNotch(section: "live")
+            return
+        }
         StatusPillController.shared.toggleCommandBar()
     }
 
     public func show(preferredPreviousApp: NSRunningApplication? = nil) {
         // When the notch helper is running the command field lives in the
         // Lantas notch tab, so no separate top bar opens.
-        guard !NotchCompanion.isNotchHelperRunning else { return }
+        guard !NotchCompanion.isNotchHelperRunning else {
+            NotchCompanion.openNotch(section: "live")
+            return
+        }
         StatusPillController.shared.showCommandBar(preferredPreviousApp: preferredPreviousApp)
     }
 

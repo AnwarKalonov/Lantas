@@ -34,6 +34,24 @@ export interface EngineStatus {
   message: string;
 }
 
+export interface EngineStats {
+  running: boolean;
+  pid: number;
+  model: string;
+  port: number;
+  uptimeSec: number;
+  cpuPercent: number;
+  memoryMb: number;
+  tokensPerSecond: number;
+  promptTokensPerSecond: number;
+  kvCacheUsage: number;
+  requestsProcessing: number;
+  requestsDeferred: number;
+  promptTokensTotal: number;
+  generatedTokensTotal: number;
+  metrics: boolean;
+}
+
 export interface DownloadProgress {
   id: string;
   filename: string;
@@ -323,8 +341,13 @@ async function invokeLocal<T>(name: string, args: Record<string, unknown> = {}):
 export const getHardware = () => invokeLocal<HardwareInfo>("local_hardware");
 export const listLocalModels = () => invokeLocal<LocalModelFile[]>("local_models_list");
 export const getEngineStatus = () => invokeLocal<EngineStatus>("local_engine_status");
+export const getEngineStats = () => invokeLocal<EngineStats>("local_engine_stats");
 export const installEngine = () => invokeLocal<string>("local_engine_install");
-export const startLocalModel = (filename: string, context = 8192) =>
+/** Context window to start a model with. Gemma 2 2B stops at 8K; every other catalog model is larger. */
+export function contextForModel(idOrFile: string): number {
+  return /gemma-2-2b/i.test(idOrFile) ? 8192 : 16384;
+}
+export const startLocalModel = (filename: string, context = contextForModel(filename)) =>
   invokeLocal<EngineStatus>("local_model_start", { filename, context });
 export const stopLocalModel = () => invokeLocal<void>("local_model_stop");
 export const deleteLocalModel = (filename: string) =>

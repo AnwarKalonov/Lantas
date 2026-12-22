@@ -27,20 +27,11 @@ jobs:
   # Benson source in vendor/benson (MIT). It needs Swift 6.2, so it builds on
   # macos-latest and the macOS build job unpacks the app before Tauri bundles it.
   lantas-live:
-    name: Lantas Live helper (${{ matrix.label }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Swift 6.2 needs Xcode 26, which only the macOS 26 arm64 image has.
-          - os: macos-26
-            label: macOS arm64
-            arch: arm64
-          # macos-26-intel is a native x64 runner with Xcode 26 (Swift 6.2).
-          - os: macos-26-intel
-            label: macOS x64
-            arch: x64
-    runs-on: ${{ matrix.os }}
+    name: Lantas Live helper (universal macOS)
+    # One universal helper for Apple Silicon and Intel Macs. Built on the x64
+    # macOS 26 runner: it has Xcode 26 (Swift 6.2) and starts promptly, while
+    # the arm64 macOS 26 pool kept this job queued until it was cancelled.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -57,7 +48,7 @@ jobs:
       - name: Upload Lantas Live helper
         uses: actions/upload-artifact@v4
         with:
-          name: Lantas-Live-macOS-${{ matrix.arch }}
+          name: Lantas-Live-macOS
           path: ${{ runner.temp }}/LantasLive.app.zip
           if-no-files-found: error
           retention-days: 7
@@ -182,7 +173,7 @@ jobs:
         if: runner.os == 'macOS'
         uses: actions/download-artifact@v4
         with:
-          name: Lantas-Live-macOS-${{ matrix.arch }}
+          name: Lantas-Live-macOS
           path: helper-zip
 
       - name: Unpack Lantas Live helper

@@ -19,22 +19,56 @@ OUT_DIR="$PWD/src-tauri/lantas-live"
 OUT_APP="$OUT_DIR/LantasLive.app"
 VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
 
-echo "Building Lantas Live ${VERSION} (release, $(uname -m))..."
+echo "Building Lantas Live ${VERSION} (release, universal)..."
 mkdir -p "$SCRATCH"
 BUILD_LOG="$SCRATCH/lantas-live-build.log"
-if ! swift build -c release --package-path "$VENDOR" --scratch-path "$SCRATCH" >"$BUILD_LOG" 2>&1; then
+# Both slices in one binary, so one helper serves Apple Silicon and Intel Macs.
+build_once() {
+  swift build -c release --arch arm64 --arch x86_64 \
+    --package-path "$VENDOR" --scratch-path "$SCRATCH" >"$BUILD_LOG" 2>&1
+}
+ATTEMPT=1
+while :; do
+  if build_once; then
+    break
+  fi
+  # Hosted runners sometimes fail to reach GitHub for a Swift package; retry.
+  if [ "$ATTEMPT" -lt 3 ] && grep -qE "Failed to clone|Couldn't connect|Connection reset|timed out|Could not resolve host" "$BUILD_LOG"; then
+    echo "Swift build hit a network error; retrying (attempt $((ATTEMPT + 1)))"
+    ATTEMPT=$((ATTEMPT + 1))
+    sleep 10
+    continue
+  fi
   # Keep the CI log short enough to read: errors first, then the last lines.
   grep -E "error:" "$BUILD_LOG" | head -80 || true
   echo "--- last lines of the build log ---"
   tail -40 "$BUILD_LOG"
   exit 1
-fi
+done
 
-BIN="$SCRATCH/release/Lantas"
-if [ ! -f "$BIN" ]; then
-  echo "Release binary not found at $BIN" >&2
+BIN=""
+for CANDIDATE in \
+  "$SCRATCH/apple/Products/Release/Lantas" \
+  "$SCRATCH/release/Lantas"; do
+  if [ -f "$CANDIDATE" ]; then
+    BIN="$CANDIDATE"
+    break
+  fi
+done
+if [ -z "$BIN" ]; then
+  echo "Release binary not found under $SCRATCH" >&2
+  find "$SCRATCH" -maxdepth 5 -type f -name Lantas 2>/dev/null | head -20 || true
   exit 1
 fi
+ARCHS="$(lipo -archs "$BIN" 2>/dev/null || true)"
+echo "LantasLive binary archs: ${ARCHS:-unknown}"
+case "$ARCHS" in
+  *arm64*x86_64*|*x86_64*arm64*) ;;
+  *)
+    echo "::error::LantasLive is not a universal binary (archs: ${ARCHS:-none})" >&2
+    exit 1
+    ;;
+esac
 
 CONTENTS="$OUT_APP/Contents"
 rm -rf "$OUT_DIR"

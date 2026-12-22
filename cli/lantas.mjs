@@ -16,7 +16,7 @@ import { spawn, spawnSync } from "node:child_process";
 import readline from "node:readline";
 import { LOGO_ROWS } from "./logo.mjs";
 
-let VERSION = "1.36.0";
+let VERSION = "1.37.0";
 // The repo has package.json one level up; an installed copy gets its own small
 // manifest beside the script so `lantas --version` agrees with the app.
 for (const candidate of ["./package.json", "../package.json"]) {

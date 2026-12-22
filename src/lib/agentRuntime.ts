@@ -17,6 +17,7 @@ import {
   type StreamUsage,
 } from "./providers";
 import {
+  TOOL_NAMES,
   runTool,
   toolLabel,
   toolResource,
@@ -167,6 +168,38 @@ export function parseToolCalls(
       name = "browser";
       args = { ...(args as Record<string, unknown>), action: glued };
     }
+    // The same glued shape for the screen tool and the other tool names.
+    if (name && !glued) {
+      const scr = asScreenCall(name);
+      if (scr) {
+        name = "screen";
+        args = { ...(args as Record<string, unknown>), action: scr };
+      } else {
+        const canonical = canonicalToolName(name);
+        if (canonical) name = canonical;
+      }
+    }
+
+    // A bare action object such as {"action":"see","app":"TextEdit"} or
+    // {"action":"list","path":"~/lantas"} is a tool call: pick the only
+    // tool that owns that action. Models drop the wrapper often, and the old
+    // parser printed the JSON as the answer instead of running anything.
+    if (!name && (record.action || record.type)) {
+      const bare = toolForBareAction(record);
+      if (bare) {
+        name = bare;
+        args = record;
+      }
+    }
+    // Some models put a target in "name" but mean an action object:
+    // {"name":"TextEdit","action":"open"}.
+    if (name && record.action && !canonicalToolName(name)) {
+      const bare = toolForBareAction(record);
+      if (bare) {
+        name = bare;
+        args = record;
+      }
+    }
 
     // A browser call with no action still names itself by its arguments.
     if (name.toLowerCase() === "browser" && !String((args as Record<string, unknown>).action ?? "")) {
@@ -203,6 +236,9 @@ export function parseToolCalls(
       args = record;
     }
     if (!name) return;
+    // Only a real tool name is a call. Plain JSON in an answer that happens
+    // to have a "name" field must not start a tool step.
+    if (!(TOOL_NAMES as readonly string[]).includes(name)) return;
     calls.push({ name, args: args as Record<string, unknown> });
   };
 
@@ -236,7 +272,10 @@ export function parseToolCalls(
       for (const entry of entries) accept(entry);
       if (calls.length > before) {
         const at = raw.indexOf(source);
-        if (at >= 0) blocks.push([at, at + source.length]);
+        // Remove only the JSON that was read. Blocking the whole reply hid a
+        // second bare call that followed it on the next line.
+        const length = fenced && fenced.includes("{") ? source.length : read.end;
+        if (at >= 0) blocks.push([at, at + length]);
       }
     }
   }
@@ -301,6 +340,56 @@ export function parseToolCalls(
       });
       blocks.push([nameStart, read.end]);
       gluedScreen.lastIndex = Math.max(hit.index + hit[0].length, read.end);
+    }
+  }
+
+  // The same glued shape for every other tool: `app_bridge {"action":"see"}`,
+  // `sandbox {"action":"create"}`, `pdf {"action":"edit",...}`. Models put
+  // the tool name right before the arguments with no tags, and the old parser
+  // only knew the browser and screen spellings, so the JSON became the reply.
+  {
+    const gluedTool =
+      /\b(app[ _-]?bridge|sandbox|pdf|deliver|model3d|terminal|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*(\{)/gi;
+    let hit: RegExpExecArray | null;
+    while ((hit = gluedTool.exec(raw))) {
+      const nameStart = hit.index;
+      const taken = blocks.some(([start, end]) => nameStart >= start && nameStart < end);
+      if (taken) continue;
+      const canonical = canonicalToolName(hit[1] ?? "");
+      if (!canonical) continue;
+      const braceAt = nameStart + hit[0].length - 1;
+      const read = readJson(raw, braceAt);
+      if (!read || !read.value || typeof read.value !== "object" || Array.isArray(read.value)) {
+        continue;
+      }
+      calls.push({ name: canonical, args: read.value as Record<string, unknown> });
+      blocks.push([nameStart, read.end]);
+      gluedTool.lastIndex = Math.max(nameStart + hit[0].length, read.end);
+    }
+  }
+
+  // Bare action objects without tags or a tool name, one after another:
+  // {"action":"open","app":"TextEdit"} then {"action":"see","app":"TextEdit"}.
+  // Pick the tool that owns each action and run it instead of printing JSON.
+  {
+    const bareObject = /\{[^{}]*"action"\s*:/gi;
+    let hit: RegExpExecArray | null;
+    while ((hit = bareObject.exec(raw))) {
+      const start = hit.index;
+      const taken = blocks.some(([from, to]) => start >= from && start < to);
+      if (taken) continue;
+      const read = readJson(raw, start);
+      if (!read || !read.value || typeof read.value !== "object" || Array.isArray(read.value)) {
+        continue;
+      }
+      const before = calls.length;
+      accept(read.value);
+      if (calls.length > before) {
+        blocks.push([start, read.end]);
+        bareObject.lastIndex = read.end;
+      } else {
+        bareObject.lastIndex = start + 1;
+      }
     }
   }
 
@@ -376,6 +465,17 @@ const SCREEN_ACTIONS = new Set([
   "open",
   "open_file",
   "open_path",
+  "open_app",
+  "launch_app",
+  "launch",
+  "lasso",
+  "draw_lasso",
+  "circle_area",
+  "draw_around",
+  "see",
+  "look",
+  "view",
+  "peek",
   "open_folder",
   "open_dir",
   "open_directory",
@@ -469,6 +569,187 @@ const BROWSER_ACTIONS = new Set([
   "task",
 ]);
 
+/** Actions of the app bridge (macOS Accessibility / Windows UI Automation). */
+const APP_BRIDGE_ACTIONS = new Set([
+  "tools",
+  "ax_tree",
+  "refresh",
+  "see",
+  "look",
+  "snapshot",
+  "windows",
+  "apps",
+  "click",
+  "ax_click",
+  "ax_press",
+  "type",
+  "fill",
+  "set_value",
+  "set_text",
+  "press",
+  "key",
+  "hotkey",
+  "action",
+  "ax_action",
+  "window",
+  "app",
+  "focus",
+  "activate",
+  "shortcut",
+  "applescript",
+  "run_applescript",
+  "script",
+]);
+
+/**
+ * The tool that owns a bare action object, for example
+ * `{"action":"see","app":"TextEdit"}` -> app_bridge. Returns null when no
+ * tool has that action, so ordinary JSON in an answer is never mistaken for a
+ * call.
+ */
+function toolForBareAction(record: Record<string, unknown>): string | null {
+  const action = String(record.action ?? record.type ?? "").trim().toLowerCase();
+  if (!action) return null;
+  const has = (key: string) =>
+    record[key] !== undefined && record[key] !== null && record[key] !== "";
+
+  // Opening an app, a file or a folder is the screen tool, not the browser.
+  if (
+    ["open", "open_file", "open_path", "open_app", "launch_app", "launch"].includes(action) &&
+    !has("url") &&
+    (has("app") || has("application") || has("path") || has("file") || has("folder") || has("dir") || has("name"))
+  ) {
+    return "screen";
+  }
+  if (["focus", "activate", "switch_app"].includes(action)) return "screen";
+  // An action that names an app or a window belongs to the app bridge, even
+  // when the browser has an action with the same name (click, type, press).
+  const appHint =
+    has("app") || has("application") || has("window") || has("title") || has("actionName");
+  if (appHint && (APP_BRIDGE_ACTIONS.has(action) || BROWSER_ACTIONS.has(action))) {
+    return "app_bridge";
+  }
+  // A pointer action with screen coordinates is the screen tool.
+  if (
+    ["click", "drag", "scroll", "move"].includes(action) &&
+    (has("x") || has("y") || has("cell") || has("startX"))
+  ) {
+    return "screen";
+  }
+  // An accessibility ref such as r3 or B12 is an app control, not a page ref.
+  if (
+    ["click", "type", "fill", "press", "set_value", "set_text"].includes(action) &&
+    typeof record.ref === "string" &&
+    /[a-z]/i.test(record.ref) &&
+    !has("selector") &&
+    !has("url") &&
+    !has("target")
+  ) {
+    return "app_bridge";
+  }
+  // A shell or sandbox run carries a command; a browser run carries a page
+  // step. Handle the command forms before the browser fallback.
+  if (action === "run" || action === "exec") {
+    if (has("id")) return "sandbox";
+    if (has("command")) return "terminal";
+  }
+  // Reading a file by path is the file tool; a browser read uses a target.
+  if (action === "read" && (has("path") || has("file")) && !has("url")) return "read";
+  // File-writing verbs with the real tool's argument names.
+  if (action === "write" && has("path") && (has("content") || has("text"))) return "write";
+  if (
+    action === "edit" &&
+    has("path") &&
+    (has("oldString") || has("old_string") || Array.isArray(record.replacements) || Array.isArray(record.edits))
+  ) {
+    return "edit";
+  }
+  if (BROWSER_ACTIONS.has(action)) return "browser";
+  // Verbs only the app bridge has, or controls that carry a window or app.
+  if (
+    [
+      "tools",
+      "ax_tree",
+      "refresh",
+      "see",
+      "shortcut",
+      "applescript",
+      "run_applescript",
+      "script",
+      "ax_action",
+      "set_value",
+      "set_text",
+      "hotkey",
+    ].includes(action)
+  ) {
+    return "app_bridge";
+  }
+  if (APP_BRIDGE_ACTIONS.has(action)) {
+    if (has("ref") || has("app") || has("window") || has("title") || has("actionName")) {
+      if (!has("x") && !has("y")) return "app_bridge";
+    }
+    if (SCREEN_ACTIONS.has(action)) return "screen";
+    return "app_bridge";
+  }
+  if (
+    ["openscad", "scad", "compile", "trellis", "image", "image_to_3d", "image-to-3d"].includes(action)
+  ) {
+    return "model3d";
+  }
+  if (action === "destroy" || action === "apply") return "sandbox";
+  if (
+    ["edit", "rotate", "watermark", "extract", "merge", "reorder", "insert_blank"].includes(action) &&
+    (Array.isArray(record.ops) || (typeof record.path === "string" && /\.pdf$/i.test(record.path)))
+  ) {
+    return "pdf";
+  }
+  if (action === "info" && typeof record.path === "string" && /\.pdf$/i.test(record.path)) {
+    return "pdf";
+  }
+  // Sandbox actions all carry the sandbox id; screen file work carries a path.
+  if (["files", "write", "read", "list", "create"].includes(action)) {
+    if (has("id")) return "sandbox";
+    if (action === "create" && (has("files") || has("name")) && !has("path") && !has("text") && !has("content")) {
+      return "sandbox";
+    }
+  }
+  if (action === "call" && has("server")) return has("tool") ? "integrations" : "mcp";
+  if (["inbox", "search_email", "search_emails", "connect", "disconnect"].includes(action)) {
+    return "integrations";
+  }
+  if (SCREEN_ACTIONS.has(action)) return "screen";
+  return null;
+}
+
+/** A real tool name, including the common aliases models use. */
+function canonicalToolName(raw: string): string | null {
+  const text = raw.trim();
+  if (!text) return null;
+  const squash = text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const aliases: Record<string, string> = {
+    appbridge: "app_bridge",
+    applypatch: "apply_patch",
+    askuser: "ask_user",
+    semanticsearch: "semantic_search",
+    openscad: "model3d",
+  };
+  if (aliases[squash]) return aliases[squash]!;
+  const all = [...TOOL_NAMES, "sandbox", "todo", "screen", "browser", "app_bridge"];
+  for (const known of all) {
+    if (squash === known.toLowerCase().replace(/[^a-z0-9]/g, "")) return known;
+  }
+  return null;
+}
+
+/** Any tool name followed by its JSON arguments, for glued calls in a stream. */
+const GLUED_TOOL_HOLD =
+  /\b(?:brows(?:er|e)?[a-z0-9_.]{0,20}|scre(?:en)?[a-z0-9_.]{0,20}|app[ _-]?bridge|sandbox|pdf|deliver|model3d|terminal|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*\{/i;
+/** A bare action object with no tool name: `{"action":"see",...}`. */
+const JSON_ACTION_HOLD = /\{[ \t]*"(?:action|type)"[ \t]*:/;
+/** A tool name split at the end of a stream chunk, waiting for its `{`. */
+const GLUED_TOOL_PARTIAL =
+  /\b(?:brows(?:er|e)?[a-z0-9_.]{0,20}|scre(?:en)?[a-z0-9_.]{0,20}|app[ _-]?bridge|sandbox|pdf|deliver|model3d|terminal|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*$/i;
+
 /** JSON with one common model slip repaired: a trailing comma. */
 function safeParse(text: string): unknown {
   const trimmed = text.trim();
@@ -511,6 +792,10 @@ export class ToolStream {
   private buffer = "";
   /** Inside a call's JSON. */
   private inside = false;
+  /** Wait for the JSON to close, then keep it only when it is not a call. */
+  private decide = false;
+  /** Glued tool name held back with its JSON, so it is kept too when not a call. */
+  private prefix = "";
   private depth = 0;
   private inString = false;
   private escaped = false;
@@ -559,31 +844,69 @@ export class ToolStream {
           // Wait for the rest of the JSON. An unterminated call at the end of a
           // reply is still a call, so the final pass drops it either way.
           if (!final) return;
+          const held = this.prefix + this.buffer;
+          const keepText = this.decide;
           this.buffer = "";
+          this.prefix = "";
           this.inside = false;
+          this.decide = false;
+          if (keepText && parseToolCalls(held).calls.length === 0) this.emit(held);
           return;
         }
+        const held = this.prefix + this.buffer.slice(0, close + 1);
         this.buffer = this.buffer.slice(close + 1);
         this.seen = 0;
         this.depth = 0;
         this.inString = false;
         this.escaped = false;
         this.inside = false;
+        this.prefix = "";
+        const keepText = this.decide;
+        this.decide = false;
+        // A held candidate that is not a call after all is ordinary text.
+        if (keepText && parseToolCalls(held).calls.length === 0) this.emit(held);
         continue;
       }
 
+      type Opener = {
+        index: number;
+        jsonAt: number;
+        decide: boolean;
+        prefix?: string;
+      };
+      const openers: Opener[] = [];
       const call = CALL.exec(this.buffer);
+      if (call) {
+        openers.push({ index: call.index, jsonAt: call.index + call[0].length - 1, decide: false });
+      }
       const ask = ASK.exec(this.buffer);
+      if (ask) {
+        openers.push({ index: ask.index, jsonAt: ask.index + ask[0].length - 1, decide: false });
+      }
+      const anyTool = GLUED_TOOL_HOLD.exec(this.buffer);
+      if (anyTool) {
+        const jsonAt = anyTool.index + anyTool[0].length - 1;
+        openers.push({
+          index: anyTool.index,
+          jsonAt,
+          decide: true,
+          prefix: this.buffer.slice(anyTool.index, jsonAt),
+        });
+      }
+      const actionJson = JSON_ACTION_HOLD.exec(this.buffer);
+      if (actionJson) {
+        openers.push({ index: actionJson.index, jsonAt: actionJson.index, decide: true });
+      }
+      openers.sort((a, b) => a.index - b.index);
+      const opener = openers[0];
       const tag = this.buffer.indexOf(OPEN);
-      const opener =
-        ask && (!call || ask.index < call.index)
-          ? { index: ask.index, length: ask[0].length }
-          : call;
 
       if (opener && (tag < 0 || opener.index < tag)) {
         if (opener.index > 0) this.emit(this.buffer.slice(0, opener.index));
-        this.buffer = this.buffer.slice(opener.index + opener.length - 1);
+        this.buffer = this.buffer.slice(opener.jsonAt);
         this.inside = true;
+        this.decide = opener.decide;
+        this.prefix = opener.prefix ?? "";
         this.seen = 0;
         this.depth = 0;
         this.inString = false;
@@ -608,10 +931,20 @@ export class ToolStream {
         return;
       }
 
-      // Hold back a suffix that could still turn into a tag or a call name.
+      // Hold back a suffix that could still turn into a tag, a call name or
+      // the start of an action object split across chunks.
       let keep = 0;
       const partial = PARTIAL.exec(this.buffer);
       if (partial) keep = this.buffer.length - partial.index;
+      const partialTool = GLUED_TOOL_PARTIAL.exec(this.buffer);
+      if (partialTool) keep = Math.max(keep, this.buffer.length - partialTool.index);
+      const lastBrace = this.buffer.lastIndexOf("{");
+      if (lastBrace >= 0) {
+        const tail = this.buffer.slice(lastBrace);
+        if (tail.length <= 24 && /^\{\s*(?:"[A-Za-z_]*"?\s*:?\s*)?$/.test(tail)) {
+          keep = Math.max(keep, this.buffer.length - lastBrace);
+        }
+      }
       const max = Math.min(OPEN.length - 1, this.buffer.length);
       for (let size = max; size > 0; size -= 1) {
         if (this.buffer.endsWith(OPEN.slice(0, size))) {
@@ -664,10 +997,10 @@ export function taskWantsArtifact(task: string): boolean {
   const named = /\b[a-z0-9][a-z0-9_-]{0,60}\.[a-z][a-z0-9]{1,7}\b/i.test(task);
   if (wants && named) return true;
   const known =
-    /\b(pdf|document|docx|word file|report|essay|letter|resume|cv|slides?|slide deck|presentation|pptx|spreadsheet|xlsx|excel|csv|poster|flyer|invoice|contract|proposal|ebook|worksheet|json|xml|yaml|markdown|code file|script|python file|javascript file|html page|web ?page|svg image|archive|zip file|gcode|tex|ics|srt|vtt|plain text file)\b/i;
+    /\b(pdf|document|docx|word file|report|essay|letter|resume|cv|slides?|slideshow|slide deck|presentation|pptx|spreadsheet|xlsx|excel|csv|poster|flyer|invoice|contract|proposal|ebook|worksheet|json|xml|yaml|markdown|code file|script|python file|javascript file|html page|web ?page|svg image|archive|zip file|gcode|tex|ics|srt|vtt|plain text file)\b/i;
   if (!known.test(task)) return false;
   const noun =
-    "(?:pdf|document|docx|word file|report|essay|letter|resume|cv|slides?|slide deck|presentation|pptx|spreadsheet|xlsx|excel|csv|poster|flyer|invoice|contract|proposal|ebook|worksheet|json|xml|yaml|markdown|python file|javascript file|html page|web ?page|svg image|archive|zip file|gcode|tex|ics|srt|vtt|plain text file)";
+    "(?:pdf|document|docx|word file|report|essay|letter|resume|cv|slides?|slideshow|slide deck|presentation|pptx|spreadsheet|xlsx|excel|csv|poster|flyer|invoice|contract|proposal|ebook|worksheet|json|xml|yaml|markdown|python file|javascript file|html page|web ?page|svg image|archive|zip file|gcode|tex|ics|srt|vtt|plain text file)";
   const direct = new RegExp(
     `\\b(?:make|create|write|generate|build|produce|prepare|draft|compose|design|export|give|send|need|want)\\b` +
       `(?:\\s+(?!(?:summary|overview|explanation|analysis|review|list|description|answer|translation)\\b)[\\w'-]+){0,4}?` +
@@ -686,7 +1019,7 @@ function deliverFormat(task: string): string {
   if (explicit) return explicit === "jpg" ? "jpeg" : explicit;
   if (/\bpdf\b/.test(lower)) return "pdf";
   if (/\b(docx|word (document|file|doc))\b/.test(lower)) return "docx";
-  if (/\b(pptx|powerpoint|presentation|slide deck|slides?|deck)\b/.test(lower)) return "pptx";
+  if (/\b(pptx|powerpoint|presentation|slide deck|slides?|slideshow|deck)\b/.test(lower)) return "pptx";
   if (/\b(xlsx|excel|spreadsheet)\b/.test(lower)) return "xlsx";
   if (/\bcsv\b/.test(lower)) return "csv";
   if (/\b(html|web ?page)\b/.test(lower)) return "html";
@@ -1000,6 +1333,9 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
             wantsWork
               ? "Do the next real step now. If the task needs the page or the Mac, send one complete <tool_call> block and no prose around it. If it is already done, answer in visible text."
               : "Answer in visible text now.",
+            wantsWork
+              ? 'Example for the Mac: <tool_call>{"name":"screen","arguments":{"action":"open","app":"TextEdit"}}</tool_call> Another app: <tool_call>{"name":"app_bridge","arguments":{"action":"see","app":"TextEdit"}}</tool_call>'
+              : "",
             options.ctx.task ? `The user asked: ${options.ctx.task.slice(0, 600)}` : "",
           ]
             .filter(Boolean)
@@ -1021,6 +1357,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       // for a clean block, then let it answer.
       const tried =
         /<\s*(tool_call|tool|function_call)\b/i.test(raw) ||
+        /\{\s*"(?:action|name|tool|arguments|function)"\s*:/i.test(raw) ||
         (Boolean(options.only?.length === 1) && /"name"\s*:/i.test(raw));
       if (tried && !repeated && parseRetries < 1 && takeNudge()) {
         parseRetries += 1;
@@ -1535,14 +1872,30 @@ async function runSubagent(call: ToolCall, options: ToolLoopOptions): Promise<To
 /** Tools that change something, as opposed to reading it. */
 function isActionCall(call: ToolCall): boolean {
   if (
-    ["write", "edit", "apply_patch", "pdf", "terminal", "cli", "git", "preview", "deliver", "screen", "todo"].includes(
-      call.name,
-    )
+    [
+      "write",
+      "edit",
+      "apply_patch",
+      "pdf",
+      "terminal",
+      "cli",
+      "git",
+      "preview",
+      "deliver",
+      "screen",
+      "sandbox",
+      "todo",
+    ].includes(call.name)
   ) {
     return call.name !== "todo";
   }
-  if (call.name !== "browser") return false;
   const action = String(call.args.action ?? "");
+  if (call.name === "app_bridge") {
+    return !["", "tools", "ax_tree", "refresh", "see", "look", "snapshot", "windows", "apps"].includes(
+      action.toLowerCase(),
+    );
+  }
+  if (call.name !== "browser") return false;
   return ![
     "",
     "snapshot",

@@ -9,6 +9,25 @@
 //! show its top command bar, and `config.json` in the same folder tells it which
 //! model, provider and key the user chose in Lantas.
 
+/// Stops helper apps that are not this Lantas build's helper: the old Benson
+/// app (`com.kenveroworks.benson`) and Lantas Live copies at another path.
+/// They keep listening in the background and can speak a reply with the old
+/// default voice.
+pub fn stop_stale_helpers(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let active = mac::helper_candidates(app)
+            .into_iter()
+            .map(|bundle| bundle.join("Contents").join("MacOS").join("LantasLive"))
+            .find(|binary| binary.is_file());
+        mac::stop_stale_helpers(active.as_deref());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+    }
+}
+
 /// Writes the request the helper polls, then opens the helper app.
 pub fn open_lantas_live(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "macos")]
@@ -59,7 +78,7 @@ mod mac {
     use std::process::{Command, Stdio};
     use tauri::Manager;
 
-    fn helper_candidates(app: &tauri::AppHandle) -> Vec<PathBuf> {
+    pub(super) fn helper_candidates(app: &tauri::AppHandle) -> Vec<PathBuf> {
         let mut out = Vec::new();
         if let Ok(dir) = app.path().resource_dir() {
             out.push(dir.join("LantasLive.app"));
@@ -74,6 +93,65 @@ mod mac {
         out
     }
 
+    fn canonical(path: &Path) -> PathBuf {
+        std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    }
+
+    /// Sends SIGTERM to every running helper that is not `active_helper`
+    /// (this bundle's LantasLive binary) and to every old Benson helper.
+    pub fn stop_stale_helpers(active_helper: Option<&Path>) {
+        let active = active_helper.map(canonical);
+        let Ok(output) = Command::new("/bin/ps")
+            .args(["-axo", "pid=,comm="])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+        else {
+            return;
+        };
+        let own_pid = std::process::id();
+        let mut stopped = false;
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            let line = line.trim();
+            let Some((pid, command)) = line.split_once(char::is_whitespace) else {
+                continue;
+            };
+            let Ok(pid) = pid.trim().parse::<u32>() else {
+                continue;
+            };
+            if pid == own_pid {
+                continue;
+            }
+            let command = command.trim();
+            let exe = PathBuf::from(command);
+            let Some(name) = exe.file_name().and_then(|value| value.to_str()) else {
+                continue;
+            };
+            let is_benson = name == "Benson";
+            let is_helper = name == "LantasLive"
+                && active
+                    .as_deref()
+                    .map(|path| canonical(&exe) != path)
+                    .unwrap_or(false);
+            if !is_benson && !is_helper {
+                continue;
+            }
+            let pid_arg = pid.to_string();
+            let _ = Command::new("/bin/kill")
+                .args(["-TERM", pid_arg.as_str()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            stopped = true;
+        }
+        if stopped {
+            // Give the old helper a moment to release the microphone and the
+            // wake-word audio device before the new one starts.
+            std::thread::sleep(std::time::Duration::from_millis(180));
+        }
+    }
+
     /// `open` starts Lantas Live when it is not running and brings it forward
     /// when it is, which also delivers the command-bar request to its watcher.
     pub fn launch(app: &tauri::AppHandle) -> Result<(), String> {
@@ -84,6 +162,7 @@ mod mac {
                 "Lantas Live is missing from this build (LantasLive.app was not bundled)."
                     .to_string()
             })?;
+        stop_stale_helpers(Some(&bundle.join("Contents").join("MacOS").join("LantasLive")));
         Command::new("/usr/bin/open")
             .arg(&bundle)
             .stdin(Stdio::null())

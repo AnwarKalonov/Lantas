@@ -291,6 +291,7 @@ export const TOOL_NAMES = [
   "github",
   "subagent",
   "app_bridge",
+  "sandbox",
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];
@@ -322,6 +323,7 @@ export const TOOL_LABELS: Record<string, string> = {
   github: "GitHub",
   subagent: "Subagent",
   app_bridge: "Mac app bridge",
+  sandbox: "Sandbox",
 };
 
 /** Display names for the apps a step can touch, used by the timeline. */

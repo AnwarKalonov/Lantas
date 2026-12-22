@@ -9,8 +9,18 @@ import Foundation
 /// playback ends. No HTTP server and no remote API are involved.
 ///
 /// When the Lantas app is not running or does not take the request within a
-/// short start window, `speakViaLantas` returns false and the caller falls
-/// back to the macOS system voice so a reply is never silent.
+/// short start window, `speakViaLantas` returns `.unavailable` and the caller
+/// falls back to the macOS system voice so a reply is never silent. When
+/// Lantas did take the request, the caller must not speak the sentence again.
+enum KokoroSpeakOutcome: Sendable {
+    /// Lantas picked up the request and finished playback.
+    case spoken
+    /// Lantas did not pick up the request (not running, or busy for too long).
+    case unavailable
+    /// Lantas picked up the request but did not finish playback.
+    case failed
+}
+
 struct KokoroSpeechClient: Sendable {
     static let shared = KokoroSpeechClient()
 
@@ -40,10 +50,11 @@ struct KokoroSpeechClient: Sendable {
     }
 
     /// Speaks `text` with the Lantas app's on-device Kokoro voice and waits for
-    /// playback to finish. Returns false when Lantas is not there to speak it.
-    func speakViaLantas(text: String, voice: String, rate: Float) async -> Bool {
+    /// playback to finish. Returns `.unavailable` only when Lantas did not take
+    /// the request, so the caller may fall back to the system voice.
+    func speakViaLantas(text: String, voice: String, rate: Float) async -> KokoroSpeakOutcome {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return false }
+        guard !clean.isEmpty else { return .unavailable }
         let id = UUID().uuidString
         let payload: [String: Any] = [
             "id": id,
@@ -52,12 +63,12 @@ struct KokoroSpeechClient: Sendable {
             "rate": Double(rate),
             "at": Date().timeIntervalSince1970,
         ]
-        guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return false }
+        guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return .unavailable }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try data.write(to: requestURL, options: .atomic)
         } catch {
-            return false
+            return .unavailable
         }
 
         var started = false
@@ -69,22 +80,24 @@ struct KokoroSpeechClient: Sendable {
                doneId == id {
                 let ok = (object["ok"] as? Bool) ?? true
                 try? FileManager.default.removeItem(at: doneURL)
-                return ok
+                return ok ? .spoken : .failed
             }
             if !started {
                 // Lantas removes the request as soon as it picks it up.
                 if !FileManager.default.fileExists(atPath: requestURL.path) {
                     started = true
-                    deadline = Date().addingTimeInterval(45)
+                    deadline = Date().addingTimeInterval(180)
                 } else if Date() >= deadline {
                     try? FileManager.default.removeItem(at: requestURL)
-                    return false
+                    return .unavailable
                 }
             } else if Date() >= deadline {
-                return false
+                // Lantas took the request. Do not let the caller speak the
+                // sentence again in the default voice.
+                return .failed
             }
             try? await Task.sleep(nanoseconds: 70_000_000)
         }
-        return false
+        return .unavailable
     }
 }

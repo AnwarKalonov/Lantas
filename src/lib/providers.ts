@@ -744,7 +744,25 @@ function echoesSystemPrompt(text: string, system?: string): boolean {
  * is caught before it reaches the chat, then retried once without the system
  * prompt.
  */
-export async function streamChat(options: StreamOptions): Promise<void> {
+export async function streamChat(input: StreamOptions): Promise<void> {
+  const dropImages = (source: StreamOptions): StreamOptions => ({
+    ...source,
+    messages: source.messages.map((turn) => {
+      if (!turn.images?.length) return turn;
+      const copy = { ...turn };
+      delete copy.images;
+      return copy;
+    }),
+  });
+  // A text-only model (for example NVIDIA Nemotron on NIM) rejects the whole
+  // request when an image is attached: "Received multimodal data but
+  // multimodal processing is not enabled". Drop the images before any
+  // provider adapter sees them, whatever surface sent them.
+  let options: StreamOptions = canSeeImages(input.provider, input.model)
+    ? input
+    : dropImages(input);
+  let hadImages = input.messages.some((turn) => Boolean(turn.images?.length));
+  let droppedForRetry = false;
   const meta = getProvider(options.provider);
   const guardEcho = isLocalStream(options);
   let plainLocal = false;
@@ -823,6 +841,21 @@ export async function streamChat(options: StreamOptions): Promise<void> {
           continue;
         }
         throw error;
+      }
+      // A cloud model marked as vision-capable can still refuse images. Retry
+      // once with the images removed when the error names the problem.
+      const detail = error instanceof Error ? error.message : String(error);
+      if (
+        !started &&
+        !droppedForRetry &&
+        hadImages &&
+        /multimodal|vision|image/i.test(detail)
+      ) {
+        options = dropImages(options);
+        droppedForRetry = true;
+        hadImages = false;
+        attempt -= 1;
+        continue;
       }
       if (started || options.signal.aborted || attempt === 3 || !retryable(error)) {
         throw error;

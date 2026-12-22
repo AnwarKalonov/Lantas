@@ -71,10 +71,18 @@ export interface NotchAgent {
   demo?: boolean;
 }
 
+export interface NotchChatStep {
+  id: string;
+  label: string;
+  state: "run" | "done" | "error";
+}
+
 export interface NotchChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
+  /** Tool steps of this reply, shown above the text like the main thread. */
+  steps?: NotchChatStep[];
 }
 
 export interface NotchTimerState {

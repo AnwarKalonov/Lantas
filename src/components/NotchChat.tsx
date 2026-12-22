@@ -9,20 +9,45 @@ import {
   type NotchAgent,
   type NotchChatMessage,
 } from "../lib/notch";
-import { getProvider, isConfigured, prettyModel, streamChat, type ChatTurn } from "../lib/providers";
+import {
+  canSeeImages,
+  getProvider,
+  isConfigured,
+  prettyModel,
+  type ChatImage,
+  type ChatTurn,
+} from "../lib/providers";
 import { resolveTaskModel } from "../lib/taskModels";
-import type { Settings } from "../lib/types";
+import type { Settings, WorkspaceFile } from "../lib/types";
 import { instantAnswer } from "../lib/instant";
 import { cx, uid } from "../lib/util";
+import { runToolLoop } from "../lib/agentRuntime";
+import { defaultRules } from "../lib/permissions";
+import { TOOL_MANUAL, type ToolContext } from "../lib/tools";
+import { artifactBytes } from "../lib/artifacts";
 import { Icon } from "./Icons";
 import { NotchCharacter } from "./NotchCharacter";
+
+/** Only the Mac and file tool descriptions from the full tool manual. */
+const COMPACT_TOOL_GUIDE = TOOL_MANUAL.split("\n")
+  .filter((line) =>
+    /^- (read|list|glob|grep|write|edit|terminal|cli|screen|deliver|model3d|pdf|app_bridge|sandbox|browser) /.test(
+      line,
+    ) ||
+    /^- (For a 3D model|You can create ANY file) /.test(line),
+  )
+  .join("\n");
 
 const SYSTEM = [
   "You are Lantas, a calm, sharp assistant living in the macOS notch.",
   "The user opened you from a small bar at the top of the screen, over whatever they were doing.",
   "Be direct and concise. Prefer a short answer over a long one; expand only when asked.",
-  "You can only see this conversation and the short list of Lantas threads given below.",
-  "You cannot see the user's screen, files, or clipboard unless they paste them.",
+  "You can act on this Mac by calling tools: open apps, look at and control the screen and apps, open and search files, write and edit documents, make and edit PDFs, make slide decks and spreadsheets, download files, use the browser and run commands.",
+  "When the user asks you to do something, do it with tools instead of describing it or asking them to do it.",
+  "Do all of what the user asked and nothing more. Finish the task, not the first step.",
+  "When you need a tool, send one complete <tool_call> block with JSON arguments and no prose around it.",
+  'Example: <tool_call>{"name":"screen","arguments":{"action":"open","app":"TextEdit"}}</tool_call> Another: <tool_call>{"name":"app_bridge","arguments":{"action":"see","app":"TextEdit"}}</tool_call>',
+  "Never print raw JSON as the answer. When the work is done, answer in one or two short sentences.",
 ].join(" ");
 
 function loadChat(): NotchChatMessage[] {
@@ -44,6 +69,15 @@ function newId(prefix: string): string {
   } catch {
     return uid(prefix);
   }
+}
+
+/** `~/x` and relative paths become absolute paths under the home folder. */
+async function homePath(path: string): Promise<string> {
+  const { homeDir } = await import("@tauri-apps/api/path");
+  const home = (await homeDir()).replace(/\/$/, "");
+  if (path.startsWith("~/")) return `${home}/${path.slice(2)}`;
+  if (path.startsWith("/")) return path;
+  return `${home}/${path.replace(/^\.\//, "")}`;
 }
 
 function TextBlock({ text }: { text: string }) {
@@ -84,6 +118,8 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
     return inTauri() ? [] : DEMO_AGENTS;
   });
   const abortRef = useRef<AbortController | null>(null);
+  const settingsRef = useRef<Settings | null>(settings);
+  settingsRef.current = settings;
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -195,6 +231,139 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
     setStreaming(false);
   };
 
+  /** A tool context with the same powers as a main-window Chat turn. */
+  const buildToolContext = (s: Settings, question: string, toolFiles: WorkspaceFile[]): ToolContext => {
+    const readAbsoluteFile = async (path: string): Promise<string | null> => {
+      try {
+        const fs = await import("@tauri-apps/plugin-fs");
+        return await fs.readTextFile(await homePath(path));
+      } catch {
+        return null;
+      }
+    };
+    const readBytes = async (path: string): Promise<Uint8Array | null> => {
+      try {
+        const fs = await import("@tauri-apps/plugin-fs");
+        const bytes = await fs.readFile(await homePath(path));
+        return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      } catch {
+        return null;
+      }
+    };
+    const writeBytes = async (path: string, bytes: Uint8Array): Promise<boolean> => {
+      try {
+        const fs = await import("@tauri-apps/plugin-fs");
+        const full = await homePath(path);
+        const parent = full.slice(0, full.lastIndexOf("/"));
+        if (parent) await fs.mkdir(parent, { recursive: true }).catch(() => undefined);
+        await fs.writeFile(full, bytes);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const writeAbsoluteFile = async (path: string, text: string): Promise<boolean> => {
+      try {
+        const fs = await import("@tauri-apps/plugin-fs");
+        const full = await homePath(path);
+        const parent = full.slice(0, full.lastIndexOf("/"));
+        if (parent) await fs.mkdir(parent, { recursive: true }).catch(() => undefined);
+        await fs.writeTextFile(full, text);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    return {
+      files: toolFiles,
+      root: "~",
+      agent: "build",
+      skills: [],
+      task: question,
+      vision: canSeeImages(provider, model),
+      // The notch can open apps and files without Screen access; looking at or
+      // controlling the display needs it. Computer control turns on acting.
+      screen: native
+        ? s.screenAccess
+          ? s.computerControl
+            ? "control"
+            : "read"
+          : "files"
+        : undefined,
+      drive: s.computerControl,
+      grants: {
+        files: s.fileAccess,
+        terminal: s.terminalAccess,
+        control: s.computerControl,
+      },
+      settings: {
+        theme: s.theme,
+        reduceMotion: s.reduceMotion,
+        notifications: s.notifications,
+        sendOnEnter: s.sendOnEnter,
+        defaultAgent: s.defaultAgent,
+        provider,
+        model,
+      },
+      updateSettings: (patch) => setSettings((current) => (current ? { ...current, ...(patch as Partial<Settings>) } : current)),
+      readFile: async () => null,
+      saveFile: async (path, text) => {
+        const written = await writeAbsoluteFile(path, text);
+        if (!written) return false;
+        const index = toolFiles.findIndex((file) => file.path === path);
+        const entry: WorkspaceFile = {
+          id: index >= 0 ? toolFiles[index].id : path,
+          name: path.split("/").pop() ?? path,
+          path,
+          size: text.length,
+          text,
+          added: Date.now(),
+        };
+        if (index >= 0) toolFiles[index] = entry;
+        else toolFiles.push(entry);
+        return true;
+      },
+      readAbsoluteFile,
+      readAbsoluteImage: async (path): Promise<ChatImage | null> => {
+        try {
+          const fs = await import("@tauri-apps/plugin-fs");
+          const full = await homePath(path);
+          const bytes = await fs.readFile(full);
+          const lower = full.toLowerCase();
+          const mime = lower.endsWith(".png")
+            ? "image/png"
+            : lower.endsWith(".webp")
+              ? "image/webp"
+              : lower.endsWith(".gif")
+                ? "image/gif"
+                : "image/jpeg";
+          let binary = "";
+          for (let index = 0; index < bytes.length; index += 0x8000) {
+            binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+          }
+          return { mime, data: btoa(binary) };
+        } catch {
+          return null;
+        }
+      },
+      writeAbsoluteFile,
+      listAbsoluteDir: async (path) => {
+        try {
+          const fs = await import("@tauri-apps/plugin-fs");
+          const entries = await fs.readDir(await homePath(path));
+          return entries.map((entry) => ({ name: entry.name, dir: Boolean(entry.isDirectory) }));
+        } catch {
+          return null;
+        }
+      },
+      readBytes,
+      writeBytes,
+      askUser: async () => {
+        throw new Error("This chat has no question form. Ask the user directly in your answer.");
+      },
+    };
+  };
+
   const send = async (text: string) => {
     const question = text.trim();
     if (!question || streaming) return;
@@ -210,7 +379,9 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
       if (inputRef.current) inputRef.current.style.height = "22px";
       return;
     }
-    if (!ready) return;
+    const s = settingsRef.current;
+    const liveConfig = s?.providers?.[provider];
+    if (!s || !liveConfig || !isConfigured(provider, liveConfig)) return;
     const history: ChatTurn[] = messages
       .filter((message) => message.text.trim().length > 0)
       .map((message) => ({ role: message.role, content: message.text }));
@@ -220,59 +391,149 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
       text: question,
     };
     const answerId = newId("a");
-    const answer: NotchChatMessage = { id: answerId, role: "assistant", text: "" };
+    const answer: NotchChatMessage = { id: answerId, role: "assistant", text: "", steps: [] };
     setMessages((current) => [...current, userMessage, answer]);
     setDraft("");
     if (inputRef.current) inputRef.current.style.height = "22px";
     setStreaming(true);
     const controller = new AbortController();
     abortRef.current = controller;
+    const patchAnswer = (change: (message: NotchChatMessage) => NotchChatMessage) =>
+      setMessages((current) =>
+        current.map((message) => (message.id === answerId ? change(message) : message)),
+      );
     try {
-      await streamChat({
-        provider,
-        config: config!,
-        model,
-        system: `${SYSTEM}\n\n${context}`,
-        messages: [...history, { role: "user", content: question }],
-        signal: controller.signal,
-        onDelta: (delta) =>
-          setMessages((current) =>
-            current.map((message) =>
-              message.id === answerId ? { ...message, text: message.text + delta } : message,
-            ),
-          ),
-      });
+      if (!native) {
+        // Browser preview has no Mac tools; a plain chat still works there.
+        const { streamChat } = await import("../lib/providers");
+        await streamChat({
+          provider,
+          config: liveConfig,
+          model,
+          system: `${SYSTEM}\n\n${context}`,
+          messages: [...history, { role: "user", content: question }],
+          signal: controller.signal,
+          onDelta: (delta) => patchAnswer((message) => ({ ...message, text: message.text + delta })),
+        });
+      } else {
+        const toolFiles: WorkspaceFile[] = [];
+        const rules = [
+          ...defaultRules(s.permissionMode, true),
+          { tool: "ask_user", pattern: "*", effect: "allow" as const },
+          // Computer control is the grant for acting on the Mac. Once it is
+          // on, the notch does not ask again for every click.
+          ...(s.computerControl
+            ? [
+                { tool: "screen", pattern: "*", effect: "allow" as const },
+                { tool: "app_bridge", pattern: "*", effect: "allow" as const },
+                { tool: "browser", pattern: "*", effect: "allow" as const },
+                { tool: "sandbox", pattern: "*", effect: "allow" as const },
+              ]
+            : []),
+        ];
+        let extraBudget = 0;
+        const manual = useCompactManual(s);
+        await runToolLoop({
+          provider,
+          config: liveConfig,
+          model,
+          system: `${SYSTEM}\n\n${context}\n\n${manual}`,
+          messages: [...history, { role: "user", content: question }],
+          ctx: buildToolContext(s, question, toolFiles),
+          rules,
+          signal: controller.signal,
+          maxSteps: 8,
+          onLimit: async () => {
+            if (extraBudget >= 1) return false;
+            extraBudget += 1;
+            return true;
+          },
+          approve: async (call) => {
+            const live = settingsRef.current ?? s;
+            if (call.name === "deliver") return true;
+            if (["write", "edit", "apply_patch", "pdf", "model3d"].includes(call.name)) return live.fileAccess;
+            if (call.name === "terminal" || call.name === "cli") return live.terminalAccess;
+            if (["screen", "app_bridge", "browser", "sandbox"].includes(call.name)) {
+              return live.computerControl;
+            }
+            return false;
+          },
+          onText: (delta) => patchAnswer((message) => ({ ...message, text: message.text + delta })),
+          onToolStart: (id, _call, label) =>
+            patchAnswer((message) => ({
+              ...message,
+              steps: [...(message.steps ?? []).filter((step) => step.id !== id), { id, label, state: "run" }],
+            })),
+          onToolDone: (id, outcome, state) => {
+            patchAnswer((message) => ({
+              ...message,
+              steps: (message.steps ?? []).map((step) =>
+                step.id === id
+                  ? { ...step, state, label: outcome.ok ? step.label : `${step.label} · ${outcome.summary}` }
+                  : step,
+              ),
+            }));
+            // A delivered file is also saved to Downloads so it is really on
+            // the Mac, not only inside this small window.
+            const info = outcome.artifact;
+            if (outcome.ok && info) {
+              void (async () => {
+                try {
+                  const bytes = await artifactBytes(info.id);
+                  if (!bytes) return;
+                  const { homeDir, join } = await import("@tauri-apps/api/path");
+                  const fs = await import("@tauri-apps/plugin-fs");
+                  const dir = await join(await homeDir(), "Downloads");
+                  await fs.mkdir(dir, { recursive: true }).catch(() => undefined);
+                  await fs.writeFile(await join(dir, info.name), bytes);
+                  patchAnswer((message) => ({
+                    ...message,
+                    steps: [
+                      ...(message.steps ?? []),
+                      {
+                        id: `save-${info.id}`,
+                        label: `Saved ${info.name} to Downloads`,
+                        state: "done",
+                      },
+                    ],
+                  }));
+                } catch {
+                  /* the download card itself still has the file */
+                }
+              })();
+            }
+          },
+          onNote: (note) =>
+            patchAnswer((message) => ({
+              ...message,
+              steps: [...(message.steps ?? []), { id: newId("note"), label: note, state: "done" }],
+            })),
+        });
+      }
     } catch (error) {
       if ((error as Error)?.name !== "AbortError") {
         const detail = error instanceof Error ? error.message : String(error);
-        setMessages((current) =>
-          current.map((message) =>
-            message.id === answerId
-              ? {
-                  ...message,
-                  text:
-                    message.text ||
-                    `I couldn't reach ${meta.name}. ${detail}`,
-                }
-              : message,
-          ),
-        );
+        patchAnswer((message) => ({
+          ...message,
+          text: message.text || `I couldn't reach ${meta.name}. ${detail}`,
+        }));
       }
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
       setStreaming(false);
       setMessages((current) =>
-        current.filter((message) => message.role === "user" || message.text.trim().length > 0),
+        current.filter(
+          (message) =>
+            message.role === "user" || message.text.trim().length > 0 || (message.steps?.length ?? 0) > 0,
+        ),
       );
     }
   };
 
   const suggestions = [
-    agents.length > 0
-      ? `What are my agents working on?`
-      : "What can you do from the notch?",
-    "Draft a short reply to a message",
-    "Help me think through a small task",
+    "Open TextEdit",
+    "Make a slideshow about dogs",
+    agents.length > 0 ? "What are my agents working on?" : "What can you do from the notch?",
   ];
 
   return (
@@ -324,8 +585,8 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
               </span>
               <h1>Ask Lantas</h1>
               <p>
-                A quick thought, while the rest of your screen stays where it is. This chat
-                sees this conversation and the Lantas threads below.
+                A quick thought, or a task on this Mac. Ask in your own words: open an app,
+                make a slideshow, edit a PDF, write a file, look at the screen.
               </p>
               <div className="notch-chat-suggestions">
                 {suggestions.map((suggestion) => (
@@ -372,12 +633,28 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
                     </span>
                   )}
                   <div className="notch-chat-bubble">
-                    <TextBlock text={message.text} />
+                    {message.role === "assistant" && (message.steps?.length ?? 0) > 0 && (
+                      <div className="notch-chat-steps">
+                        {message.steps!.map((step) => (
+                          <div
+                            className={cx(
+                              "notch-chat-step",
+                              step.state === "run" && "is-run",
+                              step.state === "error" && "is-error",
+                            )}
+                            key={step.id}
+                          >
+                            <span className="notch-chat-step-dot" />
+                            <span className="notch-chat-step-label">{step.label}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {message.text ? <TextBlock text={message.text} /> : null}
                     {message.role === "assistant" &&
                       streaming &&
-                      message.id === messages[messages.length - 1]?.id && (
-                        <span className="notch-chat-caret" aria-label="Responding" />
-                      )}
+                      message.id === messages[messages.length - 1]?.id &&
+                      message.text && <span className="notch-chat-caret" aria-label="Responding" />}
                     {message.role === "assistant" && !message.text && streaming && (
                       <span className="notch-chat-thinking">
                         <span />
@@ -420,7 +697,7 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
               ref={inputRef}
               rows={1}
               value={draft}
-              placeholder={ready ? "Ask anything…" : "Connect a model to chat…"}
+              placeholder={ready ? "Ask anything, or ask Lantas to do it…" : "Connect a model to chat…"}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing) return;
@@ -462,10 +739,40 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
             <span>
               <kbd>↵</kbd> sends, <kbd>⇧↵</kbd> adds a line
             </span>
-            <span>{streaming ? "Lantas is replying…" : "esc to close"}</span>
+            <span>{streaming ? "Lantas is working…" : "esc to close"}</span>
           </p>
         </div>
       </div>
     </div>
   );
+}
+
+/**
+ * The notch prompt explains the Mac tools in a compact form; the file and
+ * project tools of the big workspace would only confuse a small model here.
+ */
+function useCompactManual(settings: Settings | null): string {
+  const access = settings
+    ? [
+        `File access: ${settings.fileAccess ? "on" : "off"}.`,
+        `Computer control: ${settings.computerControl ? "on" : "off"}.`,
+        `Screen access: ${settings.screenAccess ? "on" : "off"}.`,
+        `Terminal: ${settings.terminalAccess ? "on" : "off"}.`,
+      ].join(" ")
+    : "";
+  return [
+    "How to call tools on this Mac:",
+    '<tool_call>{"name":"screen","arguments":{"action":"open","app":"TextEdit"}}</tool_call>',
+    'Open an app or a file: screen {"action":"open","app":"TextEdit"} or screen {"action":"open","path":"~/Desktop/report.pdf"}.',
+    'Look at the screen: screen {"action":"snapshot"}. Look at an app: app_bridge {"action":"see","app":"TextEdit"}. Click or type: app_bridge {"action":"click","ref":"r3"} then app_bridge {"action":"type","text":"Hello"} after a see shows the refs.',
+    'Write a file: write {"path":"~/Desktop/notes.txt","content":"..."}. Change an existing text file: read {"path":"..."} first, then edit {"path":"...","oldString":"exact old text","newString":"new text"}.',
+    'Make a document, PDF, spreadsheet or slide deck: deliver {"name":"dogs","format":"pptx","content":"# Title\\n- point\\n\\n# Next slide\\n- point"}. A slideshow is pptx. Read the deliver tool description below for the content format of each kind.',
+    'Edit a PDF: pdf {"action":"info","path":"~/Desktop/a.pdf"} then pdf {"action":"edit","path":"~/Desktop/a.pdf","out":"~/Desktop/a-new.pdf","ops":[{"op":"rotate","pages":"all","degrees":90}]}. Supported ops: rotate, delete, reorder, insert_blank, extract, merge, add_text, watermark, metadata.',
+    'Run a command: terminal {"command":"ls ~/Desktop"}. Browser: browser {"action":"navigate","url":"https://..."}.',
+    "Use one complete tool_call block per call. After a tool result, continue until the user's task is done.",
+    access,
+    "",
+    "Tool reference for the general tools (screen, app_bridge, browser, files and the rest):",
+    COMPACT_TOOL_GUIDE,
+  ].join("\n");
 }

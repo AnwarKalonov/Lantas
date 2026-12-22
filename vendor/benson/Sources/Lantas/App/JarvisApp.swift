@@ -21,9 +21,31 @@ public final class LantasAppDelegate: NSObject, NSApplicationDelegate, NSPopover
     private var unlockResumeRetryTask: Task<Void, Never>?
     private var lantasLiveRequestTimer: Timer?
 
+    /// Old Benson helpers and Lantas Live copies at another path keep
+    /// listening and speaking in the background. One reply must have one voice,
+    /// so stop every helper that is not this app.
+    public static func stopStaleHelperInstances() {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let ownPath = Bundle.main.executableURL?.resolvingSymlinksInPath().path
+        let ownBundleID = Bundle.main.bundleIdentifier ?? "app.lantas.live"
+        for app in NSWorkspace.shared.runningApplications {
+            guard app.processIdentifier != ownPID else { continue }
+            let bundleID = app.bundleIdentifier ?? ""
+            let path = app.executableURL?.resolvingSymlinksInPath().path
+            let exe = path.map { ($0 as NSString).lastPathComponent } ?? ""
+            if path != nil, path == ownPath { continue }
+            let isOldBenson = bundleID == "com.kenveroworks.benson" || exe == "Benson"
+            let isOtherHelper = bundleID == ownBundleID || exe == "LantasLive"
+            if isOldBenson || isOtherHelper {
+                app.terminate()
+            }
+        }
+    }
+
     public func applicationDidFinishLaunching(_ notification: Notification) {
         let state = AppState.shared
 
+        Self.stopStaleHelperInstances()
         LiveSyncRuntime.refreshIfNeeded(force: true)
         setupMenuBarAndPopover()
         HUDOverlayController.shared.start(appState: state)

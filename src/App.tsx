@@ -4,7 +4,7 @@ import { enter, timing, useStill } from "./lib/motion";
 import { runAppAction } from "./lib/appActions";
 import { aiDriving } from "./lib/el";
 import { getComposio, listConnections } from "./lib/composio";
-import { runToolLoop } from "./lib/agentRuntime";
+import { runToolLoop, taskWantsArtifact } from "./lib/agentRuntime";
 import { effectiveMcpServers, projectMcpDetails } from "./lib/mcp";
 import { defaultRules, describeAction } from "./lib/permissions";
 import type { ToolCall, ToolContext } from "./lib/tools";
@@ -1832,6 +1832,7 @@ export function App() {
           let inputTokens = 0;
           let outputTokens = 0;
           let editedFiles = 0;
+          let actedTools = 0;
           const toolNames = new Map<string, string>();
           let browserStarted = false;
           let browserToolRan = false;
@@ -2340,6 +2341,9 @@ export function App() {
           // Every step's wall-clock time, so the transcript can show the same
           // “Worked for 2s · 4 steps” timeline the user asked for.
           const toolStarted = new Map<string, number>();
+          // A routine has no one to click "keep going", so it may extend its
+          // own step budget twice and then stops cleanly.
+          let routineExtraSteps = 0;
 
           const turnOptions: Parameters<typeof runToolLoop>[0] = {
             provider,
@@ -2397,7 +2401,25 @@ export function App() {
             only: browserMode ? ["browser", "ask_user"] : undefined,
             maxSteps: browserMode ? 10 : 6,
             signal: controller.signal,
-            approve: (call, resource) => requestApproval(call, resource),
+            approve: (call, resource) => {
+              // A routine runs in the background, where no approval card can be
+              // answered. It may use only what the user already granted; other
+              // actions are declined so the run never hangs.
+              if (options.routine) {
+                if (["write", "edit", "apply_patch", "pdf", "model3d"].includes(call.name)) {
+                  return Promise.resolve(state.settings.fileAccess);
+                }
+                if (call.name === "deliver") return Promise.resolve(true);
+                if (call.name === "terminal" || call.name === "cli") {
+                  return Promise.resolve(state.settings.terminalAccess);
+                }
+                if (["screen", "app_bridge", "browser", "sandbox"].includes(call.name)) {
+                  return Promise.resolve(state.settings.computerControl);
+                }
+                return Promise.resolve(false);
+              }
+              return requestApproval(call, resource);
+            },
             onText: appendText,
             onReasoning: appendReasoning,
             onToolStart: (id, call, label) => {
@@ -2467,6 +2489,28 @@ export function App() {
                 finishedTool === "write" || finishedTool === "edit" || finishedTool === "apply_patch";
               if (outcome.ok && editedTool) {
                 editedFiles += 1;
+              }
+              // Any other real action already did what the user asked: a
+              // delivered slideshow, an opened app, a browser step, a command.
+              if (
+                outcome.ok &&
+                !editedTool &&
+                [
+                  "deliver",
+                  "pdf",
+                  "model3d",
+                  "screen",
+                  "app_bridge",
+                  "browser",
+                  "terminal",
+                  "cli",
+                  "git",
+                  "github",
+                  "sandbox",
+                  "integrations",
+                ].includes(finishedTool ?? "")
+              ) {
+                actedTools += 1;
               }
               // An HTML file written or edited in the workspace opens in the
               // side Workbench by itself, the same way a PDF or STL does.
@@ -2573,7 +2617,13 @@ export function App() {
               inputTokens = usage.input ?? inputTokens;
               outputTokens = usage.output ?? outputTokens;
             },
-            onLimit: requestMoreSteps,
+            onLimit: options.routine
+              ? async () => {
+                  if (routineExtraSteps >= 2) return false;
+                  routineExtraSteps += 1;
+                  return true;
+                }
+              : requestMoreSteps,
           };
 
           const runTurn = (turns: ChatTurn[]) =>
@@ -2594,7 +2644,10 @@ export function App() {
           if (
             agent === "build" &&
             editedFiles === 0 &&
+            actedTools === 0 &&
             askedForChange &&
+            Boolean(active.root) &&
+            !taskWantsArtifact(text) &&
             !controller.signal.aborted &&
             streamed.trim()
           ) {
@@ -2875,7 +2928,9 @@ export function App() {
         const failed = parts.some(
           (part) =>
             part.kind === "note" &&
-            /^Request failed\.|model is connected|not connected|could not|no reply/i.test(part.text.trim()),
+            /^Request failed\.|Stopped before anything streamed|model is connected|not connected|could not|no reply/i.test(
+              part.text.trim(),
+            ),
         );
         finishRun(runId, {
           status: failed ? "failed" : "done",
@@ -2923,9 +2978,15 @@ export function App() {
         void runRoutineRef.current(routine);
       }
     };
-    check();
+    // Start the first check after mount settles. React StrictMode remounts
+    // effects once in development, and a run started before that would be
+    // aborted by the unmount cleanup below.
+    const first = window.setTimeout(check, 0);
     const timer = window.setInterval(check, 30_000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+    };
   }, []);
 
   // A queued follow-up goes out as soon as the current turn stops streaming.

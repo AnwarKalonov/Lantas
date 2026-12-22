@@ -1,100 +1,96 @@
 {
-  "version": "1.36.0",
-  "label": "Lantas 1.36.0 development build",
+  "version": "1.37.0",
+  "label": "Lantas 1.37.0 development build",
   "dev": true,
-  "builtAt": "2026-12-22T18:28:11Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-arm64.dmg",
+  "builtAt": "2026-12-22T21:17:13Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.37.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.36.0-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-arm64.dmg",
-      "size": 139949081,
-      "sha256": "cbd03841e5e19f83387236a1bc453ef60ebb97961fbc332bec05c64788b8ba53"
+      "file": "Lantas-1.37.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.37.0-arm64.dmg",
+      "size": 0,
+      "sha256": ""
     },
     "macos-x64": {
       "label": "macOS (Intel)",
       "arch": "Intel",
       "format": "dmg",
-      "file": "Lantas-1.36.0-x64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-x64.dmg",
-      "size": 140496904,
-      "sha256": "c4e9b13e9fe12c97e3a0089c1df40de09a317720818b7db9996acc5bbe054603"
+      "file": "Lantas-1.37.0-x64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.37.0-x64.dmg",
+      "size": 0,
+      "sha256": ""
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.36.0-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-x64-setup.exe",
-      "size": 94311294,
-      "sha256": "2c332026cf4f4537472e5c8159599e5df59aa52aa2d41199078b5d4ee69705b5"
+      "file": "Lantas-1.37.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.37.0-x64-setup.exe",
+      "size": 0,
+      "sha256": ""
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.36.0-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-amd64.AppImage",
-      "size": 174324216,
-      "sha256": "b51806d9047d3b391a04040ff1eebbb77d3345f1541c5f2881a5259929fcd06d"
+      "file": "Lantas-1.37.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.37.0-amd64.AppImage",
+      "size": 0,
+      "sha256": ""
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.36.0-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-amd64.deb",
-      "size": 96484710,
-      "sha256": "2d12e6935e56047d068c40699cae5098d603bebf4a1ef92bfb42d76a1a51a4ae"
+      "file": "Lantas-1.37.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.37.0-amd64.deb",
+      "size": 0,
+      "sha256": ""
     }
   },
   "sections": [
     {
-      "title": "Computer control from OpenMaus",
+      "title": "The notch and the main chat act by asking",
       "items": [
-        "Screen control reads the controls of the front window first (Accessibility on macOS, UI Automation on Windows), acts on a control by reference, then reads the window again to check that the step landed.",
-        "The new app_bridge tool works like Peekaboo: list the front app's tools, read windows and controls, click, type, fill or set a value, press keys, focus windows, run shortcuts and AppleScript. Each action returns an honest receipt.",
-        "Fast native clicks and keys stay for speed, so simple steps land as fast as before."
+        "The notch chat runs the full tool loop with the same tools as the main chat: open apps, see and control the screen and apps, read and write files, make and edit PDFs, make slide decks, documents, spreadsheets, images and 3D models, run sandbox commands, use the browser and the terminal.",
+        "Bare tool actions without a wrapper, such as an action object for see, open, list, write, edit, a PDF edit, a terminal command or a sandbox run, now run instead of printing as JSON.",
+        "Delivered files from the notch are saved in ~/Downloads.",
+        "Slideshow requests build and deliver a real .pptx file, and the post-task nudge no longer repeats a deliver step or the final answer."
       ]
     },
     {
-      "title": "Draw around and pointer effects",
+      "title": "NVIDIA NIM and other text-only models",
       "items": [
-        "Press Ctrl+Alt+D anywhere, or use Draw a loop on the Safety page, to circle something on screen. The loop is added to your message as quoted context.",
-        "AI pointer draws a gradient pointer on the screen overlay; System pointer moves the real cursor. Pick one in Settings > General.",
-        "Ctrl+Option or “Hey Lantas” plays a heartbeat pulse and gradient cursor across the screen. Wake animation turns it off."
+        "Images are dropped before the request when the model cannot see them, including NVIDIA NIM without multimodal processing.",
+        "A cloud provider that still rejects an image gets one clean retry without images."
       ]
     },
     {
-      "title": "Sandbox, app bridge and GitHub",
+      "title": "Routines",
       "items": [
-        "The sandbox tool makes an isolated folder under ~/.lantas/sandboxes for a task: write files, run commands, apply results or destroy it.",
-        "GitHub actions run locally on the open folder: status, diff, log, commit, pull and link.",
-        "The tool manual has a Lantas interface guide for the new tools, actions and preferences."
+        "The startup tick no longer aborts a due routine when the app mounts twice. A scheduled routine now runs and updates its next run time.",
+        "Background routines act only with permissions you already granted and extend their own step limit twice, so no approval card blocks them."
       ]
     },
     {
-      "title": "A cleaner Settings and fixes",
+      "title": "One voice in Lantas Live",
       "items": [
-        "Settings has one grouped rail with search and collapsible blocks. The Models page is rebuilt: a default model card, a clean provider list with search and pinning, and Models by task in one tidy fold.",
-        "The Create page is gone. Documents are made in chat and open in the side Workbench preview; a delivered PDF opens the side panel.",
-        "The floating computer-control side chat is gone. Chat stays in the main window and the notch chat.",
-        "The notch shows Listening only for fresh speech. Clipboard has a new list view and a reset timer (default 24 hours, or never)."
+        "Old Benson helpers and Lantas Live copies at another path are stopped when Lantas or Lantas Live starts.",
+        "The helper no longer speaks a sentence again in the system voice after Lantas already took it. A 180 s playback window replaces the old 45 s cutoff."
       ]
     },
     {
       "title": "Notes",
       "items": [
         "macOS has Apple silicon (arm64) and Intel (x64) downloads; Windows x64 and Linux x64 (AppImage and .deb) are also built.",
-        "The real pointer glide, notch, app bridge and wake animation need the desktop build. The Models page and settings also work in the browser build.",
         "Builds are not notarized yet: macOS asks once in System Settings > Privacy & Security, Windows asks under More info > Run anyway."
       ]
     }
   ],
-  "size": 139949081,
-  "sha256": "cbd03841e5e19f83387236a1bc453ef60ebb97961fbc332bec05c64788b8ba53"
+  "size": 0,
+  "sha256": ""
 }

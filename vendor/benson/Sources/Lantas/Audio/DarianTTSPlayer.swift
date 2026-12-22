@@ -340,12 +340,15 @@ public final class DarianTTSPlayer {
         kokoroTask = Task { @MainActor [weak self] in
             // The Lantas app speaks with its bundled on-device Kokoro voice and
             // writes speak.done when the sentence has finished playing.
-            let spoken = await KokoroSpeechClient.shared.speakViaLantas(text: sentence, voice: voice, rate: rate)
+            let outcome = await KokoroSpeechClient.shared.speakViaLantas(text: sentence, voice: voice, rate: rate)
             guard let self, !Task.isCancelled, self.generation == gen else { return }
             self.kokoroTask = nil
-            if spoken {
+            switch outcome {
+            case .spoken:
                 self.handleKokoroFinished(expectedGen: gen)
-            } else {
+            case .failed:
+                self.handleKokoroDropped(expectedGen: gen)
+            case .unavailable:
                 self.handleKokoroUnavailable(expectedGen: gen)
             }
         }
@@ -360,6 +363,8 @@ public final class DarianTTSPlayer {
         handleSentenceFinished(expectedGen: expectedGen, didPlayAudio: true)
     }
 
+    /// Lantas never picked up the request (the app is not running or is busy).
+    /// Fall back to the system voice so the reply is not silent.
     private func handleKokoroUnavailable(expectedGen: Int) {
         guard generation == expectedGen else { return }
         isKokoroPlaying = false
@@ -373,6 +378,19 @@ public final class DarianTTSPlayer {
             pendingSentences.insert(failed, at: 0)
             AppState.shared.appendLog("Kokoro voice is not reachable; using the system voice")
         }
+        handleSentenceFinished(expectedGen: expectedGen, didPlayAudio: false)
+    }
+
+    /// Lantas took the request but did not report a finished playback. Never
+    /// speak the same sentence again in the system voice: that is the double
+    /// voice users hear when Lantas is still speaking the sentence.
+    private func handleKokoroDropped(expectedGen: Int) {
+        guard generation == expectedGen else { return }
+        isKokoroPlaying = false
+        kokoroPlayer = nil
+        kokoroFinishBridge = nil
+        activeKokoroSentence = nil
+        AppState.shared.appendLog("Kokoro playback did not finish; sentence skipped")
         handleSentenceFinished(expectedGen: expectedGen, didPlayAudio: false)
     }
 

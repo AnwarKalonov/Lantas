@@ -129,6 +129,40 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
         return markers.contains { id.contains($0) }
     }
 
+    /// Whether a model can read an image, local or hosted. Text-only models
+    /// reject the whole request when a screenshot is attached, for example
+    /// NVIDIA NIM's "Received multimodal data but multimodal processing is not
+    /// enabled". Images go only to models whose name says they see.
+    public static func modelSupportsVision(_ modelID: String) -> Bool {
+        let id = modelID.lowercased()
+        let textOnly = [
+            "nemotron", "coder", "deepseek-r1", "deepseek-v3", "deepseek-r2",
+            "math", "reason", "text-only", "textonly",
+        ]
+        if textOnly.contains(where: { id.contains($0) }) { return false }
+        if localModelSupportsVision(id) { return true }
+        let hosted = [
+            "gpt-4o", "gpt-4.1", "gpt-4-turbo", "gpt-5", "claude-3", "claude-4",
+            "claude-opus", "claude-sonnet", "claude-haiku", "gemini", "gemma-4", "gemma4",
+            "grok-4", "grok-3-vision", "o3", "o4",
+        ]
+        return hosted.contains { id.contains($0) }
+    }
+
+    /// True when an endpoint error says the request carried an image the
+    /// server cannot process, so the caller can retry without it.
+    public static func errorMentionsImages(_ body: String) -> Bool {
+        let low = body.lowercased()
+        if low.contains("multimodal") { return true }
+        let refusals = [
+            "not enabled", "not supported", "unsupported", "cannot", "can't",
+            "does not", "doesn't", "invalid", "only text", "text-only", "disabled",
+        ]
+        if low.contains("image") && refusals.contains(where: { low.contains($0) }) { return true }
+        if low.contains("vision") && refusals.contains(where: { low.contains($0) }) { return true }
+        return false
+    }
+
     /// Options to try, in order, when a local endpoint rejects a request. The
     /// first retry drops the strict tool choice and thinking options, the next
     /// removes screenshots, and the last sends plain text with no tools.
@@ -204,7 +238,7 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
         let key = capKey(url: endpointURL, modelID: payload.modelID)
         let storedCaps = capLock.withLock { capabilities[key] ?? EndpointCapabilities() }
         var activeCaps = storedCaps
-        if isLocal && !Self.localModelSupportsVision(payload.modelID) {
+        if !Self.modelSupportsVision(payload.modelID) {
             activeCaps.includeImages = false
         }
         if isLocal {
@@ -235,16 +269,25 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
                       let relaxed = Self.relaxedLocalCapabilities(from: activeCaps) else { break }
                 next = relaxed
             } else {
-                guard status == 400 || status == 422,
-                      activeCaps.forceToolChoice || activeCaps.includeReasoningEffort || activeCaps.includeThinkingToggle else { break }
-                next = EndpointCapabilities(
-                    forceToolChoice: false,
-                    includeReasoningEffort: false,
-                    includeThinkingToggle: false,
-                    supportsStreaming: true,
-                    includeImages: activeCaps.includeImages,
-                    includeTools: activeCaps.includeTools
-                )
+                let errText = String(decoding: data, as: UTF8.self)
+                if activeCaps.includeImages, Self.errorMentionsImages(errText) {
+                    // The model was treated as vision-capable but refused the
+                    // image. Drop it, remember that, and try again.
+                    var dropped = activeCaps
+                    dropped.includeImages = false
+                    next = dropped
+                } else {
+                    guard status == 400 || status == 422,
+                          activeCaps.forceToolChoice || activeCaps.includeReasoningEffort || activeCaps.includeThinkingToggle else { break }
+                    next = EndpointCapabilities(
+                        forceToolChoice: false,
+                        includeReasoningEffort: false,
+                        includeThinkingToggle: false,
+                        supportsStreaming: true,
+                        includeImages: activeCaps.includeImages,
+                        includeTools: activeCaps.includeTools
+                    )
+                }
             }
             activeCaps = next
             attempts += 1
@@ -360,7 +403,7 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
 
         let storedCaps = caps
         var activeCaps = storedCaps
-        if isLocal && !Self.localModelSupportsVision(payload.modelID) {
+        if !Self.modelSupportsVision(payload.modelID) {
             activeCaps.includeImages = false
         }
         if isLocal {
@@ -370,23 +413,32 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
         var (status, chunkStream) = try await LLMNetworking.streamData(for: initialReq)
         var attempts = 0
         while !(200..<300).contains(status), attempts < 3 {
-            _ = await LLMNetworking.collectErrorBody(from: chunkStream, maxBytes: 4096)
+            let errBytes = await LLMNetworking.collectErrorBody(from: chunkStream, maxBytes: 4096)
+            let errText = String(decoding: errBytes, as: UTF8.self)
             let next: EndpointCapabilities
             if isLocal {
                 guard Self.shouldRetryLocal(status: status),
                       let relaxed = Self.relaxedLocalCapabilities(from: activeCaps) else { break }
                 next = relaxed
             } else {
-                guard status == 400 || status == 422,
-                      activeCaps.forceToolChoice || activeCaps.includeReasoningEffort || activeCaps.includeThinkingToggle else { break }
-                next = EndpointCapabilities(
-                    forceToolChoice: false,
-                    includeReasoningEffort: false,
-                    includeThinkingToggle: false,
-                    supportsStreaming: true,
-                    includeImages: activeCaps.includeImages,
-                    includeTools: activeCaps.includeTools
-                )
+                if activeCaps.includeImages, Self.errorMentionsImages(errText) {
+                    // The model refused the image (for example NVIDIA NIM
+                    // without multimodal): drop it and retry the same request.
+                    var dropped = activeCaps
+                    dropped.includeImages = false
+                    next = dropped
+                } else {
+                    guard status == 400 || status == 422,
+                          activeCaps.forceToolChoice || activeCaps.includeReasoningEffort || activeCaps.includeThinkingToggle else { break }
+                    next = EndpointCapabilities(
+                        forceToolChoice: false,
+                        includeReasoningEffort: false,
+                        includeThinkingToggle: false,
+                        supportsStreaming: true,
+                        includeImages: activeCaps.includeImages,
+                        includeTools: activeCaps.includeTools
+                    )
+                }
             }
             activeCaps = next
             attempts += 1

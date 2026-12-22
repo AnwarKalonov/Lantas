@@ -1579,6 +1579,9 @@ pub fn run() {
             boring_notch::watch_settings(app.handle().clone());
             #[cfg(target_os = "macos")]
             {
+                // Stop old Benson / Lantas Live copies in the background so one
+                // reply has one voice.
+                lantas_live::stop_stale_helpers(app.handle());
                 // A menu bar item sits beside the Dock icon, and the process
                 // survives closing the main window.
                 let tray = notch::install_tray(app.handle());

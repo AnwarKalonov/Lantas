@@ -1530,6 +1530,8 @@ export async function runScreenAction(
   if (["open_folder", "open_dir", "open_directory", "open_in_finder"].includes(action)) {
     action = "open";
     openAsFolder = true;
+  } else if (["open_app", "open_application", "launch_app", "launch"].includes(action)) {
+    action = "open";
   } else if (["find_folder", "search_folders", "folders", "find", "search"].includes(action)) {
     action = "files";
   }

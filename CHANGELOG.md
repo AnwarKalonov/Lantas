@@ -2,6 +2,22 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.37.0 — 22 December 2026
+
+### Added
+- **The notch AI acts by asking.** The notch chat now runs the full tool loop with the same tools as the main chat: open apps, look at and control the screen and apps, read and write files, make and edit PDFs, make slide decks, documents, spreadsheets, images and 3D models, run sandbox commands, use the browser and the terminal. Delivered files are saved in `~/Downloads`.
+- **Notch chat suggestions.** The empty notch chat offers “Open TextEdit” and “Make a slideshow about dogs”.
+
+### Changed
+- **Bare tool actions run.** A bare action object such as `{"action":"see","app":"TextEdit"}` or `{"action":"list","path":"~/lantas"}`, glued tool names such as `app_bridge {…}`, and a list of bare actions now run instead of printing as JSON. Terminal `run`, sandbox `run`, file `read`, `write` and `edit`, PDF edits and browser steps are mapped to the right tool.
+- **Orange notice for a text-only model.** Images are dropped before the request when the model cannot see them, and a cloud provider that still rejects an image gets one clean retry without images. This fixes NVIDIA NIM models without multimodal processing.
+- **One voice in Lantas Live.** Old Benson helpers and Lantas Live copies at another path are stopped when Lantas or Lantas Live starts. After Lantas takes a spoken sentence, the helper never speaks it again in the system voice; the playback window is 180 s.
+
+### Fixed
+- **Slideshow requests.** A “slideshow” task now asks for a real `.pptx` deliver, and the post-task nudge no longer repeats a deliver step or the final answer.
+- **Routines ran and vanished.** The startup tick no longer aborts a due routine when the app mounts twice. Background routines act only with permissions you already granted, never wait on an approval card, and may extend their own step limit twice.
+- **Model stops before acting.** The reasoning nudge shows the tool-call shape again, and a bare action that a model sends alone is no longer treated as the final answer.
+
 ## 1.36.0 — 22 December 2026
 
 ### Added

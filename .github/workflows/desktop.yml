@@ -32,8 +32,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macos-15 is the Apple Silicon runner that built the helper before.
-          - os: macos-15
+          # Swift 6.2 needs Xcode 26, which only the macOS 26 arm64 image has.
+          - os: macos-26
             label: macOS arm64
             arch: arm64
           # macos-26-intel is a native x64 runner with Xcode 26 (Swift 6.2).

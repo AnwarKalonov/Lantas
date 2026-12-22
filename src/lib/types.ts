@@ -108,7 +108,7 @@ export interface CustomAvatar {
   featureScale: number;
   createdAt: number;
 }
-export type ViewId = "chats" | "skills" | "integrations" | "routines" | "clipboard";
+export type ViewId = "chats" | "skills" | "integrations" | "routines" | "clipboard" | "create";
 export type Mode = "chat" | "browser";
 
 export interface Attachment {

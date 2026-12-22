@@ -368,6 +368,8 @@ struct ContentView: View {
                         NotchHomeView(albumArtNamespace: albumArtNamespace)
                     case .coucou:
                         CoucouTabView()
+                    case .clipboard:
+                        LantasClipboardView()
                     case .shelf:
                         ShelfView()
                     }

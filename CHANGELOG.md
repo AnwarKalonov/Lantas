@@ -2,6 +2,16 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.35.0 — 22 December 2026
+
+### Added
+- **Clipboard history in the notch.** The notch tab bar has a Clipboard tab (clipboard icon). It shows the latest clips, newest first, with a search field. Click a row to copy the clip again; the row shows **Copied** and the clip moves to the top. Lantas writes a small snapshot to `~/.lantas/notch/clipboard.json` on every change, and the notch helper reads it every 0.6 s. The Clipboard page in the sidebar stays.
+- **Create page for PDF, DOCX, PPTX and STL.** The sidebar has a new **Create** item. Pick PDF, Word, Slides or 3D model, write or paste the content, press Create (or Cmd+Enter), check the preview, then Download. PDF and Word show a document preview, Slides shows slide cards from the same parser the PPTX builder uses, and 3D model compiles OpenSCAD code and shows the STL in the 3D viewer. Drafts are kept on this computer, and **Edit in Workbench** opens the built file for deeper edits.
+- **Agent cursor copied from OpenMausBot's Cua driver.** The blue pointer on the screen overlay now moves along Cua's planned path: `signature_arc` (default), `spring_settle`, `magnetic`, `comet_swoop`, `adaptive` and `classic`. Timing defaults to `steady` (at least 600 ms with an ease in and out). The pointer is the Cua blue arrow with white ink, a 14 pt halo and a 4 s idle float, with effects: speed glow, comet trail, magnet target glow, click ripple and click squish. The real pointer in `control.rs` also glides along the same signature_arc curve with the 600 ms steady floor before clicks, moves and drags instead of jumping. The classic style uses the minimal fitts path; turn_radius is reserved.
+
+### Changed
+- **Choose the cursor motion with the screen tool.** `screen {"action":"cursor","style":"comet_swoop","timing":"calm","effects":{"trail":"on","glow":"on"}}` changes the pointer motion and remembers it. Styles: `signature_arc`, `spring_settle`, `magnetic`, `comet_swoop`, `adaptive`, `classic`. Timing: `steady`, `calm`, `relaxed`, `native`, `fitts`, `fixed`, `deliberate`. Effects: `trail`, `glow`, `magnet`, `ripple`, `squish`, each `on`, `off` or `default`.
+
 ## 1.34.0 — 21 December 2026
 
 ### Added

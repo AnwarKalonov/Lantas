@@ -12,6 +12,12 @@ import {
   type AnnotationTarget,
   type PixelRect,
 } from "../lib/live/annotations";
+import {
+  drawAgentCursor,
+  pushAgentCursor,
+  resetAgentCursor,
+  agentCursorVisible,
+} from "../lib/live/cursorOverlay";
 
 /**
  * The transparent, click-through layer over the display.
@@ -265,8 +271,14 @@ export function ScreenOverlay() {
 
     const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 
-    const drawCursor = (now: number) => {
+    const drawCursor = (now: number, legacy = false) => {
       if (!cursor) return;
+      if (!legacy) {
+        // Cua-style planned arc, idle float, glow, trail, magnet, ripple and
+        // squish, drawn from a timeline instead of a simple eased line.
+        if (!drawAgentCursor(context, now, width, height)) cursor = null;
+        return;
+      }
       const age = now - cursor.born;
       if (age > CURSOR_LIFETIME) {
         cursor = null;
@@ -758,10 +770,22 @@ export function ScreenOverlay() {
           key?: string;
           down?: boolean;
           hide?: boolean;
+          at?: number;
+          w?: number;
+          h?: number;
+          motion?: unknown;
+          reducedMotion?: boolean;
         }>
       ).detail;
-      if (!detail || detail.hide) {
+      if (!detail) return;
+      const reducedMotion =
+        detail.reducedMotion === true ||
+        document.documentElement.classList.contains("reduce-motion") ||
+        Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+      pushAgentCursor(detail, width, height, reducedMotion);
+      if (detail.hide || !agentCursorVisible()) {
         cursor = null;
+        if (detail.hide) resetAgentCursor();
         start();
         return;
       }

@@ -111,6 +111,7 @@ import { Home } from "./components/Home";
 import { IntegrationsView } from "./components/IntegrationsView";
 import { RoutinesView } from "./components/RoutinesView";
 import { ClipboardView } from "./components/ClipboardView";
+import { StudioView } from "./components/StudioView";
 import {
   finishRun,
   recoverInterruptedRuns,
@@ -693,7 +694,8 @@ export function App() {
               next === "skills" ||
               next === "integrations" ||
               next === "routines" ||
-              next === "clipboard"
+              next === "clipboard" ||
+              next === "create"
             )
               setView(next);
           }),
@@ -2950,6 +2952,7 @@ export function App() {
     if (state.view === "integrations") return "Marketplace";
     if (state.view === "routines") return "Routines";
     if (state.view === "clipboard") return "Clipboard";
+    if (state.view === "create") return "Create";
     return activeSession?.title ?? "Home";
   }, [state.mode, state.view, activeSession]);
 
@@ -3120,6 +3123,7 @@ export function App() {
                 />
               )}
               {state.view === "clipboard" && <ClipboardView />}
+              {state.view === "create" && <StudioView />}
               {state.view === "chats" &&
                 (compareOpen ? (
                   <ErrorBoundary label="Compare">

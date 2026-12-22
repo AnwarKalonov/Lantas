@@ -122,8 +122,8 @@ export function ClipboardView() {
         <div className="clipboard-head-copy">
           <h1>Clipboard</h1>
           <p className="clipboard-lede">
-            Text you copy on this Mac, newest first. Copy an item back or remove it. Nothing leaves
-            this computer.
+            Text you copy on this Mac, newest first. Copy an item back or remove it. A compact copy
+            of this list is in the notch Clipboard tab. Nothing leaves this computer.
           </p>
         </div>
         <div className="clipboard-head-actions">

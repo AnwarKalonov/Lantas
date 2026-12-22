@@ -58,6 +58,20 @@ export function CommandPalette({
         run: () => onOpenSettings("providers"),
       },
       {
+        id: "create-nav",
+        group: "Actions",
+        title: "Open Create (PDF, Word, slides, 3D model)",
+        icon: "filePlus",
+        run: () => setView("create"),
+      },
+      {
+        id: "clipboard-nav",
+        group: "Actions",
+        title: "Open clipboard",
+        icon: "copy",
+        run: () => setView("clipboard"),
+      },
+      {
         id: "routines-nav",
         group: "Actions",
         title: "Open routines",

@@ -120,6 +120,9 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "screen", pattern: "highlight", effect: "allow" },
     { tool: "screen", pattern: "show", effect: "allow" },
     { tool: "screen", pattern: "point", effect: "allow" },
+    // Choosing how the blue agent pointer moves changes only a visual.
+    { tool: "screen", pattern: "cursor*", effect: "allow" },
+    { tool: "screen", pattern: "set_cursor*", effect: "allow" },
     // Opening or revealing a folder in Finder and searching for a file change
     // nothing on disk, so these stay allowed when the user asks for them.
     { tool: "screen", pattern: "open*", effect: "allow" },
@@ -213,6 +216,9 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
       { tool: "screen", pattern: "highlight", effect: "allow" },
       { tool: "screen", pattern: "show", effect: "allow" },
       { tool: "screen", pattern: "point", effect: "allow" },
+    // Choosing how the blue agent pointer moves changes only a visual.
+    { tool: "screen", pattern: "cursor*", effect: "allow" },
+    { tool: "screen", pattern: "set_cursor*", effect: "allow" },
       // Read-only aliases models use for looking at the screen or a file.
       { tool: "screen", pattern: "look*", effect: "allow" },
       { tool: "screen", pattern: "view*", effect: "allow" },
@@ -266,6 +272,9 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "screen", pattern: "highlight", effect: "allow" },
     { tool: "screen", pattern: "show", effect: "allow" },
     { tool: "screen", pattern: "point", effect: "allow" },
+    // Choosing how the blue agent pointer moves changes only a visual.
+    { tool: "screen", pattern: "cursor*", effect: "allow" },
+    { tool: "screen", pattern: "set_cursor*", effect: "allow" },
     // Read-only aliases models use for looking at the screen or a file.
     { tool: "screen", pattern: "look*", effect: "allow" },
     { tool: "screen", pattern: "view*", effect: "allow" },

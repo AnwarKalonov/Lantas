@@ -733,13 +733,13 @@ function xlsxFromCsv(body: string, rawTitle: string): Uint8Array {
 
 /* ------------------------------------------------------------------ PPTX --- */
 
-interface Slide {
+export interface Slide {
   title: string;
   bullets: string[];
 }
 
 /** `# Title` then bullets; a `---` line starts the next slide. */
-function parseSlides(body: string): Slide[] {
+export function parseSlides(body: string): Slide[] {
   const chunks = (body || "# Untitled").replace(/\r\n?/g, "\n").split(/^\s*---+$/m);
   const slides: Slide[] = [];
   for (const chunk of chunks) {
@@ -752,6 +752,12 @@ function parseSlides(body: string): Slide[] {
     });
   }
   return slides.length ? slides : [{ title: "Untitled", bullets: [] }];
+}
+
+/** The deck a PPTX build will contain, from the same title and body. */
+export function pptxSlides(rawTitle: string, body: string): Slide[] {
+  const { body: markdown } = splitMarkdownTitle(rawTitle, body || "");
+  return parseSlides(markdown);
 }
 
 async function pptxFromText(rawTitle: string, body: string): Promise<Uint8Array> {

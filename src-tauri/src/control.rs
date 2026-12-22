@@ -1955,13 +1955,86 @@ mod imp {
         Ok(json!({ "x": point.x, "y": point.y }))
     }
 
+    /// Cua's `signature_arc` ease-in-out (the `steady` timing floor).
+    fn ease_in_out_sine(t: f64) -> f64 {
+        0.5 - 0.5 * (std::f64::consts::PI * t).cos()
+    }
+
+    /// Cua's follow-through bump (see trycua/cua `cua-cursor-motion`).
+    fn bump(tau: f64, at: f64) -> f64 {
+        let a = (at * 10.0).max(1.5);
+        let b = ((1.0 - at) * 10.0).max(1.5);
+        let peak = (a / (a + b)).powf(a) * (b / (a + b)).powf(b);
+        (tau.powf(a) * (1.0 - tau).powf(b)) / peak
+    }
+
+    fn glide_profile(tau: f64, over: f64) -> f64 {
+        ease_in_out_sine(tau) + over * bump(tau, 0.82)
+    }
+
+    /// Cua's default bezier for a move: 0.16 arc, 0.15 flow, 0.3 handles.
+    /// Extrapolates past t = 1 so the follow-through settles onto the target.
+    fn signature_arc_point(from: CGPoint, to: CGPoint, t: f64) -> CGPoint {
+        let dx = to.x - from.x;
+        let dy = to.y - from.y;
+        let len = dx.hypot(dy).max(1.0);
+        let px = -dy / len;
+        let py = dx / len;
+        let side = if dx / len >= 0.0 { -1.0 } else { 1.0 };
+        let deflection = len * 0.16 * side;
+        let flow = (0.15 + 1.0) / 2.0;
+        let c1d = deflection * (1.0 - 0.5 * flow);
+        let c2d = deflection * (1.0 - 0.5 * (1.0 - flow));
+        let c1 = CGPoint {
+            x: from.x + dx * 0.3 + px * c1d,
+            y: from.y + dy * 0.3 + py * c1d,
+        };
+        let c2 = CGPoint {
+            x: to.x - dx * 0.3 + px * c2d,
+            y: to.y - dy * 0.3 + py * c2d,
+        };
+        let v = 1.0 - t;
+        let a = v * v * v;
+        let b = 3.0 * v * v * t;
+        let c = 3.0 * v * t * t;
+        let d = t * t * t;
+        CGPoint {
+            x: a * from.x + b * c1.x + c * c2.x + d * to.x,
+            y: a * from.y + b * c1.y + c * c2.y + d * to.y,
+        }
+    }
+
+    fn post_move(point: CGPoint) {
+        unsafe {
+            CGWarpMouseCursorPosition(point);
+        }
+        mouse(MOUSE_MOVED, point, 0, 0);
+    }
+
+    /// Moves the real pointer along Cua's arc at 120 Hz with `steady` timing
+    /// (at least 600 ms). A click lands only after this finishes.
+    fn smooth_move_to(target: CGPoint) {
+        let from = current_point();
+        let distance = (target.x - from.x).hypot(target.y - from.y);
+        if distance < 1.0 {
+            return;
+        }
+        let ms = ((150.0 + 120.0 * (distance / 24.0 + 1.0).log2()).clamp(300.0, 1000.0) * 1.1)
+            .max(600.0);
+        let over = 0.018_f64.min(8.0 / distance.max(1.0));
+        let steps = ((ms / 8.0).ceil() as usize).max(2);
+        for step in 1..=steps {
+            let tau = step as f64 / steps as f64;
+            let point = signature_arc_point(from, target, glide_profile(tau, over));
+            post_move(point);
+            sleep(Duration::from_millis(8));
+        }
+        post_move(target);
+    }
+
     pub fn move_to(x: f64, y: f64) -> Result<(), String> {
         need_trust()?;
-        unsafe {
-            let point = CGPoint { x, y };
-            CGWarpMouseCursorPosition(point);
-            mouse(MOUSE_MOVED, point, 0, 0);
-        }
+        smooth_move_to(CGPoint { x, y });
         Ok(())
     }
 
@@ -1977,9 +2050,14 @@ mod imp {
         } else {
             (MOUSE_LEFT_DOWN, MOUSE_LEFT_UP, 0)
         };
-        unsafe {
-            CGWarpMouseCursorPosition(point);
-            mouse(MOUSE_MOVED, point, id, 0);
+        let here = current_point();
+        if (here.x - point.x).hypot(here.y - point.y) > 2.0 {
+            smooth_move_to(point);
+        } else {
+            unsafe {
+                CGWarpMouseCursorPosition(point);
+                mouse(MOUSE_MOVED, point, id, 0);
+            }
         }
         let clicks = count.clamp(1, 3);
         for index in 1..=clicks {
@@ -2508,21 +2586,32 @@ mod imp {
             y: from_y,
         };
         let end = CGPoint { x: to_x, y: to_y };
-        unsafe {
-            CGWarpMouseCursorPosition(start);
-            mouse(MOUSE_MOVED, start, 0, 0);
-            mouse(MOUSE_LEFT_DOWN, start, 0, 1);
-            for step in 1..=12 {
-                let t = step as f64 / 12.0;
-                let point = CGPoint {
-                    x: start.x + (end.x - start.x) * t,
-                    y: start.y + (end.y - start.y) * t,
-                };
-                mouse(6, point, 0, 1);
-                sleep(Duration::from_millis(16));
-            }
-            mouse(MOUSE_LEFT_UP, end, 0, 1);
+        let here = current_point();
+        if (here.x - start.x).hypot(here.y - start.y) > 2.0 {
+            smooth_move_to(start);
         }
+        unsafe {
+            post_move(start);
+            mouse(MOUSE_LEFT_DOWN, start, 0, 1);
+        }
+        // Drag along the same arc over about 500 ms with an ease in and out.
+        // It starts from the control point under the press, not the screen
+        // corner or the old pointer position.
+        let steps = 64;
+        for step in 1..=steps {
+            let tau = step as f64 / steps as f64;
+            let point = signature_arc_point(start, end, ease_in_out_sine(tau));
+            unsafe {
+                CGWarpMouseCursorPosition(point);
+            }
+            mouse(6, point, 0, 1);
+            sleep(Duration::from_millis(8));
+        }
+        unsafe {
+            CGWarpMouseCursorPosition(end);
+        }
+        mouse(6, end, 0, 1);
+        mouse(MOUSE_LEFT_UP, end, 0, 1);
         Ok(())
     }
 }

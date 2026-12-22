@@ -7,6 +7,9 @@
 //! the commands below:
 //!   clipboard_history, clipboard_copy, clipboard_delete, clipboard_clear.
 //!
+//! Each change is also copied to `~/.lantas/notch/clipboard.json`, the small
+//! snapshot the notch helper reads for its Clipboard tab.
+//!
 //! Reading and writing use the native tools on each platform:
 //!   macOS    pbpaste / pbcopy
 //!   Windows  PowerShell Get-Clipboard / Set-Clipboard
@@ -62,6 +65,10 @@ fn history_path() -> PathBuf {
         .join("clipboard-history.json")
 }
 
+fn notch_snapshot_path() -> PathBuf {
+    home_dir().join(".lantas").join("notch").join("clipboard.json")
+}
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -94,6 +101,19 @@ fn save_items(items: &[ClipItem]) {
     let temp = path.with_extension("json.tmp");
     if fs::write(&temp, json).is_ok() {
         let _ = fs::rename(&temp, &path);
+    }
+    // Snapshot for the notch helper (it can only read its own home-relative
+    // folder). Keep it compact and atomic so a 0.6 s reader never sees half.
+    let notch = notch_snapshot_path();
+    if let Some(parent) = notch.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let Ok(compact) = serde_json::to_string(items) else {
+        return;
+    };
+    let notch_temp = notch.with_extension("json.tmp");
+    if fs::write(&notch_temp, compact).is_ok() {
+        let _ = fs::rename(&notch_temp, &notch);
     }
 }
 
@@ -236,7 +256,8 @@ fn write_clipboard(text: &str) -> bool {
 /// Starts the background watcher once. Safe to call more than once.
 pub fn start() {
     let _ = WATCHER.get_or_init(|| {
-        let _ = store();
+        let initial = lock(store()).items.clone();
+        save_items(&initial);
         let _ = std::thread::Builder::new()
             .name("lantas-clipboard".to_string())
             .spawn(|| loop {

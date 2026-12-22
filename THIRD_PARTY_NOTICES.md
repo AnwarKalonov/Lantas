@@ -66,6 +66,18 @@ The voice and computer-control panel in the notch
 feature ideas from VoiceOS (https://github.com/AjayRajan05/VoiceOS, MIT);
 no VoiceOS source code or branding is copied or vendored here.
 
+## Cua cursor motion (OpenMausBot)
+
+The agent pointer motion and overlay in `src/lib/live/cursorMotion.ts`,
+`src/lib/live/cursorOverlay.ts`, and the pointer glide in
+`src-tauri/src/control.rs` are ported from the `cua-cursor-motion` crate of
+Cua Driver (`libs/cua-driver/rust/crates/cua-cursor-motion`), which OpenMausBot
+uses for local computer control.
+
+- Project: Cua (trycua/cua) — https://github.com/trycua/cua
+- Copyright (c) 2026 Cua AI, Inc.
+- License: MIT
+
 ## PDF.js
 
 - Project: PDF.js — https://github.com/mozilla/pdf.js

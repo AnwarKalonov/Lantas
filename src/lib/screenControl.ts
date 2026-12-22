@@ -22,6 +22,12 @@ import type { ChatImage } from "./providers";
 import { screenPermission } from "./native";
 import { parseSky, skySignature, skyStepLabel } from "./sky";
 import type { AnnotationKind, AnnotationTarget } from "./live/annotations";
+import {
+  describeCursorMotion,
+  getCursorMotion,
+  parseCursorMotionArgs,
+  setCursorMotion,
+} from "./live/cursorMotion";
 import { annotateOnScreen, clearAnnotations, nextMarkId } from "./live/overlay";
 
 export interface ScreenRect {
@@ -115,6 +121,8 @@ let latestShot: ScreenShot | null = null;
 let hideTimer: number | undefined;
 /** One pending hide for a point mark, so a new mark can cancel the old one. */
 let pointTimer: number | undefined;
+/** Strictly increasing stamp so the overlay can ignore delayed resends. */
+let cursorStamp = 0;
 
 async function invoke<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
@@ -619,7 +627,15 @@ export async function releaseScreenInput(): Promise<void> {
 /** Shows the blue Lantas pointer at a global screen point. */
 export async function showScreenCursor(
   point: { x: number; y: number },
-  options: { label?: string; down?: boolean; key?: string } = {},
+  options: {
+    label?: string;
+    down?: boolean;
+    key?: string;
+    w?: number;
+    h?: number;
+    /** Put the overlay pointer on the spot with a short straight hop. */
+    instant?: boolean;
+  } = {},
 ): Promise<void> {
   latestPoint = point;
   if (hideTimer) window.clearTimeout(hideTimer);
@@ -629,13 +645,18 @@ export async function showScreenCursor(
     const { overlayShow } = await import("./native");
     await overlayShow();
     const { emitTo } = await import("@tauri-apps/api/event");
+    cursorStamp = Math.max(Date.now(), cursorStamp + 1);
     const payload = {
       x: (point.x - info.x) / info.width,
       y: (point.y - info.y) / info.height,
       label: options.label,
       down: Boolean(options.down),
       key: options.key,
-      at: Date.now(),
+      w: options.w,
+      h: options.h,
+      motion: getCursorMotion(),
+      reducedMotion: options.instant === true,
+      at: cursorStamp,
     };
     await emitTo("screen-overlay", "lantas:screen-cursor", payload);
     // The overlay window may have just been created; its canvas listener is
@@ -1463,6 +1484,9 @@ export async function runScreenAction(
     "highlight",
     "show",
     "point",
+    "cursor",
+    "cursor_motion",
+    "set_cursor",
     // Marks from OpenSkydive and Opensky: circles, boxes, arrows and notes are
     // drawn on the pointer overlay without touching input or focus.
     "annotate",
@@ -2155,11 +2179,22 @@ export async function runScreenAction(
       };
     }
 
+    if (action === "cursor" || action === "cursor_motion" || action === "set_cursor") {
+      const next = setCursorMotion(parseCursorMotionArgs(args));
+      const description = describeCursorMotion(next);
+      return {
+        ok: true,
+        summary: `Cursor motion: ${description}`,
+        content: `The blue agent pointer now moves with ${description}. Native pointer moves and clicks follow the same signature_arc curve with the 600 ms steady floor. Styles: signature_arc (default), spring_settle, magnetic, comet_swoop, adaptive, classic. Timing: steady (default, 600 ms floor), calm (750 ms floor), relaxed (450 ms floor), native, fitts, fixed, deliberate. Effects: trail, glow, magnet, ripple, squish take "on", "off" or "default". Setting it changes only the visual pointer, not which controls are clicked.`,
+        resource,
+      };
+    }
+
     if (action === "highlight" || action === "show" || action === "point") {
       const point = await resolvePoint(args);
       const label = String(args.label ?? point.label ?? "").slice(0, 80);
       const ms = Math.min(10_000, Math.max(600, num(args.ms) ?? 2_600));
-      await showScreenCursor(point, { label });
+      await showScreenCursor(point, { label, w: point.element?.w, h: point.element?.h });
       // One timer: a second point must not be hidden early by the first one's
       // pending timer.
       if (pointTimer) window.clearTimeout(pointTimer);
@@ -2297,9 +2332,14 @@ export async function runScreenAction(
         };
       }
       const point = await resolvePoint(args);
+      const shown = showScreenCursor(point, {
+        label: point.label,
+        w: point.element?.w,
+        h: point.element?.h,
+      });
       await moveScreenPointer(point.x, point.y);
-      await showScreenCursor(point, { label: point.label });
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      await shown;
+      await new Promise((resolve) => setTimeout(resolve, 90));
       return {
         ok: true,
         summary: `Moved to ${round(point.x)},${round(point.y)}`,
@@ -2312,10 +2352,18 @@ export async function runScreenAction(
       const point = await resolvePoint(args);
       const button = action === "right_click" ? "right" : String(args.button ?? "left");
       const count = action === "double_click" ? 2 : Math.min(3, Math.max(1, num(args.count) ?? 1));
-      await showScreenCursor(point, { label: point.label, down: true });
-      // Let the pointer paint before the click lands, so the step is visible
-      // even when the action itself is instant.
-      await new Promise((resolve) => setTimeout(resolve, 70));
+      const cursorOptions = {
+        label: point.label,
+        w: point.element?.w,
+        h: point.element?.h,
+      };
+      const shown = showScreenCursor(point, cursorOptions);
+      await moveScreenPointer(point.x, point.y);
+      await shown;
+      // The native pointer glides on the same arc first, then the press is
+      // stamped so the ripple shows when the click actually lands.
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      await showScreenCursor(point, { ...cursorOptions, down: true });
       let how = "clicked";
       if (button === "left" && count === 1 && point.element) {
         // Press the control itself when macOS exposes it. This lands even if a
@@ -2459,11 +2507,12 @@ export async function runScreenAction(
         const frame = frameFor(shot, info);
         at = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
       }
-      await moveScreenPointer(at.x, at.y);
-      await showScreenCursor(at, {
+      const shownScroll = showScreenCursor(at, {
         label: dy < 0 ? "Scroll up" : "Scroll down",
         key: "↕",
       });
+      await moveScreenPointer(at.x, at.y);
+      await shownScroll;
       await scrollScreen(dx, dy);
       await new Promise((resolve) => setTimeout(resolve, 280));
       const seen = await observe(options.vision, `Scrolled ${dy < 0 ? "up" : "down"} ${Math.abs(dy)}.`);
@@ -2487,8 +2536,19 @@ export async function runScreenAction(
         : args.toCell
           ? await resolvePoint({ cell: args.toCell })
           : await resolvePoint({ x: args.toX, y: args.toY });
-      await showScreenCursor(start, { label: start.label, down: true });
+      const dragOptions = {
+        label: start.label,
+        w: start.element?.w,
+        h: start.element?.h,
+      };
+      await showScreenCursor(start, { ...dragOptions, down: true });
       await dragScreen(start.x, start.y, end.x, end.y);
+      await showScreenCursor(end, {
+        label: end.label ?? start.label,
+        w: end.element?.w,
+        h: end.element?.h,
+        instant: true,
+      });
       await new Promise((resolve) => setTimeout(resolve, 320));
       const seen = await observe(
         options.vision,
@@ -2618,8 +2678,9 @@ export async function runScreenAction(
               const frame = frameFor(shot, info);
               at = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
             }
+            const shownStep = showScreenCursor(at, { label, key: "↕" });
             await moveScreenPointer(at.x, at.y);
-            await showScreenCursor(at, { label, key: "↕" });
+            await shownStep;
             await scrollScreen(step.dx, step.dy);
             log.push(`${index + 1}. ${label}`);
             await new Promise((resolve) => setTimeout(resolve, 180));
@@ -2630,6 +2691,7 @@ export async function runScreenAction(
             const end = await resolvePoint(step.to as unknown as Record<string, unknown>);
             await showScreenCursor(start, { label: start.label ?? "Drag", down: true });
             await dragScreen(start.x, start.y, end.x, end.y);
+            await showScreenCursor(end, { label: end.label ?? start.label ?? "Drag", instant: true });
             interacted = true;
             log.push(`${index + 1}. dragged ${round(start.x)},${round(start.y)} → ${round(end.x)},${round(end.y)}`);
             await new Promise((resolve) => setTimeout(resolve, 220));
@@ -2679,7 +2741,7 @@ export async function runScreenAction(
       ok: false,
       summary: `Unknown screen action ${action}`,
       content:
-        "Unknown screen action. Use snapshot, desktop, apps, zoom, windows, focus, click, move, type, fill, key, scroll, drag, highlight, wait or sky.",
+        "Unknown screen action. Use snapshot, desktop, apps, zoom, windows, focus, click, move, type, fill, key, scroll, drag, highlight, cursor, wait or sky.",
       resource,
     };
   } catch (error) {

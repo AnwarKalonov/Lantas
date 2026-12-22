@@ -1834,6 +1834,7 @@ pub fn run() {
                     let _ = notch::notch_focus_main(app.clone());
                 }
                 // lantas://capsule?data=... links (Context Capsules).
+                #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
                 tauri::RunEvent::Opened { urls } => {
                     use tauri::Emitter;
                     for url in urls {

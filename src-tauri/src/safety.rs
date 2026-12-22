@@ -582,7 +582,7 @@ pub fn safety_scrub_text(text: String) -> Value {
             let split = at + len;
             let rest = &line[split..];
             let value: String = rest.trim_start().to_string();
-            if !value.trim().is_empty() && !is_placeholder_token(value) {
+            if !value.trim().is_empty() && !is_placeholder_token(value.trim()) {
                 let placeholder = placeholder_for("password", map.len() + 1);
                 map.push(json!({ "placeholder": placeholder, "original": value.trim_end().to_string(), "kind": "password" }));
                 masked.push_str(&line[..split]);
@@ -982,6 +982,10 @@ mod tape {
         );
         fn CGEventGetFlags(event: CGEventRef) -> u64;
         fn CGEventGetIntegerValueField(event: CGEventRef, field: u32) -> i64;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
         fn CFMachPortCreateRunLoopSource(
             allocator: *const c_void,
             port: CFMachPortRef,

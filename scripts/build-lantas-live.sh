@@ -19,7 +19,7 @@ OUT_DIR="$PWD/src-tauri/lantas-live"
 OUT_APP="$OUT_DIR/LantasLive.app"
 VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
 
-echo "Building Lantas Live ${VERSION} (release, Apple Silicon)..."
+echo "Building Lantas Live ${VERSION} (release, $(uname -m))..."
 mkdir -p "$SCRATCH"
 BUILD_LOG="$SCRATCH/lantas-live-build.log"
 if ! swift build -c release --package-path "$VENDOR" --scratch-path "$SCRATCH" >"$BUILD_LOG" 2>&1; then

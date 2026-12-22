@@ -3,6 +3,7 @@
 # the download page can predict:
 #
 #   Lantas-<version>-arm64.dmg          macOS (Apple Silicon)
+#   Lantas-<version>-x64.dmg            macOS (Intel)
 #   Lantas-<version>-x64-setup.exe      Windows (NSIS installer)
 #   Lantas-<version>-x64.msi            Windows (MSI, when built)
 #   Lantas-<version>-amd64.AppImage     Linux (one file, runs anywhere)
@@ -35,6 +36,12 @@ copy_first() {
 
 case "$(uname -s)" in
   Darwin)
+    # Native build on each runner: arm64 on Apple Silicon, x64 on Intel.
+    if [ "$(uname -m)" = "arm64" ]; then
+      ARCH_NAME="arm64"
+    else
+      ARCH_NAME="x64"
+    fi
     if [ ! -d "$APP" ]; then
       echo "::error::Lantas.app was not built at $APP"
       find src-tauri/target -maxdepth 5 -type d -name '*.app' -print 2>/dev/null || true
@@ -194,7 +201,7 @@ case "$(uname -s)" in
       echo "::error::dmgbuild is not installed; cannot build the styled DMG"
       exit 1
     fi
-    STYLED="$OUT/Lantas-$VERSION-arm64-styled.dmg"
+    STYLED="$OUT/Lantas-$VERSION-$ARCH_NAME-styled.dmg"
     rm -f "$STYLED"
     DMG_TRY=1
     while :; do
@@ -215,14 +222,14 @@ case "$(uname -s)" in
       echo "::error::dmgbuild failed to create the styled DMG: $(printf '%s' "$DMG_LOG" | tail -c 1800 | tr '\n' ' ')"
       exit 1
     done
-    mv "$STYLED" "$OUT/Lantas-$VERSION-arm64.dmg"
-    echo "styled DMG -> Lantas-$VERSION-arm64.dmg"
+    mv "$STYLED" "$OUT/Lantas-$VERSION-$ARCH_NAME.dmg"
+    echo "styled DMG -> Lantas-$VERSION-$ARCH_NAME.dmg"
 
     # Prove the image carries the Finder layout and the background, so a
     # plain Tauri window can never ship again.
     CHECK="$(mktemp -d)"
     if hdiutil attach -nobrowse -readonly -mountpoint "$CHECK" \
-      "$OUT/Lantas-$VERSION-arm64.dmg" >/dev/null; then
+      "$OUT/Lantas-$VERSION-$ARCH_NAME.dmg" >/dev/null; then
       if [ ! -s "$CHECK/.DS_Store" ] || [ ! -f "$CHECK/.background.png" ]; then
         hdiutil detach "$CHECK" -quiet || true
         rmdir "$CHECK" 2>/dev/null || true
@@ -239,7 +246,8 @@ case "$(uname -s)" in
       exit 1
     fi
 
-    if [ -d chrome-extension ]; then
+    # One copy only: both macOS jobs would upload the same file name.
+    if [ -d chrome-extension ] && [ "$ARCH_NAME" = "arm64" ]; then
       (cd chrome-extension && zip -qr "../$OUT/chrome-extension.zip" . -x '.*' -x '*/.*')
       echo "chrome-extension.zip"
     fi

@@ -87,7 +87,7 @@ const STORE = {
 };
 
 /** The order the download list uses when no platform is detected first. */
-const PLATFORM_ORDER = ["macos", "windows", "linux"] as const;
+const PLATFORM_ORDER = ["macos", "macos-x64", "windows", "linux"] as const;
 
 /** The one-line installers, served from the public site beside this page. */
 const INSTALLERS: Record<string, string> = {

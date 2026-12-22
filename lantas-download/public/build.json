@@ -15,6 +15,13 @@
       "size": 132806375,
       "sha256": "2d630737f28f63d2c4df54af595fcb21c4b72b48961024ca87502a11b34e9ce2"
     },
+    "macos-x64": {
+      "label": "macOS (Intel)",
+      "arch": "Intel",
+      "format": "dmg",
+      "file": "Lantas-1.35.0-x64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.35.0-x64.dmg"
+    },
     "windows": {
       "label": "Windows",
       "arch": "x64",

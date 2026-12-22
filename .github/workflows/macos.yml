@@ -28,7 +28,7 @@ env:
 
 jobs:
   macos:
-    # macos-15 is Apple Silicon; use macos-13 for an Intel build.
+    # macos-15 is Apple Silicon; use macos-26-intel for an Intel build.
     runs-on: macos-15
     timeout-minutes: 45
     steps:

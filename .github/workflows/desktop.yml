@@ -1,8 +1,8 @@
 name: Build desktop apps
 
-# One download for every computer: macOS (Apple Silicon), Windows x64 and
-# Linux x64. Each job builds its own bundle, the last job gathers them into one
-# release so a single tag holds all three installers.
+# One download for every computer: macOS (Apple Silicon and Intel), Windows x64
+# and Linux x64. Each job builds its own bundle, the last job gathers them into
+# one release so a single tag holds every installer.
 
 on:
   workflow_dispatch:
@@ -27,8 +27,19 @@ jobs:
   # Benson source in vendor/benson (MIT). It needs Swift 6.2, so it builds on
   # macos-latest and the macOS build job unpacks the app before Tauri bundles it.
   lantas-live:
-    name: Lantas Live helper (macOS)
-    runs-on: macos-latest
+    name: Lantas Live helper (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            label: macOS arm64
+            arch: arm64
+          # macos-26-intel is a native x64 runner with Xcode 26 (Swift 6.2).
+          - os: macos-26-intel
+            label: macOS x64
+            arch: x64
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +56,7 @@ jobs:
       - name: Upload Lantas Live helper
         uses: actions/upload-artifact@v4
         with:
-          name: Lantas-Live-macOS
+          name: Lantas-Live-macOS-${{ matrix.arch }}
           path: ${{ runner.temp }}/LantasLive.app.zip
           if-no-files-found: error
           retention-days: 7
@@ -59,9 +70,16 @@ jobs:
         include:
           - os: macos-15
             label: macOS arm64
+            arch: arm64
             # Only the .app: Tauri deletes it when "dmg" is requested alone,
             # and its DMG writer needs Finder scripting, which CI runners lack.
             # scripts/package-release-platform.sh builds the styled DMG.
+            bundles: app
+          # Native Intel Mac build. macos-26-intel carries Xcode 26 (Swift 6.2)
+          # and runs on x64, so every binary is x86_64 without cross-compiling.
+          - os: macos-26-intel
+            label: macOS x64
+            arch: x64
             bundles: app
           - os: windows-latest
             label: Windows x64
@@ -163,7 +181,7 @@ jobs:
         if: runner.os == 'macOS'
         uses: actions/download-artifact@v4
         with:
-          name: Lantas-Live-macOS
+          name: Lantas-Live-macOS-${{ matrix.arch }}
           path: helper-zip
 
       - name: Unpack Lantas Live helper
@@ -216,7 +234,7 @@ jobs:
           # This job has no checkout; the version comes from the file names.
           VERSION="$(ls release-assets/Lantas-*-arm64.dmg 2>/dev/null | head -1 | sed -E 's#.*/Lantas-(.*)-arm64\.dmg#\1#')"
           [ -n "$VERSION" ] || VERSION="${GITHUB_REF_NAME:-dev}"
-          NOTES="Development build of \`${GITHUB_SHA:0:7}\` for macOS, Windows and Linux. Not offered to installed apps."
+          NOTES="Development build of \`${GITHUB_SHA:0:7}\` for macOS (Apple Silicon and Intel), Windows and Linux. Not offered to installed apps."
           if gh release view dev-latest --repo "$RELEASES_REPO" >/dev/null 2>&1; then
             gh release upload dev-latest release-assets/* --repo "$RELEASES_REPO" --clobber
             # The title carries the version too: the site reads it, so a repeat

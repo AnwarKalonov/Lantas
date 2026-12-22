@@ -1,6 +1,90 @@
 {
   "builds": [
     {
+      "version": "1.35.0",
+      "label": "Lantas 1.35.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-22T02:50:06Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.35.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.35.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.35.0-arm64.dmg",
+          "size": 132806375,
+          "sha256": "2d630737f28f63d2c4df54af595fcb21c4b72b48961024ca87502a11b34e9ce2"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.35.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.35.0-x64-setup.exe",
+          "size": 94247374,
+          "sha256": "c1673dd0b5825eb6ba039f740a88e93e090a74fe6a3943258a318e7d0d961d2f"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.35.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.35.0-amd64.AppImage",
+          "size": 174283256,
+          "sha256": "29bd9234da49e7fd6c27ae7a4ec745ff3d86a707d5347a64f6d62aee92011641"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.35.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.35.0-amd64.deb",
+          "size": 96446516,
+          "sha256": "13c377e0c818f576e561fce637f4ea2a129b14853d2ddadc25c45d597b612b08"
+        }
+      },
+      "sections": [
+        {
+          "title": "Clipboard in the notch",
+          "items": [
+            "The notch tab bar has a Clipboard tab (clipboard icon). It shows the newest clips first, each with its time and a search field.",
+            "Click a clip to copy it again: the button changes to Copied and the clip moves to the top. The full Clipboard page in the sidebar stays.",
+            "Lantas writes a snapshot to ~/.lantas/notch/clipboard.json on every change and the notch helper reads it every 0.6 s."
+          ]
+        },
+        {
+          "title": "Create page: PDF, DOCX, PPTX and STL",
+          "items": [
+            "A new Create item in the sidebar. Pick PDF, Word, Slides or 3D model, write the title and content, and press Create or Cmd+Enter.",
+            "The preview shows the real output: PDF pages, a Word document view, slide cards from the same parser the PPTX builder uses, or the STL in the 3D viewer.",
+            "Download saves the file with the native save dialog. Drafts stay on this computer and Edit in Workbench opens the built file in the side panel."
+          ]
+        },
+        {
+          "title": "Cursor motion copied from Cua",
+          "items": [
+            "The blue agent pointer now follows Cua's motion planner, the same plan OpenMausBot uses for local computer control: signature_arc (default), spring_settle, magnetic, comet_swoop, adaptive and classic.",
+            "Timing defaults to steady: at least 600 ms with an ease in and out. calm, relaxed, native, fitts, fixed and deliberate are also available.",
+            "The pointer is Cua's blue arrow with white ink, a 14 pt halo and a 4 s idle float, with effects: speed glow, comet trail, magnet target glow, click ripple and click squish.",
+            "The real macOS pointer glides along the same signature_arc curve with the 600 ms steady floor before moves, clicks and drags. A drag follows its own eased arc over about 500 ms.",
+            "The screen tool has a cursor action to pick style, timing and effects. The choice is saved in the app."
+          ]
+        },
+        {
+          "title": "Notes",
+          "items": [
+            "The overlay pointer supports all six styles, seven timings and five effects. The real macOS pointer uses signature_arc with steady timing. The classic style falls back to the minimal fitts path, not a Dubins curve. The spring knob scales the spring_settle overshoot; turn_radius is reserved.",
+            "The notch features and real pointer glide need the macOS build. The Create page and cursor setting also work in the browser build.",
+            "Builds are not notarized yet: macOS asks once in System Settings > Privacy & Security, Windows asks once under More info > Run anyway."
+          ]
+        }
+      ],
+      "size": 132806375,
+      "sha256": "2d630737f28f63d2c4df54af595fcb21c4b72b48961024ca87502a11b34e9ce2"
+    },
+    {
       "version": "1.34.0",
       "label": "Lantas 1.34.0 development build",
       "dev": true,

@@ -71,8 +71,8 @@ export type SettingsTab =
   | "about";
 
 const NAV_GROUPS: Array<{ label: string; tabs: SettingsTab[] }> = [
-  { label: "App", tabs: ["general", "voice", "appearance", "studio", "keybinds"] },
-  { label: "Lantas Live", tabs: ["live"] },
+  { label: "Assistant", tabs: ["general", "live", "voice", "keybinds"] },
+  { label: "Look & feel", tabs: ["appearance", "studio"] },
   {
     label: "Notch",
     tabs: [
@@ -88,9 +88,9 @@ const NAV_GROUPS: Array<{ label: string; tabs: SettingsTab[] }> = [
       "notch-about",
     ],
   },
-  { label: "Model", tabs: ["local", "providers", "models", "agents"] },
+  { label: "Models", tabs: ["providers", "local", "models", "agents"] },
   { label: "Workspace", tabs: ["permissions", "skills", "commands", "integrations"] },
-  { label: "", tabs: ["about"] },
+  { label: "About", tabs: ["about"] },
 ];
 
 /** Which notch settings section each Lantas settings-bar entry shows. */
@@ -473,10 +473,17 @@ export function SettingsModal({
   const { state, setSettings, updateSkill, setView, setCommands, recoverSession, notify } =
     useStore();
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [navQuery, setNavQuery] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
     // Only the group that holds the open page starts expanded; the rest stay
     // folded so the rail reads as a short list of sections.
-    const defaults: Record<string, boolean> = { Notch: true, Model: true, Workspace: true };
+    const defaults: Record<string, boolean> = {
+      "Look & feel": true,
+      Notch: true,
+      Models: true,
+      Workspace: true,
+      About: true,
+    };
     try {
       const saved = JSON.parse(localStorage.getItem("lantas.settings.groups.v1") ?? "{}");
       return saved && typeof saved === "object"
@@ -490,7 +497,9 @@ export function SettingsModal({
     generalComposer: true,
     generalCues: false,
     generalDefaults: true,
+    generalComputer: true,
     generalWorkspace: true,
+    modelsTasks: false,
   });
   const [audit, setAudit] = useState(getAuditLog);
   const [draft, setDraft] = useState({ name: "", description: "", template: "" });
@@ -503,7 +512,20 @@ export function SettingsModal({
   const settings = state.settings;
   const notchSection = NOTCH_TAB_SECTIONS[tab];
   const groupKeyForTab = (id: SettingsTab) =>
-    NAV_GROUPS.find((group) => group.tabs.includes(id))?.label || "about";
+    NAV_GROUPS.find((group) => group.tabs.includes(id))?.label || "About";
+  const navNeedle = navQuery.trim().toLowerCase();
+  const visibleGroups = NAV_GROUPS.map((group) => {
+    if (!navNeedle) return group;
+    const groupHit = group.label.toLowerCase().includes(navNeedle);
+    return {
+      ...group,
+      tabs: group.tabs.filter((id) => {
+        if (groupHit) return true;
+        const item = TABS.find((entry) => entry.id === id);
+        return Boolean(item && item.label.toLowerCase().includes(navNeedle)) || id.includes(navNeedle);
+      }),
+    };
+  }).filter((group) => group.tabs.length > 0);
   const saveCollapsedGroups = (next: Record<string, boolean>) => {
     setCollapsedGroups(next);
     try {
@@ -656,6 +678,20 @@ export function SettingsModal({
     }
     setSettings({ taskModels: next });
   };
+  const roleOverrides = TASK_MODEL_META.filter(
+    (task) => taskModelLabel(settings, task.id) !== "Same as default",
+  ).length;
+  const modelGroups = configured
+    .map((meta) => {
+      const config = settings.providers[meta.id];
+      const all = Array.from(new Set([...config.models, ...meta.models]));
+      const models = all
+        .filter((model) => matches(meta.id, model))
+        .sort((a, b) => a.localeCompare(b));
+      return { meta, total: all.length, models };
+    })
+    .filter((group) => group.models.length > 0 || (!query && !freeOnly));
+  const modelMatches = modelGroups.reduce((sum, group) => sum + group.models.length, 0);
 
   return (
     <div className="overlay" onMouseDown={onClose}>
@@ -683,11 +719,29 @@ export function SettingsModal({
             </button>
           </div>
 
+          <div className="settings-search">
+            <Icon name="search" size={13} />
+            <input
+              value={navQuery}
+              onChange={(event) => setNavQuery(event.target.value)}
+              placeholder="Find a setting"
+              aria-label="Find a setting"
+            />
+            {navQuery && (
+              <button type="button" onClick={() => setNavQuery("")} aria-label="Clear search">
+                <Icon name="close" size={11} />
+              </button>
+            )}
+          </div>
+
           <nav className="settings-nav-list" aria-label="Settings sections">
-            {NAV_GROUPS.map((group) => {
-              const key = group.label || "about";
-              const collapsed = Boolean(group.label && collapsedGroups[key]);
-              const hasActive = group.tabs.includes(tab);
+            {visibleGroups.length === 0 && (
+              <p className="settings-nav-empty">No setting matches “{navQuery.trim()}”.</p>
+            )}
+            {visibleGroups.map((group) => {
+              const key = group.label || "About";
+              const collapsed = navNeedle ? false : Boolean(group.label && collapsedGroups[key]);
+              const hasActive = NAV_GROUPS.find((entry) => entry.label === group.label)?.tabs.includes(tab) ?? false;
               return (
                 <div
                   className={cx("settings-group", collapsed && "is-collapsed", hasActive && "has-active")}
@@ -861,6 +915,49 @@ export function SettingsModal({
               </Fold>
 
               <Fold
+                title="Computer use"
+                hint={settings.controlPointer === "system" ? "System pointer" : "AI pointer"}
+                open={folds.generalComputer}
+                onToggle={() => toggleFold("generalComputer")}
+              >
+                <div className="settings-field glass-field">
+                  <span className="field-label">Pointer style</span>
+                  <div className="segmented">
+                    <button
+                      type="button"
+                      className={cx(settings.controlPointer !== "system" && "is-active")}
+                      onClick={() => setSettings({ controlPointer: "ai" })}
+                    >
+                      AI pointer
+                    </button>
+                    <button
+                      type="button"
+                      className={cx(settings.controlPointer === "system" && "is-active")}
+                      onClick={() => setSettings({ controlPointer: "system" })}
+                    >
+                      System pointer
+                    </button>
+                  </div>
+                  <span className="field-help">
+                    AI pointer moves a gradient pointer on the overlay instead of gliding your real cursor; clicks still land at the spot.
+                    System pointer moves your real cursor the whole time, the fast way.
+                  </span>
+                </div>
+                <Toggle
+                  label="Wake animation"
+                  description="A heartbeat pulse across the screen and a gradient cursor when Ctrl+Option or “Hey Lantas” wakes Lantas."
+                  checked={settings.activationFx}
+                  onChange={(next) => setSettings({ activationFx: next })}
+                />
+                <div className="settings-field glass-field">
+                  <span className="field-label">Draw around a target</span>
+                  <span className="field-help">
+                    Press Ctrl+Alt+D anywhere, or use “Draw a loop” on the Safety page, to circle something on screen instead of hovering.
+                  </span>
+                </div>
+              </Fold>
+
+              <Fold
                 title="Workspace & backup"
                 hint={state.workspaceRoot ? "Folder open" : "No folder"}
                 open={folds.generalWorkspace}
@@ -978,200 +1075,274 @@ export function SettingsModal({
           )}
 
           {tab === "models" && (
-            <section className="settings-section">
+            <section className="settings-section models-page">
               <h2>Models</h2>
               <p className="settings-lede">
-                The default for new sessions. Each session can override it from the composer.
+                Pick the default model for new chats. Each surface can use its own model.
               </p>
 
-              <div className="model-section task-models-section">
-                <div className="model-section-head">
-                  <span>Models by task</span>
-                  <span className="model-section-meta">Optional overrides</span>
-                </div>
-                {TASK_MODEL_META.map((task) => {
-                  const choice = settings.taskModels?.[task.id];
-                  const currentKey = choice ? `${choice.provider}/${choice.model}` : "";
-                  const inList = Boolean(currentKey) && taskModelChoices.some((o) => o.key === currentKey);
-                  return (
-                    <label
-                      key={task.id}
-                      className="settings-field glass-field task-model-row"
-                      style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}
-                    >
-                      <span style={{ flex: "1 1 200px", minWidth: 0 }}>
-                        <span className="field-label">{task.label}</span>
-                        <span className="field-help">{task.description}</span>
-                      </span>
-                      <select
-                        className="settings-select glass-select"
-                        style={{ flex: "1 1 240px", minWidth: 0 }}
-                        value={inList ? currentKey : ""}
-                        onChange={(event) => setTaskModel(task.id, event.target.value)}
-                        aria-label={`${task.label} model`}
-                      >
-                        <option value="">Same as default</option>
-                        {!inList && currentKey && (
-                          <option value={currentKey}>{taskModelLabel(settings, task.id)}</option>
-                        )}
-                        {taskModelChoices.map((option) => (
-                          <option key={option.key} value={option.key}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  );
-                })}
-                <p className="field-help">
-                  Pick a different provider or model for any surface. A surface with no choice here
-                  follows the default model.
-                </p>
+              <div className="models-now">
+                <span className="models-now-mark" aria-hidden="true">
+                  <Icon name="cpu" size={16} />
+                </span>
+                <span className="models-now-text">
+                  <span className="models-now-label">Default model</span>
+                  <span className="models-now-name">
+                    {settings.defaultModel ? prettyModel(settings.defaultModel) : "No model selected"}
+                    {settings.defaultModel &&
+                      isFreeModel(settings.defaultProvider, settings.defaultModel) && (
+                        <span className="models-free">free</span>
+                      )}
+                  </span>
+                  <span className="models-now-sub">
+                    {getProvider(settings.defaultProvider).name}
+                    {settings.defaultModel ? ` · ${settings.defaultModel}` : ""}
+                  </span>
+                </span>
               </div>
 
-              {configured.length === 0 && (
-                <div className="empty-state">
-                  <p>No provider configured yet.</p>
-                  <button type="button" className="button-primary" onClick={() => setTab("providers")}>
-                    Configure a provider
-                  </button>
-                </div>
-              )}
-
-              {configured.length > 0 && (
-                <div className="model-toolbar">
-                  <label className="code-filter model-search">
-                    <Icon name="search" size={13} />
-                    <input
-                      value={modelQuery}
-                      onChange={(event) => setModelQuery(event.target.value)}
-                      placeholder="Search models — try “free”"
-                      spellCheck={false}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className={cx("chip", freeOnly && "is-active")}
-                    onClick={() => setFreeOnly((value) => !value)}
-                  >
-                    <Icon name="sparkle" size={12} />
-                    Free only
-                  </button>
-                  {modelQuery && (
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() => setModelQuery("")}
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {pinned.length > 0 && (
-                <div className="model-section pinned-section">
-                  <div className="model-section-head">
-                    <span>Pinned</span>
-                    <span className="model-section-meta">{pinned.length}</span>
-                  </div>
-                  {pinned.map(({ provider, providerName, model }) => {
-                    const active =
-                      settings.defaultProvider === provider && settings.defaultModel === model;
+              <Fold
+                title="Models by task"
+                hint={roleOverrides > 0 ? `${roleOverrides} set` : "Optional"}
+                open={folds.modelsTasks}
+                onToggle={() => toggleFold("modelsTasks")}
+              >
+                <div className="models-roles">
+                  {TASK_MODEL_META.map((task) => {
+                    const choice = settings.taskModels?.[task.id];
+                    const currentKey = choice ? `${choice.provider}/${choice.model}` : "";
+                    const inList =
+                      Boolean(currentKey) && taskModelChoices.some((o) => o.key === currentKey);
+                    const custom =
+                      Boolean(currentKey) && taskModelLabel(settings, task.id) !== "Same as default";
                     return (
-                      <button
-                        key={`pin-${provider}-${model}`}
-                        type="button"
-                        className={cx("model-row", active && "is-active")}
-                        onClick={() => setSettings({ defaultProvider: provider, defaultModel: model })}
-                      >
-                        <span className="model-radio">{active && <span />}</span>
-                        <span className="model-text">
-                          <span className="model-name">
-                            {prettyModel(model)}
-                            {isFreeModel(provider, model) && <span className="model-free">free</span>}
+                      <label key={task.id} className="models-role">
+                        <span className="models-role-text">
+                          <span className="models-role-name">
+                            {task.label}
+                            {custom && <span className="models-role-badge">Custom</span>}
                           </span>
-                          <span className="model-sub mono">
-                            {providerName} · {model}
-                          </span>
+                          <span className="models-role-desc">{task.description}</span>
                         </span>
-                        <span
-                          className="model-star is-pinned"
-                          role="button"
-                          aria-label={`Unpin ${model}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            toggleFavorite(provider, model);
-                          }}
+                        <select
+                          className="settings-select models-select"
+                          value={inList ? currentKey : ""}
+                          onChange={(event) => setTaskModel(task.id, event.target.value)}
+                          aria-label={`${task.label} model`}
                         >
-                          <Icon name="sparkle" size={13} />
-                        </span>
-                      </button>
+                          <option value="">Same as default</option>
+                          {!inList && currentKey && (
+                            <option value={currentKey}>{taskModelLabel(settings, task.id)}</option>
+                          )}
+                          {taskModelChoices.map((option) => (
+                            <option key={option.key} value={option.key}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                     );
                   })}
                 </div>
-              )}
+                <p className="models-footnote">
+                  A surface with no choice here follows the default model.
+                </p>
+              </Fold>
 
-              {configured.map((meta) => {
-                const config = settings.providers[meta.id];
-                const models = Array.from(new Set([...config.models, ...meta.models]))
-                  .filter((model) => matches(meta.id, model))
-                  .sort((a, b) => a.localeCompare(b));
-                const total = Array.from(new Set([...config.models, ...meta.models])).length;
-
-                return (
-                  <div className="model-section" key={meta.id}>
-                    <div className="model-section-head">
-                      <span>{meta.name}</span>
-                      <span className="model-section-meta">
-                        {query || freeOnly ? `${models.length} of ${total}` : `${total} models`}
-                      </span>
-                    </div>
-                    {models.map((model) => {
-                      const active =
-                        settings.defaultProvider === meta.id && settings.defaultModel === model;
-                      return (
+              {configured.length === 0 ? (
+                <div className="models-empty">
+                  <span className="models-empty-title">No provider connected yet</span>
+                  <span className="models-empty-copy">
+                    Connect a provider to see its models and pick a default.
+                  </span>
+                  <button
+                    type="button"
+                    className="button-primary"
+                    onClick={() => setTab("providers")}
+                  >
+                    Configure a provider
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="models-toolbar">
+                    <label className="models-search">
+                      <Icon name="search" size={13} />
+                      <input
+                        value={modelQuery}
+                        onChange={(event) => setModelQuery(event.target.value)}
+                        placeholder="Search models"
+                        spellCheck={false}
+                        aria-label="Search models"
+                      />
+                      {modelQuery && (
                         <button
-                          key={model}
                           type="button"
-                          className={cx("model-row", active && "is-active")}
-                          onClick={() =>
-                            setSettings({ defaultProvider: meta.id, defaultModel: model })
-                          }
+                          className="models-search-clear"
+                          aria-label="Clear search"
+                          onClick={() => setModelQuery("")}
                         >
-                          <span className="model-radio">{active && <span />}</span>
-                          <span className="model-text">
-                            <span className="model-name">
-                              {prettyModel(model)}
-                              {isFreeModel(meta.id, model) && <span className="model-free">free</span>}
-                            </span>
-                            <span className="model-sub mono">{model}</span>
-                          </span>
-                          <span
-                            className={cx("model-star", isFavorite(meta.id, model) && "is-pinned")}
-                            role="button"
-                            aria-label={`Pin ${model}`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              toggleFavorite(meta.id, model);
-                            }}
-                          >
-                            <Icon name="sparkle" size={13} />
-                          </span>
-                          {active && <Icon name="check" size={14} />}
+                          <Icon name="close" size={11} />
                         </button>
-                      );
-                    })}
-                    {models.length === 0 && (
-                      <p className="empty-line">
-                        {total === 0
-                          ? `No models found yet. Fetch them in Providers → ${meta.name}.`
-                          : "Nothing matches that filter."}
-                      </p>
-                    )}
+                      )}
+                    </label>
+                    <button
+                      type="button"
+                      className={cx("models-filter", freeOnly && "is-active")}
+                      aria-pressed={freeOnly}
+                      onClick={() => setFreeOnly((value) => !value)}
+                    >
+                      <Icon name="sparkle" size={12} />
+                      Free only
+                    </button>
                   </div>
-                );
-              })}
+
+                  {modelMatches === 0 ? (
+                    <div className="models-empty">
+                      <span className="models-empty-title">No models match</span>
+                      <span className="models-empty-copy">
+                        Try another search, or turn off Free only.
+                      </span>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => {
+                          setModelQuery("");
+                          setFreeOnly(false);
+                        }}
+                      >
+                        Clear filters
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="models-list">
+                      {pinned.length > 0 && (
+                        <div className="models-group">
+                          <div className="models-group-head">
+                            <span className="models-group-name">Pinned</span>
+                            <span className="models-group-count">{pinned.length}</span>
+                          </div>
+                          <div className="models-rows">
+                            {pinned.map(({ provider, providerName, model }) => {
+                              const active =
+                                settings.defaultProvider === provider &&
+                                settings.defaultModel === model;
+                              return (
+                                <div
+                                  key={`pin-${provider}-${model}`}
+                                  className={cx("models-row", active && "is-active")}
+                                >
+                                  <button
+                                    type="button"
+                                    className="models-row-pick"
+                                    aria-pressed={active}
+                                    onClick={() =>
+                                      setSettings({ defaultProvider: provider, defaultModel: model })
+                                    }
+                                  >
+                                    <span className="models-radio" aria-hidden="true">
+                                      {active && <span />}
+                                    </span>
+                                    <span className="models-row-text">
+                                      <span className="models-row-name">
+                                        {prettyModel(model)}
+                                        {isFreeModel(provider, model) && (
+                                          <span className="models-free">free</span>
+                                        )}
+                                      </span>
+                                      <span className="models-row-id">
+                                        {providerName} · {model}
+                                      </span>
+                                    </span>
+                                    {active && <Icon name="check" size={14} />}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="models-pin is-pinned"
+                                    aria-label={`Unpin ${model}`}
+                                    title="Unpin"
+                                    onClick={() => toggleFavorite(provider, model)}
+                                  >
+                                    <Icon name="sparkle" size={13} />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {modelGroups.map(({ meta, total, models }) => (
+                        <div className="models-group" key={meta.id}>
+                          <div className="models-group-head">
+                            <span className="models-group-name">{meta.name}</span>
+                            <span className="models-group-count">
+                              {query || freeOnly
+                                ? `${models.length} of ${total}`
+                                : `${total} model${total === 1 ? "" : "s"}`}
+                            </span>
+                          </div>
+                          {models.length > 0 ? (
+                            <div className="models-rows">
+                              {models.map((model) => {
+                                const active =
+                                  settings.defaultProvider === meta.id &&
+                                  settings.defaultModel === model;
+                                const pinnedRow = isFavorite(meta.id, model);
+                                return (
+                                  <div
+                                    key={model}
+                                    className={cx("models-row", active && "is-active")}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="models-row-pick"
+                                      aria-pressed={active}
+                                      onClick={() =>
+                                        setSettings({
+                                          defaultProvider: meta.id,
+                                          defaultModel: model,
+                                        })
+                                      }
+                                    >
+                                      <span className="models-radio" aria-hidden="true">
+                                        {active && <span />}
+                                      </span>
+                                      <span className="models-row-text">
+                                        <span className="models-row-name">
+                                          {prettyModel(model)}
+                                          {isFreeModel(meta.id, model) && (
+                                            <span className="models-free">free</span>
+                                          )}
+                                        </span>
+                                        <span className="models-row-id">{model}</span>
+                                      </span>
+                                      {active && <Icon name="check" size={14} />}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={cx("models-pin", pinnedRow && "is-pinned")}
+                                      aria-label={pinnedRow ? `Unpin ${model}` : `Pin ${model}`}
+                                      title={pinnedRow ? "Unpin" : "Pin"}
+                                      onClick={() => toggleFavorite(meta.id, model)}
+                                    >
+                                      <Icon name="sparkle" size={13} />
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className="models-empty-line">
+                              No models found yet. Fetch them in Providers → {meta.name}.
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
             </section>
           )}
 

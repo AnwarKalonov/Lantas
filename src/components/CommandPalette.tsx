@@ -58,11 +58,11 @@ export function CommandPalette({
         run: () => onOpenSettings("providers"),
       },
       {
-        id: "create-nav",
+        id: "safety-nav",
         group: "Actions",
-        title: "Open Create (PDF, Word, slides, 3D model)",
-        icon: "filePlus",
-        run: () => setView("create"),
+        title: "Open Safety & Control",
+        icon: "shield",
+        run: () => setView("safety"),
       },
       {
         id: "clipboard-nav",

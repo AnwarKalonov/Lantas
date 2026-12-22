@@ -66,7 +66,7 @@ export function pickDefaultSides(
 export interface CompareSetupProps {
   session: Session | null;
   seed?: string;
-  onStart: (sides: [CompareSide, CompareSide], question: string) => void;
+  onStart: (sides: [CompareSide, CompareSide], question: string, mode: "answer" | "sandbox") => void;
   onCancel: () => void;
   onConnect: () => void;
 }
@@ -84,6 +84,7 @@ export function CompareSetup({
     pickDefaultSides(session, settings),
   );
   const [question, setQuestion] = useState(seed);
+  const [mode, setMode] = useState<"answer" | "sandbox">("answer");
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -122,7 +123,7 @@ export function CompareSetup({
 
   const start = () => {
     if (!ready) return;
-    onStart([{ ...sides[0] }, { ...sides[1] }], question.trim());
+    onStart([{ ...sides[0] }, { ...sides[1] }], question.trim(), mode);
   };
 
   return (
@@ -132,7 +133,11 @@ export function CompareSetup({
         className="composer-input compare-inline-input"
         rows={1}
         value={question}
-        placeholder="Ask both models the same question…"
+        placeholder={
+          mode === "sandbox"
+            ? "Give both models a coding task for isolated sandboxes…"
+            : "Ask both models the same question…"
+        }
         onChange={(event) => setQuestion(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey) {
@@ -148,6 +153,24 @@ export function CompareSetup({
           <span className="compare-inline-label">
             <Icon name="diff" size={12} />
             Compare
+          </span>
+          <span className="compare-mode" role="group" aria-label="Race mode">
+            <button
+              type="button"
+              className={mode === "answer" ? "is-on" : ""}
+              onClick={() => setMode("answer")}
+              title="Two separate answer chats"
+            >
+              Answers
+            </button>
+            <button
+              type="button"
+              className={mode === "sandbox" ? "is-on" : ""}
+              onClick={() => setMode("sandbox")}
+              title="Two isolated in-memory copies of this folder"
+            >
+              Sandbox
+            </button>
           </span>
           {sides.map((side, index) => (
             <span className="compare-inline-model" key={index}>

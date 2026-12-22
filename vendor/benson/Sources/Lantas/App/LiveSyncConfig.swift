@@ -80,6 +80,9 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
     var voiceEngine: String?
     var kokoroVoice: String?
     var commands: [LiveCommandSpec]?
+    /// Smart hybrid routing from Lantas Safety settings.
+    var hybridEnabled: Bool?
+    var hybridLocalModel: String?
     var onboardingDone: Bool?
     var updatedAt: Double?
 
@@ -88,6 +91,7 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
         case speakReplies, speak_replies, voiceRate, voice_rate, voicePitch, voice_pitch
         case wakeWord, wake_word, voiceEngine, voice_engine, kokoroVoice, kokoro_voice
         case commands, onboardingDone, onboarding_done
+        case hybridEnabled, hybrid_enabled, hybridLocalModel, hybrid_local_model
         case updatedAt, updated_at
     }
 
@@ -139,6 +143,14 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
             commands = list
         } else {
             commands = nil
+        }
+        hybridEnabled = try c.decodeIfPresent(Bool.self, forKey: .hybridEnabled)
+        if hybridEnabled == nil {
+            hybridEnabled = try c.decodeIfPresent(Bool.self, forKey: .hybrid_enabled)
+        }
+        hybridLocalModel = try c.decodeIfPresent(String.self, forKey: .hybridLocalModel)
+        if hybridLocalModel == nil {
+            hybridLocalModel = try c.decodeIfPresent(String.self, forKey: .hybrid_local_model)
         }
         onboardingDone = try c.decodeIfPresent(Bool.self, forKey: .onboardingDone)
         if onboardingDone == nil {
@@ -207,6 +219,15 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
 
     var trimmedModel: String {
         (model ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var hybridRoutingEnabled: Bool {
+        hybridEnabled ?? false
+    }
+
+    var trimmedHybridLocalModel: String {
+        let clean = (hybridLocalModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? "llama3.2:3b" : clean
     }
 
     /// The synced route that matches the selected model, when Lantas included

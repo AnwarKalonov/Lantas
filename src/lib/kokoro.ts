@@ -170,7 +170,7 @@ let kokoroStatus: KokoroStatus = {
   state: "idle",
   progress: 0,
   message: isNativeKokoro
-    ? "Kokoro needs a one-time install on this Mac (about 150 MB)."
+    ? "Kokoro needs a one-time install on this Mac (about 350 MB)."
     : "Kokoro loads when you first speak.",
 };
 const kokoroStatusHandlers = new Set<(status: KokoroStatus) => void>();

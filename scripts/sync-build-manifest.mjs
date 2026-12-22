@@ -29,6 +29,7 @@ const API = "https://api.github.com/repos/AnwarKalonov/Lantas/releases/tags/dev-
 // The platform key in the manifest for each file-name pattern.
 const PLATFORMS = [
   ["macos", /-arm64\.dmg$/],
+  ["macos-x64", /-x64\.dmg$/],
   ["windows", /-x64-setup\.exe$/],
   ["linux", /-amd64\.AppImage$/],
   ["linux-deb", /-amd64\.deb$/],

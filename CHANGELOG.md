@@ -2,6 +2,32 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.36.0 — 22 December 2026
+
+### Added
+- **Computer control copied from OpenMaus.** Screen control reads the controls of the front window first (Accessibility on macOS, UI Automation on Windows), acts on a control by reference, then reads the window again to check that the step landed. Fast native clicks and keys stay for speed.
+- **App bridge, Peekaboo-style.** A new `app_bridge` tool lists the front app's tools, reads windows and controls, clicks, types, fills or sets a value, presses keys, focuses windows, runs shortcuts and AppleScript. Actions use refs from the last screen read, follow the Computer control permission, and return an honest receipt.
+- **Draw around.** Press Ctrl+Alt+D, or use Draw a loop on the Safety page, to circle something on screen. The loop is added to your message as quoted context.
+- **Pointer choice and wake effect.** Settings > General > Computer use picks the AI pointer (a gradient pointer on the screen overlay) or the System pointer (the real cursor). Ctrl+Option or “Hey Lantas” plays a heartbeat pulse and a gradient cursor; Wake animation turns it off.
+- **Sandbox.** The `sandbox` tool creates an isolated folder under `~/.lantas/sandboxes` for a task: write files, run commands, apply results or destroy it. Running commands needs the Terminal permission.
+- **Lantas interface guide.** The tool manual explains the new tools, actions and preferences.
+- **Clipboard reset timer.** Clipboard history clears itself after a set time, 24 hours by default, or never.
+
+### Changed
+- **Settings, rebuilt.** One grouped rail with search and collapsible blocks. The Models page is now a default model card, a clean provider list with search and pinning, and Models by task in one tidy fold.
+- **GitHub on the open folder.** Local GitHub actions cover status, diff, log, commit, pull and link.
+- **Clipboard page.** A new list layout with search, copy again and clear.
+- **Smoother motion.** Clean transitions on the settings panes, folds, clipboard list and Safety page, with reduced-motion support.
+
+### Removed
+- **The Create page.** The sidebar no longer has a Create item. Documents are made in chat and open in the Workbench side preview.
+- **The floating computer-control side chat.** Chat stays in the main window and the notch chat.
+
+### Fixed
+- **PDF side preview.** A PDF delivered by the assistant opens the Workbench side panel by itself.
+- **Notch listening label.** “Listening” shows only for fresh speech activity; the stale label at idle is gone.
+- **Models by task layout.** The task rows no longer stretch; each select is a normal 32 px control.
+
 ## 1.35.0 — 22 December 2026
 
 ### Added

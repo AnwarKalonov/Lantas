@@ -5,9 +5,9 @@
   "windows": [
     "main",
     "screen-overlay",
-    "screen-assistant",
     "notch",
-    "notch-chat"
+    "notch-chat",
+    "region-picker"
   ],
   "permissions": [
     "core:default",

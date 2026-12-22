@@ -249,6 +249,8 @@ export function ScreenOverlay() {
 
     const marks: Mark[] = [];
     const annotations: OverlayAnnotation[] = [];
+    const lassos: Array<{ points: Array<[number, number]>; born: number }> = [];
+    let activation: { born: number; x: number; y: number; kind: string } | null = null;
     let annotationSeq = 0;
     let cursor: Cursor | null = null;
     let raf = 0;
@@ -673,10 +675,172 @@ export function ScreenOverlay() {
       return true;
     };
 
+    /**
+     * Wake animation: a soft heartbeat across the whole screen and a gradient
+     * pointer at the user's own cursor (the OpenClicky activation feel).
+     */
+    const drawActivation = (now: number): boolean => {
+      if (!activation) return false;
+      const age = now - activation.born;
+      const LIFE = 1_700;
+      if (age > LIFE) {
+        activation = null;
+        return false;
+      }
+      const t = age / LIFE;
+      const cx = activation.x * width;
+      const cy = activation.y * height;
+      const easeOut = (value: number) => 1 - Math.pow(1 - value, 3);
+      const beat = (start: number) => {
+        const local = Math.min(1, Math.max(0, (t - start) / 0.3));
+        return local <= 0 || local >= 1 ? 0 : (1 - local) * Math.exp(-2.2 * local) * 2.4;
+      };
+      const pulse = Math.min(1.5, beat(0.02) + beat(0.24));
+      context.save();
+      // Full-screen heartbeat tint plus a glowing gradient frame.
+      context.fillStyle = `rgba(120, 200, 255, ${0.1 * pulse})`;
+      context.fillRect(0, 0, width, height);
+      const edge = context.createLinearGradient(0, 0, width, height);
+      edge.addColorStop(0, `rgba(125,245,207,${0.55 * pulse})`);
+      edge.addColorStop(0.5, `rgba(143,199,255,${0.55 * pulse})`);
+      edge.addColorStop(1, `rgba(201,168,255,${0.55 * pulse})`);
+      context.strokeStyle = edge;
+      context.lineWidth = 9 + 9 * pulse;
+      context.shadowColor = "rgba(143,199,255,0.85)";
+      context.shadowBlur = 34 * pulse;
+      context.beginPath();
+      if (typeof context.roundRect === "function") {
+        context.roundRect(5, 5, Math.max(0, width - 10), Math.max(0, height - 10), 22);
+        context.stroke();
+      } else {
+        context.strokeRect(5, 5, Math.max(0, width - 10), Math.max(0, height - 10));
+      }
+      context.restore();
+      // Expanding rings leave the cursor on each beat.
+      for (const offset of [0.02, 0.22, 0.42]) {
+        const local = (t - offset) / 0.5;
+        if (local <= 0 || local >= 1) continue;
+        const radius = 18 + easeOut(local) * Math.min(width, height) * 0.34;
+        const alpha = (1 - local) * 0.55;
+        const ring = context.createRadialGradient(cx, cy, 0, cx, cy, radius);
+        ring.addColorStop(0, "rgba(143,199,255,0)");
+        ring.addColorStop(0.72, `rgba(143,199,255,${alpha})`);
+        ring.addColorStop(1, "rgba(201,168,255,0)");
+        context.strokeStyle = ring;
+        context.lineWidth = 3;
+        context.beginPath();
+        context.arc(cx, cy, radius, 0, Math.PI * 2);
+        context.stroke();
+      }
+      // The pointer itself becomes a gradient cursor for a moment.
+      const fade = 1 - Math.max(0, (age - (LIFE - 380)) / 380);
+      const press = 1 + 0.12 * Math.sin(Math.min(1, age / 120) * Math.PI);
+      context.save();
+      context.globalAlpha = Math.max(0, Math.min(1, fade));
+      context.translate(cx, cy);
+      context.scale(press, press);
+      context.shadowColor = "rgba(125,245,207,0.9)";
+      context.shadowBlur = 8 + 22 * pulse;
+      if (typeof context.createConicGradient === "function") {
+        const conic = context.createConicGradient(age / 900, 0, 0);
+        conic.addColorStop(0, "#7df5cf");
+        conic.addColorStop(0.35, "#8fc7ff");
+        conic.addColorStop(0.7, "#c9a8ff");
+        conic.addColorStop(1, "#ff9ad5");
+        context.strokeStyle = conic;
+        context.lineWidth = 3.5;
+        context.beginPath();
+        context.arc(0, 0, 23 + 5 * pulse, 0, Math.PI * 2);
+        context.stroke();
+      }
+      const arrow = new Path2D();
+      arrow.moveTo(-2, -2);
+      arrow.lineTo(-2, 26);
+      arrow.lineTo(6, 19);
+      arrow.lineTo(12, 32);
+      arrow.lineTo(17, 29.5);
+      arrow.lineTo(11, 17);
+      arrow.lineTo(21, 17);
+      arrow.closePath();
+      const pointer = context.createLinearGradient(-4, -4, 22, 30);
+      pointer.addColorStop(0, "#7df5cf");
+      pointer.addColorStop(0.5, "#8fc7ff");
+      pointer.addColorStop(1, "#c9a8ff");
+      context.lineJoin = "round";
+      context.lineWidth = 3;
+      context.strokeStyle = "rgba(8,14,24,0.92)";
+      context.stroke(arrow);
+      context.shadowBlur = 0;
+      context.fillStyle = pointer;
+      context.fill(arrow);
+      context.restore();
+      return true;
+    };
+
+    /** Draws the user's own loop with a pen-like stroke that fades out. */
+    const drawLassos = (now: number): boolean => {
+      for (let index = lassos.length - 1; index >= 0; index -= 1) {
+        if (now - lassos[index].born > 5_200) lassos.splice(index, 1);
+      }
+      if (!lassos.length) return false;
+      for (const lasso of lassos) {
+        const age = now - lasso.born;
+        const points = lasso.points;
+        if (points.length < 2) continue;
+        const alpha = Math.min(1, age / 160) * (1 - Math.max(0, (age - 4_400) / 800));
+        if (alpha <= 0) continue;
+        const closed = [...points, points[0]];
+        const lengths: number[] = [];
+        let total = 0;
+        for (let index = 1; index < closed.length; index += 1) {
+          const step = Math.hypot(
+            (closed[index][0] - closed[index - 1][0]) * width,
+            (closed[index][1] - closed[index - 1][1]) * height,
+          );
+          lengths.push(step);
+          total += step;
+        }
+        const drawT = Math.min(1, age / 650);
+        let left = total * drawT;
+        context.save();
+        context.globalAlpha = Math.max(0, Math.min(1, alpha));
+        context.lineCap = "round";
+        context.lineJoin = "round";
+        context.beginPath();
+        context.moveTo(closed[0][0] * width, closed[0][1] * height);
+        for (let index = 1; index < closed.length; index += 1) {
+          if (left <= 0) break;
+          const take = Math.min(1, left / Math.max(0.001, lengths[index - 1]));
+          const x0 = closed[index - 1][0] * width;
+          const y0 = closed[index - 1][1] * height;
+          const x1 = closed[index][0] * width;
+          const y1 = closed[index][1] * height;
+          context.lineTo(x0 + (x1 - x0) * take, y0 + (y1 - y0) * take);
+          left -= lengths[index - 1];
+        }
+        const ink = context.createLinearGradient(0, 0, width, height);
+        ink.addColorStop(0, "#7df5cf");
+        ink.addColorStop(0.5, "#8fc7ff");
+        ink.addColorStop(1, "#c9a8ff");
+        context.shadowColor = "rgba(143,199,255,0.85)";
+        context.shadowBlur = 18;
+        context.strokeStyle = ink;
+        context.lineWidth = 5;
+        context.stroke();
+        context.shadowBlur = 0;
+        context.lineWidth = 1.6;
+        context.strokeStyle = "rgba(255,255,255,0.85)";
+        context.stroke();
+        context.restore();
+      }
+      return lassos.length > 0;
+    };
+
     const frame = (now: number) => {
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
       context.clearRect(0, 0, width, height);
       const annotationsAlive = drawAnnotations(now);
+      const lassosAlive = drawLassos(now);
       for (let index = marks.length - 1; index >= 0; index -= 1) {
         const mark = marks[index];
         const age = now - mark.born;
@@ -731,9 +895,10 @@ export function ScreenOverlay() {
       }
 
       drawCursor(now);
+      const activationAlive = drawActivation(now);
 
       const cursorAlive = cursor !== null;
-      if (marks.length || cursorAlive || annotationsAlive) {
+      if (marks.length || cursorAlive || annotationsAlive || lassosAlive || activationAlive) {
         raf = window.requestAnimationFrame(frame);
       } else {
         running = false;
@@ -820,6 +985,47 @@ export function ScreenOverlay() {
      * same id replaces the earlier one, so a repeated send after the overlay
      * opens never draws twice.
      */
+    const pushActivation = (event: Event) => {
+      const detail = (event as CustomEvent<{ x?: number; y?: number; kind?: string }>).detail;
+      if (!detail || typeof detail !== "object") return;
+      // The sender repeats the event shortly after opening the overlay; do not
+      // restart the heartbeat when the same pulse arrives twice.
+      if (activation && performance.now() - activation.born < 1_400) return;
+      const x = Number(detail.x);
+      const y = Number(detail.y);
+      activation = {
+        x: Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0.5,
+        y: Number.isFinite(y) ? Math.min(1, Math.max(0, y)) : 0.5,
+        kind: typeof detail.kind === "string" ? detail.kind : "wake",
+        born: performance.now(),
+      };
+      start();
+    };
+
+    const pushLasso = (event: Event) => {
+      const detail = (event as CustomEvent<{ points?: unknown }>).detail;
+      const raw = Array.isArray(detail?.points) ? detail.points : [];
+      const points: Array<[number, number]> = [];
+      for (const entry of raw) {
+        if (!Array.isArray(entry) || entry.length < 2) continue;
+        const x = Number(entry[0]);
+        const y = Number(entry[1]);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        points.push([Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))]);
+      }
+      if (points.length < 2) return;
+      const duplicate = lassos.some(
+        (lasso) =>
+          performance.now() - lasso.born < 1_500 &&
+          lasso.points.length === points.length &&
+          lasso.points[0][0] === points[0][0] &&
+          lasso.points[0][1] === points[0][1],
+      );
+      if (duplicate) return;
+      lassos.push({ points, born: performance.now() });
+      start();
+    };
+
     const pushAnnotations = (event: Event) => {
       const detail = (
         event as CustomEvent<{ clear?: boolean; marks?: unknown }>
@@ -869,6 +1075,18 @@ export function ScreenOverlay() {
             window.dispatchEvent(custom);
           }),
         );
+        listeners.push(
+          await listen<Record<string, unknown>>("lantas:screen-activation", (event) => {
+            const custom = new CustomEvent("lantas:screen-activation", { detail: event.payload });
+            window.dispatchEvent(custom);
+          }),
+        );
+        listeners.push(
+          await listen<Record<string, unknown>>("lantas:screen-lasso", (event) => {
+            const custom = new CustomEvent("lantas:screen-lasso", { detail: event.payload });
+            window.dispatchEvent(custom);
+          }),
+        );
       } catch {
         /* not running inside the app shell */
       }
@@ -876,6 +1094,8 @@ export function ScreenOverlay() {
     window.addEventListener("lantas:pointer", push);
     window.addEventListener("lantas:screen-cursor", pushCursor);
     window.addEventListener("lantas:screen-annotation", pushAnnotations);
+    window.addEventListener("lantas:screen-activation", pushActivation);
+    window.addEventListener("lantas:screen-lasso", pushLasso);
 
     return () => {
       window.cancelAnimationFrame(raf);
@@ -883,6 +1103,8 @@ export function ScreenOverlay() {
       window.removeEventListener("lantas:pointer", push);
       window.removeEventListener("lantas:screen-cursor", pushCursor);
       window.removeEventListener("lantas:screen-annotation", pushAnnotations);
+      window.removeEventListener("lantas:screen-activation", pushActivation);
+      window.removeEventListener("lantas:screen-lasso", pushLasso);
       for (const off of listeners) off();
       document.documentElement.classList.remove("is-overlay");
       document.body.classList.remove("is-overlay");

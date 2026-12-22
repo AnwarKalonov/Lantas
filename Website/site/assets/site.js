@@ -1212,7 +1212,8 @@ const DOWNLOADS_CACHE = "lantas:downloads:v1";
 const DOWNLOADS_CACHE_MS = 10 * 60 * 1000;
 
 const ASSET_KINDS = {
-  dmg: (name) => name.endsWith(".dmg"),
+  dmg: (name) => name.endsWith(".dmg") && name.includes("arm64"),
+  dmgIntel: (name) => name.endsWith(".dmg") && name.includes("x64"),
   app: (name) => name.endsWith(".app.zip"),
   win: (name) => name.endsWith("-setup.exe"),
   appimage: (name) => name.endsWith(".AppImage"),

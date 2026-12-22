@@ -450,7 +450,7 @@ export function VoicePanel({ onOpenLive }: { onOpenLive?: () => void }) {
                             : "Install Kokoro"}
                     </button>
                     <span className="kokoro-install-hint">
-                      Installs kokoro-onnx on this Mac. One download of about 150 MB, then it
+                      Installs kokoro-onnx on this Mac. One download of about 350 MB, then it
                       works offline. Needs Python 3.10–3.13.
                     </span>
                   </div>

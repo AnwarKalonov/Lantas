@@ -1,4 +1,13 @@
 import { recordAudit } from "./audit";
+import {
+  cleanRoomEnabled,
+  noteWorkflowStep,
+  recordAction,
+  restorePiiText,
+  scrubImagesForCloud,
+  scrubPii,
+  type PiiMapEntry,
+} from "./safety";
 import { decide, type PermissionEffect, type PermissionRule } from "./permissions";
 import {
   canSeeImages,
@@ -648,15 +657,17 @@ function looksLikeRefusal(text: string): boolean {
  * answer; "make me a PDF report" or "write report.pdf" wants a deliver call.
  */
 export function taskWantsArtifact(task: string): boolean {
-  if (
-    !/\b(pdf|document|docx|word file|report|essay|letter|resume|cv|slides?|slide deck|presentation|pptx|spreadsheet|xlsx|excel|csv|poster|flyer|invoice|contract|proposal|ebook|worksheet)\b/i.test(
-      task,
-    )
-  ) {
-    return false;
-  }
+  const wants = /\b(?:make|create|write|generate|build|produce|prepare|draft|compose|design|export|give|send|need|want|save|turn|convert)\b/i.test(
+    task,
+  );
+  // Any explicit file name with an extension: "make notes.py", "report.docx".
+  const named = /\b[a-z0-9][a-z0-9_-]{0,60}\.[a-z][a-z0-9]{1,7}\b/i.test(task);
+  if (wants && named) return true;
+  const known =
+    /\b(pdf|document|docx|word file|report|essay|letter|resume|cv|slides?|slide deck|presentation|pptx|spreadsheet|xlsx|excel|csv|poster|flyer|invoice|contract|proposal|ebook|worksheet|json|xml|yaml|markdown|code file|script|python file|javascript file|html page|web ?page|svg image|archive|zip file|gcode|tex|ics|srt|vtt|plain text file)\b/i;
+  if (!known.test(task)) return false;
   const noun =
-    "(?:pdf|document|docx|word file|report|essay|letter|resume|cv|slides?|slide deck|presentation|pptx|spreadsheet|xlsx|excel|csv|poster|flyer|invoice|contract|proposal|ebook|worksheet)";
+    "(?:pdf|document|docx|word file|report|essay|letter|resume|cv|slides?|slide deck|presentation|pptx|spreadsheet|xlsx|excel|csv|poster|flyer|invoice|contract|proposal|ebook|worksheet|json|xml|yaml|markdown|python file|javascript file|html page|web ?page|svg image|archive|zip file|gcode|tex|ics|srt|vtt|plain text file)";
   const direct = new RegExp(
     `\\b(?:make|create|write|generate|build|produce|prepare|draft|compose|design|export|give|send|need|want)\\b` +
       `(?:\\s+(?!(?:summary|overview|explanation|analysis|review|list|description|answer|translation)\\b)[\\w'-]+){0,4}?` +
@@ -664,13 +675,15 @@ export function taskWantsArtifact(task: string): boolean {
     "i",
   ).test(task);
   if (direct) return true;
-  return /\b(?:turn|convert|save|export)\b[\s\S]{0,60}\b(?:into|to|as)\b[\s\S]{0,20}\b(?:pdf|docx|pptx|xlsx|csv|html|md|markdown|png|jpe?g)\b/i.test(
+  return /\b(?:turn|convert|save|export)\b[\s\S]{0,60}\b(?:into|to|as)\b[\s\S]{0,20}\b(?:pdf|docx|pptx|xlsx|csv|html|md|markdown|png|jpe?g|txt|json|py)\b/i.test(
     task,
   );
 }
 
 function deliverFormat(task: string): string {
   const lower = task.toLowerCase();
+  const explicit = /\b[a-z0-9][a-z0-9_-]{0,60}\.([a-z][a-z0-9]{1,7})\b/i.exec(task)?.[1]?.toLowerCase();
+  if (explicit) return explicit === "jpg" ? "jpeg" : explicit;
   if (/\bpdf\b/.test(lower)) return "pdf";
   if (/\b(docx|word (document|file|doc))\b/.test(lower)) return "docx";
   if (/\b(pptx|powerpoint|presentation|slide deck|slides?|deck)\b/.test(lower)) return "pptx";
@@ -680,6 +693,9 @@ function deliverFormat(task: string): string {
   if (/\bsvg\b/.test(lower)) return "svg";
   if (/\b(jpe?g)\b/.test(lower)) return "jpeg";
   if (/\bpng\b/.test(lower)) return "png";
+  if (/\b(javascript|js file)\b/.test(lower)) return "js";
+  if (/\b(python|py file)\b/.test(lower)) return "py";
+  if (/\b(json)\b/.test(lower)) return "json";
   if (/\b(markdown|\.md)\b/.test(lower)) return "md";
   if (/\b(txt|plain text)\b/.test(lower)) return "txt";
   return "pdf";
@@ -713,9 +729,7 @@ function slidesFromMarkdown(content: string): string {
 function deliverName(task: string, format: string, content: string): string {
   const quoted = /["“']([^"”'\n]{1,80}\.[a-z0-9]{2,5})["”']/i.exec(task);
   if (quoted) return quoted[1];
-  const explicit = /\b([a-z0-9][a-z0-9_-]{1,60}\.(?:pdf|docx|pptx|xlsx|csv|md|txt|html|svg|png|jpe?g))\b/i.exec(
-    task,
-  );
+  const explicit = /\b([a-z0-9][a-z0-9_-]{1,60}\.[a-z][a-z0-9]{1,7})\b/i.exec(task);
   if (explicit) return explicit[1];
   const heading = /^\s{0,3}#{1,3}\s+([^\n#]{1,80})/m.exec(content)?.[1] ?? "";
   const fromTask = task
@@ -741,7 +755,7 @@ export function deliverCallFromText(
   rawText: string,
 ): { call: ToolCall; body: string } | null {
   const cleaned = cleanDocumentText(rawText);
-  if (cleaned.length < 120) return null;
+  if (cleaned.length < 20) return null;
   if (looksLikeRefusal(cleaned) && cleaned.length < 800) return null;
   const format = deliverFormat(task);
   let content = cleaned;
@@ -900,17 +914,45 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
 
     let raw = "";
     let reasoning = "";
+    // Clean-room mode masks secrets before a cloud prompt and puts the real
+    // values back into the answer on this computer. Local models keep the raw
+    // prompt because nothing leaves the Mac.
+    const cleanRoom =
+      cleanRoomEnabled() && !["ollama", "lmstudio", "lantas"].includes(String(options.provider));
+    let sentTurns = turns;
+    let sentSystem = options.system;
+    const piiMap: PiiMapEntry[] = [];
+    if (cleanRoom) {
+      const scrubbedSystem = await scrubPii(options.system);
+      sentSystem = scrubbedSystem.text;
+      piiMap.push(...scrubbedSystem.map);
+      const nextTurns: ChatTurn[] = [];
+      for (const turn of turns) {
+        const nextTurn: ChatTurn = { ...turn };
+        if (typeof turn.content === "string") {
+          const scrubbed = await scrubPii(turn.content);
+          piiMap.push(...scrubbed.map);
+          nextTurn.content = scrubbed.text;
+        }
+        // Clean-room screenshots never leave the Mac with readable pixels.
+        if (turn.images?.length) {
+          nextTurn.images = await scrubImagesForCloud(turn.images);
+        }
+        nextTurns.push(nextTurn);
+      }
+      sentTurns = nextTurns;
+    }
     const stream = new ToolStream(options.onText);
     await streamChat({
       provider: options.provider,
       config: options.config,
       model: options.model,
-      system: options.system,
-      messages: turns,
+      system: sentSystem,
+      messages: sentTurns,
       signal: options.signal,
       onDelta: (chunk) => {
         raw += chunk;
-        stream.push(chunk);
+        if (!cleanRoom) stream.push(chunk);
       },
       onReasoning: (chunk) => {
         reasoning += chunk;
@@ -918,6 +960,12 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       },
       onUsage: options.onUsage,
     });
+    if (cleanRoom && raw && piiMap.length) {
+      raw = restorePiiText(raw, piiMap);
+      stream.push(raw);
+    } else if (cleanRoom && raw) {
+      stream.push(raw);
+    }
     stream.end();
 
     if (options.signal.aborted) throw new DOMException("aborted", "AbortError");
@@ -969,8 +1017,8 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         return { steps: step + 1, toolCalls, stopped: "answer" };
       }
       // A reply that clearly tried to call a tool must not end the turn as if
-      // it were an answer; that is how "open mathway" produced nothing but a
-      // raw JSON line. Ask once for a clean block, then let it answer.
+      // it were an answer; raw JSON in the reply is not a tool call. Ask once
+      // for a clean block, then let it answer.
       const tried =
         /<\s*(tool_call|tool|function_call)\b/i.test(raw) ||
         (Boolean(options.only?.length === 1) && /"name"\s*:/i.test(raw));
@@ -982,7 +1030,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
           content: [
             "That reply contained a tool call the app could not read, so nothing ran.",
             'Send exactly one complete block, valid JSON, no prose around it:',
-            '<tool_call>{"name":"browser","arguments":{"action":"navigate","url":"https://www.mathway.com"}}</tool_call>',
+            '<tool_call>{"name":"deliver","arguments":{"name":"document.pdf","format":"pdf","content":"# Title\\n\\nDocument text in Markdown…"}}</tool_call>',
           ].join("\n\n"),
         });
         options.onNote?.("The tool call did not read cleanly; asking the model again.");
@@ -1007,7 +1055,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         const structured = Boolean(
           candidate &&
             (candidate.body.length >= 360 ||
-              /\n\s{0,3}(#{1,3}\s|[-*]\s|\d+\.\s|\|)/.test(candidate.body)),
+              /\n\s{0,3}(#{1,3}\s|[-*]\s|\d+\.\s|\||```)/.test(candidate.body)),
         );
         if (candidate && (structured || deliverNudges >= 1)) {
           parsed.calls.push(candidate.call);
@@ -1254,6 +1302,22 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         };
       }
       seen.set(signature, { outcome, step });
+      if (
+        outcome.ok &&
+        ["browser", "screen", "model3d", "deliver", "write", "edit", "apply_patch", "terminal", "cli"].includes(call.name)
+      ) {
+        const actionArgs = JSON.stringify(call.args).slice(0, 420);
+        const capture = call.name === "screen" || call.name === "browser";
+        void recordAction(
+          toolLabel(call),
+          call.name,
+          call.name === "screen" || call.name === "browser" ? `${outcome.summary} · ${actionArgs}` : resource,
+          capture,
+        );
+        if (call.name === "browser") {
+          void noteWorkflowStep("action", `Browser ${String(call.args.action ?? "step")}`, outcome.summary);
+        }
+      }
       if (call.name === "ask_user") askedUser = true;
       if (call.name === "deliver") {
         if (outcome.ok) delivered = true;

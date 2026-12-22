@@ -1,6 +1,7 @@
 import { PROVIDERS } from "./data";
 import { apiKeyOf, getProvider, resolveBase } from "./providers";
 import { resolveTaskModel } from "./taskModels";
+import { loadHybrid } from "./safety";
 import { inTauri, openLiveWindow } from "./native";
 import type { LiveCommand, ProviderId, Settings } from "./types";
 
@@ -40,6 +41,9 @@ export interface LiveConfig {
   kokoroVoice: string;
   /** Instant offline commands: phrase -> local action. */
   commands: LiveCommand[];
+  /** Smart hybrid routing: simple Live commands use the small local model. */
+  hybridEnabled?: boolean;
+  hybridLocalModel?: string;
   onboardingDone: boolean;
   updatedAt: number;
 }
@@ -132,6 +136,10 @@ export function buildLiveConfig(settings: Settings, overrides?: { provider?: Pro
     voiceEngine: settings.live.voiceEngine,
     kokoroVoice: settings.live.kokoroVoice,
     commands: settings.live.commands as LiveCommand[],
+    ...(() => {
+      const hybrid = loadHybrid();
+      return { hybridEnabled: hybrid.enabled, hybridLocalModel: hybrid.localModel };
+    })(),
     onboardingDone: settings.onboardingDone,
     updatedAt: Date.now(),
   };

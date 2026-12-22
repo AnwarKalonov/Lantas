@@ -6,7 +6,7 @@ import type { ProviderConfig, ProviderId } from "./types";
  * browser-use in its own process and drives a real Chromium over CDP.
  *
  * The app keeps its own step-by-step agent for ordinary clicking; this is for
- * a whole browsing job ("open Mathway and solve 2x+4=10"), where a real browser
+ * a whole browsing job ("open example.com and read the headings"), where a real browser
  * with trusted input and a persistent profile does better than synthetic events
  * inside the embedded webview. If the engine is not running, nothing breaks:
  * callers fall back and tell the user how to start it.

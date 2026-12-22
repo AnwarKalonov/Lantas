@@ -479,6 +479,9 @@ public final class AppState: ObservableObject {
     /// The words being heard right now while the user is still speaking. Shown
     /// in the notch so the user can see Lantas is hearing them. RAM only.
     @Published public var livePartialText: String = ""
+    /// The sentence Lantas is speaking right now, shown as a caption in the
+    /// notch so the reply is readable as well as audible. RAM only.
+    @Published public var liveSpokenText: String = ""
     public private(set) var lastHeardCommandAt: Date? = nil
     /// One-line stage timings for the last finished turn (endpoint, STT, first token, first action, done).
     @Published public var lastTurnTimingSummary: String = ""

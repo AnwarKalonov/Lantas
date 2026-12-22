@@ -14,12 +14,12 @@ interface RowMenu {
 }
 
 const NAV: Array<{
-  id: "chats" | "skills" | "integrations" | "routines" | "clipboard" | "create";
+  id: "chats" | "skills" | "integrations" | "routines" | "clipboard" | "safety";
   label: string;
   icon: IconName;
 }> = [
   { id: "chats", label: "Chats", icon: "message" },
-  { id: "create", label: "Create", icon: "filePlus" },
+  { id: "safety", label: "Safety", icon: "shield" },
   { id: "routines", label: "Routines", icon: "clock" },
   { id: "clipboard", label: "Clipboard", icon: "copy" },
   { id: "skills", label: "Skills", icon: "book" },

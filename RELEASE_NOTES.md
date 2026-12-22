@@ -1,31 +1,37 @@
-Lantas 1.35.0
-Clipboard in the notch, a Create page for PDF, Word, slides and STL, and agent cursor motion from OpenMausBot's Cua driver.
+Lantas 1.36.0
+Computer control from OpenMaus, a Peekaboo-style app bridge, draw around, a sandbox, a rebuilt Settings and Models page, and the removal of the Create page and the side chat.
 
-Clipboard in the notch
-- The notch tab bar has a Clipboard tab with the clipboard icon. It opens in the notch, not the main window.
-- The newest clips are first, with their time (just now, 5m ago, 2h ago) and a search field.
-- Click a clip to copy it again. The button changes to Copied, and the clip moves to the top of the list.
-- Lantas writes a snapshot to ~/.lantas/notch/clipboard.json on every change. The notch helper reads it every 0.6 s and shows an empty message when nothing has been copied yet.
-- The full Clipboard page in the sidebar is still there.
+Computer control from OpenMaus
+- Screen control reads the controls of the front window first (Accessibility on macOS, UI Automation on Windows), acts on a control by reference, then reads the window again to check that the step landed.
+- The new app_bridge tool works like Peekaboo: list tools, see windows and controls, click, type, fill or set a value, press keys, focus windows, run shortcuts and AppleScript. Each action returns an honest receipt.
+- Refs come from the last screen read (for example s12). The permission gate still asks before control acts.
+- Fast native clicks and keys stay for speed, so simple steps land as fast as before.
 
-Create page: PDF, DOCX, PPTX, STL
-- The sidebar has a new Create item. Choose PDF, Word, Slides or 3D model.
-- Type a title and the content. PDF and Word use Markdown, Slides use Markdown with --- between slides, and 3D model uses OpenSCAD code.
-- Press Create or Cmd+Enter. The preview shows the built file: PDF pages, a Word document view, slide cards, or the STL in the 3D viewer with triangle count and size.
-- Press Download to save the file through the native save dialog (or the browser download outside the desktop app).
-- Drafts are kept on this computer. Edit in Workbench opens the built file in the side panel for deeper edits.
+Draw around, pointer and wake animation
+- Press Ctrl+Alt+D anywhere, or use Draw a loop on the Safety page, to circle something on screen. The loop is added to your message as quoted context.
+- Settings > General > Computer use has a pointer style: AI pointer draws a gradient pointer on the screen overlay, System pointer moves the real cursor.
+- Ctrl+Option or "Hey Lantas" plays a heartbeat pulse and gradient cursor across the screen. Wake animation turns it off.
 
-Cursor motion, copied from Cua
-- The blue agent pointer on the screen now follows Cua's motion planner, the same plan OpenMausBot uses for local computer control.
-- Styles: signature_arc (default, gentle arc with a small settle), spring_settle (small spring overshoot), magnetic (draws into the control), comet_swoop (wide fast arc), adaptive (picks by distance), classic (straight, minimal).
-- Timing defaults to steady: every move takes at least 600 ms with an ease in and out. calm (750 ms), relaxed (450 ms), native, fitts, fixed and deliberate are also available.
-- Effects: speed glow, comet trail, magnet target glow, click ripple and click squish. Each style turns on its own defaults; a style can turn any effect on or off.
-- The pointer is the Cua blue arrow with white ink and a 14 pt halo. At rest it floats on a 4 second sway, bob and tilt, and it leans into travel.
-- The real pointer on macOS also glides along the same signature_arc curve with the 600 ms steady floor before a move, click or drag. A drag follows its own eased arc over about 500 ms. Clicks no longer jump with CGWarpMouseCursorPosition.
-- The screen tool has a cursor action: screen {"action":"cursor","style":"comet_swoop","timing":"calm","effects":{"trail":"on","glow":"on"}}. The choice is saved in the app and sent with every pointer event.
-- The motion code is ported from cua-driver's cua-cursor-motion crate (trycua/cua, MIT). Credit is in THIRD_PARTY_NOTICES.md.
+Sandbox, GitHub and tools
+- The sandbox tool creates an isolated folder under ~/.lantas/sandboxes for a task: write files, run commands, apply results or destroy it. Running commands needs the Terminal permission.
+- GitHub actions run locally on the open folder: status, diff, log, commit, pull and link.
+- The tool manual has a Lantas interface guide for the new tools, actions and preferences.
+
+Settings and the Models page
+- Settings has one grouped rail with search and collapsible blocks.
+- The Models page is rebuilt: a default model card, a clean provider list with search and pinning, and Models by task in one tidy fold. The old stretched task rows are gone.
+- Clipboard has a new list view and a reset timer in ~/.lantas/clipboard-settings.json (default 24 hours, or never).
+
+Removed
+- The Create page is gone from the sidebar. Documents are made in chat and open in the side Workbench preview; a delivered PDF opens the side panel by itself.
+- The floating computer-control side chat is gone. Chat stays in the main window and the notch chat.
+
+Fixed
+- The notch shows Listening only for fresh speech activity; the stale label at idle is gone.
+- PDFs delivered by the assistant open in the Workbench side panel.
+- OpenCode remains a built-in provider with its one-click model fetch.
 
 Notes
-- The new cursor motion and notch features need the macOS build. The Create page and the cursor motion setting also work in the browser build.
-- The blue overlay pointer supports all six styles, seven timings and five effects. The real macOS pointer uses the signature_arc curve with steady timing (at least 600 ms) before moves, clicks and drags. The classic style falls back to the minimal fitts path, not a Dubins curve. The spring knob scales the spring_settle overshoot; turn_radius is kept for a later classic path.
-- The STL builder compiles OpenSCAD code in the app. Large models can take a moment.
+- The real pointer glide, notch, app bridge and wake animation need the desktop build. The Models page and settings also work in the browser build.
+- macOS has Apple silicon (arm64) and Intel (x64) downloads; Windows x64 and Linux x64 (AppImage and .deb) are also built.
+- Builds are not notarized yet: macOS asks once in System Settings > Privacy & Security, Windows asks under More info > Run anyway.

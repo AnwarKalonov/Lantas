@@ -97,6 +97,7 @@ struct LantasLive: Codable, Equatable {
     var partial: String?
     var activityAt: Double?
     var reply: String?
+    var spoken: String?
     var streaming: Bool?
     var confirmSummary: String?
     var confirmReason: String?
@@ -461,6 +462,7 @@ final class LantasBridge: ObservableObject {
                 live.partial = liveState.partial
                 live.activityAt = liveState.activityAt
                 live.reply = liveState.reply
+                live.spoken = liveState.spoken
                 live.streaming = liveState.streaming
                 live.confirmSummary = liveState.confirmSummary
                 live.confirmReason = liveState.confirmReason

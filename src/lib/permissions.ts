@@ -84,6 +84,13 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "todo", pattern: "*", effect: "allow" },
     // The helper agent only reads; it cannot edit or run anything.
     { tool: "subagent", pattern: "*", effect: "allow" },
+    // Reading the front app's accessibility tree is local and read-only.
+    { tool: "app_bridge", pattern: "tools*", effect: "allow" },
+    { tool: "app_bridge", pattern: "ax_tree*", effect: "allow" },
+    { tool: "app_bridge", pattern: "refresh*", effect: "allow" },
+    { tool: "app_bridge", pattern: "see*", effect: "allow" },
+    { tool: "app_bridge", pattern: "windows*", effect: "allow" },
+    { tool: "app_bridge", pattern: "apps*", effect: "allow" },
     // GitHub reads are free; remote writes always ask, even on Auto, because
     // they change a repository other people can see.
     { tool: "github", pattern: "whoami*", effect: "allow" },
@@ -92,6 +99,9 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "github", pattern: "tree*", effect: "allow" },
     { tool: "github", pattern: "read*", effect: "allow" },
     { tool: "github", pattern: "create_branch*", effect: "ask" },
+    { tool: "github", pattern: "status*", effect: "allow" },
+    { tool: "github", pattern: "diff*", effect: "allow" },
+    { tool: "github", pattern: "log*", effect: "allow" },
     // `branch owner/name` is the short alias for create_branch; the space keeps
     // this from matching the read-only `branches owner/name` action.
     { tool: "github", pattern: "branch *", effect: "ask" },
@@ -253,6 +263,39 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     // A command can touch anything the app can reach, so it follows the same
     // approval mode as writes rather than silently running on Auto.
     { tool: "terminal", pattern: "*", effect: mode === "auto" ? "allow" : "ask" },
+    // Pressing a control, typing, clicking, focusing a window, running a
+    // Shortcut or AppleScript changes the app.
+    { tool: "app_bridge", pattern: "click*", effect: write },
+    { tool: "app_bridge", pattern: "ax_click*", effect: write },
+    { tool: "app_bridge", pattern: "type*", effect: write },
+    { tool: "app_bridge", pattern: "fill*", effect: write },
+    { tool: "app_bridge", pattern: "set_value*", effect: write },
+    { tool: "app_bridge", pattern: "set_text*", effect: write },
+    { tool: "app_bridge", pattern: "press*", effect: write },
+    { tool: "app_bridge", pattern: "key*", effect: write },
+    { tool: "app_bridge", pattern: "hotkey*", effect: write },
+    { tool: "app_bridge", pattern: "action*", effect: write },
+    // Exact action patterns so read-only choices like "windows" and "apps"
+    // are not caught by the wider window/app write rules.
+    { tool: "app_bridge", pattern: "window", effect: write },
+    { tool: "app_bridge", pattern: "window *", effect: write },
+    { tool: "app_bridge", pattern: "app", effect: write },
+    { tool: "app_bridge", pattern: "app *", effect: write },
+    { tool: "app_bridge", pattern: "focus*", effect: write },
+    { tool: "app_bridge", pattern: "activate*", effect: write },
+    { tool: "app_bridge", pattern: "shortcut*", effect: write },
+    { tool: "app_bridge", pattern: "applescript*", effect: write },
+    // Sandboxes: reading and running commands stay inside the copy, so only
+    // writing into the copy and applying files back ask first. The broad rule
+    // comes first; the read-only exceptions below win because last match wins.
+    { tool: "sandbox", pattern: "*", effect: write },
+    { tool: "sandbox", pattern: "list*", effect: "allow" },
+    { tool: "sandbox", pattern: "ls*", effect: "allow" },
+    { tool: "sandbox", pattern: "files*", effect: "allow" },
+    { tool: "sandbox", pattern: "tree*", effect: "allow" },
+    { tool: "sandbox", pattern: "read*", effect: "allow" },
+    { tool: "sandbox", pattern: "cat*", effect: "allow" },
+    { tool: "sandbox", pattern: "destroy*", effect: "allow" },
     { tool: "git", pattern: "*", effect: mode === "auto" ? "allow" : "ask" },
     { tool: "git", pattern: "status*", effect: "allow" },
     { tool: "git", pattern: "diff*", effect: "allow" },

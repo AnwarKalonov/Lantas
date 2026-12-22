@@ -582,6 +582,15 @@ fn apply_shortcuts(app: &AppHandle, notch: &str, chat: &str) -> Result<(), Strin
                 })
                 .map_err(|error| format!("chat shortcut: {error}"))?;
         }
+
+        // Draw a loop around anything on screen. This is the mouse version of
+        // Ctrl+Option talking: the loop is added to the message as context.
+        // The binding is optional; another app may already own it.
+        let _ = manager.on_shortcut("Control+Alt+D", move |app, _shortcut, event| {
+            if event.state == ShortcutState::Pressed {
+                crate::safety::draw_shortcut_trigger(app);
+            }
+        });
         return Ok(());
     }
 

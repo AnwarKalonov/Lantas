@@ -9,7 +9,7 @@
 //!
 //! Everything lives under `~/.lantas/kokoro`:
 //!   venv/          Python environment with kokoro-onnx and ONNX Runtime
-//!   models/        kokoro-v1.0.int8.onnx and voices-v1.0.bin (one-time download)
+//!   models/        kokoro-v1.0.onnx and voices-v1.0.bin (one-time download)
 //!   server.log     sidecar output, for error messages
 //!   install.log    the last pip install output
 //!
@@ -33,10 +33,14 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 const PORT: u16 = 8790;
 const EVENT: &str = "lantas:kokoro-progress";
-const MODEL_FILE: &str = "kokoro-v1.0.int8.onnx";
+/// The full-precision model. The quantised `int8` graph uses a ConvInteger
+/// node that ONNX Runtime on macOS cannot run, so a new install downloads the
+/// full-precision model instead.
+const MODEL_FILE: &str = "kokoro-v1.0.onnx";
+const LEGACY_MODEL_FILE: &str = "kokoro-v1.0.int8.onnx";
 const VOICES_FILE: &str = "voices-v1.0.bin";
 const MODEL_URL: &str =
-    "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.int8.onnx";
+    "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx";
 const VOICES_URL: &str =
     "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin";
 
@@ -57,7 +61,7 @@ impl Default for KokoroStatus {
         Self {
             state: "idle".to_string(),
             progress: 0,
-            message: "Kokoro needs a one-time install (about 150 MB).".to_string(),
+            message: "Kokoro needs a one-time install (about 350 MB).".to_string(),
             installed: false,
             running: false,
         }
@@ -129,6 +133,15 @@ fn venv_python() -> Result<PathBuf, String> {
 
 fn model_path() -> Result<PathBuf, String> {
     Ok(models_dir()?.join(MODEL_FILE))
+}
+
+/// True when the old quantised model is the only one on disk. It fails to load
+/// on Mac with the ConvInteger error, so it must be replaced on next start.
+fn legacy_model_only() -> bool {
+    match (model_path(), models_dir()) {
+        (Ok(full), Ok(dir)) => !full.is_file() && dir.join(LEGACY_MODEL_FILE).is_file(),
+        _ => false,
+    }
 }
 
 fn voices_path() -> Result<PathBuf, String> {
@@ -248,11 +261,33 @@ fn server_running(state: &KokoroState) -> bool {
     port_open()
 }
 
+/// Stops any sidecar still listening on the Kokoro port, including one left
+/// from an earlier app session with the old quantised model.
+#[cfg(target_os = "macos")]
+fn stop_port_owners() {
+    if let Ok(output) = Command::new("/usr/sbin/lsof")
+        .arg("-ti")
+        .arg(format!("tcp:{PORT}"))
+        .arg("-sTCP:LISTEN")
+        .output()
+    {
+        for pid in String::from_utf8_lossy(&output.stdout).split_whitespace() {
+            if pid.chars().all(|ch| ch.is_ascii_digit()) {
+                let _ = Command::new("/bin/kill").args(["-9", pid]).status();
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn stop_port_owners() {}
+
 fn stop_server(state: &KokoroState) {
     if let Some(mut child) = lock(&state.child).take() {
         let _ = child.kill();
         let _ = child.wait();
     }
+    stop_port_owners();
 }
 
 fn stop_player(state: &KokoroState) {
@@ -743,7 +778,7 @@ async fn install_async(app: &AppHandle, state: &KokoroState) -> Result<KokoroSta
         state,
         "installing",
         42,
-        "Downloading the Kokoro voice model (114 MB).",
+        "Downloading the Kokoro voice model (350 MB).",
     );
     download_file(
         app,
@@ -776,6 +811,10 @@ async fn install_async(app: &AppHandle, state: &KokoroState) -> Result<KokoroSta
     if !files_ready() {
         return Err("Kokoro install did not finish. Press Install to try again.".to_string());
     }
+    // Replace an older sidecar still holding the quantised model: it can
+    // answer /health with the ConvInteger error for the whole session.
+    stop_server(state);
+    tokio::time::sleep(Duration::from_millis(350)).await;
     emit_progress(app, state, "loading", 99, "Starting Kokoro on this computer.");
     ensure_running(app, state).await
 }
@@ -987,7 +1026,12 @@ pub fn kokoro_status(app: AppHandle, state: State<'_, KokoroState>) -> KokoroSta
         KokoroStatus {
             state: "idle".to_string(),
             progress: 0,
-            message: "Kokoro needs a one-time install (about 150 MB).".to_string(),
+            message: if legacy_model_only() {
+                "Kokoro needs the full-precision model (about 350 MB) to fix the ConvInteger error."
+                    .to_string()
+            } else {
+                "Kokoro needs a one-time install (about 350 MB).".to_string()
+            },
             installed: false,
             running: false,
         }

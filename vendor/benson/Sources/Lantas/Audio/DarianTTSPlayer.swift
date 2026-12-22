@@ -294,6 +294,7 @@ public final class DarianTTSPlayer {
     private func startNextSentenceIfIdle() {
         guard !isSentenceActive, !pendingSentences.isEmpty else { return }
         let sentence = pendingSentences.removeFirst()
+        AppState.shared.liveSpokenText = sentence
         // Lantas chooses Kokoro for spoken replies. Try the local bridge first;
         // if it is not running, the sentence is spoken again with the system voice.
         let syncedConfig = LiveSyncConfig.loadAny()
@@ -400,6 +401,7 @@ public final class DarianTTSPlayer {
             startNextSentenceIfIdle()
             return
         }
+        AppState.shared.liveSpokenText = ""
         // Keep the mic gated 360 ms after audio finishes so speaker reverb dissipates without self-echo.
         scheduleUnmute(expectedGen: expectedGen, delayMs: didPlayAudio ? 360 : 0)
     }
@@ -452,6 +454,7 @@ public final class DarianTTSPlayer {
     }
 
     public func stop(unmuteImmediately: Bool = true, skipEchoTail: Bool = false) {
+        AppState.shared.liveSpokenText = ""
         let wasAudiblyPlaying = isStreamPlaying || (activePlayerNode?.isPlaying ?? false) || (player?.isPlaying ?? false)
             || systemVoice.isSpeaking || isKokoroPlaying || (kokoroPlayer?.isPlaying ?? false)
         generation += 1

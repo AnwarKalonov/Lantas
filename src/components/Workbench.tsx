@@ -463,6 +463,21 @@ function DocPreview({
       </SelectablePreview>
     );
   }
+  // Any other extension (.py, .sql, .yaml, .txt …) is plain source, not Markdown.
+  if (format === "file" || format === "txt") {
+    if (content !== undefined) {
+      return (
+        <SelectablePreview source={source} label="preview" onSelect={onSelect} className="wb-doc">
+          <pre className="wb-pre">{content}</pre>
+        </SelectablePreview>
+      );
+    }
+    return (
+      <div className="wb-note">
+        Binary file ready. Use Save to download {source}.
+      </div>
+    );
+  }
   if (content !== undefined) {
     return (
       <SelectablePreview source={source} label="preview" onSelect={onSelect} className="wb-doc">
@@ -1008,10 +1023,19 @@ function ArtifactTabView({
   const name = meta?.filename ?? tab.title;
   const format = (meta?.format ?? tab.format ?? "file").toLowerCase();
   const kind = kindOf(name);
+  const imageMime = /\.gif$/i.test(name)
+    ? "image/gif"
+    : /\.webp$/i.test(name)
+      ? "image/webp"
+      : /\.svg$/i.test(name)
+        ? "image/svg+xml"
+        : format === "png" || /\.png$/i.test(name)
+          ? "image/png"
+          : "image/jpeg";
   const imageUrl = useMemo(() => {
     if (format !== "png" && format !== "jpeg" && kind !== "image") return null;
-    return bytes ? URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type: format === "png" ? "image/png" : "image/jpeg" })) : null;
-  }, [bytes, format, kind]);
+    return bytes ? URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type: imageMime })) : null;
+  }, [bytes, format, kind, imageMime]);
 
   useEffect(() => {
     if (!imageUrl) return;
@@ -1379,7 +1403,7 @@ function ArtifactTabView({
         ) : (
           <DocPreview
             format={format}
-            content={source ?? ""}
+            content={hasSource ? source ?? "" : undefined}
             source={name}
             onSelect={onSelect}
             bytes={bytes}

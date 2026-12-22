@@ -1,6 +1,106 @@
 {
   "builds": [
     {
+      "version": "1.36.0",
+      "label": "Lantas 1.36.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-22T17:30:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.36.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-arm64.dmg",
+          "size": 0,
+          "sha256": ""
+        },
+        "macos-x64": {
+          "label": "macOS (Intel)",
+          "arch": "Intel",
+          "format": "dmg",
+          "file": "Lantas-1.36.0-x64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-x64.dmg",
+          "size": 0,
+          "sha256": ""
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.36.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-x64-setup.exe",
+          "size": 0,
+          "sha256": ""
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.36.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-amd64.AppImage",
+          "size": 0,
+          "sha256": ""
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.36.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-amd64.deb",
+          "size": 0,
+          "sha256": ""
+        }
+      },
+      "sections": [
+        {
+          "title": "Computer control from OpenMaus",
+          "items": [
+            "Screen control reads the controls of the front window first (Accessibility on macOS, UI Automation on Windows), acts on a control by reference, then reads the window again to check that the step landed.",
+            "The new app_bridge tool works like Peekaboo: list the front app's tools, read windows and controls, click, type, fill or set a value, press keys, focus windows, run shortcuts and AppleScript. Each action returns an honest receipt.",
+            "Fast native clicks and keys stay for speed, so simple steps land as fast as before."
+          ]
+        },
+        {
+          "title": "Draw around and pointer effects",
+          "items": [
+            "Press Ctrl+Alt+D anywhere, or use Draw a loop on the Safety page, to circle something on screen. The loop is added to your message as quoted context.",
+            "AI pointer draws a gradient pointer on the screen overlay; System pointer moves the real cursor. Pick one in Settings > General.",
+            "Ctrl+Option or “Hey Lantas” plays a heartbeat pulse and gradient cursor across the screen. Wake animation turns it off."
+          ]
+        },
+        {
+          "title": "Sandbox, app bridge and GitHub",
+          "items": [
+            "The sandbox tool makes an isolated folder under ~/.lantas/sandboxes for a task: write files, run commands, apply results or destroy it.",
+            "GitHub actions run locally on the open folder: status, diff, log, commit, pull and link.",
+            "The tool manual has a Lantas interface guide for the new tools, actions and preferences."
+          ]
+        },
+        {
+          "title": "A cleaner Settings and fixes",
+          "items": [
+            "Settings has one grouped rail with search and collapsible blocks. The Models page is rebuilt: a default model card, a clean provider list with search and pinning, and Models by task in one tidy fold.",
+            "The Create page is gone. Documents are made in chat and open in the side Workbench preview; a delivered PDF opens the side panel.",
+            "The floating computer-control side chat is gone. Chat stays in the main window and the notch chat.",
+            "The notch shows Listening only for fresh speech. Clipboard has a new list view and a reset timer (default 24 hours, or never)."
+          ]
+        },
+        {
+          "title": "Notes",
+          "items": [
+            "macOS has Apple silicon (arm64) and Intel (x64) downloads; Windows x64 and Linux x64 (AppImage and .deb) are also built.",
+            "The real pointer glide, notch, app bridge and wake animation need the desktop build. The Models page and settings also work in the browser build.",
+            "Builds are not notarized yet: macOS asks once in System Settings > Privacy & Security, Windows asks under More info > Run anyway."
+          ]
+        }
+      ],
+      "size": 0,
+      "sha256": ""
+    },
+    {
       "version": "1.35.0",
       "label": "Lantas 1.35.0 development build",
       "dev": true,

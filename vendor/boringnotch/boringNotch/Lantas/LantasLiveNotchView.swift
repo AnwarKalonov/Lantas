@@ -11,6 +11,7 @@
 //  shows. There is no mode bar, no composer, no cards and no menus here.
 //
 
+import AppKit
 import Foundation
 import SwiftUI
 
@@ -124,6 +125,8 @@ func lantasStepIcon(_ kind: String) -> String {
 
 struct LantasLiveNotchView: View {
     @ObservedObject private var bridge = LantasBridge.shared
+    @State private var typedCommand = ""
+    @FocusState private var typingFocused: Bool
 
     private var live: LantasLive? { bridge.state.live }
     private var phase: String { (live?.phase ?? "").lowercased() }
@@ -135,9 +138,15 @@ struct LantasLiveNotchView: View {
     }
     private var listening: Bool {
         guard helperLive, live?.paused != true else { return false }
-        if phase == "listening" { return true }
+        if phase == "listening" { return listenFresh }
         let status = (live?.status ?? "").lowercased()
-        return status == "listening" || status == "dictating"
+        return (status == "listening" || status == "dictating") && listenFresh
+    }
+    /// Listening only counts while the helper reported activity recently. A
+    /// wake word with no speech ages out instead of sticking on "Listening".
+    private var listenFresh: Bool {
+        guard let at = live?.activityAt ?? live?.updatedAt, at > 0 else { return false }
+        return Date().timeIntervalSince1970 - at < 10
     }
     private var thinking: Bool { helperLive && phase == "thinking" }
     private var acting: Bool { helperLive && phase == "acting" }
@@ -164,6 +173,11 @@ struct LantasLiveNotchView: View {
     }
     private var replyText: String {
         (live?.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    /// The sentence Lantas is saying right now, so spoken replies are also
+    /// readable in the notch.
+    private var spokenText: String {
+        (live?.spoken ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
     private var watcherText: String {
         (live?.watcher ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -195,7 +209,7 @@ struct LantasLiveNotchView: View {
     }
 
     private var hasContent: Bool {
-        active || (recentlyActive && (!transcript.isEmpty || !replyText.isEmpty || !watcherText.isEmpty || !steps.isEmpty))
+        active || (recentlyActive && (!transcript.isEmpty || !replyText.isEmpty || !spokenText.isEmpty || !watcherText.isEmpty || !steps.isEmpty))
     }
 
     private func stepTitle(_ step: LantasStep) -> String {
@@ -223,6 +237,7 @@ struct LantasLiveNotchView: View {
         }
         if thinking { return "Thinking" }
         if acting { return "Working" }
+        if !spokenText.isEmpty { return "Speaking" }
         if !watcherText.isEmpty { return "Working in the background" }
         if !replyText.isEmpty { return "Reply" }
         return "Done"
@@ -239,9 +254,65 @@ struct LantasLiveNotchView: View {
             } else {
                 idleHint
             }
+            typeRow
         }
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+    }
+
+    // MARK: - Type a command
+
+    /// Type a command instead of speaking it. Sending turns computer control
+    /// on and runs the text as a Lantas Live command, like a voice turn.
+    private var typeRow: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "keyboard")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.46))
+            TextField("Type to Lantas…", text: $typedCommand)
+                .textFieldStyle(.plain)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.95))
+                .focused($typingFocused)
+                .simultaneousGesture(
+                    TapGesture().onEnded {
+                        focusNotchWindow()
+                        DispatchQueue.main.async { typingFocused = true }
+                    }
+                )
+                .onSubmit { sendTyped() }
+            if !typedCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button {
+                    sendTyped()
+                } label: {
+                    Text("Send")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(LantasVoiceStyle.ink)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white.opacity(0.92)))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(Color.white.opacity(0.08)))
+        .overlay(Capsule().stroke(Color.white.opacity(0.10), lineWidth: 0.6))
+    }
+
+    private func focusNotchWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        for window in NSApp.windows where window is BoringNotchSkyLightWindow || window is BoringNotchWindow {
+            window.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private func sendTyped() {
+        let text = typedCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        typedCommand = ""
+        LantasBridge.sendLiveCommand(text, mode: "agent")
     }
 
     // MARK: - Idle
@@ -322,7 +393,14 @@ struct LantasLiveNotchView: View {
                 if !partialText.isEmpty {
                     Text(partialText + " ▍")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.74))
+                        .foregroundStyle(Color.white.opacity(0.86))
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if !transcript.isEmpty {
+                    Text(transcript + " ▍")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.78))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -343,6 +421,20 @@ struct LantasLiveNotchView: View {
                     }
                 }
                 .padding(.top, 1)
+            }
+            if !spokenText.isEmpty {
+                HStack(alignment: .top, spacing: 5) {
+                    Image(systemName: "speaker.wave.2.fill")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.62))
+                        .padding(.top, 1.5)
+                    Text(spokenText)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.82))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             if !replyText.isEmpty {
                 Text(streaming ? replyText + " ▍" : replyText)

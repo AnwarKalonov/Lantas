@@ -1032,7 +1032,7 @@ public final class LantasOrchestrator {
         ) {
             return
         }
-        guard let route = resolveProviderRoute() else { return }
+        guard let route = resolveProviderRoute(for: trimmed) else { return }
 
         let norm = WakeAndSTTManager.normalizeForTimerComparison(trimmed)
         if speculativeDraft?.normalizedCmd == norm { return }
@@ -1406,7 +1406,7 @@ public final class LantasOrchestrator {
                 hasRetinaCrop: retinaCenter != nil,
                 isWindowCrop: preferWindowCrop
             )
-        let activeRoute = resolveProviderRoute()
+        let activeRoute = resolveProviderRoute(for: trimmedPartial.isEmpty ? nil : trimmedPartial)
         let shotParams = Self.resolveScreenshotParams(
             standardMaxWidth: standardShotMaxWidth,
             highResEnabled: state.highResScreenshots,
@@ -2134,7 +2134,7 @@ public final class LantasOrchestrator {
         }
 
         // ── Tier 1–3: Provider-Routed Streaming Loop ──
-        guard let route = resolveProviderRoute() else {
+        guard let route = resolveProviderRoute(for: command) else {
             cancelDraftIfUnused()
             state.errorPillLabel = "No API key"
             state.phase = .error
@@ -8156,9 +8156,46 @@ public final class LantasOrchestrator {
         )
     }
 
-    private func resolveProviderRoute() -> ProviderRoute? {
+    /// Commands that are mostly pointer work or a quick look at the screen.
+    /// Simple ones can use the small local Ollama model when hybrid routing is on.
+    private static func isSimpleHybridCommand(_ command: String) -> Bool {
+        let text = command.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.count <= 160 else { return false }
+        let heavyPattern = "\\b(code|coding|refactor|debug|implement|compile|build|tests?|analy[sz]e|analysis|explain|essay|report|summari[sz]e|write a|create a|design|plan|research|compare|translate|calculate|equation|function|script|architecture|review|document|why|how does|prove|optimi[sz]e)\\b"
+        if text.range(of: heavyPattern, options: .regularExpression) != nil {
+            return false
+        }
+        let simplePattern = "\\b(click|tap|press|open|launch|scroll|type|enter|select|switch|close|minimi[sz]e|maximi[sz]e|focus|read the screen|look at|what is on|screenshot|window|tab|menu|button|drag|move|copy|paste|find|search|check|show|hide|zoom|volume|mute|play|pause|next|previous|save|download|upload|refresh|back|forward|desktop|file|folder|app|icon|bar|toggle)\\b"
+        return text.range(of: simplePattern, options: .regularExpression) != nil
+    }
+
+    /// OpenAI-compatible route for the small local Ollama model on this Mac.
+    private static func localHybridRoute(model: String) -> ProviderRoute? {
+        // CustomOpenAIClient appends /chat/completions, so include /v1 here.
+        let base = "http://127.0.0.1:11434/v1"
+        guard CustomOpenAIClient.resolvedEndpointURL(from: base) != nil else { return nil }
+        return ProviderRoute(
+            label: "Lantas Hybrid Local",
+            apiKey: "",
+            customBaseURL: base,
+            client: CustomOpenAIClient.shared,
+            fastModel: model,
+            visionModel: model,
+            deepModel: model,
+            coordinateSpace: ModelCoordinateSpace.auto.resolved(modelID: model, baseURL: base),
+            usesAnthropicClient: false
+        )
+    }
+
+    private func resolveProviderRoute(for command: String? = nil) -> ProviderRoute? {
         let state = AppState.shared
         if let synced = LiveSyncConfig.load() {
+            if let command,
+               synced.hybridRoutingEnabled,
+               Self.isSimpleHybridCommand(command),
+               let local = Self.localHybridRoute(model: synced.trimmedHybridLocalModel) {
+                return local
+            }
             return resolveSyncedRoute(synced)
         }
         let usingRouter = state.providerChoice == .openRouter

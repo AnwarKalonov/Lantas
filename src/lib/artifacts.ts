@@ -182,10 +182,10 @@ export interface ArtifactSource {
   pdfDoc?: PdfDoc;
 }
 
-/** `report.PDF` -> `pdf`; unknown extensions fall back to text. */
+/** `report.PDF` -> `pdf`; an extension with no builder stays `file`. */
 export function detectFormat(filename: string): ArtifactFormat {
   const ext = /\.([a-z0-9]+)$/i.exec(filename.trim())?.[1]?.toLowerCase() ?? "";
-  return EXTENSION[ext] ?? "txt";
+  return EXTENSION[ext] ?? "file";
 }
 
 function sanitizeName(name: string, fallback: string): string {
@@ -937,6 +937,8 @@ export async function buildArtifact(input: {
   name: string;
   format?: string;
   content?: string;
+  /** Raw bytes as base64, for any binary file the model builds itself. */
+  base64?: string;
   files?: ArtifactEntry[];
   pdfDoc?: PdfDoc;
 }): Promise<BuiltArtifact> {
@@ -977,6 +979,28 @@ export async function buildArtifact(input: {
   const content = input.content ?? "";
   const entries = (input.files ?? []).filter((file) => file && file.name);
   const stem = filename.replace(/\.[a-z0-9]+$/i, "");
+
+  // A model can send any binary file (an ICO, a WAV, a font, a compiled
+  // archive) as base64. Keep the exact bytes and the requested name; the side
+  // preview shows the file card and Download saves it as is.
+  if (typeof input.base64 === "string" && input.base64.trim()) {
+    const raw = input.base64.trim().replace(/^data:[^,]*,/, "").replace(/\s+/g, "");
+    try {
+      const binary = atob(raw);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+      const mime = format === "file" ? (TEXT_MIME[namedExt || requested || ""] ?? MIME.file) : MIME[format];
+      return {
+        filename,
+        format,
+        mime,
+        bytes,
+        source: format === "file" && /^(text|application\/(json|xml|sql|x-tex))/i.test(mime) ? new TextDecoder().decode(bytes) : undefined,
+      };
+    } catch {
+      throw new Error("The base64 payload is not valid. Send the file bytes as standard base64.");
+    }
+  }
 
   if (format === "docx") {
     return { filename, format, mime: MIME.docx, bytes: await docxFromText(stem, content), source: content };

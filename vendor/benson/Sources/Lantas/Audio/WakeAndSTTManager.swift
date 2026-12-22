@@ -1183,6 +1183,7 @@ public final class WakeAndSTTManager {
     private var capturedViaWakeWord = false
     private var capturedViaManualTrigger = false
     private var capturedViaPushToTalk = false
+    private var pttWatchdogTask: Task<Void, Never>?
     private var pttModeAtCapture: PushToTalkMode = .command
     private var isTTSBargeInActive = false
     private var voiceProcessingEnabled = false
@@ -2205,6 +2206,23 @@ public final class WakeAndSTTManager {
         } else {
             beginRecognitionSession()
         }
+        // startListening() gives up when the microphone format or permission
+        // is unavailable. Never show "Listening" in that case.
+        if !isRunning {
+            capturedViaPushToTalk = false
+            AppState.shared.liveStatusText = "Microphone unavailable"
+            if AppState.shared.phase == .listening { AppState.shared.phase = .sleeping }
+            AppState.shared.showReply(
+                "Lantas can't hear you. Check the microphone permission and input device.",
+                autoHideAfter: 8.0,
+                speak: false,
+                actionLabel: "Retry"
+            ) {
+                WakeAndSTTManager.shared.retryMicrophone()
+            }
+            StatusPillController.shared.syncNow(appState: AppState.shared)
+            return
+        }
         capturedViaPushToTalk = true
         pttModeAtCapture = mode
         requestBox.markFreshManualStart(marginSeconds: 0.20)
@@ -2214,18 +2232,62 @@ public final class WakeAndSTTManager {
         silenceTimer = nil
         AppState.shared.liveStatusText = (mode == .smartDictation) ? "Dictating" : "Listening"
         StatusPillController.shared.syncNow(appState: AppState.shared)
+        armPushToTalkWatchdog()
+    }
+
+    /// A hold can lose its key-up when the event tap sleeps or another app
+    /// takes the keys. Without this the notch stayed on "Listening" forever.
+    /// Stop an empty hold after 8 s, and send a very long hold after 45 s.
+    private func armPushToTalkWatchdog() {
+        pttWatchdogTask?.cancel()
+        pttWatchdogTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !Task.isCancelled, let self, self.capturedViaPushToTalk else { return }
+            let heard = self.latestCommandText.trimmingCharacters(in: .whitespacesAndNewlines)
+                + AppState.shared.livePartialText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if heard.isEmpty {
+                AppState.shared.appendLog("Voice hold heard no words; stopping.")
+                self.cancelPushToTalkCapture()
+                return
+            }
+            try? await Task.sleep(nanoseconds: 37_000_000_000)
+            guard !Task.isCancelled, let self, self.capturedViaPushToTalk else { return }
+            self.endPushToTalkCapture()
+        }
     }
 
     /// C8: Hold-to-Talk Push-to-Talk key-up — brief 140 ms grace window so soft final syllables aren't clipped.
     public func endPushToTalkCapture() {
         guard capturedViaPushToTalk else { return }
+        pttWatchdogTask?.cancel()
+        pttWatchdogTask = nil
         guard isCommandActive else {
             capturedViaPushToTalk = false
+            AppState.shared.liveStatusText = ""
+            if AppState.shared.phase == .listening { AppState.shared.phase = .sleeping }
+            StatusPillController.shared.syncNow(appState: AppState.shared)
             return
         }
         let gen = sessionGeneration
-        let graceMs: UInt64 = (!latestCommandText.isEmpty || usingEarlybird) ? 140 : 180
+        let hasWords = !latestCommandText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !AppState.shared.livePartialText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         silenceTimer?.cancel()
+        if !hasWords {
+            // Releasing the keys with no speech must never leave the notch on
+            // "Listening". Give the recognizer a short moment, then clear it.
+            silenceTimer = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                guard !Task.isCancelled, let self, self.sessionGeneration == gen else { return }
+                let late = self.latestCommandText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if late.isEmpty {
+                    self.cancelPushToTalkCapture()
+                } else {
+                    self.commitCommand()
+                }
+            }
+            return
+        }
+        let graceMs: UInt64 = (!latestCommandText.isEmpty || usingEarlybird) ? 140 : 180
         silenceTimer = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: graceMs * 1_000_000)
             guard !Task.isCancelled, let self, self.isCommandActive, self.sessionGeneration == gen else { return }
@@ -2241,6 +2303,8 @@ public final class WakeAndSTTManager {
     public func cancelPushToTalkCapture() {
         guard capturedViaPushToTalk else { return }
         capturedViaPushToTalk = false
+        pttWatchdogTask?.cancel()
+        pttWatchdogTask = nil
         silenceTimer?.cancel()
         silenceTimer = nil
         cancelPendingCloudSTT()

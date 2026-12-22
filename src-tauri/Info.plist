@@ -14,5 +14,16 @@
   <string>Lantas looks at your screen so it can see what you ask about, point at controls and check its own work.</string>
   <key>NSAccessibilityUsageDescription</key>
   <string>Lantas uses Accessibility to press buttons, type and control apps for you, and to stop as soon as you touch the mouse or keyboard.</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.lantas.capsule</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>lantas</string>
+      </array>
+    </dict>
+  </array>
 </dict>
 </plist>

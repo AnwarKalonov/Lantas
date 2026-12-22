@@ -11,7 +11,43 @@
 import type { AnnotationMark } from "./annotations";
 
 let hideTimer: number | undefined;
+let hideAt = 0;
 let markSeq = 0;
+
+/**
+ * Keeps the overlay up long enough for the longest effect. Several effects run
+ * together (heartbeat + loop), so the latest deadline always wins whichever
+ * call resolves last.
+ */
+function scheduleHide(ms: number) {
+  const target = Math.max(hideAt, Date.now() + ms);
+  hideAt = target;
+  if (hideTimer) window.clearTimeout(hideTimer);
+  hideTimer = window.setTimeout(() => {
+    hideTimer = undefined;
+    if (Date.now() < hideAt - 40) {
+      scheduleHide(hideAt - Date.now());
+      return;
+    }
+    hideAt = 0;
+    void import("../native").then(({ overlayHide }) => overlayHide()).catch(() => {});
+  }, Math.max(40, target - Date.now()));
+}
+
+/** Emits an overlay event again shortly after the first send, because a newly
+ * created overlay webview drops events that arrive before its listener mounts. */
+async function emitWithRetry(
+  event: string,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  const { emitTo } = await import("@tauri-apps/api/event");
+  await emitTo("screen-overlay", event, payload);
+  for (const delay of [450, 1_100]) {
+    window.setTimeout(() => {
+      void emitTo("screen-overlay", event, payload).catch(() => {});
+    }, delay);
+  }
+}
 
 function inTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -35,10 +71,67 @@ export async function annotateOnScreen(marks: AnnotationMark[]): Promise<boolean
     const { overlayShow, overlayHide } = await import("../native");
     await overlayShow();
     await emitTo("screen-overlay", "lantas:screen-annotation", { marks });
-    if (hideTimer) window.clearTimeout(hideTimer);
-    hideTimer = window.setTimeout(() => {
-      void overlayHide().catch(() => {});
-    }, 11_000);
+    scheduleHide(11_000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Plays the wake animation copied from OpenClicky's activation feel: the
+ * screen gives a soft heartbeat pulse and the pointer becomes a gradient
+ * cursor. It runs on the click-through overlay, so it never takes a click.
+ */
+export async function playActivationFx(
+  options: { kind?: "wake" | "draw"; x?: number; y?: number } = {},
+): Promise<boolean> {
+  if (!inTauri()) return false;
+  try {
+    const { overlayShow } = await import("../native");
+    let x = options.x;
+    let y = options.y;
+    if (x === undefined || y === undefined) {
+      // Put the gradient cursor on the real pointer so it reads as the user's
+      // own cursor lighting up, not a random mark on the screen.
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        const [pointer, info] = await Promise.all([
+          invoke<{ x: number; y: number }>("screen_pointer"),
+          invoke<{ x: number; y: number; width: number; height: number }>("screen_info"),
+        ]);
+        if (info.width > 0 && info.height > 0) {
+          x = (pointer.x - info.x) / info.width;
+          y = (pointer.y - info.y) / info.height;
+        }
+      } catch {
+        /* fall back to the centre of the display */
+      }
+    }
+    await overlayShow();
+    await emitWithRetry("lantas:screen-activation", {
+      x: x ?? 0.5,
+      y: y ?? 0.5,
+      kind: options.kind ?? "wake",
+      at: Date.now(),
+    });
+    scheduleHide(1900);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Draws the user's own loop on the overlay, animating the stroke like a pen. */
+export async function drawLassoOnScreen(
+  points: Array<[number, number]>,
+): Promise<boolean> {
+  if (!inTauri() || !points.length) return false;
+  try {
+    const { overlayShow } = await import("../native");
+    await overlayShow();
+    await emitWithRetry("lantas:screen-lasso", { points, at: Date.now() });
+    scheduleHide(5600);
     return true;
   } catch {
     return false;

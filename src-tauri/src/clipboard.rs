@@ -26,6 +26,17 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const MAX_ITEMS: usize = 80;
 const MAX_TEXT_CHARS: usize = 20_000;
 const POLL: Duration = Duration::from_millis(700);
+/// Default reset window: history clears itself after 24 hours. 0 means never.
+const DEFAULT_TTL_SECS: u64 = 24 * 60 * 60;
+const MAX_TTL_SECS: u64 = 30 * 24 * 60 * 60;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipSettings {
+    /// Seconds a clip stays in history. 0 keeps clips until the limit or a
+    /// manual clear.
+    pub ttl_seconds: u64,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +53,7 @@ struct Store {
     items: Vec<ClipItem>,
     last: String,
     seq: u64,
+    ttl_secs: u64,
 }
 
 static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
@@ -69,6 +81,56 @@ fn notch_snapshot_path() -> PathBuf {
     home_dir().join(".lantas").join("notch").join("clipboard.json")
 }
 
+fn settings_path() -> PathBuf {
+    home_dir().join(".lantas").join("clipboard-settings.json")
+}
+
+fn clean_ttl(seconds: u64) -> u64 {
+    if seconds == 0 {
+        0
+    } else if seconds < 60 {
+        60
+    } else {
+        seconds.min(MAX_TTL_SECS)
+    }
+}
+
+fn load_ttl() -> u64 {
+    let Ok(raw) = fs::read_to_string(settings_path()) else {
+        return DEFAULT_TTL_SECS;
+    };
+    serde_json::from_str::<ClipSettings>(&raw)
+        .map(|settings| clean_ttl(settings.ttl_seconds))
+        .unwrap_or(DEFAULT_TTL_SECS)
+}
+
+fn save_ttl(seconds: u64) {
+    let path = settings_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let settings = ClipSettings {
+        ttl_seconds: clean_ttl(seconds),
+    };
+    if let Ok(json) = serde_json::to_string_pretty(&settings) {
+        let temp = path.with_extension("json.tmp");
+        if fs::write(&temp, json).is_ok() {
+            let _ = fs::rename(&temp, &path);
+        }
+    }
+}
+
+/// Drops clips older than the reset window. Returns true when one was removed.
+fn purge_expired(items: &mut Vec<ClipItem>, ttl_secs: u64) -> bool {
+    if ttl_secs == 0 {
+        return false;
+    }
+    let cutoff = now_ms().saturating_sub(ttl_secs.saturating_mul(1000));
+    let before = items.len();
+    items.retain(|item| item.at >= cutoff);
+    items.len() != before
+}
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -80,12 +142,13 @@ fn lock(store: &Mutex<Store>) -> MutexGuard<'_, Store> {
     store.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn load_items() -> Vec<ClipItem> {
+fn load_items(ttl_secs: u64) -> Vec<ClipItem> {
     let Ok(raw) = fs::read_to_string(history_path()) else {
         return Vec::new();
     };
     let mut items: Vec<ClipItem> = serde_json::from_str(&raw).unwrap_or_default();
     items.retain(|item| !item.text.trim().is_empty());
+    purge_expired(&mut items, ttl_secs);
     items.truncate(MAX_ITEMS);
     items
 }
@@ -119,12 +182,14 @@ fn save_items(items: &[ClipItem]) {
 
 fn store() -> &'static Mutex<Store> {
     STORE.get_or_init(|| {
-        let items = load_items();
+        let ttl_secs = load_ttl();
+        let items = load_items(ttl_secs);
         let last = items.first().map(|item| item.text.clone()).unwrap_or_default();
         Mutex::new(Store {
             items,
             last,
             seq: 0,
+            ttl_secs,
         })
     })
 }
@@ -162,6 +227,8 @@ fn record(text: &str, source: &str) -> Option<ClipItem> {
     };
     guard.items.insert(0, item.clone());
     guard.items.truncate(MAX_ITEMS);
+    let ttl = guard.ttl_secs;
+    purge_expired(&mut guard.items, ttl);
     guard.last = item.text.clone();
     save_items(&guard.items);
     Some(item)
@@ -262,6 +329,14 @@ pub fn start() {
             .name("lantas-clipboard".to_string())
             .spawn(|| loop {
                 std::thread::sleep(POLL);
+                // Reset: clips older than the chosen window leave on their own.
+                {
+                    let mut guard = lock(store());
+                    let ttl = guard.ttl_secs;
+                    if purge_expired(&mut guard.items, ttl) {
+                        save_items(&guard.items);
+                    }
+                }
                 let Some(raw) = read_clipboard() else {
                     continue;
                 };
@@ -280,10 +355,39 @@ pub fn start() {
     });
 }
 
-/// Recent text clips, newest first.
+/// Recent text clips, newest first. Expired clips are dropped on read too, so
+/// the page and the notch snapshot never show a clip past its reset time.
 #[tauri::command]
 pub fn clipboard_history() -> Vec<ClipItem> {
-    lock(store()).items.clone()
+    let mut guard = lock(store());
+    let ttl = guard.ttl_secs;
+    if purge_expired(&mut guard.items, ttl) {
+        save_items(&guard.items);
+    }
+    guard.items.clone()
+}
+
+/// How long a clip stays in history before it resets. 0 means never.
+#[tauri::command]
+pub fn clipboard_settings() -> ClipSettings {
+    ClipSettings {
+        ttl_seconds: lock(store()).ttl_secs,
+    }
+}
+
+/// Sets the reset window and removes clips that are already older than it.
+#[tauri::command]
+pub fn clipboard_set_ttl(seconds: u64) -> Result<ClipSettings, String> {
+    let clean = clean_ttl(seconds);
+    {
+        let mut guard = lock(store());
+        guard.ttl_secs = clean;
+        if purge_expired(&mut guard.items, clean) {
+            save_items(&guard.items);
+        }
+    }
+    save_ttl(clean);
+    Ok(ClipSettings { ttl_seconds: clean })
 }
 
 /// Puts text on the system clipboard and adds it to the top of the history.

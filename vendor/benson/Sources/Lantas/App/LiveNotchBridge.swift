@@ -10,6 +10,10 @@ enum LiveNotchBridge {
     @MainActor private static var lastPhase = ""
     @MainActor private static var lastActivitySignature = ""
     @MainActor private static var lastActivityAt: TimeInterval = 0
+    @MainActor private static var lastListenSignature = ""
+    @MainActor private static var lastListenAt: TimeInterval = 0
+    /// A wake word that hears nothing must not hold the notch on Listening.
+    private static let quietListenLimit: TimeInterval = 9
 
     static var fileURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -27,6 +31,8 @@ enum LiveNotchBridge {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let transcript = state.lastHeardCommand
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        let spoken = state.liveSpokenText
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         let errorText: String
         if state.phase == .error {
             errorText = (state.lastErrorSummary ?? state.errorPillLabel ?? "")
@@ -38,7 +44,28 @@ enum LiveNotchBridge {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let engine = (config?.voiceEngine ?? "system").trimmingCharacters(in: .whitespacesAndNewlines)
         let wake = config?.wakeWord ?? state.wakeWord
-        let phaseRaw = state.phase.rawValue
+        var phaseRaw = state.phase.rawValue
+        let now = Date().timeIntervalSince1970
+        // The open mic can stay in .listening after a wake word that heard no
+        // speech. Track any new transcript or partial text; after 9 quiet
+        // seconds close the turn so the notch cannot stick on "Listening".
+        let listenSignature = [transcript, state.livePartialText, reply, spoken].joined(separator: "|")
+        if phaseRaw == "listening" {
+            if lastPhase != "listening" || listenSignature != lastListenSignature {
+                lastListenSignature = listenSignature
+                lastListenAt = now
+            }
+            if state.pendingConfirmation == nil, now - lastListenAt > quietListenLimit {
+                state.phase = .sleeping
+                state.clearLivePartial()
+                phaseRaw = LantasPhase.sleeping.rawValue
+                lastListenSignature = ""
+                lastListenAt = 0
+            }
+        } else {
+            lastListenSignature = ""
+            lastListenAt = 0
+        }
         // A new listening turn starts a clean step list. A finished turn
         // leaves its steps marked done (or failed) for the notch to show.
         if phaseRaw == "listening", lastPhase != "listening" {
@@ -48,8 +75,7 @@ enum LiveNotchBridge {
             LiveSteps.finish(failed: phaseRaw == "error")
         }
         lastPhase = phaseRaw
-        let activitySignature = [phaseRaw, transcript, reply, state.livePartialText, String(errorText.count)].joined(separator: "|")
-        let now = Date().timeIntervalSince1970
+        let activitySignature = [phaseRaw, transcript, reply, state.livePartialText, spoken, String(errorText.count)].joined(separator: "|")
         if activitySignature != lastActivitySignature {
             lastActivitySignature = activitySignature
             lastActivityAt = now
@@ -60,6 +86,7 @@ enum LiveNotchBridge {
             "partial": String(state.livePartialText.suffix(160)),
             "activityAt": lastActivityAt,
             "reply": String(reply.suffix(1000)),
+            "spoken": String(spoken.suffix(400)),
             "streaming": state.isReplyStreaming,
             "confirmSummary": confirmation?.summary ?? "",
             "confirmReason": confirmation?.reason ?? "",
@@ -72,7 +99,7 @@ enum LiveNotchBridge {
             "paused": state.isListeningPausedForLock,
         ]
         publish(
-            phase: state.phase.rawValue,
+            phase: phaseRaw,
             status: state.liveStatusText,
             awake: state.isSessionAwake,
             model: config?.trimmedModel ?? "",

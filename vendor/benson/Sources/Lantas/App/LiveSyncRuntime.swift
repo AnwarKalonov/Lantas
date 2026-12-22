@@ -22,15 +22,13 @@ enum LiveSyncRuntime {
         if !word.isEmpty, state.wakeWord.caseInsensitiveCompare(word) != .orderedSame {
             state.wakeWord = word
         }
-        // The computer-control switch in the Lantas notch tab and Settings is
-        // the master switch for Lantas Live listening and acting. Turning it
-        // off stops the current task and mutes wake listening; turning it on
-        // starts listening again. No top bar is needed for either state.
-        if let control = config.control, state.isWakeListeningEnabled != control {
-            state.isWakeListeningEnabled = control
-            if !control {
-                LantasOrchestrator.shared.emergencyStop(reason: "Computer control off.")
-            }
+        // The app can turn Lantas Live listening on, but it must not keep
+        // forcing it off: a typed notch command or the user's own listening
+        // toggle would be reset within 0.35 s while the app's computer-control
+        // permission is still off. Local controls (the notch and Lantas Live
+        // settings) own the off switch.
+        if let control = config.control, control, !state.isWakeListeningEnabled {
+            state.isWakeListeningEnabled = true
         }
     }
 }

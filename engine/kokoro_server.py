@@ -146,7 +146,23 @@ def load_model(model_path: str, voices_path: str) -> None:
         import numpy  # noqa: F401
         from kokoro_onnx import Kokoro
 
-        kokoro = Kokoro(model_path, voices_path)
+        try:
+            kokoro = Kokoro(model_path, voices_path)
+        except Exception as first_error:
+            # The quantised graph uses ConvInteger, which some ONNX Runtime
+            # builds on macOS do not implement. Use the full-precision model
+            # beside it when it is on disk, then tell the user how to fix it.
+            message = f"{type(first_error).__name__}: {first_error}"
+            full = re.sub(r"\.int8\.onnx$", ".onnx", model_path)
+            if full != model_path and os.path.isfile(full):
+                kokoro = Kokoro(full, voices_path)
+            elif "ConvInteger" in message or "NOT_IMPLEMENTED" in message:
+                raise RuntimeError(
+                    "The quantised Kokoro model needs ConvInteger, which this ONNX Runtime cannot run. "
+                    "Install or update Kokoro in Lantas to download the full-precision model."
+                ) from first_error
+            else:
+                raise
         voices = list(DEFAULT_VOICES)
         try:
             listed = kokoro.get_voices()

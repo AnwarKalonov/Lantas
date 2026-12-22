@@ -5,8 +5,8 @@
  *
  * A move is planned once as timed samples (120 Hz), then the overlay only
  * advances a clock. Styles: signature_arc (default), spring_settle, magnetic,
- * comet_swoop, adaptive, classic. Timing defaults to `steady`, which keeps
- * every move at least 600 ms with an ease in and out. Effects: speed glow,
+ * comet_swoop, adaptive, classic. Timing defaults to `steady`, a short
+ * 140 ms floor with an ease in and out so actions keep up with speech. Effects: speed glow,
  * comet trail, magnet target glow, click ripple and click squish.
  */
 
@@ -255,7 +255,7 @@ const POINTER_ANCHOR_OFFSET = 16.0;
 const DEFAULT_TARGET_PT = 24.0;
 const ARRIVAL_TOLERANCE_PT = 1.0;
 const REDUCED_MOTION_MS = 120.0;
-const DEFAULT_FIXED_MS = 1430.0;
+const DEFAULT_FIXED_MS = 220.0;
 export const DT_MS = 1000 / 120;
 
 export function wrapAngle(a: number): number {
@@ -776,7 +776,7 @@ function generate(
   const spec = specForStyle(style, params);
   if (spec) {
     const floor =
-      params.timing === "relaxed" ? 450 : params.timing === "steady" ? 600 : params.timing === "calm" ? 750 : 0;
+      params.timing === "relaxed" ? 260 : params.timing === "steady" ? 140 : params.timing === "calm" ? 500 : 0;
     if (floor > 0) {
       const ms = durationMs(spec.duration, dist(ctx.from, ctx.aim), targetWidth(ctx));
       spec.duration = { type: "fixed", ms: Math.max(ms, floor) };
@@ -818,7 +818,7 @@ function applyTiming(
   } else if (timing === "deliberate") {
     want = clamp(400 + 120 * Math.log2(dist(ctx.from, last) / Math.max(4, w) + 1), 450, 1300);
   } else {
-    const floor = timing === "relaxed" ? 450 : timing === "steady" ? 600 : 750;
+    const floor = timing === "relaxed" ? 260 : timing === "steady" ? 140 : 520;
     if (total >= floor) return;
     want = floor;
   }

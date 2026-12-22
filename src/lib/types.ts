@@ -108,7 +108,7 @@ export interface CustomAvatar {
   featureScale: number;
   createdAt: number;
 }
-export type ViewId = "chats" | "skills" | "integrations" | "routines" | "clipboard" | "create";
+export type ViewId = "chats" | "skills" | "integrations" | "routines" | "clipboard" | "safety";
 export type Mode = "chat" | "browser";
 
 export interface Attachment {
@@ -593,6 +593,14 @@ export interface Settings {
   terminalAccess: boolean;
   screenAccess: boolean;
   computerControl: boolean;
+  /**
+   * How computer use shows its pointer. "ai" keeps the real cursor still and
+   * draws the gradient Lantas pointer (OpenClicky style); "system" moves the
+   * real pointer so the user can follow it. Both can draw a loop on screen.
+   */
+  controlPointer: "ai" | "system";
+  /** Heartbeat screen pulse and gradient cursor when Lantas wakes. */
+  activationFx: boolean;
   /** The consent sheet has been shown, so it is not shown on every launch. */
   permissionsReviewed: boolean;
   /** The first-run welcome and permission test pages are finished. */

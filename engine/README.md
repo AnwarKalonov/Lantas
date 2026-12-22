@@ -7,7 +7,7 @@ Lantas has two browser paths.
    a page, clicking a control, filling a form.
 2. **Engine** — this folder. It runs [browser-use](https://github.com/browser-use/browser-use)
    in its own Python process, driving a real Chromium over CDP. The app hands
-   it a whole task (`browser {"action":"task","task":"open Mathway and solve 2x + 4 = 10"}`)
+   it a whole task (`browser {"action":"task","task":"open example.com and read the first heading"}`)
    and gets one answer back.
 
 The second path exists because a real browser has trusted input, real

@@ -9,7 +9,11 @@ import {
   type StreamUsage,
 } from "../lib/providers";
 import { useStore } from "../lib/store";
-import type { CompareSide, ProviderId, Session } from "../lib/types";
+import { writeWorkspacePath } from "../lib/workspace";
+import { runToolLoop } from "../lib/agentRuntime";
+import { defaultRules } from "../lib/permissions";
+import type { ToolContext } from "../lib/tools";
+import type { CompareSide, ProviderId, Session, WorkspaceFile } from "../lib/types";
 import { cx, uid } from "../lib/util";
 import { playChime } from "../lib/chime";
 import { Icon } from "./Icons";
@@ -35,6 +39,14 @@ interface Answer {
   output: number;
   done: boolean;
   error: string;
+  /** Sandbox race: tool steps taken, labels of recent steps, changed files. */
+  steps: number;
+  tools: string[];
+  files: string[];
+  /** Final text of each changed sandbox file, for "Apply winner files". */
+  contents: Record<string, string>;
+  /** Heuristic accuracy score, 0 to 100. */
+  accuracy: number;
 }
 
 interface Turn {
@@ -43,6 +55,8 @@ interface Turn {
   answers: [Answer, Answer];
   /** The models this turn was asked of, so a later switch does not relabel it. */
   sides: [Side, Side];
+  mode: "answer" | "sandbox";
+  startedAt: number;
 }
 
 const EMPTY_ANSWER: Answer = {
@@ -52,7 +66,15 @@ const EMPTY_ANSWER: Answer = {
   output: 0,
   done: false,
   error: "",
+  steps: 0,
+  tools: [],
+  files: [],
+  contents: {},
+  accuracy: 0,
 };
+
+/** Tools a race sandbox may use. Each side has its own in-memory folder. */
+const SANDBOX_TOOLS = ["read", "list", "glob", "grep", "write", "edit", "apply_patch"];
 
 function modelsOf(id: ProviderId, settings: ReturnType<typeof useStore>["state"]["settings"]) {
   const config = settings.providers[id];
@@ -95,6 +117,43 @@ function estimateTokens(text: string) {
   return Math.max(0, Math.round(text.length / 4));
 }
 
+/** Rough USD cost of one answer. Local providers are free. */
+function costEstimate(provider: ProviderId, model: string, input: number, output: number): number {
+  if (["ollama", "lmstudio", "lantas"].includes(String(provider))) return 0;
+  const name = model.toLowerCase();
+  const cheap = /mini|haiku|flash|nano|small|instant/.test(name);
+  const inputRate = cheap ? 0.25 : 3;
+  const outputRate = cheap ? 1.25 : 15;
+  return (input / 1_000_000) * inputRate + (output / 1_000_000) * outputRate;
+}
+
+/** A simple completion check shown as the race's accuracy signal. */
+function answerComplete(answer: Answer): boolean {
+  return answer.done && !answer.error && answer.text.trim().length >= 12;
+}
+
+/**
+ * Heuristic accuracy score for a race answer. It rewards finishing cleanly,
+ * a substantive answer that mentions the task's words or code, and real tool
+ * work in the sandbox. It is a guide for picking a winner, not a judge model.
+ */
+function accuracyScore(answer: Answer, prompt: string, sandbox: boolean): number {
+  if (!answer.done || answer.error) return 0;
+  const text = answer.text.trim();
+  if (text.length < 8) return 5;
+  let score = 40;
+  if (text.length >= 40) score += 15;
+  if (text.length >= 160) score += 5;
+  const words = prompt.toLowerCase().match(/[a-z0-9_]{4,}/g) ?? [];
+  const lower = text.toLowerCase();
+  const hits = words.filter((word) => lower.includes(word)).length;
+  if (words.length && hits / words.length >= 0.25) score += 10;
+  if (/```|\b(function|const|def|class|import|export|return)\b/.test(text)) score += 10;
+  if (sandbox && answer.steps > 0) score += 15;
+  if (sandbox && answer.files.length > 0) score += 10;
+  return Math.min(100, score);
+}
+
 /** The slowest minus the fastest, in seconds, when both finished cleanly. */
 function gap(a: Answer, b: Answer) {
   if (!a.done || !b.done || a.error || b.error) return 0;
@@ -105,16 +164,18 @@ export function CompareView({
   session,
   seed = "",
   initialSides,
+  initialMode = "answer",
   autoAsk = false,
   onClose,
 }: {
   session: Session | null;
   seed?: string;
   initialSides?: [CompareSide, CompareSide];
+  initialMode?: "answer" | "sandbox";
   autoAsk?: boolean;
   onClose: () => void;
 }) {
-  const { state, notify } = useStore();
+  const { state, notify, patchWorkspaceFile } = useStore();
   const settings = state.settings;
   const [sides, setSides] = useState<[Side, Side]>(
     () => initialSides ?? defaultSides(session, settings),
@@ -122,6 +183,8 @@ export function CompareView({
   const [question, setQuestion] = useState(seed);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [running, setRunning] = useState(false);
+  const [mode, setMode] = useState<"answer" | "sandbox">(initialMode);
+  const [now, setNow] = useState(() => Date.now());
   const [preference, setPreference] = useState<Record<string, 0 | 1>>({});
   const [historyOpen, setHistoryOpen] = useState(false);
   const controller = useRef<AbortController | null>(null);
@@ -132,6 +195,14 @@ export function CompareView({
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  // Live speed timer while a race round is running.
+  useEffect(() => {
+    if (!running) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 200);
+    return () => window.clearInterval(timer);
+  }, [running]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -203,14 +274,32 @@ export function CompareView({
     setRunning(false);
   };
 
+  const sandboxSystem = (side: Side, seeds: WorkspaceFile[]): string => {
+    const snapshot = seeds
+      .filter((file) => typeof file.text === "string")
+      .slice(0, 16)
+      .map((file) => `--- ${file.path} ---\n${file.text.slice(0, 3500)}`)
+      .join("\n\n")
+      .slice(0, 28_000);
+    return [
+      "You are Lantas in a split-screen workspace race. You are one of two models with the same task, each in an isolated copy of the project folder.",
+      `Workspace folder: ${state.workspaceName || session?.cwd || "project"}${session?.branch ? ` on ${session.branch}` : ""}.`,
+      "Use read, list, glob, grep, write, edit and apply_patch to inspect and change files in your own sandbox. Shell, browser and network tools are not available in a race.",
+      "Make the requested change with tools, then give a short summary of what changed and why. Never claim a change you did not make.",
+      snapshot ? `Starting files in your sandbox:\n${snapshot}` : "The sandbox starts empty.",
+    ].join("\n\n");
+  };
+
   const ask = async (text: string) => {
     const prompt = text.trim();
     if (!prompt || running) return;
 
     const id = uid("compare");
+    const raceMode = mode;
     const controllerForRound = new AbortController();
     controller.current = controllerForRound;
     setRunning(true);
+    setNow(Date.now());
     setQuestion("");
     stick.current = true;
     const askedOf: [Side, Side] = [{ ...sides[0] }, { ...sides[1] }];
@@ -221,6 +310,8 @@ export function CompareView({
         question: prompt,
         answers: [{ ...EMPTY_ANSWER }, { ...EMPTY_ANSWER }],
         sides: askedOf,
+        mode: raceMode,
+        startedAt: Date.now(),
       },
     ]);
 
@@ -240,6 +331,20 @@ export function CompareView({
       return [...history, ...prior, { role: "user", content: prompt }];
     };
 
+    const finish = (spot: 0 | 1, begun: number, usage: StreamUsage, errorText = "") => {
+      patchAnswer(id, spot, (answer) => {
+        const next: Answer = {
+          ...answer,
+          done: true,
+          ms: performance.now() - begun,
+          input: usage.input ?? answer.input,
+          output: usage.output ?? answer.output,
+          error: errorText,
+        };
+        return { ...next, accuracy: accuracyScore(next, prompt, raceMode === "sandbox") };
+      });
+    };
+
     await Promise.all(
       sides.map(async (side, index) => {
         const spot = index as 0 | 1;
@@ -255,16 +360,113 @@ export function CompareView({
           return;
         }
         try {
-          await streamChat({
+          if (raceMode === "answer") {
+            await streamChat({
+              provider: side.provider,
+              config: settings.providers[side.provider],
+              model: side.model,
+              system,
+              messages: messagesFor(spot),
+              signal: controllerForRound.signal,
+              onDelta: (chunk) => {
+                patchAnswer(id, spot, (answer) => ({ ...answer, text: answer.text + chunk }));
+              },
+              onUsage: (next) => {
+                usage = { ...usage, ...next };
+                patchAnswer(id, spot, (answer) => ({
+                  ...answer,
+                  input: usage.input ?? answer.input,
+                  output: usage.output ?? answer.output,
+                }));
+              },
+            });
+            finish(spot, begun, usage);
+            return;
+          }
+
+          // Workspace sandbox race: clone the folder into private memory for
+          // this side, keep file writes there, and record what changed.
+          const sandboxFiles: WorkspaceFile[] = state.workspace
+            .filter((file) => !file.dir && typeof file.text === "string")
+            .map((file) => ({ ...file }));
+          const original = new Map(sandboxFiles.map((file) => [file.path, file.text]));
+          const changed = new Set<string>();
+          const saveSandbox = async (path: string, content: string): Promise<boolean> => {
+            const existing = sandboxFiles.find((file) => file.path === path);
+            if (existing) {
+              existing.text = content;
+              existing.size = content.length;
+            } else {
+              sandboxFiles.push({
+                id: `sandbox-${spot}-${path}`,
+                name: path.split("/").pop() ?? path,
+                path,
+                size: content.length,
+                text: content,
+                added: 0,
+              });
+            }
+            if (original.get(path) !== content) changed.add(path);
+            else changed.delete(path);
+            const contents: Record<string, string> = {};
+            for (const file of sandboxFiles) {
+              if (changed.has(file.path)) contents[file.path] = file.text;
+            }
+            patchAnswer(id, spot, (answer) => ({ ...answer, files: [...changed], contents }));
+            return true;
+          };
+          const ctx: ToolContext = {
+            files: sandboxFiles,
+            root: `sandbox-${spot}`,
+            agent: "build",
+            skills: state.skills,
+            saveFile: saveSandbox,
+            readFile: async (path) => sandboxFiles.find((file) => file.path === path)?.text ?? null,
+            deleteFile: async (path) => {
+              const at = sandboxFiles.findIndex((file) => file.path === path);
+              if (at < 0) return false;
+              sandboxFiles.splice(at, 1);
+              changed.add(path);
+              patchAnswer(id, spot, (answer) => {
+                const contents = { ...answer.contents };
+                delete contents[path];
+                return { ...answer, files: [...changed], contents };
+              });
+              return true;
+            },
+            task: prompt,
+            grants: { files: true, terminal: false, control: false },
+            settings: {
+              theme: settings.theme,
+              reduceMotion: settings.reduceMotion,
+              notifications: settings.notifications,
+              sendOnEnter: settings.sendOnEnter,
+              defaultAgent: settings.defaultAgent,
+              provider: settings.defaultProvider,
+              model: settings.defaultModel,
+            },
+          };
+          await runToolLoop({
             provider: side.provider,
             config: settings.providers[side.provider],
             model: side.model,
-            system,
+            system: sandboxSystem(side, sandboxFiles),
             messages: messagesFor(spot),
+            ctx,
+            rules: [...defaultRules("auto", true), { tool: "*", pattern: "*", effect: "allow" }],
             signal: controllerForRound.signal,
-            onDelta: (chunk) => {
+            approve: async () => true,
+            onText: (chunk) => {
               patchAnswer(id, spot, (answer) => ({ ...answer, text: answer.text + chunk }));
             },
+            onToolStart: (_callId, _call, label) => {
+              patchAnswer(id, spot, (answer) => ({
+                ...answer,
+                steps: answer.steps + 1,
+                tools: [...answer.tools, label],
+              }));
+            },
+            onToolDone: () => {},
             onUsage: (next) => {
               usage = { ...usage, ...next };
               patchAnswer(id, spot, (answer) => ({
@@ -273,28 +475,20 @@ export function CompareView({
                 output: usage.output ?? answer.output,
               }));
             },
+            maxSteps: 6,
+            only: SANDBOX_TOOLS,
           });
-          patchAnswer(id, spot, (answer) => ({
-            ...answer,
-            done: true,
-            ms: performance.now() - begun,
-            input: usage.input ?? answer.input,
-            output: usage.output ?? answer.output,
-          }));
+          finish(spot, begun, usage);
         } catch (error) {
           const aborted =
             controllerForRound.signal.aborted ||
             (error instanceof Error && error.name === "AbortError");
-          patchAnswer(id, spot, (answer) => ({
-            ...answer,
-            done: true,
-            ms: performance.now() - begun,
-            error: aborted
-              ? ""
-              : error instanceof Error
-                ? error.message
-                : String(error),
-          }));
+          finish(
+            spot,
+            begun,
+            usage,
+            aborted ? "" : error instanceof Error ? error.message : String(error),
+          );
         }
       }),
     );
@@ -332,8 +526,32 @@ export function CompareView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoAsk, seed]);
 
-  const tokens = (answer: Answer) =>
-    answer.input + answer.output || estimateTokens(answer.text);
+  const tokens = (answer: Answer, prompt = "") =>
+    answer.input + answer.output || estimateTokens(answer.text) + estimateTokens(prompt);
+
+  const applyWinnerFiles = async (turn: Turn, index: 0 | 1) => {
+    const answer = turn.answers[index];
+    const entries = Object.entries(answer.contents ?? {});
+    if (!entries.length) {
+      notify("That side changed no files.");
+      return;
+    }
+    let applied = 0;
+    for (const [path, text] of entries) {
+      if (state.workspaceRoot) {
+        const ok = await writeWorkspacePath(state.workspaceRoot, path, text);
+        if (!ok) {
+          notify(`Could not write ${path}.`, "error");
+          continue;
+        }
+      }
+      patchWorkspaceFile(path, text);
+      applied += 1;
+    }
+    if (applied) {
+      notify(`Applied ${applied} file${applied === 1 ? "" : "s"} from ${prettyModel(turn.sides[index].model)}.`);
+    }
+  };
 
   return (
     <section className="chat-compare" aria-label="Compare models">
@@ -342,6 +560,26 @@ export function CompareView({
           <Icon name="diff" size={13} />
           Compare
         </span>
+        <div className="compare-mode" role="group" aria-label="Race mode">
+          <button
+            type="button"
+            className={mode === "answer" ? "is-on" : ""}
+            disabled={running}
+            onClick={() => setMode("answer")}
+            title="Both models answer in separate chats"
+          >
+            Answer race
+          </button>
+          <button
+            type="button"
+            className={mode === "sandbox" ? "is-on" : ""}
+            disabled={running}
+            onClick={() => setMode("sandbox")}
+            title="Both models edit an isolated in-memory copy of this folder"
+          >
+            Workspace sandbox race
+          </button>
+        </div>
         <div className="compare-top-models">
           {sides.map((side, index) => (
             <span className="compare-top-model" key={index}>
@@ -424,10 +662,11 @@ export function CompareView({
               <span className="compare-welcome-mark" aria-hidden="true">
                 <Icon name="diff" size={18} />
               </span>
-              <h2>Two chats, one question</h2>
+              <h2>{mode === "sandbox" ? "Two sandboxes, one task" : "Two chats, one question"}</h2>
               <p>
-                Both models answer from this thread's context in their own conversation.
-                Ask once and read the answers side by side.
+                {mode === "sandbox"
+                  ? "Both models get their own in-memory copy of this folder and may use read, grep, edit and write tools. Nothing touches disk; compare speed, cost, accuracy and changed files, then pick the winner."
+                  : "Both models answer from this thread's context in their own conversation. Ask once and read the answers side by side."}
               </p>
             </div>
           ) : (
@@ -442,6 +681,15 @@ export function CompareView({
                   : -1;
               const chosen = preference[turn.id];
               const fasterSide = faster === 0 || faster === 1 ? turn.sides[faster] : null;
+              // Winner = higher heuristic accuracy; a tie goes to the faster side.
+              const winner =
+                bothDone && clean.length === 2
+                  ? turn.answers[0].accuracy === turn.answers[1].accuracy
+                    ? faster
+                    : turn.answers[0].accuracy > turn.answers[1].accuracy
+                      ? 0
+                      : 1
+                  : -1;
 
               return (
                 <div className="compare-turn" key={turn.id}>
@@ -455,9 +703,20 @@ export function CompareView({
                     {sides.map((side, index) => {
                       const answer = turn.answers[index as 0 | 1];
                       const isFast = bothDone && faster === index;
+                      const isWinner = winner === index;
+                      const racedSide = turn.sides[index as 0 | 1];
+                      const liveTokens = tokens(answer, turn.question);
+                      const liveInput = answer.input || estimateTokens(turn.question);
+                      const liveOutput = answer.output || estimateTokens(answer.text);
+                      const liveCost = costEstimate(racedSide.provider, racedSide.model, liveInput, liveOutput);
+                      const elapsedMs = answer.done
+                        ? answer.ms
+                        : running && !answer.error
+                          ? Math.max(0, now - turn.startedAt)
+                          : 0;
                       return (
                         <article
-                          className={cx("compare-pane", isFast && "is-fast")}
+                          className={cx("compare-pane", isFast && "is-fast", isWinner && "is-winner", chosen === index && "is-picked")}
                           key={index}
                           style={{ animationDelay: `${index * 45}ms` }}
                         >
@@ -493,25 +752,70 @@ export function CompareView({
                             {running && !answer.done && answer.text && (
                               <span className="compare-caret" aria-hidden="true" />
                             )}
+                            {answer.files.length > 0 && (
+                              <div className="compare-files" aria-label="Sandbox files changed">
+                                {answer.files.map((path) => (
+                                  <span className="compare-chip" key={path}>
+                                    <Icon name="file" size={10} /> {path}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {answer.tools.length > 0 && (
+                              <div className="compare-tools">
+                                <span className="compare-tools-label">Steps ({answer.steps})</span>
+                                {answer.tools.slice(-6).map((label, stepIndex) => (
+                                  <span className="compare-tool-step" key={stepIndex}>{label}</span>
+                                ))}
+                              </div>
+                            )}
                           </div>
 
                           <footer className="compare-meta">
                             <span className="compare-model-name">
                               {prettyModel(turn.sides[index as 0 | 1].model)}
                             </span>
-                            {isFast && <span className="compare-win">Faster</span>}
+                            {isWinner && <span className="compare-win">Winner</span>}
+                            {isFast && !isWinner && <span className="compare-win">Faster</span>}
                             <span className="compare-stat">
                               {answer.error
                                 ? "—"
-                                : answer.done
-                                  ? `${(answer.ms / 1000).toFixed(1)}s`
+                                : elapsedMs
+                                  ? `${(elapsedMs / 1000).toFixed(1)}s${running && !answer.done ? "…" : ""}`
                                   : running
                                     ? "running"
                                     : "—"}
                             </span>
                             <span className="compare-stat">
-                              {tokens(answer).toLocaleString()} tokens
+                              {liveTokens.toLocaleString()} tokens
                             </span>
+                            <span className="compare-stat">
+                              {answer.error
+                                ? "failed"
+                                : `$${liveCost.toFixed(4)}${running && !answer.done ? "…" : ""}`}
+                            </span>
+                            {answer.done && !answer.error && (
+                              <span className={answer.accuracy >= 60 ? "compare-win" : "compare-stat"}>
+                                Accuracy {answer.accuracy}%
+                              </span>
+                            )}
+                            {answer.done && answer.error && (
+                              <span className="compare-stat">Failed</span>
+                            )}
+                            {answer.done && !answer.error && !answerComplete(answer) && (
+                              <span className="compare-stat">Empty</span>
+                            )}
+                            {turn.mode === "sandbox" && answer.done && !answer.error && answer.files.length > 0 && (
+                              <button
+                                type="button"
+                                className="compare-copy"
+                                onClick={() => void applyWinnerFiles(turn, index as 0 | 1)}
+                                title="Apply this side's changed files to the open folder"
+                                aria-label={`Apply files from ${prettyModel(turn.sides[index as 0 | 1].model)}`}
+                              >
+                                Apply files
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="compare-copy"
@@ -534,7 +838,7 @@ export function CompareView({
                   <div className="compare-turn-foot">
                     <span className="compare-turn-note">
                       {bothDone && clean.length === 2 && fasterSide
-                        ? `${prettyModel(fasterSide.model)} finished ${gap(
+                        ? `${turn.mode === "sandbox" ? "Sandbox race · " : ""}${prettyModel(fasterSide.model)} finished ${gap(
                             turn.answers[0],
                             turn.answers[1],
                           ).toFixed(1)}s sooner`
@@ -581,7 +885,7 @@ export function CompareView({
             className="composer-input"
             rows={1}
             value={question}
-            placeholder="Ask both models…"
+            placeholder={mode === "sandbox" ? "Give both sandboxes a coding task…" : "Ask both models…"}
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
@@ -597,7 +901,9 @@ export function CompareView({
                 <Icon name="folder" size={11} />
                 {state.workspaceName || session?.title || "This thread"}
               </span>
-              <span className="compare-ask-note">Same question, both chats</span>
+              <span className="compare-ask-note">
+                {mode === "sandbox" ? "Same task, two isolated sandboxes · in-memory edits only" : "Same question, both chats · live speed, cost and accuracy"}
+              </span>
             </div>
             <div className="composer-end">
               {running ? (

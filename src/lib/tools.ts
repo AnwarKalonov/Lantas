@@ -1,4 +1,16 @@
 import { artifactFromBytes, buildArtifact, stashArtifact } from "./artifacts";
+import {
+  appBridgeTools,
+  confirmFileMove,
+  dryRunEnabled,
+  ghostTakeoverActive,
+  noteWorkflowStep,
+  pickScreenRegion,
+  pressAppControl,
+  recordTimeTravel,
+  runAppleScript,
+  runShortcut,
+} from "./safety";
 import { compileScadToStl, ScadCompileError } from "./openScad";
 import { imageTo3d } from "./trellis";
 import { describePdfInfo, editPdf, pdfInfo } from "./pdfEdit";
@@ -35,8 +47,11 @@ import {
   cloneRepoToProject,
   ensureLinkedRemote,
   getLinkedRepo,
+  linkFolderToRepo,
   publishLinkedRepo,
+  pullLinkedRepo,
 } from "./githubFlow";
+import { runSandboxAction } from "./sandbox";
 import { inTauri } from "./native";
 import {
   gitBranches,
@@ -275,6 +290,7 @@ export const TOOL_NAMES = [
   "mcp",
   "github",
   "subagent",
+  "app_bridge",
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];
@@ -305,6 +321,7 @@ export const TOOL_LABELS: Record<string, string> = {
   mcp: "MCP server",
   github: "GitHub",
   subagent: "Subagent",
+  app_bridge: "Mac app bridge",
 };
 
 /** Display names for the apps a step can touch, used by the timeline. */
@@ -530,6 +547,14 @@ export function toolResource(call: ToolCall): string {
     return `${action} ${String(target)}`.trim();
   }
   if (call.name === "screen") return String(call.args.action ?? "snapshot");
+  if (call.name === "sandbox") {
+    return `sandbox ${String(call.args.action ?? "list").trim().toLowerCase()}`;
+  }
+  if (call.name === "app_bridge") {
+    const action = String(call.args.action ?? "tools").trim().toLowerCase();
+    const target = call.args.title ?? call.args.name ?? "";
+    return target ? `${action} ${String(target)}`.slice(0, 180) : action;
+  }
   if (call.name === "preview") {
     const action = String(call.args.action ?? "open");
     return `${action} ${String(call.args.url ?? "")}`.trim();
@@ -783,6 +808,14 @@ function sizeLabel(size?: number): string {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Snapshot a workspace-relative file by its absolute path before a change. */
+async function snapshotWorkspaceFile(context: ToolContext, path: string, label: string): Promise<void> {
+  const root = context.root.replace(/\/+$/, "");
+  if (!root.startsWith("/")) return;
+  const relative = path.replace(/^\.\//, "");
+  await recordTimeTravel([`${root}/${relative}`], label);
+}
+
 async function verifyWrite(
   context: ToolContext,
   path: string,
@@ -951,6 +984,7 @@ export async function runTool(
           name: typeof call.args.name === "string" ? call.args.name : "",
           format: typeof call.args.format === "string" ? call.args.format : undefined,
           content: typeof call.args.content === "string" ? call.args.content : undefined,
+          base64: typeof call.args.base64 === "string" ? call.args.base64 : undefined,
           files,
         });
         const id = stashArtifact(built);
@@ -959,8 +993,8 @@ export async function runTool(
           summary: `Delivered ${built.filename}`,
           content: [
             `Built ${built.filename} — ${built.format}, ${built.bytes.length} bytes.`,
-            "It is attached to the conversation as a download card, so the user can save it with one click.",
-            "Do not paste the file contents into your answer and do not ask for a path.",
+            "Its preview opens on the side and a download card is attached, so the user can read it and save it with one click.",
+            "Do not paste the file contents into your answer, do not open a browser, and do not ask for a path.",
             "Say what the file contains in one or two sentences, then stop.",
           ].join("\n"),
           resource: built.filename,
@@ -1370,6 +1404,7 @@ export async function runTool(
             const guard = truncatedGuard(path, before, text, "write");
             if (guard) return guard;
           }
+          await recordTimeTravel([path], `Before write ${path.split("/").pop() ?? path}`);
           const written = await context.writeAbsoluteFile(path, text);
           if (!written) {
             return {
@@ -1407,6 +1442,7 @@ export async function runTool(
           const guard = truncatedGuard(path, before, text, "write");
           if (guard) return guard;
         }
+        await snapshotWorkspaceFile(context, path, `Before write ${path.split("/").pop() ?? path}`);
         const saved = await context.saveFile(path, text);
         const verification = await verifyWrite(context, path, text);
         const diff = diffLines(before, text);
@@ -1461,6 +1497,7 @@ export async function runTool(
           if (!applied.ok) return { ...applied, resource: path };
           const guard = truncatedGuard(path, before, applied.next, "edit");
           if (guard) return guard;
+          await recordTimeTravel([path], `Before edit ${path.split("/").pop() ?? path}`);
           const written = context.writeAbsoluteFile
             ? await context.writeAbsoluteFile(path, applied.next)
             : false;
@@ -1502,6 +1539,7 @@ export async function runTool(
         const next = applied.next;
         // Diff before saving: saveFile may replace the workspace entry in place.
         const diff = diffLines(before, next);
+        await snapshotWorkspaceFile(context, file.path, `Before edit ${file.path.split("/").pop() ?? file.path}`);
         const saved = await context.saveFile(file.path, next);
         const verification = await verifyWrite(context, file.path, next);
         return {
@@ -1634,8 +1672,10 @@ export async function runTool(
 
           let ok = false;
           if (absolute) {
+            await recordTimeTravel([path], `Before patch ${path.split("/").pop() ?? path}`);
             ok = context.writeAbsoluteFile ? await context.writeAbsoluteFile(path, after) : false;
           } else {
+            await snapshotWorkspaceFile(context, path, `Before patch ${path.split("/").pop() ?? path}`);
             ok = await context.saveFile(path, after);
           }
           if (!ok) {
@@ -1862,10 +1902,34 @@ export async function runTool(
         }
         return await runGitTool(call.args, context);
 
+      case "sandbox": {
+        const sandboxAction = String(call.args.action ?? "list").trim().toLowerCase();
+        const runsCommand = sandboxAction === "run" || sandboxAction === "exec" || sandboxAction === "shell";
+        if (runsCommand && grants && !grants.terminal) {
+          return {
+            ok: false,
+            summary: "Running commands is off",
+            content:
+              "Running a command inside a sandbox needs the Run commands permission. Ask the user to allow it in Settings → Permissions, then retry. Reading, writing and listing inside a sandbox still work.",
+            resource: "sandbox run",
+          };
+        }
+        return await runSandboxTool(call.args, context);
+      }
+
       case "preview":
         return await runPreviewTool(call.args, context);
 
       case "browser":
+        if (ghostTakeoverActive()) {
+          return {
+            ok: false,
+            summary: "You have control (Ghost Mode)",
+            content:
+              "The user paused the agent and took over the Ghost Mode browser. Do not act until they hand control back.",
+            resource: "browser",
+          };
+        }
         return await runBrowserTool(
           call.args,
           context.drive,
@@ -1873,6 +1937,254 @@ export async function runTool(
           false,
           context.vision,
         );
+
+      case "app_bridge": {
+        // Peekaboo-style app-to-MCP bridge: see, click, type, press, set_value,
+        // action, window and app, with AXPress first and a coordinate fallback.
+        // It uses the same native accessibility engine as the screen tool, so
+        // background apps are driven by window name and element refs.
+        const action = String(call.args.action ?? "tools").trim().toLowerCase();
+        const resource = "app_bridge";
+        const actingActions = [
+          "click", "ax_click", "ax_press", "type", "fill", "set_value", "set_text",
+          "press", "key", "hotkey", "action", "ax_action", "window", "app", "focus",
+          "activate", "shortcut", "applescript", "run_applescript", "script",
+        ];
+        if (actingActions.includes(action) && grants && !grants.control) {
+          return {
+            ok: false,
+            summary: "Computer control is off",
+            content:
+              "Acting through the app bridge (click, type, press, action or focus) needs Computer control. Ask the user to turn it on in Permissions, then retry. Reading with tools, see, windows and apps works without it.",
+            resource,
+          };
+        }
+        const ref = String(call.args.ref ?? call.args.path ?? call.args.element ?? "").trim();
+        const textArg = String(call.args.text ?? call.args.value ?? "").trim();
+        try {
+          const native = async (name: string, args: Record<string, unknown> = {}) => {
+            const { invoke } = await import("@tauri-apps/api/core");
+            return await invoke<string>(name, args);
+          };
+          const windowsAct = async (act: string) => {
+            try {
+              return await native("app_bridge_windows", {
+                action: act,
+                name: String(call.args.app ?? call.args.title ?? call.args.name ?? ref),
+                window: String(call.args.window ?? ""),
+                text: String(call.args.text ?? call.args.value ?? ""),
+                key: String(call.args.key ?? call.args.keyName ?? ""),
+              });
+            } catch {
+              return "";
+            }
+          };
+          if (action === "tools" || action === "ax_tree" || action === "refresh" || action === "list") {
+            const info = await appBridgeTools();
+            if (!info.ok) {
+              return {
+                ok: false,
+                summary: "App bridge is unavailable",
+                content: info.error ?? "The App-to-MCP bridge needs the desktop app.",
+                resource,
+              };
+            }
+            return {
+              ok: true,
+              summary: `${info.app || "Front app"} · ${info.accessibility?.length ?? 0} controls`,
+              content: [
+                `${info.platform === "windows" ? "Windows UIA" : "macOS Accessibility"} bridge. Front app: ${info.app || "unknown"}${info.window ? ` — ${info.window}` : ""}.`,
+                `Controls: ${(info.accessibility ?? []).map((item) => `${item.role} “${item.title}”`).join("; ") || "none exposed"}`,
+                `Shortcuts: ${(info.shortcuts ?? []).join(", ") || "none"}`,
+                "Read actions: see {\"app?\",\"window?\"} (AX tree with refs, and windows when \"windows\":true), windows, apps.",
+                "Acting actions: click {\"ref\"|\"title\"|\"x\",\"y\"}; type {\"ref\",\"text\"} or type {\"text\"}; set_value {\"ref\",\"value\"}; press {\"key\",\"modifiers?\"}; action {\"ref\",\"action\":\"AXPress|AXShowMenu|AXConfirm|AXCancel\"}; window {\"app\",\"window?\"}; app {\"app\"}.",
+                "Also: shortcut {\"name\"}, applescript {\"source\"} on macOS.",
+              ].join("\n"),
+              resource,
+            };
+          }
+          if (action === "see" || action === "look" || action === "snapshot" || action === "windows" || action === "apps") {
+            const sc = await import("./screenControl");
+            const targetApp = String(call.args.app ?? "").trim();
+            const targetWindow = String(call.args.window ?? "").trim();
+            try {
+              if (action === "apps") {
+                const apps = await sc.listScreenApps();
+                return { ok: true, summary: `App bridge · ${apps.length} apps`, content: apps.join("\n") || "No apps found.", resource };
+              }
+              if (targetApp) await sc.focusScreenApp(targetApp, targetWindow || undefined);
+              if (action === "windows" || call.args.windows === true) {
+                const desk = await sc.readDesktop();
+                const lines = (desk.windows ?? []).map(
+                  (win) => `${win.app} — “${win.title || "untitled"}” at ${Math.round(win.x)},${Math.round(win.y)} ${Math.round(win.w)}×${Math.round(win.h)}${win.front ? " (front)" : ""}`,
+                );
+                return {
+                  ok: true,
+                  summary: `App bridge · ${lines.length} windows`,
+                  content: `${lines.join("\n") || "No windows found."}\n\nCall see with {\"app\":\"Name\",\"window\":\"Title\"} to read that window's controls.`,
+                  resource,
+                };
+              }
+              const tree = await sc.readScreenTree();
+              if (tree.error) {
+                return { ok: false, summary: "Could not read the app", content: tree.error, resource };
+              }
+              const controls = (tree.elements ?? []).slice(0, 90).map((el) => {
+                const label = [el.title, el.value].filter(Boolean).join(" · ").slice(0, 80);
+                return `${el.ref}${el.path ? ` (path ${el.path})` : ""} [${el.role}${el.subrole ? `/${el.subrole}` : ""}]${label ? ` “${label}”` : ""}${el.enabled === false ? " (disabled)" : ""}`;
+              });
+              return {
+                ok: true,
+                summary: `App bridge · ${tree.app || "app"}${tree.window ? ` — ${tree.window}` : ""} · ${tree.elements?.length ?? 0} controls`,
+                content: [
+                  `App: ${tree.app || "unknown"}${tree.window ? ` — ${tree.window}` : ""}. Refs below stay valid until the next see.`,
+                  controls.join("\n") || "No accessible controls were exposed. Use screen snapshot for pixels.",
+                  tree.text ? `Visible text:\n${tree.text.slice(0, 2500)}` : "",
+                ]
+                  .filter(Boolean)
+                  .join("\n"),
+                resource,
+              };
+            } catch (macError) {
+              const fallback = await windowsAct("see");
+              if (fallback) return { ok: true, summary: "Windows UI Automation · see", content: fallback, resource };
+              throw macError;
+            }
+          }
+          if (action === "click" || action === "ax_click" || action === "ax_press") {
+            const button = String(call.args.button ?? "left");
+            const count = Math.min(3, Math.max(1, Number(call.args.count ?? 1) || 1));
+            const x = Number(call.args.x);
+            const y = Number(call.args.y);
+            if (ref) {
+              // AXPress first (the ref is mapped to its child path), then the
+              // centre of the control as a coordinate fallback.
+              const sc = await import("./screenControl");
+              const result = await sc.pressScreenRef(ref);
+              return {
+                ok: result.ok,
+                summary: result.ok ? `Pressed ${ref}` : `Could not press ${ref}`,
+                content: `Receipt: ${result.ok ? "confirmed" : "unverifiable"}. ${result.detail}`,
+                resource,
+              };
+            }
+            const title = String(call.args.title ?? call.args.name ?? call.args.target ?? "").trim();
+            if (title) {
+              const output = await pressAppControl(title);
+              const ok = /^Pressed /i.test(output);
+              return { ok, summary: ok ? `Pressed ${title}` : `Could not press ${title}`, content: `Receipt: ${ok ? "confirmed" : "unverifiable"}. ${output}`, resource };
+            }
+            if (Number.isFinite(x) && Number.isFinite(y)) {
+              try {
+                await native("screen_click", { x, y, button, count });
+                return { ok: true, summary: `Clicked ${Math.round(x)},${Math.round(y)}`, content: `Receipt: sent. Clicked ${button} ×${count} at screen pixel ${Math.round(x)},${Math.round(y)}.`, resource };
+              } catch (macError) {
+                const fallback = await windowsAct("click");
+                if (fallback) return { ok: true, summary: "Windows click", content: fallback, resource };
+                throw macError;
+              }
+            }
+            return { ok: false, summary: "Target needed", content: 'Pass a ref from see, a title, or screen x/y for click.', resource };
+          }
+          if (action === "action" || action === "ax_action") {
+            if (!ref) return { ok: false, summary: "Ref needed", content: 'Pass {"action":"action","ref":"s12","actionName":"AXPress"}.', resource };
+            const name = String(call.args.actionName ?? call.args.name ?? call.args.value ?? "AXPress").trim() || "AXPress";
+            if (/ShowMenu|AXShowMenu/i.test(name)) {
+              return {
+                ok: false,
+                summary: "AXShowMenu is not supported",
+                content: `This bridge does not expose AXShowMenu. Click ${ref} to open its menu, or right-click its coordinates with click {\"x\",\"y\",\"button\":\"right\"}.`,
+                resource,
+              };
+            }
+            const sc = await import("./screenControl");
+            const result = await sc.pressScreenRef(ref);
+            return {
+              ok: result.ok,
+              summary: result.ok ? `Ran ${name} on ${ref}` : `Action failed for ${ref}`,
+              content: `Receipt: ${result.ok ? "confirmed" : "unverifiable"}. ${result.detail}${result.ok ? ` (${name})` : ""}`,
+              resource,
+            };
+          }
+          if (action === "type" || action === "fill" || action === "set_value" || action === "set_text") {
+            if (!textArg) return { ok: false, summary: "Text needed", content: 'Pass {"action":"type","text":"…"} or include a ref to fill that field.', resource };
+            if (ref) {
+              const sc = await import("./screenControl");
+              const result = await sc.setScreenRefText(ref, textArg);
+              return {
+                ok: result.ok,
+                summary: result.ok ? `Set ${ref}` : `Could not set ${ref}`,
+                content: `Receipt: ${result.ok ? "confirmed" : "unverifiable"}. ${result.detail}`,
+                resource,
+              };
+            }
+            try {
+              await native("screen_type", { text: textArg });
+              return { ok: true, summary: "Typed text", content: `Receipt: sent. Typed ${textArg.length} characters. Take a see to check the result.`, resource };
+            } catch (macError) {
+              const fallback = await windowsAct("type");
+              if (fallback) return { ok: true, summary: "Windows type", content: fallback, resource };
+              throw macError;
+            }
+          }
+          if (action === "press" || action === "key" || action === "hotkey") {
+            const key = String(call.args.key ?? call.args.name ?? call.args.title ?? "").trim();
+            if (!key) return { ok: false, summary: "Key needed", content: 'Pass {"action":"press","key":"Return","modifiers":["cmd"]}.', resource };
+            const modifiers = Array.isArray(call.args.modifiers)
+              ? call.args.modifiers.map((item) => String(item))
+              : String(call.args.modifiers ?? "")
+                  .split(/[+,\s]+/)
+                  .map((item) => item.trim())
+                  .filter(Boolean);
+            try {
+              await native("screen_key", { key, modifiers });
+              return { ok: true, summary: `Pressed ${key}`, content: `Receipt: sent. Pressed ${key}${modifiers.length ? ` with ${modifiers.join("+")}` : ""}.`, resource };
+            } catch (macError) {
+              const fallback = await windowsAct("key");
+              if (fallback) return { ok: true, summary: `Windows key ${key}`, content: fallback, resource };
+              throw macError;
+            }
+          }
+          if (action === "window" || action === "app" || action === "focus" || action === "activate") {
+            const app = String(call.args.app ?? call.args.name ?? call.args.title ?? "").trim();
+            if (!app) return { ok: false, summary: "App needed", content: 'Pass {"action":"window","app":"Notes"} or {"action":"window","app":"Notes","window":"Title"}.', resource };
+            const window = String(call.args.window ?? "").trim() || undefined;
+            try {
+              const out = await native("screen_focus", { app, window: window ?? null });
+              return { ok: true, summary: `Focused ${app}`, content: `Receipt: confirmed. ${out || `Brought ${app}${window ? ` — ${window}` : ""} to the front.`} Call see to read its controls.`, resource };
+            } catch (macError) {
+              const fallback = await windowsAct("focus");
+              if (fallback) return { ok: true, summary: `Windows focus ${app}`, content: fallback, resource };
+              throw macError;
+            }
+          }
+          if (action === "shortcut" || action === "shortcut_run" || action === "run_shortcut") {
+            const name = String(call.args.name ?? call.args.title ?? "").trim();
+            if (!name) return { ok: false, summary: "Shortcut needed", content: 'Pass {"action":"shortcut","name":"My Shortcut"}.', resource };
+            const output = await runShortcut(name);
+            return { ok: true, summary: `Ran shortcut ${name}`, content: output || `Ran shortcut “${name}”.`, resource };
+          }
+          if (action === "applescript" || action === "run_applescript" || action === "script") {
+            const source = String(call.args.source ?? call.args.script ?? call.args.code ?? "").trim();
+            if (!source) return { ok: false, summary: "Script needed", content: 'Pass {"action":"applescript","source":"tell application ..."}.', resource };
+            const output = await runAppleScript(source);
+            return { ok: true, summary: "Ran AppleScript", content: output || "AppleScript finished.", resource };
+          }
+          return {
+            ok: false,
+            summary: "Unknown app bridge action",
+            content: "Use tools, see, windows, apps, click, type, set_value, press, action, window, app, shortcut or applescript.",
+            resource,
+          };
+        } catch (error) {
+          return {
+            ok: false,
+            summary: "App bridge failed",
+            content: error instanceof Error ? error.message : String(error),
+            resource,
+          };
+        }
+      }
 
       case "screen": {
         if (!context.screen) {
@@ -1891,6 +2203,23 @@ export async function runTool(
         // folder or app are read-only navigation: they stay available, so
         // “open my invoices folder” works even with File access off.
         const screenAction = String(call.args.action ?? "snapshot").toLowerCase();
+        const readOnlyActions = new Set([
+          "snapshot", "see", "look", "view", "peek", "windows", "wait", "info", "zoom", "desktop",
+          "screens", "all_windows", "files", "find_files", "search_files", "apps", "list_apps",
+          "installed_apps", "highlight", "show", "point", "cursor", "cursor_motion", "set_cursor",
+          "annotate", "circle", "box", "arrow", "note", "clear_marks", "clipboard", "copy_text",
+          "paste_text", "open", "open_file", "open_path", "reveal", "list", "ls", "read", "read_file",
+          "cat", "apps", "focus", "activate", "switch_app", "read_screen_text",
+        ]);
+        if (ghostTakeoverActive() && !readOnlyActions.has(screenAction)) {
+          return {
+            ok: false,
+            summary: "You have control (Ghost Mode)",
+            content:
+              "The user paused the agent and took over. Do not click or type until they hand control back.",
+            resource: toolResource(call),
+          };
+        }
         const hasScreenPath = Boolean(
           call.args.path ?? call.args.file ?? call.args.from ?? call.args.folder ?? call.args.dir,
         );
@@ -1906,11 +2235,91 @@ export async function runTool(
             resource: toolResource(call),
           };
         }
+
+        // Time-travel and dry-run for every screen file change.
+        const fromRaw = String(call.args.from ?? call.args.path ?? call.args.source ?? "").trim();
+        const toRaw = String(call.args.to ?? call.args.name ?? call.args.newName ?? "").trim();
+        const fileChanging = ["create", "new_file", "write_file", "rename", "move", "copy", "duplicate", "delete"].includes(screenAction);
+        if (fileChanging && fromRaw) {
+          await recordTimeTravel([fromRaw], `Before screen ${screenAction} ${fromRaw.split("/").pop() ?? fromRaw}`);
+          if (["rename", "move"].includes(screenAction) && toRaw) {
+            await recordTimeTravel([toRaw], `Before screen ${screenAction} target`);
+          }
+          if (dryRunEnabled()) {
+            const before = await context.readAbsoluteFile?.(fromRaw).catch(() => null);
+            const beforeLines = before ? before.split("\n").slice(0, 60) : [];
+            const newText = String(call.args.content ?? call.args.text ?? call.args.body ?? "");
+            const newLines = newText ? newText.split("\n").slice(0, 60) : [];
+            const previewMove: { kind: string; from: string; to: string; removed?: string[]; added?: string[] } = {
+              kind: screenAction,
+              from: fromRaw,
+              to: toRaw || (screenAction === "delete" ? "Trash" : "(new content)"),
+            };
+            if (screenAction === "delete") {
+              previewMove.removed = beforeLines;
+            } else if (["rename", "move"].includes(screenAction)) {
+              // A pure move changes only the path; no text lines change.
+              previewMove.removed = [];
+              previewMove.added = [];
+            } else if (["create", "new_file", "write_file"].includes(screenAction)) {
+              previewMove.added = newLines;
+            } else if (["copy", "duplicate"].includes(screenAction)) {
+              previewMove.added = beforeLines;
+            } else {
+              previewMove.removed = beforeLines;
+              previewMove.added = newLines.length ? newLines : beforeLines;
+            }
+            const confirmed = await confirmFileMove(previewMove);
+            if (!confirmed) {
+              return {
+                ok: false,
+                summary: "Dry run cancelled",
+                content: "The user cancelled this file change in the dry-run preview. Do not retry unless they ask.",
+                resource: toolResource(call),
+              };
+            }
+          }
+        }
+
+        const wantsGhost =
+          dryRunEnabled() &&
+          ["click", "double_click", "right_click", "drag"].includes(screenAction);
         const result = await runScreenAction(call.args, {
           vision: Boolean(context.vision),
           mode: context.screen,
           task: context.task,
+          dryRun: wantsGhost
+            ? async (action, target) => {
+                const boxW = Math.max(40, target.w ?? 72);
+                const boxH = Math.max(24, target.h ?? 36);
+                const picked = await pickScreenRegion(
+                  {
+                    // target.x/y is the click point (box center); the picker
+                    // stores the top-left corner.
+                    x: target.x - boxW / 2,
+                    y: target.y - boxH / 2,
+                    width: boxW,
+                    height: boxH,
+                    label: `${action} ${target.label ?? "target"}`.trim(),
+                  },
+                  `Dry run: ${action} ${target.label ?? "target"}. Drag the box to adjust the AI’s aim, then Confirm.`,
+                );
+                if (!picked) return { cancelled: true };
+                return {
+                  x: picked.x + picked.width / 2,
+                  y: picked.y + picked.height / 2,
+                };
+              }
+            : undefined,
         });
+        if (result.ok) {
+          const detail = [fromRaw, toRaw].filter(Boolean).join(" → ");
+          void noteWorkflowStep(
+            "action",
+            `Screen ${screenAction}${detail ? `: ${detail}` : call.args.text ? `: ${String(call.args.text).slice(0, 80)}` : ""}`,
+            result.summary,
+          );
+        }
         return result;
       }
 
@@ -2711,6 +3120,19 @@ async function runGitTool(
  * page in front of the user. The server is detached with nohup so the turn
  * does not hold it open.
  */
+async function runSandboxTool(
+  args: Record<string, unknown>,
+  context: ToolContext,
+): Promise<ToolOutcome> {
+  const action = String(args.action ?? "list").trim().toLowerCase();
+  const outcome = await runSandboxAction(args, {
+    root: context.root,
+    files: context.files,
+    saveWorkspace: async (path, text) => Boolean(await context.saveFile(path, text)),
+  });
+  return { ...outcome, resource: `sandbox ${action}` };
+}
+
 async function runPreviewTool(
   args: Record<string, unknown>,
   context: ToolContext,
@@ -3596,7 +4018,7 @@ async function runBrowserTool(
     case "task": {
       const goal = String(args.task ?? args.goal ?? args.prompt ?? "").trim();
       if (!goal) {
-        return fail("A task is required, for example: open Mathway and solve 2x + 4 = 10.");
+        return fail("A task is required, for example: open example.com and read the first heading.");
       }
       const engine = await engineHealth();
       if (!engine.ok) {
@@ -3988,7 +4410,108 @@ async function runGithubTool(
     content,
     resource: `${action} ${repo}`.trim(),
   });
+  const localRoot = context?.root ?? "";
+  const needRoot = (): ToolOutcome | null =>
+    localRoot
+      ? null
+      : fail("No workspace is open", "Open a project folder first. Actions status, diff, log, commit, pull and link work on the open project.");
   try {
+    // Local git workflow on the open project, the same path Freebuff-style
+    // agents use: status → diff → add/commit → pull → push → pull request.
+    if (action === "status") {
+      const missing = needRoot();
+      if (missing) return missing;
+      const status = await gitStatus(localRoot);
+      if (!status.repo) {
+        return fail(
+          "Not a git repository",
+          "This folder is not a git repository yet. Call github {\"action\":\"link\",\"repo\":\"owner/name\"} to connect it to GitHub, or use git init.",
+        );
+      }
+      const lines = status.files.map(
+        (file) => `${file.status} ${file.path}${file.staged ? " (staged)" : ""}`,
+      );
+      return {
+        ok: true,
+        summary: `GitHub · ${link?.repo.split("/").pop() || "local"} · ${status.files.length} changes`,
+        content: [
+          `Repository: ${link?.repo || "local git repository, not linked to GitHub"} · branch ${status.branch || "(none)"}${status.upstream ? ` -> ${status.upstream}` : ""}${status.ahead || status.behind ? ` · ahead ${status.ahead}, behind ${status.behind}` : ""}.`,
+          status.files.length ? lines.join("\n") : "Working tree is clean. No uncommitted changes.",
+        ].join("\n"),
+        resource: `status ${link?.repo || "local"}`,
+      };
+    }
+    if (action === "diff") {
+      const missing = needRoot();
+      if (missing) return missing;
+      const diff = await gitDiff(localRoot, String(args.path ?? "").trim() || null, Boolean(args.staged));
+      return {
+        ok: true,
+        summary: `GitHub · diff ${args.path ? String(args.path) : "working tree"}`,
+        content: diff.slice(0, 26_000) || "No diff for that path. Check status first.",
+        resource: `diff ${repo || "local"}`,
+      };
+    }
+    if (action === "log") {
+      const missing = needRoot();
+      if (missing) return missing;
+      const limit = Math.min(50, Math.max(1, Number(args.limit ?? 12) || 12));
+      const { invoke } = await import("@tauri-apps/api/core");
+      const output = await invoke<string>("shell_run", {
+        command: `git log --oneline --decorate -n ${limit}`,
+        cwd: localRoot,
+        timeoutMs: 15_000,
+      });
+      return {
+        ok: true,
+        summary: `GitHub · last ${limit} commits`,
+        content: output.slice(0, 12_000) || "No commits yet.",
+        resource: `log ${repo || "local"}`,
+      };
+    }
+    if (action === "commit") {
+      const missing = needRoot();
+      if (missing) return missing;
+      const message = String(args.message ?? "").trim();
+      if (!message) return fail("Commit message needed", 'Pass {"action":"commit","message":"Fix the login bug"}. Write what changed and why.');
+      const paths = Array.isArray(args.paths)
+        ? args.paths.map((item) => String(item))
+        : String(args.path ?? "").trim()
+          ? [String(args.path)]
+          : [];
+      const staged = await gitStage(localRoot, paths);
+      const output = await gitCommit(localRoot, message);
+      return {
+        ok: true,
+        summary: `GitHub · committed ${message.slice(0, 48)}`,
+        content: `Staged and committed locally: ${output || staged || message}. Nothing was pushed. Call github push or git push to send it to GitHub, then pr to open a pull request.`,
+        resource: `commit ${repo || "local"}`,
+      };
+    }
+    if (action === "pull") {
+      const missing = needRoot();
+      if (missing) return missing;
+      const output = await pullLinkedRepo(localRoot);
+      return {
+        ok: true,
+        summary: "GitHub · pulled",
+        content: output || "Pulled fast-forward changes from GitHub.",
+        resource: `pull ${repo || "local"}`,
+      };
+    }
+    if (action === "link") {
+      const missing = needRoot();
+      if (missing) return missing;
+      if (!repo) return fail("repo is required", 'Pass {"action":"link","repo":"owner/name"} to connect the open folder to that GitHub repository.');
+      const target = await getRepo(repo);
+      const linked = await linkFolderToRepo(localRoot, target);
+      return {
+        ok: true,
+        summary: `GitHub · linked ${linked.repo}`,
+        content: `Linked ${localRoot} to ${linked.repo} (default branch ${linked.base}). Edit files, then commit (github commit), push (github push) and open a pull request (github pr).`,
+        resource: `link ${linked.repo}`,
+      };
+    }
     if (action === "whoami") {
       const me = await whoami();
       return {
@@ -4156,7 +4679,7 @@ async function runGithubTool(
     }
     return fail(
       `Unknown github action: ${action}`,
-      "Actions are whoami, repos, branches, tree, read, create_branch, write, clone, push and pr.",
+      "Actions are whoami, repos, branches, tree, read, create_branch, write, clone, link, status, diff, log, commit, pull, push and pr.",
     );
   } catch (error) {
     return fail(
@@ -4176,6 +4699,14 @@ export const TOOL_MANUAL = [
   "If a tool fails, read the error and change the arguments. Do not repeat the same failing call.",
   "",
   "Tools:",
+  "Lantas interface guide (for every model, including local ones):",
+  "- Lantas is a desktop assistant. The chat is the main thread; the side Workbench shows previews: PDFs, HTML pages, images, 3D models and code diffs open there automatically. Do not paste a whole document or page into chat when it opens on the side.",
+  "- Coding is a real loop: read before editing, make minimal edits, then run the smallest check (typecheck, build or one focused test) with terminal. Never claim code works without a check. Use deliver for any file the user wants to download, and preview plus browser to show a running web app inside Lantas.",
+  "- Browser control uses the browser tool: snapshot first, then click by ref; use click_at only with a fresh screenshot grid, and steps for a known sequence. Use browser task for multi-page jobs and desktop browser only when the user asks for Chrome.",
+  "- Computer control is CUA-style and accessibility-first for speed: call screen snapshot or app_bridge see to get fresh refs, press controls by ref (AXPress) before falling back to x/y clicks, and use screen sky to batch several steps in one call. Prefer highlight/point to show a spot without clicking. If you are unsure where a target is, call screen {\"action\":\"lasso\"} and let the user circle it instead of guessing coordinates.",
+  "- Other desktop apps use app_bridge: tools, see {\"app?\",\"window?\"}, click {\"ref\"|\"title\"|\"x\",\"y\"}, type {\"ref\",\"text\"}, set_value, press {\"key\",\"modifiers?\"}, action {\"ref\",\"actionName?\"}, window {\"app\",\"window?\"}; macOS adds shortcut and applescript, Windows uses UI Automation. Every acting call returns a receipt (confirmed, sent or unverifiable); re-read with see after acting.",
+  "- GitHub coding flow: clone (or link an open folder), read and edit local files, github status → diff → commit {\"message\"} → push (Lantas pushes a lantas/… branch) → pr {\"title\"}. Use the git tool for plain local git. Never force push or reset.",
+  "- Sandboxes: sandbox create copies the project to an isolated folder, then sandbox files/read/write/run work there without touching the real project; sandbox apply copies chosen files back and destroy removes the copy. Use it for risky experiments or untrusted code.",
   '- read {"path","offset?","limit?"} — a text file with line numbers. Read before editing. Read several files in one call with {"paths":["a.ts","b.ts"]} (entries may also be {"path","offset?","limit?"}).',
   '- list {"path"?} — list a folder: directories end with /, files show their size.',
   '- glob {"pattern"} — find paths, e.g. {"pattern":"src/**/*.tsx"}.',
@@ -4195,17 +4726,18 @@ export const TOOL_MANUAL = [
   "- browser task hands the whole job to the local browser-use engine in its own Chromium (trusted input, real downloads, saved logins). Prefer it for \"open X and do Y\" requests that span pages; use the single actions when you need to stay in the embedded tab. If it reports that no engine is running, tell the user to run bash engine/run.sh once and keep going with single actions.",
   '- screen {"action",...} — the user\'s actual Mac. A look sees the WHOLE screen: snapshot takes a fresh picture of the whole display with every visible app and stacked window outlined and named, the front window\'s controls boxed with refs, a labelled 16×10 grid over the whole screen, the front window\'s controls and visible text, and a list of every open window. desktop lists everything on screen with a labelled whole-screen picture; apps {} lists installed apps; click/type/fill/key/scroll/drag act when Computer control is on, and highlight/point puts the blue pointer on any spot on the screen. File and app work is not gated on Control or Screen Recording: list {"path"} reads a folder without Finder, files {"query","root?"} finds a file by name (Spotlight, then a bounded folder walk), open {"path"|"folder"} opens a file, folder or URL in Finder and open {"app":"logi options"} launches an installed app (names can be loose); open_folder {"folder"} and find_folder {"query"} are aliases models often use, and opening or searching a folder works without File access or Screen Recording, focus with an app name (and an optional window title) brings an app forward, reveal {"path"} shows it in Finder, create {"path","text","append?"} writes a text file anywhere and makes its folders, read {"path"} returns a text file\'s contents, rename {"from","to"} renames or moves, and copy/duplicate/move plus mkdir {"path"} handle real files; delete moves an item to the Trash only after a native confirmation, and clipboard copies or reads text. If macOS blocks a folder, the error names Full Disk Access. Cells A1–P10 and x/y are fractions of the whole screen once a picture is taken (0–1). highlight {"ref"|"cell"|"x","y","label?"} points at something on the display without clicking; this is how you answer “where is X”, so never only describe the spot. cursor {"style?","timing?","effects?"} sets how the blue agent pointer moves: styles signature_arc (default, gentle arc), spring_settle, magnetic, comet_swoop, adaptive, classic; timing steady (default, at least 600 ms), calm, relaxed, native, fitts, fixed, deliberate; effects trail, glow, magnet, ripple, squish each "on", "off" or "default". Native moves and clicks glide along the same arc. A reply may also end with <point x="0.4" y="0.2" label="…"/> in whole-screen fractions. To draw on the screen while explaining, use circle, box, arrow or note (or annotate with kind plus text): circle/box take ref, target, cell or x,y; arrow takes a start plus endRef, endTarget or endX,endY (whole-screen fractions or 0–1000); note takes text and an optional anchor; clear_marks removes every mark. Marks float over every app and fade after a few seconds without clicking or moving focus. There is no live feed: a picture comes with snapshot or the first look of a turn, so call snapshot when you need pixels and do not repeat it to check. Never guess a coordinate or an element ref. When the user says “open X for me”, search with files and pass the real path, or use open {"app":"X"} for an app instead of clicking through Finder by hand.',
   '- screen {"action":"sky","steps":[…]}: the fast operator loop. Write several steps in UI-TARS style and run them in one call: click(start_box=\'[x1,y1,x2,y2]\') (0–1000 grid on the whole screen), left_double(...), right_single(...), drag(start_box=…, end_box=…), hotkey(key=\'cmd+c\'), type(content=\'…\', with a trailing \\n to press Return), scroll(start_box=…, direction=\'down\'), wait(), finished(), call_user(). Lantas names work too: click(cell=\'G4\'), click(ref=\'s12\'), click(x=0.5,y=0.5), key(key=\'Return\', modifiers=\'cmd\'), type(content=\'…\', submit=true). Use it when you already know the next few steps: up to 16 run in order, and one fresh look comes back at the end with a change check. If it says no visible change, read the new look and pick a different control; do not repeat the same steps. Call finished() only when the goal is met.',
+  '- screen {"action":"lasso","label?":"…"} — asks the user to draw a loop around anything on screen (OpenClicky-style). Use it instead of hovering or guessing coordinates when the target is unclear; it returns the loop bounding box as screen fractions and pixels, and the loop stays drawn for a few seconds. Requires Screen permission and a user at the machine.',
   '- cli {"action","name?","query?","args?"} — CLI-Anything gives the assistant real command-line control of installed applications through agent-native CLIs: LibreOffice (documents to PDF/DOCX/XLSX/PPTX), Blender, GIMP, Inkscape, Krita, Audacity, OBS, Godot, FreeCAD, QGIS, laser cutters, subtitle and video pipelines, and hundreds more in the CLI-Hub registry. Actions: status, list, search {"query"}, info {"name"}, install {"name"}, run {"name","args":["--json", …]}, source {"repo":"owner/name"} (clones a repository with gh when it is installed, otherwise git, into ~/Library/Application Support/Lantas/tools/src so its code can be read). The first install creates a private Python environment with CLI-Hub under ~/Library/Application Support/Lantas/tools, so nothing is installed globally. Use it when the task means driving a real application, converting between office formats, rendering 3D or vector work, or automating a desktop tool; read the run output before saying the job is done. Install only what the task needs.',
   "- CLI-Anything harnesses print JSON when given --json: prefer that over scraping their human tables, and check the exit status before reporting success.",
   "",
   BROWSER_GUIDE,
   '- integrations {"action",...} — apps, tools {"toolkit"}, inbox {"limit","query"}, search_email {"query","limit"}, run {"slug","arguments"}.',
-  '- github {"action","repo?","branch?","path?","content?","message?","title?","head?","base?","body?","from?","text?"} — the user\'s connected GitHub account. repos lists repositories; branches {"repo"} lists branches; tree {"repo","branch?"} lists files; read {"repo","path","branch?"} reads a file; create_branch {"repo","branch","from?"} makes a branch; write {"repo","path","content","message","branch?"} commits one file over the API; clone {"repo"} clones the repo into ~/Lantas/<name>, opens it as the project and links it; push {"repo"?,"message"?} commits every change in the open project and pushes it to a lantas/… branch (repo defaults to the linked repo); pr {"repo"?,"title","head"?,"base?","body"?} opens a pull request (head/base default to the linked branch). For coding work: clone, read and edit the local files, then github push (or git push) and pr. Every write, clone, push and pull request asks first.',
+  '- github {"action","repo?","branch?","path?","content?","message?","title?","head?","base?","body?","from?","text?","paths?","staged?","limit?"} — the user\'s connected GitHub account and the Freebuff-style coding loop. Remote reads: whoami, repos, branches {\"repo\"}, tree {\"repo\",\"branch?\"}, read {\"repo\",\"path\",\"branch?\"}. Remote writes: create_branch, write {\"repo\",\"path\",\"content\",\"message\"}, clone {\"repo\"} (clones to ~/Lantas/<name>, opens and links it), link {\"repo\"} (connects the open folder), push, pr. Local project actions: status (branch, ahead/behind, changed files), diff {\"path?\",\"staged?\"}, log {\"limit?\"}, commit {\"message\",\"paths?\"} (stages and commits locally, does not push), pull (fast-forward from GitHub). For coding work: clone or link, edit local files, status/diff, commit, push to the lantas/… branch, then pr. Every remote write, clone, push, pull request and apply asks first.',
   '- subagent {"task","kind?":"explore|review"} — a read-only helper agent for broad codebase exploration or an independent review. It has its own context and can only read, glob, grep and semantic_search, so it cannot edit files. Give a self-contained task with the change or question to inspect; it returns findings with file paths and line numbers. Use it when a question spans many files or when a fresh review of an edit is useful, not for a single obvious read.',
   '- mcp {"action",...} — the MCP servers the user connected. servers lists them, tools {"server?"} lists the tools a server publishes (name, description, JSON schema), call {"server","tool","arguments"} runs one and returns its real result. Read a server\'s tool list before calling it, and pass arguments exactly as its schema asks. A local (stdio) server needs the desktop app; a remote one works here. Never say an MCP server has no tools without asking for its list first.',
   "- inbox reads up to 300 messages by paging Composio's cursor, and search_email the same. When the user asks what is in their mail, ask for enough: limit 50 to 100 covers a normal day, 200 when they say everything or a whole week. Never summarize from a single page of 10 if the question is about what needs attention; read broadly, then group the results.",
   '- Finding mail from one person: call search_email with just their name or address, limit 100. The app builds from:/to: itself. If that returns nothing, call inbox with {"query":"in:anywhere <their name>","limit":200} before saying there is no mail; search only the inbox and you will miss archived threads, which is the most common false negative.',
-  '- deliver {"name","format?","content?","files?"} — build a file the user can download. Built-in formats: txt, md, csv, json, html, svg, pdf, zip (pass files: [{"name","content"}] for a zip), docx, xlsx, pptx, png, jpeg. Any other extension (.gcode, .stl, .obj, .scad, .tex, .py, .ics, .srt …) is kept exactly as written and delivered as UTF-8 text. The format is inferred from the name when omitted. pdf and docx take rich Markdown: a leading # is the document title, ## and ### are headings, **bold** and *italic* and `code` are inline, - and 1. are ordered/bullet lists, > is a quote, ``` fenced blocks are code panels, | pipe | tables | become real tables, --- is a rule. pdf embeds a modern font, sets a cover header with the date, and adds page numbers. xlsx takes CSV, one row per line (the first row becomes a styled header with filters and frozen panes). pptx takes slides separated by a line of ---, each starting with # Title and following lines as bullets; the first slide becomes a title slide. png and jpeg take SVG markup as content and are rasterised at the SVG\'s own size. Use it for any "make me a …", "export", "write a report" or "bundle these files" request instead of pasting the whole thing into chat. To change an existing PDF, use the pdf tool with action edit instead.',
+  '- deliver {"name","format?","content?","base64?","files?"} — build ANY file the user asks for, show a preview on the side and offer a download. Built-in formats: txt, md, csv, json, html, svg, pdf, zip (pass files: [{"name","content"}] for a zip), docx, xlsx, pptx, png, jpeg, stl, glb. Any other extension (.py, .js, .ts, .css, .sql, .xml, .yaml, .toml, .sh, .gcode, .obj, .scad, .tex, .ics, .srt, .vtt, .bin …) is kept exactly as written and delivered as UTF-8 text; pass "base64" for a binary file. The format is inferred from the name when omitted. When the user asks for ANY kind of file, call deliver directly with that exact file name and extension. Do not open a browser or search the web for a file request. pdf and docx take rich Markdown: a leading # is the document title, ## and ### are headings, **bold** and *italic* and `code` are inline, - and 1. are ordered/bullet lists, > is a quote, ``` fenced blocks are code panels, | pipe | tables | become real tables, --- is a rule. pdf embeds a modern font, sets a cover header with the date, and adds page numbers. xlsx takes CSV, one row per line (the first row becomes a styled header with filters and frozen panes). pptx takes slides separated by a line of ---, each starting with # Title and following lines as bullets; the first slide becomes a title slide. png and jpeg take SVG markup as content and are rasterised at the SVG\'s own size. Use it for any "make me a …", "export", "write a report" or "bundle these files" request instead of pasting the whole thing into chat. To change an existing PDF, use the pdf tool with action edit instead.',
   '- model3d {"action","code?","path?","name?","save?","image?","outputDir?","seed?"} — build a real 3D model the user can preview and print. action "openscad": compile real OpenSCAD source (in "code", or read from a .scad file in "path") to a binary STL inside the app. It returns an STL artifact card that opens in the side Workbench with a 3D viewer. Pass "save": true to also write <name>.stl and <name>.scad into the open workspace, or "save":"path/model.stl" for a specific folder. action "trellis": image-to-3D from a local image path through a local CUDA TRELLIS install (returns GLB + STL). If TRELLIS is not set up it returns setup steps; fall back to model3d openscad for procedural shapes. Use openscad for printable parts, brackets, boxes, toys and parametric models. Write valid OpenSCAD (cube, cylinder, sphere, difference(), union(), linear_extrude()) and use $fn sparingly. Never paste STL/SCAD/G-code text into chat when the model is saved or attached.',
   '- pdf {"action","path","ops?","out?"} — inspect or edit an existing PDF. info {"path"} returns page count, page sizes and metadata. edit applies ops in order: rotate {"op":"rotate","pages":"all|1|1-3","degrees":90}; delete {"op":"delete","pages":"2"}; reorder {"op":"reorder","order":[3,1,2]}; insert_blank {"op":"insert_blank","after":1,"count":1,"size?":"letter|a4|[w,h]"}; extract {"op":"extract","pages":"1-2"} (keeps only those pages); merge {"op":"merge","paths":["appendix.pdf"]}; add_text {"op":"add_text","text":"Paid","page":1,"x":420,"y":40,"size":14,"color":"#3f6fd1","position?":"top-left|top-center|top-right|bottom-left|bottom-center|bottom-right|center","width?":200}; watermark {"op":"watermark","text":"DRAFT","opacity":0.12,"position?":"center|tile","angle?":45}; metadata {"op":"metadata","title?","author?","subject?","keywords?"}. x/y are points from the page\'s top-left corner unless from:"bottom". Every edit attaches the new PDF as a download card; add "out":"path.pdf" to also write it to the workspace (or an absolute path). Read an existing PDF with pdf info before editing it.',
   "",
@@ -4220,7 +4752,9 @@ export const TOOL_MANUAL = [
   "- When a GitHub repository is linked to this project, files are saved in the project folder. Use github push or git push to send them to GitHub. Pushing is a real remote change: do it when the user asks to commit or push, or when auto save to GitHub is on. Lantas commits to a lantas/… branch, not straight to the default branch.",
   "- When you write or edit an .html file in the workspace, it opens in the side Workbench automatically, like PDFs and 3D models. Do not paste its HTML into the chat.",
   "- When the user asks about their mail, use integrations; ask for a search query rather than assuming the mailbox is only six messages.",
-  "- You can create files: when the user asks for a document, spreadsheet, slide deck, image, printable model, export or bundle, call deliver. Never reply that you cannot make files or downloads. To change a PDF that already exists, call pdf with action edit (and action info first when unsure). To create project files use write, deliver or model3d; use screen create/list/rename/copy/move only for files in Mac apps or folders such as ~/Desktop/notes.md. For G-code or any other text file in the workspace, call write directly with the full file content.",
+  '- app_bridge {"action","app?","window?","ref?","title?","text?","key?","modifiers?","name?","source?","actionName?"} — the Peekaboo-style app-to-MCP bridge (macOS Accessibility, Windows UI Automation). "tools" lists the bridge and front app; "see" {\"app?\",\"window?\"} returns the AX tree with refs (add \"windows\":true for every window, or action "windows"/"apps"); acting actions: click {\"ref\"} (AXPress first, then title or x/y fallback), type {\"ref\",\"text\"} or type {\"text\"}, set_value {\"ref\",\"value\"}, press {\"key\",\"modifiers?\"}, action {\"ref\",\"actionName\":\"AXPress\"}, window {\"app\",\"window?\"}, app {\"app\"}. macOS also has shortcut {\"name\"} and applescript {\"source\"}. Call see before acting; refs expire when a new see runs. Results include a receipt: confirmed, sent or unverifiable. Acting changes the app, so describe it in one line first.',
+  '- sandbox {"action","id?","files?","path?","content?","command?","timeoutMs?"} — OpenMaus-style isolated workspace copies under ~/.lantas/sandboxes/<id>. create {\"files?\":[...]} copies the workspace (or chosen paths) into a sandbox and returns its id; list shows copies; files/read/write/run work inside the copy without touching the real project; apply {\"id\",\"path\"|"files"} copies results back into the real project; destroy removes the copy. Use it for risky edits, experiments, generated code you want to test first, or untrusted commands. Report the sandbox id and what you applied.',
+  '- You can create ANY file: when the user asks for a document, spreadsheet, slide deck, image, code file, archive, data file or any name with an extension, call deliver with that exact name and extension. It shows a side preview and a download card. Never reply that you cannot make files or downloads, and never open a browser for a file request. To change a PDF that already exists, call pdf with action edit (and action info first when unsure). To create project files use write, deliver or model3d; use screen create/list/rename/copy/move only for files in Mac apps or folders such as ~/Desktop/notes.md. For G-code or any other text file in the workspace, call write directly with the full file content.',
   "- Never paste a page's whole contents into the chat as a code block. Code the user asked for belongs on disk: call write to create it, then edit to change it, and tell them which file you wrote. A wall of code in the reply is not a saved change.",
   "- If there is no workspace folder open, you can still read or create an absolute path the user names. Otherwise say in one line that a folder is needed; do not dump a file into the chat as a substitute.",
   "- For a 3D model or STL request, call model3d with action openscad (write real OpenSCAD code and compile it). Local OpenSCAD is allowed in every agent and needs no approval. Never reply that you cannot create files or paste the STL in chat. Only if a rule truly blocks it, name the blocked action; do not fall back to pasting the file.",

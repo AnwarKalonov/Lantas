@@ -109,6 +109,8 @@ class BoringNotchSkyLightWindow: NSPanel {
     
     private var observers: Set<AnyCancellable> = []
     
-    override var canBecomeKey: Bool { false }
+    // The Lantas Live panel has a text field, so the notch must be able to
+    // become key while the user types a command.
+    override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }

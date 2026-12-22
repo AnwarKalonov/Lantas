@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useStore } from "../lib/store";
+import { setGhostTakeover } from "../lib/safety";
 import { useBrowserActivity } from "../lib/browserActivity";
 import { getGoogleToken, listMail, type MailItem } from "../lib/google";
 import {
@@ -589,6 +590,7 @@ export function BrowserView({
           ? `I did a ${takeover.type} at about ${takeover.x}% across and ${takeover.y}% down the page`
           : "I took control";
     setTakeover(null);
+    setGhostTakeover(false);
     void ask(
       `${where}. Read the page as it is now, work out what my action changed, and continue the task from there. Do not repeat what I just did.`,
     );
@@ -728,6 +730,7 @@ export function BrowserView({
   const takeOver = () => {
     if (aiStreaming) window.dispatchEvent(new CustomEvent("lantas:stop"));
     setTakeover({ type: "manual", x: 0, y: 0 });
+    setGhostTakeover(true);
     setPromptOpen(true);
     notify("Paused — you have control");
   };
@@ -891,8 +894,9 @@ export function BrowserView({
             type: input.type,
             x: rect && rect.width ? Math.round((input.x / rect.width) * 100) : 0,
             y: rect && rect.height ? Math.round((input.y / rect.height) * 100) : 0,
-                });
-      notify("Paused — you have control");
+          });
+          setGhostTakeover(true);
+          notify("Paused — you have control");
         })
         .catch(() => undefined);
     }, 850);

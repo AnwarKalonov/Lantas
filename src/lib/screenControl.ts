@@ -20,6 +20,7 @@
 
 import type { ChatImage } from "./providers";
 import { screenPermission } from "./native";
+import { getPointerPrefs } from "./pointerPrefs";
 import { parseSky, skySignature, skyStepLabel } from "./sky";
 import type { AnnotationKind, AnnotationTarget } from "./live/annotations";
 import {
@@ -234,27 +235,12 @@ export async function openScreenTarget(
 }
 
 /**
- * Lets real clicks reach the app under the floating card for a few seconds.
- *
- * The card is above the front window, so a synthetic click at a point it
- * covers would land on the card itself. The native side switches mouse events
- * off for the card and turns them back on shortly after.
+ * The old floating screen side chat is gone. Computer use now runs in the
+ * main thread and draws on the click-through overlay, so there is no card
+ * over the target window to move out of the way before a click.
  */
 export async function passPointerThrough(): Promise<void> {
-  try {
-    await invoke("screen_assistant_pointer_through");
-  } catch {
-    /* no card open, or an older build */
-  }
-}
-
-/** Re-applies the floating card's place above the current Space. */
-export async function raiseScreenAssistant(): Promise<void> {
-  try {
-    await invoke("screen_assistant_top");
-  } catch {
-    /* older build without the command */
-  }
+  /* nothing to pass through */
 }
 
 /** Directory, file, or empty when the path does not exist or cannot be read. */
@@ -438,6 +424,11 @@ export async function focusScreenApp(app: string, window?: string): Promise<stri
 }
 
 export async function moveScreenPointer(x: number, y: number): Promise<void> {
+  // AI pointer mode (the default, copied from OpenClicky): the visible pointer
+  // moves on the overlay instead of gliding the real cursor around. Clicks
+  // still land as real clicks at the target. System pointer mode moves the
+  // real cursor the whole time, like Benson's fast control.
+  if (getPointerPrefs().controlPointer === "ai") return;
   await invoke("screen_move", { x, y });
 }
 
@@ -642,6 +633,12 @@ export async function showScreenCursor(
   try {
     const info = await screenInfo();
     if (!info.width || !info.height) return;
+    if (getPointerPrefs().controlPointer === "system") {
+      // The user chose the real pointer. Glide it there instead of drawing an
+      // artificial pointer over the screen.
+      await invoke("screen_move", { x: point.x, y: point.y }).catch(() => {});
+      return;
+    }
     const { overlayShow } = await import("./native");
     await overlayShow();
     const { emitTo } = await import("@tauri-apps/api/event");
@@ -1394,6 +1391,74 @@ async function pressElement(element: ScreenElement | undefined): Promise<boolean
 }
 
 /**
+ * Presses a control from the last tree by its public ref (`s12`) or by a raw
+ * dot path (`0.1.2`). AXPress runs first; when that is not possible the centre
+ * of the control's rectangle is clicked as a fallback. The detail string is a
+ * receipt the model can report.
+ */
+export async function pressScreenRef(ref: string): Promise<{ ok: boolean; detail: string }> {
+  const raw = ref.trim();
+  try {
+    if (/^\d+(\.\d+)*$/.test(raw)) {
+      const out = await invoke<string>("screen_press", { path: raw });
+      return { ok: true, detail: out || `AXPress ran on path ${raw}.` };
+    }
+    const element = latestElements.find((item) => item.ref === raw || item.ref === `s${raw}`);
+    if (!element) {
+      if (/^s?\d+$/.test(raw)) {
+        try {
+          const out = await invoke<string>("screen_press", { path: raw });
+          return { ok: true, detail: out || `AXPress ran on ${raw}.` };
+        } catch {
+          /* fall through to the stale-ref message */
+        }
+      }
+      return { ok: false, detail: `Ref ${raw} is not in the last tree. Call app_bridge see again and use a fresh ref.` };
+    }
+    if (element.path) {
+      try {
+        const out = await invoke<string>("screen_press", { path: element.path });
+        return { ok: true, detail: out || `AXPress ran on ${element.ref} (${element.role} “${element.title}”).` };
+      } catch {
+        /* try the coordinate fallback below */
+      }
+    }
+    if (element.w > 2 && element.h > 2) {
+      const x = element.x + element.w / 2;
+      const y = element.y + element.h / 2;
+      await invoke("screen_click", { x, y, button: "left", count: 1 });
+      return {
+        ok: true,
+        detail: `Direct press was not available; clicked the centre of ${element.ref} (${element.role} “${element.title}”) at ${Math.round(x)},${Math.round(y)}.`,
+      };
+    }
+    return { ok: false, detail: `Could not press ${element.ref} (${element.role} “${element.title}”): no accessibility path and no usable bounds.` };
+  } catch (error) {
+    return { ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Sets a text control's value by ref, focusing it first. */
+export async function setScreenRefText(ref: string, text: string): Promise<{ ok: boolean; detail: string }> {
+  const raw = ref.trim();
+  const element = latestElements.find((item) => item.ref === raw || item.ref === `s${raw}`);
+  const path = /^\d+(\.\d+)*$/.test(raw) ? raw : element?.path;
+  if (!path) {
+    return { ok: false, detail: `Ref ${raw} is not a text control in the last tree. Call app_bridge see again.` };
+  }
+  try {
+    await invoke("screen_focus_element", { path }).catch(() => {});
+    await invoke("screen_set_text", { path, text });
+    return { ok: true, detail: `Set the value of ${raw} to “${text.slice(0, 80)}” through accessibility.` };
+  } catch (error) {
+    return {
+      ok: false,
+      detail: `Could not set ${raw}: ${error instanceof Error ? error.message : String(error)} Click the field, then type without a ref.`,
+    };
+  }
+}
+
+/**
  * Brings the window's app to the front before a keystroke.
  *
  * Synthesised keys go to whatever is key. If the user opened the card from
@@ -1435,9 +1500,26 @@ async function focusElement(element: ScreenElement | undefined): Promise<boolean
  * while the card's Control switch is on and `read` when the user only wants
  * questions answered.
  */
+export interface DryRunTarget {
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+  label?: string;
+}
+
 export async function runScreenAction(
   args: Record<string, unknown>,
-  options: { vision: boolean; mode: "control" | "read" | "files"; task?: string },
+  options: {
+    vision: boolean;
+    mode: "control" | "read" | "files";
+    task?: string;
+    /** Shows a draggable ghost box before a pointer action and returns the adjusted aim. */
+    dryRun?: (
+      action: string,
+      target: DryRunTarget,
+    ) => Promise<{ x?: number; y?: number; cancelled?: boolean } | null>;
+  },
 ): Promise<ScreenResult> {
   let action = String(args.action ?? "snapshot").trim().toLowerCase();
   const requestedAction = action;
@@ -1484,6 +1566,10 @@ export async function runScreenAction(
     "highlight",
     "show",
     "point",
+    "lasso",
+    "draw_lasso",
+    "circle_area",
+    "draw_around",
     "cursor",
     "cursor_motion",
     "set_cursor",
@@ -2210,6 +2296,36 @@ export async function runScreenAction(
     }
 
     if (
+      action === "lasso" ||
+      action === "draw_lasso" ||
+      action === "circle_area" ||
+      action === "draw_around"
+    ) {
+      const label = String(args.label ?? args.prompt ?? "").trim();
+      const { pickScreenLasso } = await import("./safety");
+      const { drawLassoOnScreen, playActivationFx } = await import("./live/overlay");
+      const picked = await pickScreenLasso(label || "Draw a loop around what you mean.");
+      if (!picked) {
+        return {
+          ok: false,
+          summary: "No area circled",
+          content:
+            "The user cancelled the loop without selecting anything. Ask what to do next instead of guessing a target.",
+          resource,
+        };
+      }
+      await playActivationFx({ kind: "draw" });
+      await drawLassoOnScreen(picked.points);
+      const [fx, fy, fw, fh] = picked.fractions;
+      return {
+        ok: true,
+        summary: "Circled an area on screen",
+        content: `The user drew a loop around a screen area. Bounding box on the whole display (top-left origin): x=${fx.toFixed(3)}, y=${fy.toFixed(3)}, width=${fw.toFixed(3)}, height=${fh.toFixed(3)} as fractions of the screen; in screen pixels left=${round(picked.region.x)}, top=${round(picked.region.y)}, width=${round(picked.region.width)}, height=${round(picked.region.height)}. The loop stays visible for a few seconds. Take a fresh snapshot to see what is inside it.`,
+        resource,
+      };
+    }
+
+    if (
       action === "annotate" ||
       action === "circle" ||
       action === "box" ||
@@ -2350,6 +2466,25 @@ export async function runScreenAction(
 
     if (action === "click" || action === "double_click" || action === "right_click") {
       const point = await resolvePoint(args);
+      if (options.dryRun) {
+        const verdict = await options.dryRun(action.replace("_", " "), {
+          x: point.x,
+          y: point.y,
+          ...(point.element?.w ? { w: point.element.w } : {}),
+          ...(point.element?.h ? { h: point.element.h } : {}),
+          ...(point.label ? { label: point.label } : {}),
+        });
+        if (!verdict || verdict.cancelled || typeof verdict.x !== "number" || typeof verdict.y !== "number") {
+          return {
+            ok: false,
+            summary: "Dry run cancelled",
+            content: "The user cancelled this action in the dry-run preview. Do not retry unless they ask.",
+            resource,
+          };
+        }
+        point.x = verdict.x;
+        point.y = verdict.y;
+      }
       const button = action === "right_click" ? "right" : String(args.button ?? "left");
       const count = action === "double_click" ? 2 : Math.min(3, Math.max(1, num(args.count) ?? 1));
       const cursorOptions = {
@@ -2536,6 +2671,29 @@ export async function runScreenAction(
         : args.toCell
           ? await resolvePoint({ cell: args.toCell })
           : await resolvePoint({ x: args.toX, y: args.toY });
+      if (options.dryRun) {
+        const verdict = await options.dryRun("drag", {
+          x: start.x,
+          y: start.y,
+          ...(start.element?.w ? { w: start.element.w } : {}),
+          ...(start.element?.h ? { h: start.element.h } : {}),
+          label: start.label ?? `drag to ${round(end.x)},${round(end.y)}`,
+        });
+        if (!verdict || verdict.cancelled || typeof verdict.x !== "number" || typeof verdict.y !== "number") {
+          return {
+            ok: false,
+            summary: "Dry run cancelled",
+            content: "The user cancelled this drag in the dry-run preview. Do not retry unless they ask.",
+            resource,
+          };
+        }
+        const dx = verdict.x - start.x;
+        const dy = verdict.y - start.y;
+        start.x = verdict.x;
+        start.y = verdict.y;
+        end.x += dx;
+        end.y += dy;
+      }
       const dragOptions = {
         label: start.label,
         w: start.element?.w,

@@ -95,6 +95,7 @@ interface Store {
   redo: (sessionId: string) => void;
   toggleSidebar: () => void;
   togglePanel: () => void;
+  setPanelOpen: (open: boolean) => void;
   toast: ToastMessage | null;
   notify: (text: string, tone?: "default" | "error") => void;
 }
@@ -219,6 +220,8 @@ function normalizeSettings(raw: any): Settings {
     chatSize: ["small", "default", "large"].includes(raw?.chatSize ?? "")
       ? (raw?.chatSize as Settings["chatSize"])
       : DEFAULT_SETTINGS.chatSize,
+    controlPointer: raw?.controlPointer === "system" ? "system" : "ai",
+    activationFx: raw?.activationFx ?? DEFAULT_SETTINGS.activationFx,
     voice: {
       speakReplies: raw?.voice?.speakReplies ?? DEFAULT_SETTINGS.voice.speakReplies,
       engine: ["system", "kokoro", "custom"].includes(raw?.voice?.engine)
@@ -340,7 +343,7 @@ function stateFromStored(parsed: Partial<AppState> | null, fallback: AppState): 
     sessions,
     projects: normalizeProjects((parsed as Partial<AppState>).projects, sessions),
     activeId,
-    view: (parsed.view as ViewId) ?? "chats",
+    view: (parsed.view as ViewId) === "safety" ? "safety" : (parsed.view === "chats" || parsed.view === "skills" || parsed.view === "integrations" || parsed.view === "routines" || parsed.view === "clipboard" ? (parsed.view as ViewId) : "chats"),
     mode: parsed.mode === "browser" ? "browser" : "chat",
     browserUrl: typeof parsed.browserUrl === "string" ? parsed.browserUrl : "https://example.com",
     workspace: [],
@@ -1121,6 +1124,10 @@ export function LantasProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({ ...prev, panelOpen: !prev.panelOpen }));
   }, []);
 
+  const setPanelOpen = useCallback((open: boolean) => {
+    setState((prev) => (prev.panelOpen === open ? prev : { ...prev, panelOpen: open }));
+  }, []);
+
   const activeSession = useMemo(
     () => state.sessions.find((session) => session.id === state.activeId) ?? null,
     [state.sessions, state.activeId],
@@ -1167,6 +1174,7 @@ export function LantasProvider({ children }: { children: ReactNode }) {
       redo,
       toggleSidebar,
       togglePanel,
+      setPanelOpen,
       toast,
       notify,
     }),
@@ -1210,6 +1218,7 @@ export function LantasProvider({ children }: { children: ReactNode }) {
       redo,
       toggleSidebar,
       togglePanel,
+      setPanelOpen,
       toast,
       notify,
     ],

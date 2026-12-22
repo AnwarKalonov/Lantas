@@ -133,7 +133,8 @@ export function runAppAction(input: string, api: AppActionApi): AppAction | null
       else if (target === "skills") api.setView("skills");
       else if (target === "routines") api.setView("routines");
       else if (target === "clipboard") api.setView("clipboard");
-      else if (target === "create") api.setView("create");
+      else if (target === "safety") api.setView("safety");
+      else if (target === "create") api.setMode("chat");
       else if (target === "browser") api.setMode("browser");
       else if (target === "chat") api.setMode("chat");
       else api.openSettings(target as never);

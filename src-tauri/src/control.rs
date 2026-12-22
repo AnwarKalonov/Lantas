@@ -1768,11 +1768,11 @@ mod imp {
                 "macOS could not open “{app}”. Use the app's exact name from the Dock."
             ));
         }
-        sleep(Duration::from_millis(420));
+        sleep(Duration::from_millis(180));
 
         if let Some(wanted) = window.map(str::trim).filter(|value| !value.is_empty()) {
             let result = unsafe { raise_window(wanted) };
-            sleep(Duration::from_millis(160));
+            sleep(Duration::from_millis(80));
             return match result {
                 Ok(title) => Ok(json!({ "ok": true, "app": app, "window": title }).to_string()),
                 Err(error) => Ok(
@@ -2011,16 +2011,15 @@ mod imp {
         mouse(MOUSE_MOVED, point, 0, 0);
     }
 
-    /// Moves the real pointer along Cua's arc at 120 Hz with `steady` timing
-    /// (at least 600 ms). A click lands only after this finishes.
+    /// Moves the real pointer along Cua's arc at 120 Hz with a short 120 ms
+    /// floor so clicks keep up with speech. A click lands after this finishes.
     fn smooth_move_to(target: CGPoint) {
         let from = current_point();
         let distance = (target.x - from.x).hypot(target.y - from.y);
         if distance < 1.0 {
             return;
         }
-        let ms = ((150.0 + 120.0 * (distance / 24.0 + 1.0).log2()).clamp(300.0, 1000.0) * 1.1)
-            .max(600.0);
+        let ms = (70.0 + 70.0 * (distance / 24.0 + 1.0).log2()).clamp(90.0, 420.0).max(120.0);
         let over = 0.018_f64.min(8.0 / distance.max(1.0));
         let steps = ((ms / 8.0).ceil() as usize).max(2);
         for step in 1..=steps {

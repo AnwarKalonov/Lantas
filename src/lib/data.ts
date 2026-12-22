@@ -357,6 +357,11 @@ export const DEFAULT_SETTINGS: Settings = {
   terminalAccess: false,
   screenAccess: false,
   computerControl: true,
+  // The gradient AI pointer and draw-a-loop gesture replace walking the real
+  // cursor across the screen. Switch to "system" in Settings to follow the
+  // real pointer instead.
+  controlPointer: "ai",
+  activationFx: true,
   permissionsReviewed: false,
   onboardingDone: false,
   allowedRules: [],

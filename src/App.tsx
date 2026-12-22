@@ -21,6 +21,9 @@ import {
 } from "./lib/native";
 import { liveRoutes, openComputer, syncLiveConfig } from "./lib/liveSync";
 import { resolveTaskModel } from "./lib/taskModels";
+import { chooseHybridRoute, loadHybrid, pickScreenLasso, recordHybridResult } from "./lib/safety";
+import { drawLassoOnScreen, playActivationFx } from "./lib/live/overlay";
+import { setPointerPrefs } from "./lib/pointerPrefs";
 import { instantAnswer } from "./lib/instant";
 import { speakFromSettings, stopSpeaking as stopVoiceSpeaking } from "./lib/voice";
 import { resolveAvatar } from "./lib/mascot";
@@ -106,12 +109,13 @@ import {
   openWorkbenchArtifact,
   openWorkbenchFile,
   rememberPendingWorkbenchOpen,
+  sendSelectionToComposer,
 } from "./lib/workbenchBus";
 import { Home } from "./components/Home";
 import { IntegrationsView } from "./components/IntegrationsView";
 import { RoutinesView } from "./components/RoutinesView";
 import { ClipboardView } from "./components/ClipboardView";
-import { StudioView } from "./components/StudioView";
+import { SafetyView } from "./components/SafetyView";
 import {
   finishRun,
   recoverInterruptedRuns,
@@ -196,6 +200,7 @@ export function App() {
     redo,
     toggleSidebar,
     togglePanel,
+    setPanelOpen,
     notify,
     toast,
   } = useStore();
@@ -206,6 +211,46 @@ export function App() {
   // working without re-subscribing on every render.
   const stateRef = useRef(state);
   stateRef.current = state;
+
+  // Context Capsule deep links: lantas://capsule?data=... or #capsule=...
+  // Remember the link so the Safety page can show the permission preview card.
+  useEffect(() => {
+    const remember = (link: string) => {
+      try {
+        sessionStorage.setItem("lantas.pending.capsule", link);
+      } catch {
+        /* storage is optional */
+      }
+    };
+    const onHash = () => {
+      if (window.location.hash.startsWith("#capsule=")) {
+        remember(window.location.href);
+        setView("safety");
+      }
+    };
+    onHash();
+    window.addEventListener("hashchange", onHash);
+    let off: (() => void) | null = null;
+    let cancelled = false;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<string>("lantas:deep-link", (event) => {
+          remember(event.payload);
+          setView("safety");
+        }),
+      )
+      .then((unlisten) => {
+        if (cancelled) unlisten();
+        else off = unlisten;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      window.removeEventListener("hashchange", onHash);
+      off?.();
+    };
+  }, [setView]);
+
   const [routineRunning, setRoutineRunning] = useState<Record<string, boolean>>({});
   const activeRoutines = useRef<Set<string>>(new Set());
   /** ?onboarding=1 replays the first-run pages without clearing local data. */
@@ -230,6 +275,7 @@ export function App() {
   const [compareStart, setCompareStart] = useState<{
     sides: [CompareSide, CompareSide];
     question: string;
+    mode: "answer" | "sandbox";
   } | null>(null);
   const compareSeed = useMemo(() => {
     const lastUser = activeSession?.messages.filter((message) => message.role === "user").at(-1);
@@ -695,7 +741,7 @@ export function App() {
               next === "integrations" ||
               next === "routines" ||
               next === "clipboard" ||
-              next === "create"
+              next === "safety"
             )
               setView(next);
           }),
@@ -717,6 +763,72 @@ export function App() {
       .catch(() => undefined);
     return () => release?.();
   }, [openSettings, setView, createSession]);
+
+  // The user circles something on screen with Ctrl+Alt+D, the Draw button or
+  // the assistant's screen lasso action. The loop becomes quoted context in the
+  // composer so the next message knows exactly which area is meant.
+  const handleDrawAround = useCallback(async () => {
+    const picked = await pickScreenLasso("Draw a loop around what you mean, then release.");
+    if (!picked) return;
+    setView("chats");
+    setMode("chat");
+    if (!activeSession) createSession();
+    await playActivationFx({ kind: "draw" });
+    await drawLassoOnScreen(picked.points);
+    const [fx, fy, fw, fh] = picked.fractions;
+    const text = `The user drew a loop on the screen around this area (fractions of the display, top-left origin): x=${fx.toFixed(3)}, y=${fy.toFixed(3)}, width=${fw.toFixed(3)}, height=${fh.toFixed(3)}. In screen pixels: left=${Math.round(picked.region.x)}, top=${Math.round(picked.region.y)}, width=${Math.round(picked.region.width)}, height=${Math.round(picked.region.height)}. This loop is the target. Use the screen tool to look, then act on what is inside the loop.`;
+    window.setTimeout(() => {
+      sendSelectionToComposer({ text, source: "Screen loop", label: "Area the user circled" });
+    }, 140);
+    notify("Circled area added to your message");
+  }, [activeSession, createSession, notify, setMode, setView]);
+
+  const drawAroundRef = useRef<() => void>(() => {});
+  drawAroundRef.current = () => {
+    void handleDrawAround();
+  };
+
+  useEffect(() => {
+    setPointerPrefs({
+      controlPointer: state.settings.controlPointer,
+      activationFx: state.settings.activationFx,
+    });
+  }, [state.settings.controlPointer, state.settings.activationFx]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.altKey && (event.key === "d" || event.key === "D")) {
+        event.preventDefault();
+        drawAroundRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    if (!inTauri()) {
+      return () => window.removeEventListener("keydown", onKey);
+    }
+    let cancelled = false;
+    const offs: Array<() => void> = [];
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        Promise.all([
+          listen("lantas:wake-heartbeat", () => {
+            if (stateRef.current.settings.activationFx === false) return;
+            void playActivationFx({ kind: "wake" });
+          }),
+          listen("lantas:draw-around", () => drawAroundRef.current()),
+        ]),
+      )
+      .then((unlisten) => {
+        if (cancelled) unlisten.forEach((off) => off());
+        else offs.push(...unlisten);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      window.removeEventListener("keydown", onKey);
+      for (const off of offs) off();
+    };
+  }, []);
 
   const openFolder = useCallback(async () => {
     try {
@@ -1586,8 +1698,15 @@ export function App() {
           ? ("browser" as const)
           : ("chat" as const);
       const fallback = resolveTaskModel(state.settings, task);
-      const provider = existing?.provider ?? fallback.provider;
-      const model = existing?.model || fallback.model;
+      const routed = options.routine
+        ? { ...fallback, local: false }
+        : chooseHybridRoute(
+            state.settings as unknown as Parameters<typeof chooseHybridRoute>[0],
+            text,
+            fallback,
+          );
+      const provider = existing?.provider ?? routed.provider;
+      const model = existing?.model || routed.model;
       // A new thread keeps the task model, so the next turn uses it too.
       const sessionId = existing ? existing.id : createSession(agent, provider, model);
       const providerConfig = state.settings.providers[provider];
@@ -2421,10 +2540,13 @@ export function App() {
                     // side preview in GenOffice. The panel opens if it was
                     // closed and the artifact tab takes focus.
                     const artifact = outcome.artifact;
-                    window.setTimeout(
-                      () => openWorkbenchArtifact(artifact.id, artifact.name, artifact.format),
-                      0,
-                    );
+                    window.setTimeout(() => {
+                      // Open the side panel first: a closed Workbench is not
+                      // mounted to hear the tab event, so a new PDF or file
+                      // must both open the panel and remember the tab.
+                      setPanelOpen(true);
+                      openWorkbenchArtifact(artifact.id, artifact.name, artifact.format);
+                    }, 0);
                   }
                   if (
                     outcome.shell &&
@@ -2496,6 +2618,28 @@ export function App() {
                   "You replied without changing a file. The user asked for a code change in this folder. Use read if you still need context, then call write or edit to make the change on disk. Do not repeat the file or the code in chat; apply it, then verify it.",
               },
             ]);
+          }
+
+          // Live "Money & RAM Saved" counter for the hybrid router.
+          if (!options.routine) {
+            try {
+              const localRan =
+                ["ollama", "lmstudio", "lantas"].includes(String(provider)) ||
+                (Boolean(routed.local) && provider === routed.provider && model === routed.model);
+              recordHybridResult({
+                local: localRan,
+                fallback: { provider: fallback.provider, model: fallback.model },
+                localModel: ["ollama", "lmstudio", "lantas"].includes(String(provider))
+                  ? model
+                  : loadHybrid().localModel,
+                inputTokens: inputTokens || undefined,
+                outputTokens: outputTokens || undefined,
+                inputChars: text.length,
+                answerChars: streamed.length,
+              });
+            } catch {
+              /* counters are best effort */
+            }
           }
 
           // The project folder is always saved on disk. When the folder is
@@ -2952,7 +3096,7 @@ export function App() {
     if (state.view === "integrations") return "Marketplace";
     if (state.view === "routines") return "Routines";
     if (state.view === "clipboard") return "Clipboard";
-    if (state.view === "create") return "Create";
+    if (state.view === "safety") return "Safety";
     return activeSession?.title ?? "Home";
   }, [state.mode, state.view, activeSession]);
 
@@ -2994,6 +3138,18 @@ export function App() {
     }
     notify("The Lantas CLI opens from the desktop app on a Mac");
   }, [notify, state.workspaceRoot]);
+
+  // A Wake-on-Change trigger starts a normal Lantas turn in the current thread.
+  useEffect(() => {
+    const onWakeRun = (event: Event) => {
+      const detail = (event as CustomEvent<{ prompt?: string }>).detail;
+      void handleSendRef.current(
+        detail?.prompt || "Something changed in the watched screen region. Look and tell me what changed.",
+      );
+    };
+    window.addEventListener("lantas:wake-run", onWakeRun);
+    return () => window.removeEventListener("lantas:wake-run", onWakeRun);
+  }, []);
 
   // Compare is reachable from the composer, the thread header and the rail.
   // It lives in Chat, so open that surface first if the user came from another
@@ -3046,8 +3202,8 @@ export function App() {
           seed: compareSeed,
           onCancel: () => setCompareArmed(false),
           onConnect: () => openSettings("providers"),
-          onStart: (sides, question) => {
-            setCompareStart({ sides, question });
+          onStart: (sides, question, mode) => {
+            setCompareStart({ sides, question, mode });
             setCompareArmed(false);
             setCompareOpen(true);
           },
@@ -3123,7 +3279,7 @@ export function App() {
                 />
               )}
               {state.view === "clipboard" && <ClipboardView />}
-              {state.view === "create" && <StudioView />}
+              {state.view === "safety" && <SafetyView />}
               {state.view === "chats" &&
                 (compareOpen ? (
                   <ErrorBoundary label="Compare">
@@ -3131,6 +3287,7 @@ export function App() {
                       session={activeSession}
                       seed={compareStart?.question ?? compareSeed}
                       initialSides={compareStart?.sides}
+                      initialMode={compareStart?.mode}
                       autoAsk={Boolean(compareStart)}
                       onClose={() => {
                         setCompareOpen(false);

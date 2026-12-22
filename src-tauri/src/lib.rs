@@ -2,6 +2,7 @@ mod bookmarks;
 mod boring_notch;
 mod bridge;
 mod clipboard;
+mod safety;
 mod control;
 mod git;
 mod kokoro;
@@ -18,13 +19,11 @@ mod wipe;
 mod workspace;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// Bumped by every pointer-through request so an older timer cannot switch
 /// mouse events back on in the middle of a newer action.
-static POINTER_THROUGH: AtomicU64 = AtomicU64::new(0);
-
 /// Set only by the menu bar's Quit item. Closing the main window hides it;
 /// the process (and the notch) keeps running until this is true.
 pub static QUIT_APP: AtomicBool = AtomicBool::new(false);
@@ -742,38 +741,6 @@ pub(crate) fn lock_window_in_place(window: &tauri::WebviewWindow) {
     });
 }
 
-/// True while the floating card is being kept on top by the native watcher.
-static CARD_TOP_WATCH: AtomicBool = AtomicBool::new(false);
-
-/// Keeps the card in front from the native side, not from JavaScript.
-///
-/// The webview's timers are throttled once its window is behind another app or
-/// in a different Space, so a React interval can be minutes late exactly when
-/// the card has to re-assert. This runs on its own thread while the card is
-/// visible and stops when it is hidden.
-fn watch_card_top(app: tauri::AppHandle) {
-    if CARD_TOP_WATCH.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_millis(1_400));
-        let Some(window) = app.get_webview_window("screen-assistant") else {
-            CARD_TOP_WATCH.store(false, Ordering::SeqCst);
-            return;
-        };
-        if !window.is_visible().unwrap_or(false) {
-            CARD_TOP_WATCH.store(false, Ordering::SeqCst);
-            return;
-        }
-        let _ = window.set_always_on_top(true);
-        #[cfg(target_os = "macos")]
-        {
-            let _ = window.set_visible_on_all_workspaces(true);
-            float_above_everything(&window);
-        }
-    });
-}
-
 /// A click-through, always-on-top layer the assistant can point on.
 ///
 /// Drawing over other apps is only possible from a window that covers the
@@ -843,38 +810,20 @@ fn overlay_hide(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Opens Lantas Live, the voice and screen agent built from the vendored
-/// Benson source. It lives in its own helper app (LantasLive.app): this asks
-/// it to show its command bar and starts it when it is not running.
+/// Full-screen interactive picker for wake regions and dry-run ghost targets.
+/// The picker window draws a transparent overlay the user can drag. It sends
+/// the chosen rectangle back to the main window with `lantas:region-picked`.
 #[tauri::command]
-fn open_live_window(app: tauri::AppHandle) -> Result<(), String> {
-    lantas_live::open_lantas_live(app)
-}
-
-/// The screen assistant as its own floating window.
-///
-/// The card used to live inside the main window, so it disappeared behind
-/// whatever app the user switched to. This window stays above normal windows
-/// on every Space, which is what "ask about my screen" needs while the user
-/// works somewhere else. It holds the same React card, with its own capture.
-#[tauri::command]
-fn screen_assistant_show(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("screen-assistant") {
-        window.show().map_err(|error| error.to_string())?;
-        let _ = window.set_always_on_top(true);
-        #[cfg(target_os = "macos")]
-        {
-            let _ = window.set_visible_on_all_workspaces(true);
-            float_above_everything(&window);
-        }
-        watch_card_top(app.clone());
-        // Deliberately not focused: the card floats over the app the user is
-        // working in, and taking key focus would send the agent's own
-        // keystrokes into the card's composer instead of that app. A click on
-        // the card still focuses it for typing.
-        return Ok(());
+fn region_picker_show(
+    app: tauri::AppHandle,
+    initial: Option<Vec<f64>>,
+    label: Option<String>,
+    mode: Option<String>,
+) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("region-picker") {
+        let _ = existing.close();
+        std::thread::sleep(std::time::Duration::from_millis(80));
     }
-
     let monitor = app
         .primary_monitor()
         .map_err(|error| error.to_string())?
@@ -882,103 +831,64 @@ fn screen_assistant_show(app: tauri::AppHandle) -> Result<(), String> {
     let scale = monitor.scale_factor();
     let size = monitor.size().to_logical::<f64>(scale);
     let position = monitor.position().to_logical::<f64>(scale);
-    // Top centre, the way a heads-up assistant sits: out of the way of the
-    // window controls, and visible the moment the user looks up.
-    let width = 392.0_f64.min(size.width - 32.0);
-    let height = 620.0_f64.min(size.height - 104.0);
-    let x = position.x + (size.width - width) / 2.0;
-    let y = position.y + 46.0;
-
+    let initial_json = serde_json::to_string(&initial.unwrap_or_default())
+        .unwrap_or_else(|_| "[]".to_string());
+    let label_json = serde_json::to_string(&label.unwrap_or_default())
+        .unwrap_or_else(|_| "\"\"".to_string());
+    let mode_json = serde_json::to_string(
+        &mode
+            .map(|value| value.trim().to_lowercase())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "region".to_string()),
+    )
+    .unwrap_or_else(|_| "\"region\"".to_string());
+    let script = format!(
+        "window.__lantasPicker = true; window.__lantasPickerInit = {{ initial: {initial_json}, label: {label_json}, mode: {mode_json} }};"
+    );
     let window = tauri::WebviewWindowBuilder::new(
         &app,
-        "screen-assistant",
+        "region-picker",
         WebviewUrl::App("index.html".into()),
     )
-    .initialization_script("window.__lantasScreen = true;")
-    .title("Lantas Screen")
+    .initialization_script(script)
+    .title("Lantas region picker")
     .decorations(false)
     .transparent(true)
-    .shadow(true)
     .always_on_top(true)
     .skip_taskbar(true)
-    .resizable(true)
-    .focused(false)
+    .resizable(false)
+    .shadow(false)
+    .focused(true)
     .visible(false)
-    .inner_size(width, height)
-    .position(x, y)
+    .inner_size(size.width, size.height)
+    .position(position.x, position.y)
     .build()
-    .map_err(|error| format!("screen assistant: {error}"))?;
+    .map_err(|error| format!("region picker: {error}"))?;
 
-    window.show().map_err(|error| error.to_string())?;
-    // Apply the level after `show`: the ordering windows get on display can
-    // reset it, and a card that opens behind a full-screen app is useless.
     #[cfg(target_os = "macos")]
     {
         let _ = window.set_visible_on_all_workspaces(true);
         float_above_everything(&window);
     }
-    watch_card_top(app.clone());
+    window.show().map_err(|error| error.to_string())?;
+    let _ = window.set_focus();
     Ok(())
 }
 
-/// Lets synthetic clicks pass through the floating card for a moment.
-///
-/// The card sits over the middle of the front window. A click at a global
-/// point under it lands on the card, not on the app the agent is working in,
-/// so a step can silently do nothing. While this is active the card ignores
-/// the pointer, so its window cannot intercept the click; it turns back on by
-/// itself shortly afterwards.
 #[tauri::command]
-fn screen_assistant_pointer_through(app: tauri::AppHandle) -> Result<(), String> {
-    let Some(window) = app.get_webview_window("screen-assistant") else {
-        return Ok(());
-    };
-    window
-        .set_ignore_cursor_events(true)
-        .map_err(|error| error.to_string())?;
-    let token = POINTER_THROUGH.fetch_add(1, Ordering::SeqCst) + 1;
-    let handle = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(3_000));
-        if POINTER_THROUGH.load(Ordering::SeqCst) == token {
-            if let Some(window) = handle.get_webview_window("screen-assistant") {
-                let _ = window.set_ignore_cursor_events(false);
-            }
-        }
-    });
-    Ok(())
-}
-
-/// Re-asserts the screen card's place above every Space.
-///
-/// macOS resets a window's level and collection behaviour when it moves
-/// between Spaces, so a card that starts above a full-screen app can drop
-/// behind it after one switch. The card calls this while it is open instead of
-/// trusting a setting applied once at creation.
-#[tauri::command]
-fn screen_assistant_top(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("screen-assistant") {
-        let _ = window.set_always_on_top(true);
-        #[cfg(target_os = "macos")]
-        {
-            let _ = window.set_visible_on_all_workspaces(true);
-            float_above_everything(&window);
-        }
-        watch_card_top(app.clone());
+fn region_picker_close(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("region-picker") {
+        let _ = window.close();
     }
     Ok(())
 }
 
+/// Opens Lantas Live, the voice and screen agent built from the vendored
+/// Benson source. It lives in its own helper app (LantasLive.app): this asks
+/// it to show its command bar and starts it when it is not running.
 #[tauri::command]
-fn screen_assistant_hide(app: tauri::AppHandle) -> Result<(), String> {
-    CARD_TOP_WATCH.store(false, Ordering::SeqCst);
-    if let Some(window) = app.get_webview_window("screen-assistant") {
-        window.hide().map_err(|error| error.to_string())?;
-    }
-    // The main window keeps the screen button in sync even though the popup is
-    // the surface that closed.
-    let _ = app.emit("lantas:screen-stopped", ());
-    Ok(())
+fn open_live_window(app: tauri::AppHandle) -> Result<(), String> {
+    lantas_live::open_lantas_live(app)
 }
 
 #[tauri::command]
@@ -1235,40 +1145,24 @@ fn open_in_vscode(path: String) -> Result<(), String> {
 #[cfg(target_os = "macos")]
 fn capture_desktop_jpeg(app: &tauri::AppHandle) -> Result<Vec<u8>, String> {
     use tauri::Manager;
-    let assistant = app.get_webview_window("screen-assistant");
+    // Hide the click-through pointer overlay for the shot so the marks the
+    // agent drew do not show up in its own next look.
     let overlay = app.get_webview_window("screen-overlay");
-    let assistant_was = assistant
-        .as_ref()
-        .map(|window| window.is_visible().unwrap_or(false))
-        .unwrap_or(false);
     let overlay_was = overlay
         .as_ref()
         .map(|window| window.is_visible().unwrap_or(false))
         .unwrap_or(false);
-    if assistant_was {
-        if let Some(window) = &assistant {
-            let _ = window.hide();
-        }
-    }
     if overlay_was {
         if let Some(window) = &overlay {
             let _ = window.hide();
         }
-    }
-    if assistant_was || overlay_was {
-        std::thread::sleep(std::time::Duration::from_millis(80));
+        std::thread::sleep(std::time::Duration::from_millis(60));
     }
     let path = std::env::temp_dir().join(format!("lantas-desktop-{}.jpg", std::process::id()));
     let output = std::process::Command::new("/usr/sbin/screencapture")
         .args(["-x", "-D", "1", "-t", "jpg"])
         .arg(&path)
         .output();
-    if assistant_was {
-        if let Some(window) = &assistant {
-            let _ = window.show();
-            float_above_everything(window);
-        }
-    }
     if overlay_was {
         if let Some(window) = &overlay {
             let _ = window.show();
@@ -1680,6 +1574,8 @@ pub fn run() {
         .setup(|app| {
             bridge::start();
             clipboard::start();
+            // Plays the wake heartbeat when Lantas Live starts listening.
+            safety::start_live_watch(app.handle().clone());
             boring_notch::watch_settings(app.handle().clone());
             #[cfg(target_os = "macos")]
             {
@@ -1802,10 +1698,6 @@ pub fn run() {
             boring_notch::notch_take_settings_request,
             boring_notch::notch_take_control_request,
             boring_notch::notch_take_model_request,
-            screen_assistant_show,
-            screen_assistant_top,
-            screen_assistant_pointer_through,
-            screen_assistant_hide,
             open_target,
             git::git_status,
             git::git_diff,
@@ -1884,12 +1776,34 @@ pub fn run() {
             clipboard::clipboard_copy,
             clipboard::clipboard_delete,
             clipboard::clipboard_clear,
+            clipboard::clipboard_settings,
+            clipboard::clipboard_set_ttl,
             kokoro::kokoro_status,
             kokoro::kokoro_install,
             kokoro::kokoro_start,
             kokoro::kokoro_stop,
             kokoro::kokoro_speak,
-            kokoro::kokoro_stop_speaking
+            kokoro::kokoro_stop_speaking,
+            safety::safety_snapshot,
+            safety::safety_record_action,
+            safety::safety_timeline,
+            safety::safety_rewind,
+            safety::safety_rewind_to,
+            safety::safety_shot_data,
+            safety::safety_scrub_text,
+            safety::safety_restore_text,
+            safety::app_bridge_tools,
+            safety::app_bridge_press,
+            safety::app_bridge_windows,
+            safety::app_bridge_run_shortcut,
+            safety::app_bridge_run_applescript,
+            safety::workflow_record_start,
+            safety::workflow_record_stop,
+            safety::workflow_record_note,
+            safety::wake_region_start,
+            safety::wake_region_stop,
+            region_picker_show,
+            region_picker_close
         ])
         // Closing the main window must not take the notch with it. The menu
         // bar item has Quit; everything else is background work.
@@ -1918,6 +1832,16 @@ pub fn run() {
             match event {
                 tauri::RunEvent::Reopen { .. } => {
                     let _ = notch::notch_focus_main(app.clone());
+                }
+                // lantas://capsule?data=... links (Context Capsules).
+                tauri::RunEvent::Opened { urls } => {
+                    use tauri::Emitter;
+                    for url in urls {
+                        if url.scheme() == "lantas" {
+                            let _ = notch::notch_focus_main(app.clone());
+                            let _ = app.emit("lantas:deep-link", url.to_string());
+                        }
+                    }
                 }
                 // The notch is a separate Boring Notch process and llama-server
                 // is a child process; take both down with Lantas so nothing

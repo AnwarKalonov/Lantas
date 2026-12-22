@@ -936,9 +936,19 @@ function AssistantPart({
   }
 }
 
+const previewedArtifacts = new Set<string>();
+
 function ArtifactBlock({ part }: { part: Extract<Part, { kind: "artifact" }> }) {
   const [state, setState] = useState<"idle" | "saving" | "saved" | "gone">("idle");
   const icon = part.format === "zip" ? "archive" : part.format === "pdf" ? "doc" : "file";
+
+  // A new file opens its preview on the side at once. The user can read the
+  // file and press Download there; no separate Create tab is needed.
+  useEffect(() => {
+    if (!part.artifactId || previewedArtifacts.has(part.artifactId)) return;
+    previewedArtifacts.add(part.artifactId);
+    openWorkbenchArtifact(part.artifactId, part.name, part.format);
+  }, [part.artifactId, part.name, part.format]);
 
   const save = async () => {
     setState("saving");

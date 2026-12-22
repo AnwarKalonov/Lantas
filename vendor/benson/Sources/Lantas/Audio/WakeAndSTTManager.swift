@@ -2251,7 +2251,7 @@ public final class WakeAndSTTManager {
                 return
             }
             try? await Task.sleep(nanoseconds: 37_000_000_000)
-            guard !Task.isCancelled, let self, self.capturedViaPushToTalk else { return }
+            guard !Task.isCancelled, self.capturedViaPushToTalk else { return }
             self.endPushToTalkCapture()
         }
     }

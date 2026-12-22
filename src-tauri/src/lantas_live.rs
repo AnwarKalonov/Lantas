@@ -74,7 +74,7 @@ pub fn live_sync_config(config: serde_json::Value) -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
     use tauri::Manager;
 
@@ -131,7 +131,7 @@ mod mac {
             let is_helper = name == "LantasLive"
                 && active
                     .as_deref()
-                    .map(|path| canonical(&exe) != path)
+                    .map(|path| canonical(&exe).as_path() != path)
                     .unwrap_or(false);
             if !is_benson && !is_helper {
                 continue;

@@ -2,7 +2,7 @@
   "version": "1.36.0",
   "label": "Lantas 1.36.0 development build",
   "dev": true,
-  "builtAt": "2026-12-22T17:30:00Z",
+  "builtAt": "2026-12-22T18:28:11Z",
   "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
@@ -12,8 +12,8 @@
       "format": "dmg",
       "file": "Lantas-1.36.0-arm64.dmg",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-arm64.dmg",
-      "size": 0,
-      "sha256": ""
+      "size": 139949081,
+      "sha256": "cbd03841e5e19f83387236a1bc453ef60ebb97961fbc332bec05c64788b8ba53"
     },
     "macos-x64": {
       "label": "macOS (Intel)",
@@ -21,8 +21,8 @@
       "format": "dmg",
       "file": "Lantas-1.36.0-x64.dmg",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-x64.dmg",
-      "size": 0,
-      "sha256": ""
+      "size": 140496904,
+      "sha256": "c4e9b13e9fe12c97e3a0089c1df40de09a317720818b7db9996acc5bbe054603"
     },
     "windows": {
       "label": "Windows",
@@ -30,8 +30,8 @@
       "format": "exe",
       "file": "Lantas-1.36.0-x64-setup.exe",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-x64-setup.exe",
-      "size": 0,
-      "sha256": ""
+      "size": 94311294,
+      "sha256": "2c332026cf4f4537472e5c8159599e5df59aa52aa2d41199078b5d4ee69705b5"
     },
     "linux": {
       "label": "Linux",
@@ -39,8 +39,8 @@
       "format": "AppImage",
       "file": "Lantas-1.36.0-amd64.AppImage",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-amd64.AppImage",
-      "size": 0,
-      "sha256": ""
+      "size": 174324216,
+      "sha256": "b51806d9047d3b391a04040ff1eebbb77d3345f1541c5f2881a5259929fcd06d"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
@@ -48,8 +48,8 @@
       "format": "deb",
       "file": "Lantas-1.36.0-amd64.deb",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.36.0-amd64.deb",
-      "size": 0,
-      "sha256": ""
+      "size": 96484710,
+      "sha256": "2d12e6935e56047d068c40699cae5098d603bebf4a1ef92bfb42d76a1a51a4ae"
     }
   },
   "sections": [
@@ -95,6 +95,6 @@
       ]
     }
   ],
-  "size": 0,
-  "sha256": ""
+  "size": 139949081,
+  "sha256": "cbd03841e5e19f83387236a1bc453ef60ebb97961fbc332bec05c64788b8ba53"
 }

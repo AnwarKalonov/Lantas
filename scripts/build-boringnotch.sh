@@ -27,6 +27,7 @@ xcodebuild -resolvePackageDependencies \
 
 echo "Building the notch helper (Release)..."
 xcodebuild build \
+  -quiet \
   -project "$PROJECT" \
   -scheme "$SCHEME" \
   -configuration Release \

@@ -51,15 +51,9 @@ final class LantasClipboardStore: ObservableObject {
         lastText = text
         let decoded =
             (try? JSONDecoder().decode([LantasClip].self, from: Data(text.utf8))) ?? []
-        let next = Array(decoded.prefix(40))
-        let apply = { [weak self] in
-            self?.items = next
-        }
-        if Thread.isMainThread {
-            apply()
-        } else {
-            DispatchQueue.main.async(execute: apply)
-        }
+        // The timer runs on the main run loop and the view creates the store
+        // on the main thread, so the list can be published straight away.
+        items = Array(decoded.prefix(40))
     }
 
     /// Puts the clip back on the system clipboard. Lantas's watcher sees the
@@ -206,7 +200,7 @@ struct LantasClipboardView: View {
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
-        .help(copied ? "Copied" : "Copy this clip again")
+        .help(copied ? Text("Copied") : Text("Copy this clip again"))
     }
 }
 

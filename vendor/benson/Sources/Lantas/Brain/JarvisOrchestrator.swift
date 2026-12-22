@@ -7788,6 +7788,62 @@ public final class LantasOrchestrator {
             }
             return SingleExecResult(r.output, failed: !r.ok)
 
+        case "open_path":
+            let raw = (a.path ?? a.target ?? a.query ?? a.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !raw.isEmpty else { return SingleExecResult("missing path", failed: true) }
+            let reveal = (a.kind ?? "").lowercased() == "reveal" || (a.label ?? "").lowercased().contains("reveal")
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            let folderMap: [String: String] = [
+                "desktop": "Desktop", "documents": "Documents", "downloads": "Downloads",
+                "applications": "Applications", "pictures": "Pictures", "music": "Music",
+                "movies": "Movies", "videos": "Movies", "home": "", "trash": ".Trash"
+            ]
+            var resolved = (raw as NSString).expandingTildeInPath
+            let low = raw.lowercased()
+            if let mapped = folderMap[low] {
+                resolved = mapped.isEmpty ? home.path : home.appendingPathComponent(mapped).path
+            } else if !resolved.hasPrefix("/") && !FileManager.default.fileExists(atPath: resolved) {
+                let direct = ["Desktop", "Documents", "Downloads"].map {
+                    home.appendingPathComponent($0).appendingPathComponent(resolved).path
+                }
+                if let hit = direct.first(where: { FileManager.default.fileExists(atPath: $0) }) {
+                    resolved = hit
+                } else {
+                    let found = await FileTools.findFiles(query: raw, kind: nil)
+                    if let hit = found.first {
+                        resolved = hit.path
+                    }
+                }
+            }
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: resolved, isDirectory: &isDir) {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                process.arguments = reveal ? ["-R", resolved] : [resolved]
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                } catch {
+                    return SingleExecResult("Could not open \(resolved): \(error.localizedDescription)", failed: true)
+                }
+                if process.terminationStatus == 0 {
+                    if reveal { return SingleExecResult("Revealed \(resolved) in Finder") }
+                    return SingleExecResult("Opened \(isDir.boolValue ? "folder" : "file") \(resolved) in Finder")
+                }
+                return SingleExecResult("Could not open \(resolved) in Finder", failed: true)
+            }
+            let lower = raw.lowercased()
+            if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+                let r = await SystemToolsEngine.shared.openURL(
+                    raw,
+                    allowTabReuse: state.enableShellAndAppleScript,
+                    activateBrowser: !state.backgroundModeEnabled,
+                    cdpPort: state.enableBrowserCDP ? state.cdpPort : nil
+                )
+                return SingleExecResult(r.output, failed: !r.ok)
+            }
+            return SingleExecResult("No file or folder found for “\(raw)”. Use find_files first to get its exact path.", failed: true)
+
         case "clipboard_set":
             guard let txt = a.text else { return SingleExecResult("missing text", failed: true) }
             let prevClip = SystemToolsEngine.shared.getClipboardIfSafe()
@@ -8604,17 +8660,12 @@ public final class LantasOrchestrator {
             + shown.joined(separator: "\n")
     }
 
-    /// C6 Privacy Gate: Only read `AXSelectedText` / Finder selected paths when the user's command references selection/text/files.
+    /// VoiceOS-style context: every explicit voice command carries whatever the
+    /// user highlighted in the front app, so “explain this” works without the
+    /// command having to name the selection. AX access and privacy caps still
+    /// apply inside `readSelectedTextIfSafe`.
     public nonisolated static func shouldReadSelectionContext(for command: String) -> Bool {
-        let low = " \(command.lowercased()) "
-        let words = Set(command.lowercased().split { !$0.isLetter }.map(String.init))
-        let cues: Set<String> = [
-            "this", "selected", "selection", "highlight", "highlighted",
-            "rewrite", "translate", "summarize", "shorten", "fix",
-            "proofread", "rephrase", "rename", "file", "files", "folder"
-        ]
-        if !words.isDisjoint(with: cues) { return true }
-        return low.contains("what i selected") || low.contains("selected text")
+        !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// C6 Privacy Gate: NEVER auto-read clipboard! Only read when user explicitly mentions clipboard/copied text.

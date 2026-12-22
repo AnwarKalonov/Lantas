@@ -410,8 +410,15 @@ export function tickRoutines(now = Date.now()): Routine[] {
       continue;
     }
     if (routine.nextRunAt <= now) {
+      const slot = routine.nextRunAt;
+      // Catch up once: an app that was closed or asleep past one or more
+      // slots runs the routine one time here, then moves the clock straight
+      // to the next future slot. It never fires a backlog of old runs.
       routine.nextRunAt = cronValid(routine.schedule) ? cronNext(routine.schedule, now) : null;
-      due.push(routine);
+      // A manual Run now after this slot already covered it; skip the tick so
+      // the same slot never runs twice.
+      const covered = routine.lastRunAt !== null && routine.lastRunAt >= slot;
+      if (!covered) due.push(routine);
       changed = true;
     }
   }

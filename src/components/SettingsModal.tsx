@@ -22,8 +22,10 @@ import type {
   ProviderId,
   ProviderMeta,
   Settings,
+  TaskModelId,
   ThemeMode,
 } from "../lib/types";
+import { modelOptionsFor, TASK_MODEL_META, taskModelLabel } from "../lib/taskModels";
 import { cx, uid } from "../lib/util";
 import { AvatarStudio } from "./AvatarStudio";
 import { Icon, type IconName } from "./Icons";
@@ -191,6 +193,16 @@ function ProviderCard({ meta }: { meta: ProviderMeta }) {
   const [busy, setBusy] = useState<"test" | "models" | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [advanced, setAdvanced] = useState(false);
+  const [newModel, setNewModel] = useState("");
+  const addModel = () => {
+    const id = newModel.trim();
+    if (!id) return;
+    if (!config.models.includes(id)) {
+      updateProvider(meta.id, { models: Array.from(new Set([...config.models, id])) });
+      notify(`Added ${id}`);
+    }
+    setNewModel("");
+  };
   const ready =
     isConfigured(meta.id, config) &&
     (meta.kind !== "opencode" || config.models.length > 0);
@@ -259,19 +271,19 @@ function ProviderCard({ meta }: { meta: ProviderMeta }) {
       </header>
 
       <div className="provider-body">
-        {meta.needsKey && (
+        {(meta.needsKey || meta.id === "custom") && (
           <label className="field">
-            <span>API key</span>
+            <span>{meta.id === "custom" ? "API key (optional)" : "API key"}</span>
             <input
               type="password"
               value={config.apiKey}
               onChange={(event) => updateProvider(meta.id, { apiKey: event.target.value })}
               onBlur={(event) => updateProvider(meta.id, { apiKey: event.target.value.trim() })}
-              placeholder="Paste a key"
+              placeholder={meta.id === "custom" ? "Leave empty for a local server" : "Paste a key"}
               autoComplete="off"
               spellCheck={false}
             />
-            {meta.docs && (
+            {meta.needsKey && meta.docs && (
               <a
                 className="text-button provider-link"
                 href={`https://${meta.docs}`}
@@ -294,6 +306,38 @@ function ProviderCard({ meta }: { meta: ProviderMeta }) {
               spellCheck={false}
             />
           </label>
+        )}
+
+        {meta.id === "custom" && (
+          <div className="field">
+            <span>Models</span>
+            <div className="settings-inline">
+              <input
+                value={newModel}
+                onChange={(event) => setNewModel(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    addModel();
+                  }
+                }}
+                placeholder="Model id, e.g. qwen3-coder:30b"
+                spellCheck={false}
+              />
+              <button
+                type="button"
+                className="button-quiet"
+                onClick={addModel}
+                disabled={!newModel.trim()}
+              >
+                <Icon name="plus" size={12} /> Add model
+              </button>
+            </div>
+            <span className="field-help">
+              Type a base URL ending in /v1 (or the full server URL), add one model id, and press
+              Test connection. Fetch models reads /models from the server when it offers that.
+            </span>
+          </div>
         )}
 
         {meta.kind === "opencode" && (
@@ -599,7 +643,19 @@ export function SettingsModal({
     "OpenRouter",
     "Perplexity",
     "Lantas Local",
+    "OpenAI-compatible API",
   ];
+  const taskModelChoices = modelOptionsFor(settings);
+  const setTaskModel = (task: TaskModelId, key: string) => {
+    const next = { ...(settings.taskModels ?? {}) };
+    if (!key) {
+      delete next[task];
+    } else {
+      const picked = taskModelChoices.find((option) => option.key === key);
+      if (picked) next[task] = { provider: picked.provider, model: picked.model };
+    }
+    setSettings({ taskModels: next });
+  };
 
   return (
     <div className="overlay" onMouseDown={onClose}>
@@ -927,6 +983,51 @@ export function SettingsModal({
               <p className="settings-lede">
                 The default for new sessions. Each session can override it from the composer.
               </p>
+
+              <div className="model-section task-models-section">
+                <div className="model-section-head">
+                  <span>Models by task</span>
+                  <span className="model-section-meta">Optional overrides</span>
+                </div>
+                {TASK_MODEL_META.map((task) => {
+                  const choice = settings.taskModels?.[task.id];
+                  const currentKey = choice ? `${choice.provider}/${choice.model}` : "";
+                  const inList = Boolean(currentKey) && taskModelChoices.some((o) => o.key === currentKey);
+                  return (
+                    <label
+                      key={task.id}
+                      className="settings-field glass-field task-model-row"
+                      style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}
+                    >
+                      <span style={{ flex: "1 1 200px", minWidth: 0 }}>
+                        <span className="field-label">{task.label}</span>
+                        <span className="field-help">{task.description}</span>
+                      </span>
+                      <select
+                        className="settings-select glass-select"
+                        style={{ flex: "1 1 240px", minWidth: 0 }}
+                        value={inList ? currentKey : ""}
+                        onChange={(event) => setTaskModel(task.id, event.target.value)}
+                        aria-label={`${task.label} model`}
+                      >
+                        <option value="">Same as default</option>
+                        {!inList && currentKey && (
+                          <option value={currentKey}>{taskModelLabel(settings, task.id)}</option>
+                        )}
+                        {taskModelChoices.map((option) => (
+                          <option key={option.key} value={option.key}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  );
+                })}
+                <p className="field-help">
+                  Pick a different provider or model for any surface. A surface with no choice here
+                  follows the default model.
+                </p>
+              </div>
 
               {configured.length === 0 && (
                 <div className="empty-state">

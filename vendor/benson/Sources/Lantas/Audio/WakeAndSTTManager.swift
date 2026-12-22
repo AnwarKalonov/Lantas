@@ -1865,6 +1865,7 @@ public final class WakeAndSTTManager {
         lastLiveScrollDirection = nil
         lastLiveScrollAt = 0
         latestCommandText = ""
+        AppState.shared.clearLivePartial()
         lastNormalizedCommand = ""
         baselineTextBeforeCapture = ""
         lastProcessedTranscriptLength = 0
@@ -2244,6 +2245,7 @@ public final class WakeAndSTTManager {
         silenceTimer = nil
         cancelPendingCloudSTT()
         cancelPendingCaptureForExternalCommand()
+        AppState.shared.clearLivePartial()
         if !LantasOrchestrator.shared.hasRunningTask {
             AppState.shared.phase = .sleeping
             AppState.shared.liveStatusText = ""
@@ -2292,6 +2294,7 @@ public final class WakeAndSTTManager {
             latestCommandText = ""
             lastNormalizedCommand = ""
             hasSentEndAudioFlush = false
+            AppState.shared.clearLivePartial()
             beginRecognitionSession()
         }
     }
@@ -2299,6 +2302,7 @@ public final class WakeAndSTTManager {
     /// Called by `LantasOrchestrator` when a task finishes and returns to `.sleeping`: clears accumulated
     /// background speech from `SpeechAnalyzer` so words spoken while Lantas was acting never replay as a command!
     public func resetTranscriptBufferForIdle() {
+        AppState.shared.clearLivePartial()
         if !isCommandActive {
             if pendingDisableVoiceProcessing {
                 disableVoiceProcessingNow()
@@ -3121,6 +3125,13 @@ public final class WakeAndSTTManager {
                     StatusPillController.shared.syncNow(appState: appState)
                 }
 
+                // Show the words as they arrive in the notch, but only during an
+                // explicit capture or an open-mic turn already addressed to Lantas.
+                let explicitCapture = capturedViaPushToTalk || capturedViaWakeWord || capturedViaManualTrigger
+                if explicitCapture || appState.phase == .listening {
+                    AppState.shared.noteLivePartial(cmd)
+                }
+
                 if contentActuallyChanged {
                     lastNormalizedCommand = normalized
                     lastCommandChangedAt = CFAbsoluteTimeGetCurrent()
@@ -3507,6 +3518,14 @@ public final class WakeAndSTTManager {
             }
         }
 
+        if viaWakeWord || manualTrigger || capturedViaPushToTalk {
+            if latestCommandText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                AppState.shared.clearLivePartial()
+            } else {
+                AppState.shared.noteLivePartial(latestCommandText)
+            }
+        }
+
         let waitMs: UInt64 = latestCommandText.isEmpty
             ? UInt64(max(500, VoiceLexicon.active.endpoint.emptyWakeListenMs))
             : Self.recommendedSilenceMs(for: latestCommandText)
@@ -3593,6 +3612,7 @@ public final class WakeAndSTTManager {
 
     private func resetPhaseToSleepingIfIdle() {
         StageTimingRecorder.shared.discardActiveTurn()
+        AppState.shared.clearLivePartial()
         if !LantasOrchestrator.shared.hasRunningTask &&
            (AppState.shared.phase == .listening || AppState.shared.phase == .thinking) {
             AppState.shared.phase = .sleeping
@@ -3675,6 +3695,7 @@ public final class WakeAndSTTManager {
         silenceTimer = nil
         resetSmartTurnPauseState(clearAudio: true)
         isCommandActive = false
+        AppState.shared.clearLivePartial()
         let steering = isSteeringCapture
         let wasLiveDictating = isLiveDictating
         let wasPureLiveScroll = isLiveScrollingPure && liveScrolledStepCount > 0

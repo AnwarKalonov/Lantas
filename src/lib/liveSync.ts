@@ -1,5 +1,6 @@
 import { PROVIDERS } from "./data";
 import { apiKeyOf, getProvider, resolveBase } from "./providers";
+import { resolveTaskModel } from "./taskModels";
 import { inTauri, openLiveWindow } from "./native";
 import type { LiveCommand, ProviderId, Settings } from "./types";
 
@@ -35,7 +36,7 @@ export interface LiveConfig {
   speakReplies: boolean;
   /** Lantas Live reads these fields. Older helpers ignore them. */
   wakeWord: string;
-  voiceEngine: "kokoro" | "system";
+  voiceEngine: "kokoro" | "system" | "custom";
   kokoroVoice: string;
   /** Instant offline commands: phrase -> local action. */
   commands: LiveCommand[];
@@ -81,8 +82,9 @@ export function liveRoutes(settings: Settings): LiveRoute[] {
     }
   }
   // The active pair always comes first, even if its provider list is empty.
-  const activeProvider = settings.defaultProvider;
-  const activeModel = (settings.defaultModel || "").trim();
+  const active = resolveTaskModel(settings, "live");
+  const activeProvider = active.provider;
+  const activeModel = (active.model || "").trim();
   if (activeProvider && activeModel) {
     const key = `${activeProvider}/${activeModel}`;
     if (!seen.has(key)) {
@@ -102,11 +104,12 @@ export function liveRoutes(settings: Settings): LiveRoute[] {
 }
 
 export function buildLiveConfig(settings: Settings, overrides?: { provider?: ProviderId; model?: string }): LiveConfig {
-  const providerId = overrides?.provider ?? settings.defaultProvider;
+  const picked = resolveTaskModel(settings, "live");
+  const providerId = overrides?.provider ?? picked.provider;
   const meta = getProvider(providerId);
   const config = settings.providers[providerId];
   const baseUrl = resolveBase(config, meta);
-  const model = (overrides?.model ?? settings.defaultModel ?? "").trim();
+  const model = (overrides?.model ?? picked.model ?? "").trim();
   const models = Array.from(
     new Set(
       [model, ...(config?.models ?? []), ...meta.models].filter((entry): entry is string => Boolean(entry)),

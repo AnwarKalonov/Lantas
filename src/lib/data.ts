@@ -292,14 +292,14 @@ export const PROVIDERS: ProviderMeta[] = [
   },
   {
     id: "custom",
-    name: "Custom endpoint",
-    description: "Any OpenAI-compatible base URL",
+    name: "OpenAI-compatible API",
+    description: "Any OpenAI-compatible base URL, local or hosted",
     kind: "openai",
     baseUrl: "",
     needsKey: false,
     local: false,
     models: [],
-    docs: "vllm, LiteLLM, Together, vLLM, llama.cpp",
+    docs: "vLLM, LiteLLM, llama.cpp, Together",
   },
 ];
 
@@ -349,6 +349,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultAgent: "build",
   defaultProvider: "anthropic",
   defaultModel: "claude-opus-4-5",
+  taskModels: {},
   permissionMode: "auto",
   // Capabilities stay off until the user answers the permission sheet. The
   // sheet is shown once, on first launch, and lives in Settings afterwards.

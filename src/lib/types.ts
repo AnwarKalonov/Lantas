@@ -108,7 +108,7 @@ export interface CustomAvatar {
   featureScale: number;
   createdAt: number;
 }
-export type ViewId = "chats" | "skills" | "integrations" | "routines";
+export type ViewId = "chats" | "skills" | "integrations" | "routines" | "clipboard";
 export type Mode = "chat" | "browser";
 
 export interface Attachment {
@@ -433,6 +433,15 @@ export interface Session {
   future?: Message[][];
 }
 
+/** Places that can use their own model instead of the default one. */
+export type TaskModelId = "chat" | "notch" | "live" | "browser" | "routines" | "subagent";
+
+/** One model choice: a provider and a model id from that provider. */
+export interface TaskModelChoice {
+  provider: ProviderId;
+  model: string;
+}
+
 export interface ProviderConfig {
   apiKey: string;
   baseUrl: string;
@@ -550,7 +559,8 @@ export interface LiveCommand {
 /** Lantas Live helper: wake word, local voice and instant commands. */
 export interface LiveSettings {
   wakeWord: string;
-  voiceEngine: "kokoro" | "system";
+  /** "custom" speaks through the OpenAI-compatible voice picked in Voice settings. */
+  voiceEngine: "kokoro" | "system" | "custom";
   kokoroVoice: string;
   commands: LiveCommand[];
 }
@@ -574,6 +584,8 @@ export interface Settings {
   defaultAgent: AgentId;
   defaultProvider: ProviderId;
   defaultModel: string;
+  /** Optional per-task model overrides; a missing task uses the default pair. */
+  taskModels: Partial<Record<TaskModelId, TaskModelChoice>>;
   permissionMode: "auto" | "ask";
   /** The user allowed Lantas to read and edit the folder it was given. */
   fileAccess: boolean;

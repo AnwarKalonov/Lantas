@@ -11,6 +11,7 @@ import {
   subscribeKokoroStatus,
   getKokoroStatus,
   kokoroIsBusy,
+  installKokoro,
   KOKORO_MODEL,
   type KokoroStatus,
   type KokoroVoice,
@@ -49,6 +50,7 @@ export {
   subscribeKokoroStatus,
   getKokoroStatus,
   kokoroIsBusy,
+  installKokoro,
 };
 export type { KokoroStatus, KokoroVoice };
 

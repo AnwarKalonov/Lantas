@@ -703,28 +703,86 @@ function retryable(error: unknown): boolean {
 }
 
 /**
+ * A local chat template can echo the system prompt back as the assistant reply.
+ * The user then sees their own instructions, not an answer.
+ */
+class SystemEchoError extends Error {
+  constructor() {
+    super(
+      "Your local model repeated its instructions instead of answering. Try a larger local model or restart the server.",
+    );
+    this.name = "SystemEchoError";
+  }
+}
+
+/** True when the stream talks to a model on this computer. */
+function isLocalStream(options: StreamOptions): boolean {
+  const meta = getProvider(options.provider);
+  if (meta.local) return true;
+  const base = resolveBase(options.config, meta).toLowerCase();
+  return /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:|\/|$)/.test(base);
+}
+
+/** True when the start of a reply copies the instructions instead of answering. */
+function echoesSystemPrompt(text: string, system?: string): boolean {
+  const low = text.trim().toLowerCase();
+  if (!low) return false;
+  if (low.startsWith("you are lantas, a fast") || low.startsWith("you are lantas,")) return true;
+  const head = low.slice(0, 240);
+  if (head.includes("always call `execute_batch`") || head.includes("always call execute_batch")) {
+    return true;
+  }
+  const prompt = (system ?? "").trim().toLowerCase();
+  if (prompt.length >= 40 && low.startsWith(prompt.slice(0, 48))) return true;
+  return false;
+}
+
+/**
  * Retry only before the first token has been emitted. Replaying a stream after
  * text is visible would duplicate output and corrupt the transcript.
+ * Local streams hold the first few characters back so an echoed system prompt
+ * is caught before it reaches the chat, then retried once without the system
+ * prompt.
  */
 export async function streamChat(options: StreamOptions): Promise<void> {
   const meta = getProvider(options.provider);
+  const guardEcho = isLocalStream(options);
+  let plainLocal = false;
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const active: StreamOptions = plainLocal ? { ...options, system: undefined } : options;
     let started = false;
     // Strip provider control markers before they reach the transcript, while
     // keeping the raw text available to the tool parser. Inline think tags
     // are split out first so thinking never appears in the answer.
     const filter = new MarkerFilter();
     const think = new ThinkTagFilter();
+    const echo = guardEcho && !plainLocal;
+    let held = "";
+    let released = !echo;
+    const emit = (clean: string) => {
+      if (!clean) return;
+      if (released) {
+        started = true;
+        options.onDelta(clean);
+        return;
+      }
+      held += clean;
+      if (held.length < 80 && !echoesSystemPrompt(held, options.system)) return;
+      if (echoesSystemPrompt(held, options.system)) throw new SystemEchoError();
+      released = true;
+      started = true;
+      options.onDelta(held);
+      held = "";
+    };
     const forward = (chunk: string) => {
       const clean = filter.push(chunk);
       if (!clean) return;
-      started = true;
-      options.onDelta(clean);
+      emit(clean);
     };
     const wrapped: StreamOptions = {
-      ...options,
+      ...active,
       onDelta: (chunk) => {
         const split = think.push(chunk);
         if (split.reasoning) options.onReasoning?.(split.reasoning);
@@ -744,12 +802,28 @@ export async function streamChat(options: StreamOptions): Promise<void> {
       if (splitTail.text) forward(splitTail.text);
       const rest = filter.end();
       if (rest) {
+        if (released) {
+          started = true;
+          options.onDelta(rest);
+        } else {
+          held += rest;
+        }
+      }
+      if (!released && held) {
+        if (echoesSystemPrompt(held, options.system)) throw new SystemEchoError();
         started = true;
-        options.onDelta(rest);
+        options.onDelta(held);
       }
       return;
     } catch (error) {
       lastError = error;
+      if (error instanceof SystemEchoError) {
+        if (!plainLocal && !options.signal.aborted) {
+          plainLocal = true;
+          continue;
+        }
+        throw error;
+      }
       if (started || options.signal.aborted || attempt === 3 || !retryable(error)) {
         throw error;
       }

@@ -177,11 +177,32 @@ function normalizeLive(raw: any): Settings["live"] {
       typeof raw?.wakeWord === "string" && raw.wakeWord.trim()
         ? raw.wakeWord.trim().toLowerCase().slice(0, 32)
         : base.wakeWord,
-    voiceEngine: raw?.voiceEngine === "system" ? "system" : base.voiceEngine,
+    voiceEngine:
+      raw?.voiceEngine === "kokoro" || raw?.voiceEngine === "custom" || raw?.voiceEngine === "system"
+        ? raw.voiceEngine
+        : base.voiceEngine,
     kokoroVoice:
       typeof raw?.kokoroVoice === "string" && raw.kokoroVoice ? raw.kokoroVoice : base.kokoroVoice,
     commands,
   };
+}
+
+const TASK_MODEL_IDS = ["chat", "notch", "live", "browser", "routines", "subagent"] as const;
+
+/** Keeps only valid provider/model overrides for the known task slots. */
+function normalizeTaskModels(raw: any): Settings["taskModels"] {
+  const out: Settings["taskModels"] = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const key of TASK_MODEL_IDS) {
+    const entry = raw[key];
+    if (!entry || typeof entry !== "object") continue;
+    const provider = typeof entry.provider === "string" ? entry.provider : "";
+    const model = typeof entry.model === "string" ? entry.model.trim() : "";
+    if (!provider || !model) continue;
+    if (!PROVIDERS.some((meta) => meta.id === provider)) continue;
+    out[key] = { provider: provider as ProviderId, model };
+  }
+  return out;
 }
 
 function normalizeSettings(raw: any): Settings {
@@ -189,6 +210,7 @@ function normalizeSettings(raw: any): Settings {
     ...DEFAULT_SETTINGS,
     ...(raw ?? {}),
     providers: { ...DEFAULT_SETTINGS.providers, ...(raw?.providers ?? {}) },
+    taskModels: normalizeTaskModels(raw?.taskModels),
     // Blue was the old default. Treat it as Mono so saved settings switch to
     // the white ink accent instead of bringing the blue icons back.
     accent: ["violet", "green", "amber", "rose", "mono"].includes(raw?.accent ?? "")

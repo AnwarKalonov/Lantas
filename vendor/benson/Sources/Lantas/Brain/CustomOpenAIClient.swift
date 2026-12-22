@@ -158,6 +158,33 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
         status == 400 || status == 422 || status == 500
     }
 
+    /// Local chat templates sometimes echo the system prompt back as the
+    /// assistant reply. Spoken aloud that reads like Lantas forgot who it is,
+    /// so a reply that starts with the instructions is never an answer.
+    private static func echoesSystemPrompt(_ text: String?, systemPrompt: String) -> Bool {
+        let trimmed = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let low = trimmed.lowercased()
+        if low.hasPrefix("you are lantas, a fast") || low.hasPrefix("you are lantas,") { return true }
+        let head = String(low.prefix(240))
+        if head.contains("always call `execute_batch`") || head.contains("always call execute_batch") { return true }
+        let prompt = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if prompt.count >= 48, low.hasPrefix(String(prompt.prefix(48))) { return true }
+        return false
+    }
+
+    private static let localEchoMessage = "Your local model repeated its instructions instead of answering. Try a larger local model or restart the server."
+
+    /// The last local fallback: plain text, no tools and no strict tool choice.
+    private static func plainLocalCapabilities(from caps: EndpointCapabilities) -> EndpointCapabilities {
+        var next = caps
+        next.forceToolChoice = false
+        next.includeReasoningEffort = false
+        next.includeThinkingToggle = false
+        next.includeTools = false
+        return next
+    }
+
     private func capKey(url: URL, modelID: String) -> String {
         "\(url.host?.lowercased() ?? "")|\(modelID.lowercased())"
     }
@@ -179,6 +206,11 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
         var activeCaps = storedCaps
         if isLocal && !Self.localModelSupportsVision(payload.modelID) {
             activeCaps.includeImages = false
+        }
+        if isLocal {
+            // Small local models often copy the system prompt when a tool call
+            // is forced. Keep the tools but let the model choose to chat.
+            activeCaps.forceToolChoice = false
         }
 
         func send(_ caps: EndpointCapabilities) async throws -> (data: Data, status: Int) {
@@ -237,12 +269,31 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
             throw LLMClientError.httpError(status, Self.describeHTTPFailure(status: status, body: errText, isLocal: isLocal))
         }
 
-        let parsed = try parseChatCompletionsResponse(
+        var parsed = try parseChatCompletionsResponse(
             finalData,
             modelID: payload.modelID,
             isLocalEndpoint: isLocal,
             endpointURL: endpointURL
         )
+        if isLocal, parsed.plan.actions.isEmpty,
+           Self.echoesSystemPrompt(parsed.plan.say, systemPrompt: payload.systemPrompt) {
+            let plain = Self.plainLocalCapabilities(from: activeCaps)
+            let retry = try await send(plain)
+            guard (200..<300).contains(retry.status) else {
+                throw LLMClientError.invalidResponse(Self.localEchoMessage)
+            }
+            let second = try parseChatCompletionsResponse(
+                retry.data,
+                modelID: payload.modelID,
+                isLocalEndpoint: isLocal,
+                endpointURL: endpointURL
+            )
+            guard second.plan.actions.isEmpty == false
+                || !Self.echoesSystemPrompt(second.plan.say, systemPrompt: payload.systemPrompt) else {
+                throw LLMClientError.invalidResponse(Self.localEchoMessage)
+            }
+            parsed = second
+        }
         let elapsed = start.duration(to: clock.now)
         let ms = Int(Double(elapsed.components.seconds) * 1000.0 + Double(elapsed.components.attoseconds) / 1e15)
 
@@ -311,6 +362,9 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
         var activeCaps = storedCaps
         if isLocal && !Self.localModelSupportsVision(payload.modelID) {
             activeCaps.includeImages = false
+        }
+        if isLocal {
+            activeCaps.forceToolChoice = false
         }
         let initialReq = try makeStreamingRequest(for: activeCaps)
         var (status, chunkStream) = try await LLMNetworking.streamData(for: initialReq)
@@ -442,6 +496,16 @@ public final class CustomOpenAIClient: LantasLLMClient, @unchecked Sendable {
                 capabilities[key] = c
             }
             return try await executePlan(payload)
+        }
+
+        if isLocal, plan.actions.isEmpty,
+           Self.echoesSystemPrompt(plan.say, systemPrompt: payload.systemPrompt) {
+            let retry = try await executePlan(payload)
+            if retry.plan.actions.isEmpty,
+               Self.echoesSystemPrompt(retry.plan.say, systemPrompt: payload.systemPrompt) {
+                throw LLMClientError.invalidResponse(Self.localEchoMessage)
+            }
+            return retry
         }
 
         let elapsed = start.duration(to: clock.now)

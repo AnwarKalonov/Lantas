@@ -198,14 +198,13 @@ export interface ToolCall {
   args: Record<string, unknown>;
 }
 
-/** Screen actions that read or change files, so they need the File grant. */
+/**
+ * Screen actions that read or change a file's contents, so they need the File
+ * grant. Listing a folder, searching Finder and opening a folder or app are
+ * local, read-only actions and stay available with File access off: a request
+ * like “open my invoices folder” must not fail on a permission switch.
+ */
 const SCREEN_FILE_ACTIONS = new Set([
-  "apps",
-  "look",
-  "view",
-  "peek",
-  "list_apps",
-  "installed_apps",
   "create",
   "new_file",
   "write_file",
@@ -220,11 +219,6 @@ const SCREEN_FILE_ACTIONS = new Set([
   "read",
   "read_file",
   "cat",
-  "list",
-  "ls",
-  "files",
-  "find_files",
-  "search_files",
 ]);
 
 /** Actions that read a file only when they carry a path. */
@@ -440,6 +434,52 @@ export function toolLabel(call: ToolCall): string {
   if (call.name === "list") {
     const target = String(call.args.path ?? ".").trim() || ".";
     return `List · ${target.slice(0, 90)}`;
+  }
+  if (call.name === "screen") {
+    const action = String(call.args.action ?? "snapshot").trim().toLowerCase();
+    const target = String(
+      call.args.query ??
+        call.args.path ??
+        call.args.file ??
+        call.args.folder ??
+        call.args.dir ??
+        call.args.target ??
+        call.args.name ??
+        call.args.app ??
+        "",
+    ).trim();
+    // Finder actions read the same way in the transcript and in the notch:
+    // “Searching in Finder · invoices” while the magnifier turns, then
+    // “Opening in Finder · invoices”. A bare “Screen · files” hid the work.
+    if (
+      ["files", "find_files", "search_files", "find", "find_folder", "search", "search_folders"].includes(
+        action,
+      )
+    ) {
+      return (`Searching in Finder${target ? ` · ${target}` : ""}`).slice(0, 100);
+    }
+    // Launching an app is not a Finder action, so keep its label separate.
+    if (
+      action === "open_app" ||
+      (action === "open" && call.args.app && !call.args.path && !call.args.folder)
+    ) {
+      return (`Opening ${target || "app"}`).slice(0, 100);
+    }
+    if (
+      [
+        "open",
+        "open_file",
+        "open_path",
+        "open_folder",
+        "open_dir",
+        "open_directory",
+        "open_in_finder",
+        "reveal",
+      ].includes(action)
+    ) {
+      return (`Opening in Finder${target ? ` · ${target}` : ""}`).slice(0, 100);
+    }
+    return (`Screen · ${action}${target ? ` · ${target}` : ""}`).slice(0, 100);
   }
   const base = TOOL_LABELS[call.name] ?? call.name;
   const target =
@@ -851,13 +891,35 @@ export async function runTool(
       resource: toolResource(call),
     });
     if (
-      ["read", "glob", "grep", "list", "write", "edit", "apply_patch", "semantic_search", "pdf", "model3d"].includes(call.name) &&
+      ["read", "glob", "grep", "list", "write", "edit", "apply_patch", "semantic_search"].includes(call.name) &&
       !grants.files
     ) {
       return denied(
         "File access is off",
         "The user has not allowed file access, so this file was not read. Ask them to allow it in Settings → Permissions, or to open a folder first. Do not try another way to reach the files.",
       );
+    }
+    // `pdf` reads and rewrites an existing file on disk, so it needs File
+    // access. Building a NEW PDF, docx, pptx or xlsx goes through `deliver`,
+    // which changes nothing on disk and is never gated.
+    if (call.name === "pdf" && !grants.files) {
+      return denied(
+        "File access is off · PDF",
+        "File access is off in Settings → Permissions, so Lantas cannot open or edit an existing PDF. Ask the user to turn File access on. To build a NEW PDF from scratch, call deliver instead — it needs no file access.",
+      );
+    }
+    // OpenSCAD (model3d action openscad) compiles the model inside the app and
+    // returns a download card. It does not touch disk unless `save` is passed,
+    // so it must work with File access off. TRELLIS reads an image file and
+    // therefore still needs File access.
+    if (call.name === "model3d" && !grants.files) {
+      const modelAction = String(call.args.action ?? "openscad").trim().toLowerCase();
+      if (["trellis", "image", "image_to_3d", "image-to-3d"].includes(modelAction)) {
+        return denied(
+          "File access is off · 3D model",
+          "File access is off, so Lantas cannot read an image for TRELLIS. Ask the user to turn File access on, or call model3d with action openscad to build the model from code (that works with File access off).",
+        );
+      }
     }
     if ((call.name === "terminal" || call.name === "cli") && !grants.terminal) {
       return denied(
@@ -1822,11 +1884,16 @@ export async function runTool(
             resource: "screen",
           };
         }
-        // The File access grant is what the user gave. Reading or changing a
-        // file through the screen tool must respect it, or turning the grant
-        // off would still leave every file reachable.
+        // The File access grant is what the user gave. Reading a file's
+        // contents or changing files through the screen tool must respect it,
+        // or turning the grant off would still leave every file reachable.
+        // Listing a folder, searching Finder, revealing an item and opening a
+        // folder or app are read-only navigation: they stay available, so
+        // “open my invoices folder” works even with File access off.
         const screenAction = String(call.args.action ?? "snapshot").toLowerCase();
-        const hasScreenPath = Boolean(call.args.path ?? call.args.file ?? call.args.from);
+        const hasScreenPath = Boolean(
+          call.args.path ?? call.args.file ?? call.args.from ?? call.args.folder ?? call.args.dir,
+        );
         const readsOrWritesFile = SCREEN_PATH_FILE_ACTIONS.has(screenAction)
           ? hasScreenPath
           : SCREEN_FILE_ACTIONS.has(screenAction);
@@ -1835,7 +1902,7 @@ export async function runTool(
             ok: false,
             summary: `File access is off · screen ${screenAction}`,
             content:
-              "File access is off in Settings › Permissions, so Lantas cannot read, create, move or delete files. Ask the user to turn File access on; opening an app still works.",
+              "File access is off in Settings › Permissions, so Lantas cannot read a file's contents, create, move or delete files. Ask the user to turn File access on. Opening a folder, launching an app and searching Finder still work.",
             resource: toolResource(call),
           };
         }
@@ -1965,17 +2032,25 @@ export async function runTool(
               ? `${sourcePath.replace(/\.scad$/i, "")}.stl`
               : `${baseName}.stl`;
           }
-          if (stlTarget) {
+          if (stlTarget && context.grants && !context.grants.files) {
+            // The model asked to save, but File access is off. The model was
+            // still built in the app: keep the download card and say plainly
+            // why nothing reached disk.
+            saveNote =
+              "The STL is attached as an artifact card and the 3D model is ready to open or download. File access is off in Settings → Permissions, so nothing was written to disk; turn File access on to save it into the workspace.";
+          } else if (stlTarget) {
             if (!/\.stl$/i.test(stlTarget)) stlTarget = `${stlTarget}.stl`;
             const scadTarget = `${stlTarget.replace(/\.stl$/i, "")}.scad`;
             const stlWritten = context.writeBytes ? await context.writeBytes(stlTarget, stl) : false;
             let scadWritten = false;
-            if (isAbsolutePath(scadTarget)) {
-              scadWritten = context.writeAbsoluteFile
-                ? await context.writeAbsoluteFile(scadTarget, code)
-                : false;
-            } else {
-              scadWritten = await context.saveFile(scadTarget, code);
+            if (stlWritten) {
+              if (isAbsolutePath(scadTarget)) {
+                scadWritten = context.writeAbsoluteFile
+                  ? await context.writeAbsoluteFile(scadTarget, code)
+                  : false;
+              } else {
+                scadWritten = await context.saveFile(scadTarget, code);
+              }
             }
             if (stlWritten) savedStl = stlTarget;
             if (scadWritten) savedScad = scadTarget;
@@ -4118,7 +4193,7 @@ export const TOOL_MANUAL = [
   "- browser screenshot returns the page as an image you can see. Take one for layout, canvas or overlay questions, or when the DOM says something happened but the page looks wrong. Add {\"grid\":true} for a labelled 16×10 grid when a control has no usable ref (canvas, shadow DOM, an image map): read the cell, then use click_at or type_at with that cell. Never invent coordinates without a fresh grid picture.",
   '- browser steps batches up to 12 actions into one call and returns one fresh snapshot at the end: {"action":"steps","steps":[{"action":"click","ref":12},{"action":"type","text":"2x + 4"},{"action":"press","key":"Enter"}]}. Use it when you already know the sequence, so a task does not lose the thread between round trips. Element refs come from a fresh snapshot and stay tied to their element; a ref that is gone fails instead of clicking whatever took its place.',
   "- browser task hands the whole job to the local browser-use engine in its own Chromium (trusted input, real downloads, saved logins). Prefer it for \"open X and do Y\" requests that span pages; use the single actions when you need to stay in the embedded tab. If it reports that no engine is running, tell the user to run bash engine/run.sh once and keep going with single actions.",
-  '- screen {"action",...} — the user\'s actual Mac. A look sees the WHOLE screen: snapshot takes a fresh picture of the whole display with every visible app and stacked window outlined and named, the front window\'s controls boxed with refs, a labelled 16×10 grid over the whole screen, the front window\'s controls and visible text, and a list of every open window. desktop lists everything on screen with a labelled whole-screen picture; apps {} lists installed apps; click/type/fill/key/scroll/drag act when Computer control is on, and highlight/point puts the blue pointer on any spot on the screen. File and app work is not gated on Control or Screen Recording: list {"path"} reads a folder without Finder, files {"query","root?"} finds a file by name (Spotlight, then a bounded folder walk), open {"path"} opens a file, folder or URL and open {"app":"logi options"} launches an installed app (names can be loose), focus with an app name (and an optional window title) brings an app forward, reveal {"path"} shows it in Finder, create {"path","text","append?"} writes a text file anywhere and makes its folders, read {"path"} returns a text file\'s contents, rename {"from","to"} renames or moves, and copy/duplicate/move plus mkdir {"path"} handle real files; delete moves an item to the Trash only after a native confirmation, and clipboard copies or reads text. If macOS blocks a folder, the error names Full Disk Access. Cells A1–P10 and x/y are fractions of the whole screen once a picture is taken (0–1). highlight {"ref"|"cell"|"x","y","label?"} points at something on the display without clicking; this is how you answer “where is X”, so never only describe the spot. A reply may also end with <point x="0.4" y="0.2" label="…"/> in whole-screen fractions. To draw on the screen while explaining, use circle, box, arrow or note (or annotate with kind plus text): circle/box take ref, target, cell or x,y; arrow takes a start plus endRef, endTarget or endX,endY (whole-screen fractions or 0–1000); note takes text and an optional anchor; clear_marks removes every mark. Marks float over every app and fade after a few seconds without clicking or moving focus. There is no live feed: a picture comes with snapshot or the first look of a turn, so call snapshot when you need pixels and do not repeat it to check. Never guess a coordinate or an element ref. When the user says “open X for me”, search with files and pass the real path, or use open {"app":"X"} for an app instead of clicking through Finder by hand.',
+  '- screen {"action",...} — the user\'s actual Mac. A look sees the WHOLE screen: snapshot takes a fresh picture of the whole display with every visible app and stacked window outlined and named, the front window\'s controls boxed with refs, a labelled 16×10 grid over the whole screen, the front window\'s controls and visible text, and a list of every open window. desktop lists everything on screen with a labelled whole-screen picture; apps {} lists installed apps; click/type/fill/key/scroll/drag act when Computer control is on, and highlight/point puts the blue pointer on any spot on the screen. File and app work is not gated on Control or Screen Recording: list {"path"} reads a folder without Finder, files {"query","root?"} finds a file by name (Spotlight, then a bounded folder walk), open {"path"|"folder"} opens a file, folder or URL in Finder and open {"app":"logi options"} launches an installed app (names can be loose); open_folder {"folder"} and find_folder {"query"} are aliases models often use, and opening or searching a folder works without File access or Screen Recording, focus with an app name (and an optional window title) brings an app forward, reveal {"path"} shows it in Finder, create {"path","text","append?"} writes a text file anywhere and makes its folders, read {"path"} returns a text file\'s contents, rename {"from","to"} renames or moves, and copy/duplicate/move plus mkdir {"path"} handle real files; delete moves an item to the Trash only after a native confirmation, and clipboard copies or reads text. If macOS blocks a folder, the error names Full Disk Access. Cells A1–P10 and x/y are fractions of the whole screen once a picture is taken (0–1). highlight {"ref"|"cell"|"x","y","label?"} points at something on the display without clicking; this is how you answer “where is X”, so never only describe the spot. A reply may also end with <point x="0.4" y="0.2" label="…"/> in whole-screen fractions. To draw on the screen while explaining, use circle, box, arrow or note (or annotate with kind plus text): circle/box take ref, target, cell or x,y; arrow takes a start plus endRef, endTarget or endX,endY (whole-screen fractions or 0–1000); note takes text and an optional anchor; clear_marks removes every mark. Marks float over every app and fade after a few seconds without clicking or moving focus. There is no live feed: a picture comes with snapshot or the first look of a turn, so call snapshot when you need pixels and do not repeat it to check. Never guess a coordinate or an element ref. When the user says “open X for me”, search with files and pass the real path, or use open {"app":"X"} for an app instead of clicking through Finder by hand.',
   '- screen {"action":"sky","steps":[…]}: the fast operator loop. Write several steps in UI-TARS style and run them in one call: click(start_box=\'[x1,y1,x2,y2]\') (0–1000 grid on the whole screen), left_double(...), right_single(...), drag(start_box=…, end_box=…), hotkey(key=\'cmd+c\'), type(content=\'…\', with a trailing \\n to press Return), scroll(start_box=…, direction=\'down\'), wait(), finished(), call_user(). Lantas names work too: click(cell=\'G4\'), click(ref=\'s12\'), click(x=0.5,y=0.5), key(key=\'Return\', modifiers=\'cmd\'), type(content=\'…\', submit=true). Use it when you already know the next few steps: up to 16 run in order, and one fresh look comes back at the end with a change check. If it says no visible change, read the new look and pick a different control; do not repeat the same steps. Call finished() only when the goal is met.',
   '- cli {"action","name?","query?","args?"} — CLI-Anything gives the assistant real command-line control of installed applications through agent-native CLIs: LibreOffice (documents to PDF/DOCX/XLSX/PPTX), Blender, GIMP, Inkscape, Krita, Audacity, OBS, Godot, FreeCAD, QGIS, laser cutters, subtitle and video pipelines, and hundreds more in the CLI-Hub registry. Actions: status, list, search {"query"}, info {"name"}, install {"name"}, run {"name","args":["--json", …]}, source {"repo":"owner/name"} (clones a repository with gh when it is installed, otherwise git, into ~/Library/Application Support/Lantas/tools/src so its code can be read). The first install creates a private Python environment with CLI-Hub under ~/Library/Application Support/Lantas/tools, so nothing is installed globally. Use it when the task means driving a real application, converting between office formats, rendering 3D or vector work, or automating a desktop tool; read the run output before saying the job is done. Install only what the task needs.',
   "- CLI-Anything harnesses print JSON when given --json: prefer that over scraping their human tables, and check the exit status before reporting success.",

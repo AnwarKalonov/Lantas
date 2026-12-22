@@ -15,6 +15,9 @@ const KOKORO_BUNDLE = "onnx-community/Kokoro-82M-v1.0-ONNX";
 const KOKORO_VOICE_CACHE = "kokoro-voices";
 export const DEFAULT_KOKORO_VOICE = "af_heart";
 
+/** True inside the Lantas desktop shell, where Kokoro runs as a local sidecar. */
+const isNativeKokoro = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
 function assetBase(): string {
   const base = (import.meta.env?.BASE_URL as string | undefined) || "/";
   return base.endsWith("/") ? base : `${base}/`;
@@ -74,8 +77,12 @@ async function primeKokoroVoice(voice: string): Promise<void> {
   }
 }
 
-/** True when the bundled model files are present in this build. */
+/** True when Kokoro is installed on this computer (native) or bundled (web preview). */
 export async function kokoroBundleReady(): Promise<boolean> {
+  if (isNativeKokoro) {
+    const status = await refreshNativeKokoroStatus();
+    return Boolean(status.installed) || status.state === "ready";
+  }
   try {
     const response = await fetch(kokoroAssetUrl("onnx/model_quantized.onnx"), { method: "HEAD" });
     return response.ok;
@@ -141,16 +148,30 @@ export function kokoroVoice(id: string | undefined | null): KokoroVoice {
 }
 
 export interface KokoroStatus {
-  state: "idle" | "loading" | "ready" | "error";
+  state: "idle" | "installing" | "loading" | "ready" | "error";
   /** 0–100 while the model downloads. */
   progress: number;
   message: string;
+  /** Native sidecar: files are on disk and the Python environment exists. */
+  installed?: boolean;
+  /** Native sidecar: the local Kokoro server is running. */
+  running?: boolean;
+}
+
+interface NativeKokoroStatus {
+  state?: string;
+  progress?: number;
+  message?: string;
+  installed?: boolean;
+  running?: boolean;
 }
 
 let kokoroStatus: KokoroStatus = {
   state: "idle",
   progress: 0,
-  message: "Kokoro loads when you first speak.",
+  message: isNativeKokoro
+    ? "Kokoro needs a one-time install on this Mac (about 150 MB)."
+    : "Kokoro loads when you first speak.",
 };
 const kokoroStatusHandlers = new Set<(status: KokoroStatus) => void>();
 
@@ -169,6 +190,10 @@ function setKokoroStatus(patch: Partial<KokoroStatus>): void {
 export function subscribeKokoroStatus(handler: (status: KokoroStatus) => void): () => void {
   kokoroStatusHandlers.add(handler);
   handler(kokoroStatus);
+  if (isNativeKokoro) {
+    ensureNativeKokoroEvents();
+    void refreshNativeKokoroStatus().then((status) => handler(status));
+  }
   return () => {
     kokoroStatusHandlers.delete(handler);
   };
@@ -421,6 +446,153 @@ function releaseKokoroAudio(): void {
   }
 }
 
+/* ------------------------------------------------------------------ *
+ * Native Kokoro (desktop app)
+ *
+ * The Tauri sidecar (`engine/kokoro_server.py` using thewh1teagle's
+ * kokoro-onnx) runs on this computer. It installs its Python environment and
+ * model files into `~/.lantas/kokoro` on first use, serves WAV audio on
+ * 127.0.0.1:8790, and Lantas plays it through the system audio output.
+ * ------------------------------------------------------------------ */
+
+let nativeKokoroInit = false;
+
+function applyNativeStatus(raw: NativeKokoroStatus | null | undefined): KokoroStatus {
+  if (!raw || typeof raw.state !== "string") return kokoroStatus;
+  const states = ["idle", "installing", "loading", "ready", "error"];
+  const state = (states.includes(raw.state) ? raw.state : "idle") as KokoroStatus["state"];
+  setKokoroStatus({
+    state,
+    progress:
+      typeof raw.progress === "number" && Number.isFinite(raw.progress)
+        ? Math.max(0, Math.min(100, raw.progress))
+        : 0,
+    message: typeof raw.message === "string" && raw.message ? raw.message : kokoroStatus.message,
+    installed: Boolean(raw.installed),
+    running: Boolean(raw.running),
+  });
+  return kokoroStatus;
+}
+
+async function refreshNativeKokoroStatus(): Promise<KokoroStatus> {
+  if (!isNativeKokoro) return kokoroStatus;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const raw = await invoke<NativeKokoroStatus>("kokoro_status");
+    return applyNativeStatus(raw);
+  } catch {
+    return kokoroStatus;
+  }
+}
+
+function ensureNativeKokoroEvents(): void {
+  if (!isNativeKokoro || nativeKokoroInit) return;
+  nativeKokoroInit = true;
+  void import("@tauri-apps/api/event")
+    .then(({ listen }) =>
+      listen<{ state?: string; progress?: number; message?: string }>(
+        "lantas:kokoro-progress",
+        (event) => {
+          const payload = event.payload ?? {};
+          if (typeof payload.state !== "string") return;
+          const states = ["idle", "installing", "loading", "ready", "error"];
+          const state = (states.includes(payload.state) ? payload.state : "idle") as KokoroStatus["state"];
+          setKokoroStatus({
+            state,
+            progress:
+              typeof payload.progress === "number" && Number.isFinite(payload.progress)
+                ? Math.max(0, Math.min(100, payload.progress))
+                : kokoroStatus.progress,
+            message: payload.message || kokoroStatus.message,
+          });
+        },
+      ),
+    )
+    .catch(() => undefined);
+  void refreshNativeKokoroStatus();
+}
+
+/**
+ * One-time install on this computer: Python environment, kokoro-onnx and the
+ * model files. Resolves true when Kokoro is ready to speak.
+ */
+export async function installKokoro(): Promise<boolean> {
+  if (!isNativeKokoro) {
+    setKokoroStatus({
+      state: "error",
+      progress: 0,
+      message: "Kokoro installs inside the Lantas desktop app.",
+    });
+    return false;
+  }
+  ensureNativeKokoroEvents();
+  setKokoroStatus({
+    state: "installing",
+    progress: 0,
+    message: "Installing Kokoro on this Mac… this can take a minute.",
+  });
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const status = await invoke<NativeKokoroStatus>("kokoro_install");
+    applyNativeStatus(status);
+    return status.state === "ready";
+  } catch (error) {
+    const detail = (error instanceof Error ? error.message : String(error))
+      .replace(/\s+/g, " ")
+      .trim();
+    setKokoroStatus({
+      state: "error",
+      progress: 0,
+      message: detail.slice(0, 240) || "Kokoro could not install on this Mac.",
+    });
+    return false;
+  }
+}
+
+async function speakWithNativeKokoro(
+  clean: string,
+  options: { voice: string; speed: number },
+): Promise<"ok" | "interrupted" | "failed"> {
+  stopKokoroPlayback();
+  const run = kokoroRun;
+  ensureNativeKokoroEvents();
+  const voice = isKokoroVoice(options.voice) ? options.voice : DEFAULT_KOKORO_VOICE;
+  const speed = Math.min(2, Math.max(0.5, Number.isFinite(options.speed) ? options.speed : 1));
+  const chunks = splitForSpeech(clean);
+  if (chunks.length === 0) return "ok";
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    // Make sure an older sentence is quiet before this one starts.
+    await invoke("kokoro_stop_speaking").catch(() => undefined);
+    if (run !== kokoroRun) return "interrupted";
+    for (const chunk of chunks) {
+      if (run !== kokoroRun) return "interrupted";
+      await invoke<string>("kokoro_speak", { text: chunk, voice, speed });
+      if (run !== kokoroRun) return "interrupted";
+    }
+    if (kokoroStatus.state === "error" || kokoroStatus.state === "installing") {
+      setKokoroStatus({
+        state: "ready",
+        progress: 100,
+        message: "Kokoro is ready on this Mac.",
+        installed: true,
+      });
+    }
+    return "ok";
+  } catch (error) {
+    if (run !== kokoroRun) return "interrupted";
+    const detail = (error instanceof Error ? error.message : String(error))
+      .replace(/\s+/g, " ")
+      .trim();
+    setKokoroStatus({
+      state: "error",
+      progress: 0,
+      message: detail.slice(0, 240) || "Kokoro could not speak.",
+    });
+    return "failed";
+  }
+}
+
 /** Stops Kokoro audio and anything still generating. */
 export function stopKokoroPlayback(): void {
   kokoroRun += 1;
@@ -428,6 +600,11 @@ export function stopKokoroPlayback(): void {
   const resolve = kokoroPlayResolve;
   kokoroPlayResolve = null;
   resolve?.();
+  if (isNativeKokoro) {
+    void import("@tauri-apps/api/core")
+      .then(({ invoke }) => invoke("kokoro_stop_speaking"))
+      .catch(() => undefined);
+  }
 }
 
 /** Splits a long reply into sentences so playback starts before all audio is made. */
@@ -585,6 +762,7 @@ export async function speakWithKokoro(
   clean: string,
   options: { voice: string; speed: number },
 ): Promise<"ok" | "interrupted" | "failed"> {
+  if (isNativeKokoro) return speakWithNativeKokoro(clean, options);
   stopKokoroPlayback();
   const run = kokoroRun;
   try {
@@ -641,7 +819,7 @@ export async function speakWithKokoro(
   }
 }
 
-/** True when a stopped build of Kokoro can still be generating audio. */
+/** True when Kokoro is installing or a stopped build can still be generating audio. */
 export function kokoroIsBusy(): boolean {
-  return kokoroStatus.state === "loading";
+  return kokoroStatus.state === "loading" || kokoroStatus.state === "installing";
 }

@@ -1,8 +1,10 @@
 mod bookmarks;
 mod boring_notch;
 mod bridge;
+mod clipboard;
 mod control;
 mod git;
+mod kokoro;
 mod lantas_live;
 mod local_models;
 mod mcp_stdio;
@@ -1672,9 +1674,12 @@ pub fn run() {
         .manage(terminal::TerminalState::default())
         // OpenCode on this Mac: its own sign-ins, its own model catalog.
         .manage(opencode::OpenCodeState::default())
+        // On-device Kokoro voice (Python sidecar on loopback).
+        .manage(kokoro::KokoroState::default())
         // Loopback WebSocket the Lantas Chrome extension connects to.
         .setup(|app| {
             bridge::start();
+            clipboard::start();
             boring_notch::watch_settings(app.handle().clone());
             #[cfg(target_os = "macos")]
             {
@@ -1874,7 +1879,17 @@ pub fn run() {
             boring_notch::notch_bridge_push,
             boring_notch::live_take_speak_request,
             boring_notch::live_take_speak_cancel,
-            boring_notch::live_speak_done
+            boring_notch::live_speak_done,
+            clipboard::clipboard_history,
+            clipboard::clipboard_copy,
+            clipboard::clipboard_delete,
+            clipboard::clipboard_clear,
+            kokoro::kokoro_status,
+            kokoro::kokoro_install,
+            kokoro::kokoro_start,
+            kokoro::kokoro_stop,
+            kokoro::kokoro_speak,
+            kokoro::kokoro_stop_speaking
         ])
         // Closing the main window must not take the notch with it. The menu
         // bar item has Quit; everything else is background work.
@@ -1910,6 +1925,7 @@ pub fn run() {
                 tauri::RunEvent::Exit => {
                     local_models::stop_engine();
                     boring_notch::stop();
+                    let _ = kokoro::kokoro_stop(app.state::<kokoro::KokoroState>());
                 }
                 _ => {}
             }

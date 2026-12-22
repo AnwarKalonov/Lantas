@@ -159,6 +159,19 @@ const STEP_KINDS: Record<string, NotchAgentStep["kind"]> = {
   deliver: "tool",
 };
 
+/**
+ * The notch shows a turning magnifier for searches. A screen step that looks
+ * in Finder or opens a folder is one of those: use the "search" kind so the
+ * collapsed notch and the step row draw the magnifier, not a generic dot.
+ */
+function stepKindForTool(tool: string, label: string): NotchAgentStep["kind"] {
+  const kind = STEP_KINDS[tool] ?? "tool";
+  if (tool !== "screen") return kind;
+  const text = label.toLowerCase();
+  if (/search|find|folder|finder|open/.test(text)) return "search";
+  return kind;
+}
+
 function baseName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
@@ -189,10 +202,11 @@ function stepsFromSession(session: Session): NotchAgentStep[] {
   const steps: NotchAgentStep[] = [];
   for (const part of source.parts) {
     if (part.kind === "tool") {
+      const label = part.label || part.name || part.tool;
       steps.push({
         id: part.id,
-        kind: STEP_KINDS[part.tool] ?? "tool",
-        label: part.label || part.name || part.tool,
+        kind: stepKindForTool(part.tool, label),
+        label,
         detail: part.detail ? clip(part.detail, 120) : undefined,
         state: part.state,
       });

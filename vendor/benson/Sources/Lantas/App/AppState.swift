@@ -476,6 +476,9 @@ public final class AppState: ObservableObject {
     @Published public var errorPillLabel: String? = nil
     /// The most recent voice command as heard, shown when hovering the status pill. RAM only.
     @Published public var lastHeardCommand: String = ""
+    /// The words being heard right now while the user is still speaking. Shown
+    /// in the notch so the user can see Lantas is hearing them. RAM only.
+    @Published public var livePartialText: String = ""
     public private(set) var lastHeardCommandAt: Date? = nil
     /// One-line stage timings for the last finished turn (endpoint, STT, first token, first action, done).
     @Published public var lastTurnTimingSummary: String = ""
@@ -992,6 +995,23 @@ public final class AppState: ObservableObject {
         guard !trimmed.isEmpty else { return }
         lastHeardCommand = PrivacyRedactor.redactText(trimmed)
         lastHeardCommandAt = Date()
+    }
+
+    /// Updates the live (still changing) transcript during an active capture.
+    public func noteLivePartial(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            clearLivePartial()
+            return
+        }
+        let clipped = trimmed.count > 160 ? String(trimmed.suffix(160)) : trimmed
+        let redacted = PrivacyRedactor.redactText(clipped)
+        if livePartialText != redacted { livePartialText = redacted }
+    }
+
+    /// Clears the live transcript when the capture ends, cancels or sleeps.
+    public func clearLivePartial() {
+        if !livePartialText.isEmpty { livePartialText = "" }
     }
 
     /// The heard command, if it is recent enough to belong to the reply being shown.

@@ -94,6 +94,8 @@ struct LantasLive: Codable, Equatable {
     var awake: Bool?
     // Everything below comes from live.json (Lantas Live's snapshot).
     var transcript: String?
+    var partial: String?
+    var activityAt: Double?
     var reply: String?
     var streaming: Bool?
     var confirmSummary: String?
@@ -364,6 +366,23 @@ final class LantasBridge: ObservableObject {
         }
     }
 
+    /// Starts Lantas Live from the notch: asks Lantas to turn computer control
+    /// on and opens the bundled helper directly, so the button also works when
+    /// the main Lantas window is closed. Returns true when the helper was found.
+    @discardableResult
+    static func startLantasLive() -> Bool {
+        requestComputerControl(true)
+        let helper = Bundle.main.bundleURL
+            .deletingLastPathComponent()
+            .appendingPathComponent("LantasLive.app")
+        guard FileManager.default.fileExists(atPath: helper.path) else { return false }
+        NSWorkspace.shared.openApplication(at: helper, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+        applyLive { live in
+            live.control = true
+        }
+        return true
+    }
+
     /// Writes a small heartbeat so Lantas Live knows the notch helper is
     /// running even when the app list does not match it by name or bundle id.
     private func writeHeartbeat() {
@@ -439,6 +458,8 @@ final class LantasBridge: ObservableObject {
                 live.status = liveState.status ?? live.status
                 live.awake = liveState.awake ?? live.awake
                 live.transcript = liveState.transcript
+                live.partial = liveState.partial
+                live.activityAt = liveState.activityAt
                 live.reply = liveState.reply
                 live.streaming = liveState.streaming
                 live.confirmSummary = liveState.confirmSummary

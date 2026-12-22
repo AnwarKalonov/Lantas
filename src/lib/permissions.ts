@@ -120,6 +120,13 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "screen", pattern: "highlight", effect: "allow" },
     { tool: "screen", pattern: "show", effect: "allow" },
     { tool: "screen", pattern: "point", effect: "allow" },
+    // Opening or revealing a folder in Finder and searching for a file change
+    // nothing on disk, so these stay allowed when the user asks for them.
+    { tool: "screen", pattern: "open*", effect: "allow" },
+    { tool: "screen", pattern: "reveal*", effect: "allow" },
+    { tool: "screen", pattern: "find*", effect: "allow" },
+    { tool: "screen", pattern: "search*", effect: "allow" },
+    { tool: "screen", pattern: "focus*", effect: "allow" },
     // A connected-app read keeps its toolkit in the resource (`inbox gmail`),
     // so the patterns must cover the suffix. These are read-only calls; asking
     // for each one is what made every inbox check feel like a permission wall.
@@ -218,6 +225,12 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
       { tool: "screen", pattern: "apps*", effect: "allow" },
       { tool: "screen", pattern: "list*", effect: "allow" },
       { tool: "screen", pattern: "installed_apps*", effect: "allow" },
+      // Finder open and search only show what is already on disk.
+      { tool: "screen", pattern: "open*", effect: "allow" },
+      { tool: "screen", pattern: "reveal*", effect: "allow" },
+      { tool: "screen", pattern: "find*", effect: "allow" },
+      { tool: "screen", pattern: "search*", effect: "allow" },
+      { tool: "screen", pattern: "focus*", effect: "allow" },
       { tool: "integrations", pattern: "run*", effect: "deny" },
     );
     return rules;
@@ -268,6 +281,12 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "screen", pattern: "list*", effect: "allow" },
     { tool: "screen", pattern: "read_file*", effect: "allow" },
     { tool: "screen", pattern: "installed_apps*", effect: "allow" },
+    // Finder open, search and focus aliases are read-only like files/find_files.
+    { tool: "screen", pattern: "open*", effect: "allow" },
+    { tool: "screen", pattern: "reveal*", effect: "allow" },
+    { tool: "screen", pattern: "find*", effect: "allow" },
+    { tool: "screen", pattern: "search*", effect: "allow" },
+    { tool: "screen", pattern: "focus*", effect: "allow" },
     { tool: "browser", pattern: "*", effect: mode === "auto" ? "allow" : "ask" },
     { tool: "browser", pattern: "snapshot", effect: "allow" },
     { tool: "browser", pattern: "extract", effect: "allow" },

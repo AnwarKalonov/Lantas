@@ -2,6 +2,28 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.34.0 — 21 December 2026
+
+### Added
+- **Clipboard history.** A new Clipboard page lists the last 80 text clips, newest first. Copy a clip again, remove one clip, clear the list, or search the list. A background watcher saves each new clipboard text to `~/.lantas/clipboard-history.json`.
+- **Models by task.** Settings → Models has a **Models by task** section. Pick a provider and model for Chat, Notch chat, Lantas Live, Browser, Routines and Subagent. A task with no valid pick uses the default model.
+- **Start Lantas Live from the notch.** The notch Lantas panel has a **Start Lantas Live** button. It turns computer control on and opens Lantas Live.
+- **Live transcript on the notch.** The notch shows the text you are saying while you speak (partial text), then the final transcript. “Listening” shows only for fresh speech activity; the stale label at idle is gone.
+- **Lantas Live voices.** Lantas Live can speak with Kokoro, a custom OpenAI-compatible voice from Voice settings, or the macOS system voice. Set it in Settings → Lantas Live → Voice.
+- **Open a folder in Finder.** The screen tool accepts `open_folder`, `open_dir`, `open_in_finder`, `find_folder` and `search` with `folder`, `dir` or `query` arguments. It checks the common folders first, then Spotlight, and shows **Searching in Finder** and **Opening in Finder** steps in the UI. Plan and Chat agents can use these read-only actions.
+
+### Changed
+- **Kokoro through kokoro-onnx on your computer.** Kokoro now runs through `kokoro-onnx` (thewh1teagle/kokoro-onnx) as a small Python helper on this computer, not inside the webview. Settings → Voice shows the status and one **Install** button. The one-time install makes a Python environment in `~/.lantas/kokoro`, installs `kokoro-onnx`, downloads the model files (about 150 MB), and starts a local server on `127.0.0.1:8790`. Lantas plays the WAV through the system audio output.
+- **Simpler voices.** The custom voices tabs are gone. The Voice page has three engines: Kokoro, OpenAI-compatible API and System. The API card has Server URL, Model, Voice, API key and Speed. Qwen3-TTS can be installed by the user or used through an OpenAI-compatible server.
+- **OpenAI-compatible models.** The custom provider is named **OpenAI-compatible API** and accepts any compatible base URL, model name and key.
+
+### Fixed
+- **Local model reply in Lantas Live.** Local endpoints use automatic tool choice, and a system-prompt echo (for example “You are Lantas, a fast…”) is retried without tools and then reported as a clear error.
+- **Selection reference in Lantas Live.** A highlighted selection is read for every non-empty live command and passed as reference text.
+- **PDF and STL delivery.** Document delivery is no longer blocked by the files permission gate, local OpenSCAD builds are allowed in every agent mode, and a SCAD reply that has no `model3d` call is compiled to an STL automatically.
+- **Thinking loop guards.** A turn stops after a repeated reply with no tool call, shares one nudge limit for missing `deliver` and `model3d` calls, and shows a message when a model returns reasoning only.
+- **Routines catch-up.** A missed routine run catches up once after Lantas starts, and is skipped if a manual run already covers the slot.
+
 ## 1.33.0 — 21 December 2026
 
 ### Added

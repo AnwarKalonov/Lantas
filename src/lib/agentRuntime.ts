@@ -64,6 +64,8 @@ export interface ToolLoopOptions {
   maxSteps?: number;
   /** When set, only these tools may run. Used by the browser-only side panel. */
   only?: string[];
+  /** Model for read-only subagents; falls back to the turn's own model. */
+  subagent?: { provider: ProviderId; config: ProviderConfig; model: string };
 }
 
 export interface ToolLoopResult {
@@ -365,6 +367,14 @@ const SCREEN_ACTIONS = new Set([
   "open",
   "open_file",
   "open_path",
+  "open_folder",
+  "open_dir",
+  "open_directory",
+  "open_in_finder",
+  "find_folder",
+  "search_folders",
+  "find",
+  "search",
   "apps",
   "list_apps",
   "installed_apps",
@@ -746,6 +756,92 @@ export function deliverCallFromText(
   };
 }
 
+/**
+ * True when the user asks for a new 3D model. "Open model.stl" is a question
+ * about an existing file and stays a chat answer; "make a phone stand STL" or
+ * "build me a 3D printable box" wants a model3d call.
+ */
+export function taskWantsModel3d(task: string): boolean {
+  if (
+    !/\b(stl|openscad|scad|3d\s*print(?:able|ing)?|3d\s*model|3d\s*design|3d\s*object|3d\s*part|printable\s+model|3d\s+file)\b/i.test(
+      task,
+    )
+  ) {
+    return false;
+  }
+  const asksForExisting =
+    /\b(open|view|inspect|show|explain|read|describe|print)\b[\s\S]{0,30}\b(stl|scad|3d\s*model)\b/i.test(task);
+  if (asksForExisting && !/\b(make|create|build|design|generate|produce|draw)\b/i.test(task)) {
+    return false;
+  }
+  return /\b(make|create|build|design|generate|produce|draw|print|code|model|write|convert|export)\b/i.test(task);
+}
+
+/** An OpenSCAD primitive or transform call, which prose almost never contains. */
+const SCAD_CALL =
+  /\b(cube|sphere|cylinder|polyhedron|linear_extrude|rotate_extrude|surface|difference|union|intersection|hull|minkowski|circle|square|polygon|translate|rotate|scale|mirror|resize|offset|projection|render|color|module)\s*\(/;
+
+/** Pulls an OpenSCAD program out of a reply (fenced, or bare code). */
+function extractScadCode(text: string): string {
+  const blocks: string[] = [];
+  const fence = /```(?:scad|openscad|cad|scadjs)?[ \t]*\r?\n([\s\S]*?)```/gi;
+  let match: RegExpExecArray | null;
+  while ((match = fence.exec(text))) {
+    const code = match[1].trim();
+    if (code) blocks.push(code);
+  }
+  const fenced = blocks.find((code) => SCAD_CALL.test(code));
+  if (fenced) return fenced;
+  const trimmed = text.trim();
+  // Bare OpenSCAD with no fence: accept only when it clearly reads as code.
+  if (
+    trimmed.length <= 12_000 &&
+    SCAD_CALL.test(trimmed) &&
+    /;\s*(?:\n|$)/.test(trimmed) &&
+    !/^#{1,3}\s/m.test(trimmed) &&
+    !/^\s*(?:here|sure|certainly|i(?:'ll| will| made| created| built))\b/i.test(trimmed)
+  ) {
+    return trimmed.replace(/^```[a-z]*\s*/i, "").replace(/```\s*$/, "").trim();
+  }
+  return "";
+}
+
+/** Builds the model3d openscad call a model should have sent for an STL reply. */
+export function model3dCallFromText(
+  task: string,
+  rawText: string,
+): { call: ToolCall; body: string } | null {
+  if (!taskWantsModel3d(task)) return null;
+  if (looksLikeRefusal(rawText) && rawText.length < 800) return null;
+  const code = extractScadCode(rawText);
+  if (!code) return null;
+  const named =
+    /["“']([^"”'\n]{1,80}\.(?:stl|scad))["”']/i.exec(task)?.[1] ??
+    /\b([a-z0-9][a-z0-9_-]{1,60}\.(?:stl|scad))\b/i.exec(task)?.[1] ??
+    "";
+  const fromTask = task
+    .replace(
+      /\b(please|can you|could you|would you|make|create|build|design|generate|produce|draw|a|an|the|me|my|i|need|want|file|model|3d|stl|printable|print|openscad|scad|of|for|with|using|in|as|to)\b/gi,
+      " ",
+    )
+    .replace(/[^a-z0-9\s-]/gi, " ")
+    .trim();
+  const slug = (named || fromTask || "model")
+    .replace(/\.(stl|scad)$/i, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/g, "");
+  return {
+    call: {
+      name: "model3d",
+      args: { action: "openscad", code, name: slug || "model" },
+    },
+    body: code,
+  };
+}
+
 /* -------------------------------------------------------------------- loop */
 
 /**
@@ -780,6 +876,24 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
   let delivered = false;
   let deliverNudges = 0;
   let autoDeliverFailed = false;
+  // A 3D model request must end with a compiled STL, not just SCAD prose.
+  const wantsModel3d = taskWantsModel3d(options.ctx.task ?? "");
+  let modelBuilt = false;
+  let autoModel3dFailed = false;
+  let modelNudges = 0;
+  // One shared cap for every "try again" message. Before this each path had
+  // its own counter, so a model that only thought or promised could be asked
+  // to continue several times in a row and look stuck in a thinking loop.
+  let totalNudges = 0;
+  const MAX_NUDGES = 2;
+  const takeNudge = (): boolean => {
+    if (totalNudges >= MAX_NUDGES) return false;
+    totalNudges += 1;
+    return true;
+  };
+  // The previous reply that had no tool call. An identical repeat after a
+  // nudge means the model is stuck; stop instead of asking again.
+  let lastNoCall = "";
 
   for (let step = 0; step < budget; step += 1) {
     if (options.signal.aborted) throw new DOMException("aborted", "AbortError");
@@ -812,12 +926,20 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       defaultTool: options.only?.length === 1 ? options.only[0] : undefined,
     });
     let synthesizedDeliver = false;
+    let synthesizedModel3d = false;
     if (parsed.calls.length === 0) {
+      // The previous no-tool reply. An identical repeat after a nudge means the
+      // model is stuck: skip every further nudge below and stop at the end with
+      // what the user already sees. File synthesis still runs first, so a
+      // repeated document or SCAD program is still built into an artifact.
+      const noCallText = (raw.trim() || reasoning.trim()).slice(0, 2000);
+      const repeated = Boolean(noCallText && noCallText === lastNoCall);
+      if (noCallText) lastNoCall = noCallText;
       // A reasoning model can spend its whole reply in the thinking stream and
       // stop before writing an answer or a tool call. The user saw "Thought"
       // and nothing ran, which looked like the app ignored the task. Ask for
       // the next real step instead of ending the turn silently.
-      if (!parsed.text.trim() && !raw.trim() && completionNudges < 2) {
+      if (!parsed.text.trim() && !raw.trim() && !repeated && completionNudges < 2 && takeNudge()) {
         completionNudges += 1;
         turns.push({
           role: "assistant",
@@ -839,13 +961,20 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         reasoning = "";
         continue;
       }
+      // Every nudge is spent and the model still wrote no visible text. Show a
+      // short message instead of leaving an empty bubble that looks stuck.
+      if (!parsed.text.trim() && !raw.trim()) {
+        options.onText?.("The model stopped after thinking without writing an answer. Ask again, or pick another model.");
+        options.onNote?.("The model wrote only private reasoning and stopped.");
+        return { steps: step + 1, toolCalls, stopped: "answer" };
+      }
       // A reply that clearly tried to call a tool must not end the turn as if
       // it were an answer; that is how "open mathway" produced nothing but a
       // raw JSON line. Ask once for a clean block, then let it answer.
       const tried =
         /<\s*(tool_call|tool|function_call)\b/i.test(raw) ||
         (Boolean(options.only?.length === 1) && /"name"\s*:/i.test(raw));
-      if (tried && parseRetries < 1) {
+      if (tried && !repeated && parseRetries < 1 && takeNudge()) {
         parseRetries += 1;
         turns.push({ role: "assistant", content: raw.slice(0, 16_000) });
         turns.push({
@@ -886,7 +1015,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
           options.onNote?.(
             `Saving the ${String(candidate.call.args.format)} as ${String(candidate.call.args.name)}.`,
           );
-        } else if (deliverNudges < 1) {
+        } else if (!repeated && deliverNudges < 1 && takeNudge()) {
           deliverNudges += 1;
           completionNudges += 1;
           turns.push({ role: "assistant", content: raw.slice(0, 16_000) });
@@ -903,6 +1032,41 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
               .join("\n\n"),
           });
           options.onNote?.("No file yet — asking the model to build it with deliver.");
+          continue;
+        }
+      }
+      // A 3D model request that came back as an OpenSCAD program in prose
+      // (very common on local models) is built here, so the user still gets a
+      // real STL card instead of a code block.
+      if (
+        wantsModel3d &&
+        !modelBuilt &&
+        !autoModel3dFailed &&
+        parsed.text.trim() &&
+        (!options.only || options.only.includes("model3d"))
+      ) {
+        const candidate = model3dCallFromText(options.ctx.task ?? "", parsed.text);
+        if (candidate) {
+          parsed.calls.push(candidate.call);
+          synthesizedModel3d = true;
+          options.onNote?.(`Building ${String(candidate.call.args.name)}.stl with OpenSCAD.`);
+        } else if (!repeated && modelNudges < 1 && takeNudge()) {
+          modelNudges += 1;
+          completionNudges += 1;
+          turns.push({ role: "assistant", content: raw.slice(0, 16_000) });
+          turns.push({
+            role: "user",
+            content: [
+              "The user asked for a 3D model. No model exists until the model3d tool compiles one from OpenSCAD source.",
+              "Call model3d now with action openscad, a complete OpenSCAD script in code, and a short name. Do not paste the code in chat.",
+              "Send exactly one complete block, valid JSON, no prose around it:",
+              '<tool_call>{"name":"model3d","arguments":{"action":"openscad","code":"cube([30,20,10], center=true);","name":"box"}}</tool_call>',
+              options.ctx.task ? `The user asked: ${options.ctx.task.slice(0, 600)}` : "",
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
+          });
+          options.onNote?.("No 3D model yet — asking the model to build it with OpenSCAD.");
           continue;
         }
       }
@@ -928,7 +1092,15 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         // A trailing question with no action behind it is a stall; after real
         // work, “anything else?” is a normal sign-off and must not loop.
         (actionCalls === 0 && /[?]\s*$/.test(raw.trim()));
-      if (parsed.calls.length === 0 && wantsWork && !askedUser && completionNudges < 2 && stuck) {
+      if (
+        parsed.calls.length === 0 &&
+        wantsWork &&
+        !askedUser &&
+        !repeated &&
+        completionNudges < 2 &&
+        stuck &&
+        takeNudge()
+      ) {
         completionNudges += 1;
         turns.push({ role: "assistant", content: raw.slice(0, 16_000) });
         turns.push({
@@ -951,6 +1123,9 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         continue;
       }
       if (parsed.calls.length === 0) {
+        if (repeated) {
+          options.onNote?.("The model repeated the same reply, so the turn stopped instead of looping.");
+        }
         return { steps: step + 1, toolCalls, stopped: "answer" };
       }
     }
@@ -1084,6 +1259,10 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         if (outcome.ok) delivered = true;
         else if (synthesizedDeliver) autoDeliverFailed = true;
       }
+      if (call.name === "model3d") {
+        if (outcome.ok) modelBuilt = true;
+        else if (synthesizedModel3d) autoModel3dFailed = true;
+      }
       if (isActionCall(call)) actionCalls += 1;
       options.onToolDone(id, outcome, outcome.ok ? "done" : "error");
       results.push(encodeResult(call, outcome));
@@ -1210,15 +1389,20 @@ async function runSubagent(call: ToolCall, options: ToolLoopOptions): Promise<To
     tree ? `Workspace paths:\n${tree}${files.length > 140 ? `\n… ${files.length - 140} more` : ""}` : "No workspace paths were provided; read only files the task names.",
   ].join("\n\n");
   const rules: PermissionRule[] = SUBAGENT_TOOLS.map((tool) => ({ tool, pattern: "*", effect: "allow" }));
+  const sub = options.subagent ?? {
+    provider: options.provider,
+    config: options.config,
+    model: options.model,
+  };
   let report = "";
   const steps: string[] = [];
   const notes: string[] = [];
   let toolCalls = 0;
   try {
     const result = await runToolLoop({
-      provider: options.provider,
-      config: options.config,
-      model: options.model,
+      provider: sub.provider,
+      config: sub.config,
+      model: sub.model,
       system,
       messages: [{ role: "user", content: task }],
       ctx: { ...options.ctx, task },

@@ -20,6 +20,7 @@ import {
   notchSetShortcut,
 } from "./lib/native";
 import { liveRoutes, openComputer, syncLiveConfig } from "./lib/liveSync";
+import { resolveTaskModel } from "./lib/taskModels";
 import { instantAnswer } from "./lib/instant";
 import { speakFromSettings, stopSpeaking as stopVoiceSpeaking } from "./lib/voice";
 import { resolveAvatar } from "./lib/mascot";
@@ -109,6 +110,7 @@ import {
 import { Home } from "./components/Home";
 import { IntegrationsView } from "./components/IntegrationsView";
 import { RoutinesView } from "./components/RoutinesView";
+import { ClipboardView } from "./components/ClipboardView";
 import {
   finishRun,
   recoverInterruptedRuns,
@@ -453,10 +455,22 @@ export function App() {
       const configured = requested
         ? isConfigured(requested.id, settings.providers[requested.id])
         : false;
-      const provider = configured && requested ? requested.id : settings.defaultProvider;
+      const browserChoice = resolveTaskModel(settings, "browser");
+      const browserConfig = settings.providers[browserChoice.provider];
+      const browserReady = isConfigured(browserChoice.provider, browserConfig);
+      const provider =
+        configured && requested
+          ? requested.id
+          : browserReady
+            ? browserChoice.provider
+            : settings.defaultProvider;
       const config = settings.providers[provider];
       const model =
-        configured && requested && modelId ? modelId : settings.defaultModel;
+        configured && requested && modelId
+          ? modelId
+          : provider === browserChoice.provider
+            ? browserChoice.model
+            : settings.defaultModel;
 
       if (!isConfigured(provider, config)) {
         await chromeChatReply(
@@ -627,12 +641,21 @@ export function App() {
         if (!request || typeof request.text !== "string" || stopped) return;
         const id = String(request.id ?? "");
         const voice = state.settings.voice;
+        const liveVoice = state.settings.live;
+        // Lantas Live uses Kokoro, a custom OpenAI-compatible voice, or the
+        // system voice. Custom voices are spoken by this window.
+        const engine =
+          liveVoice?.voiceEngine === "custom" && (voice.customVoices?.length ?? 0) > 0
+            ? "custom"
+            : liveVoice?.voiceEngine === "custom"
+              ? voice.engine
+              : "kokoro";
         let ok = false;
         try {
           ok = await speakFromSettings(request.text, {
             ...voice,
-            engine: "kokoro",
-            kokoroVoice: request.voice || voice.kokoroVoice || "af_heart",
+            engine,
+            kokoroVoice: request.voice || liveVoice?.kokoroVoice || voice.kokoroVoice || "af_heart",
             rate: typeof request.rate === "number" ? request.rate : voice.rate,
           });
         } catch {
@@ -650,7 +673,7 @@ export function App() {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [state.settings.voice]);
+  }, [state.settings.voice, state.settings.live]);
 
   // The notch asks the main window to open a settings tab or a view, so it
   // never has to grow a second copy of those screens.
@@ -665,7 +688,14 @@ export function App() {
           }),
           listen<string>("lantas:open-view", (event) => {
             const next = event.payload as ViewId;
-            if (next === "chats" || next === "skills" || next === "integrations" || next === "routines") setView(next);
+            if (
+              next === "chats" ||
+              next === "skills" ||
+              next === "integrations" ||
+              next === "routines" ||
+              next === "clipboard"
+            )
+              setView(next);
           }),
           listen("lantas:new-thread", () => {
             createSession();
@@ -1543,13 +1573,21 @@ export function App() {
         text = args ? `${expansion}\n\nSpecifically: ${args}` : expansion;
       }
 
-      const sessionId = existing ? existing.id : createSession();
       // The Code assistant answers with edits, so its turns run as Build even
       // when the thread was started in Chat or Plan; otherwise every write is
       // denied and the model falls back to pasting the file into the reply.
       const agent = options.agent ?? existing?.agent ?? state.settings.defaultAgent;
-      const provider = existing?.provider ?? state.settings.defaultProvider;
-      const model = existing?.model || state.settings.defaultModel;
+      // Each product surface can choose its own model in Settings > Models.
+      const task = options.routine
+        ? ("routines" as const)
+        : state.mode === "browser"
+          ? ("browser" as const)
+          : ("chat" as const);
+      const fallback = resolveTaskModel(state.settings, task);
+      const provider = existing?.provider ?? fallback.provider;
+      const model = existing?.model || fallback.model;
+      // A new thread keeps the task model, so the next turn uses it too.
+      const sessionId = existing ? existing.id : createSession(agent, provider, model);
       const providerConfig = state.settings.providers[provider];
       const live = isConfigured(provider, providerConfig);
       const seesImages = canSeeImages(provider, model);
@@ -2186,6 +2224,13 @@ export function App() {
             provider,
             config: providerConfig,
             model,
+            subagent: (() => {
+              const picked = resolveTaskModel(state.settings, "subagent");
+              const subConfig = state.settings.providers[picked.provider];
+              return subConfig
+                ? { provider: picked.provider, config: subConfig, model: picked.model }
+                : undefined;
+            })(),
             system,
             messages: history,
             ctx: toolCtx,
@@ -2623,8 +2668,9 @@ export function App() {
     async (routine: Routine) => {
       if (activeRoutines.current.has(routine.id)) return;
       const current = stateRef.current;
-      const provider = current.settings.defaultProvider;
-      const model = current.settings.defaultModel;
+      const routineModel = resolveTaskModel(current.settings, "routines");
+      const provider = routineModel.provider;
+      const model = routineModel.model;
       const config = current.settings.providers[provider];
       if (!config || !isConfigured(provider, config)) {
         const blocked = startRun(routine.id);
@@ -2903,6 +2949,7 @@ export function App() {
     if (state.view === "skills") return "Skills";
     if (state.view === "integrations") return "Marketplace";
     if (state.view === "routines") return "Routines";
+    if (state.view === "clipboard") return "Clipboard";
     return activeSession?.title ?? "Home";
   }, [state.mode, state.view, activeSession]);
 
@@ -3072,6 +3119,7 @@ export function App() {
                   onOpenSession={(sessionId) => selectSession(sessionId)}
                 />
               )}
+              {state.view === "clipboard" && <ClipboardView />}
               {state.view === "chats" &&
                 (compareOpen ? (
                   <ErrorBoundary label="Compare">

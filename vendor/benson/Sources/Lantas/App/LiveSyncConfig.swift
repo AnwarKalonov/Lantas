@@ -181,10 +181,13 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
         return clean.isEmpty ? "lantas" : String(clean.prefix(32))
     }
 
-    /// "kokoro" when Lantas chose the neural voice, otherwise "system".
+    /// "kokoro" when Lantas asks the desktop app to speak (Kokoro, or the
+    /// custom OpenAI-compatible voice picked in Voice settings), otherwise
+    /// "system". "custom" uses the same speak-request bridge; the Lantas app
+    /// decides which voice engine plays the sentence.
     var resolvedVoiceEngine: String {
-        (voiceEngine ?? "system").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "kokoro"
-            ? "kokoro" : "system"
+        let engine = (voiceEngine ?? "system").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return engine == "kokoro" || engine == "custom" ? "kokoro" : "system"
     }
 
     var trimmedKokoroVoice: String {

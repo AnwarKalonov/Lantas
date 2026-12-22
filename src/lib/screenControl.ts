@@ -249,14 +249,78 @@ export async function raiseScreenAssistant(): Promise<void> {
   }
 }
 
+/** Directory, file, or empty when the path does not exist or cannot be read. */
+async function pathKind(path: string): Promise<"dir" | "file" | ""> {
+  if (!path || !path.startsWith("/")) return "";
+  try {
+    const fs = await import("@tauri-apps/plugin-fs");
+    const info = await fs.stat(path);
+    if (info.isDirectory) return "dir";
+    if (info.isFile) return "file";
+  } catch {
+    /* no fs scope, or the path is missing */
+  }
+  return "";
+}
+
+async function pathExists(path: string): Promise<boolean> {
+  if (!path || !path.startsWith("/")) return false;
+  try {
+    const fs = await import("@tauri-apps/plugin-fs");
+    return await fs.exists(path);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Finds a name inside one folder, exactly first and then ignoring case and
+ * common folder words. This is what makes “open my invoices folder” work when
+ * Spotlight is off or has not indexed the folder yet.
+ */
+async function findEntryIn(dir: string, name: string): Promise<string> {
+  const wanted = name.trim();
+  if (!wanted) return "";
+  const direct = `${dir}/${wanted}`;
+  if (await pathExists(direct)) return direct;
+  try {
+    const fs = await import("@tauri-apps/plugin-fs");
+    const entries = await fs.readDir(dir);
+    const want = wanted.toLowerCase();
+    const exact = entries.find((entry) => entry.name.toLowerCase() === want);
+    if (exact) return `${dir}/${exact.name}`;
+    const partial = entries.find((entry) => entry.name.toLowerCase().includes(want));
+    if (partial) return `${dir}/${partial.name}`;
+  } catch {
+    /* folder missing or not readable */
+  }
+  return "";
+}
+
+/** “the my invoices folder” -> “invoices”; “Downloads/report.pdf” stays whole. */
+function simplifyFolderName(value: string): string {
+  let name = value.trim().replace(/^["'“”‘’]+|[\"'“”‘’]+$/g, "").trim();
+  name = name
+    .replace(/^(?:please\s+)?(?:the|my|our|this)\s+/i, "")
+    .replace(/^(?:folder|directory)\s+/i, "")
+    .replace(/\s+(?:folder|directory|dir)$/i, "")
+    .trim();
+  return name;
+}
+
 /**
  * Turns a name the user would actually say into a real path.
  *
  * “Desktop/my invoices” means the Desktop folder, “resume.pdf” is looked up
  * with Spotlight, and `~` is the home folder. No absolute path required.
+ * A folder that exists on disk under the home folder or a common folder wins
+ * over Spotlight, so opening a folder never depends on the index.
  */
-export async function naturalPath(raw: string): Promise<string> {
-  const value = raw.trim();
+export async function naturalPath(
+  raw: string,
+  options: { preferDir?: boolean } = {},
+): Promise<string> {
+  let value = raw.trim().replace(/^["'“”‘’]+|[\"'“”‘’]+$/g, "").trim();
   if (!value) return "";
   // A URL is opened as written. Searching Spotlight for “https://…” costs a
   // second and can return a bookmark file with the same text.
@@ -270,19 +334,67 @@ export async function naturalPath(raw: string): Promise<string> {
     pictures: `${home}/Pictures`,
     music: `${home}/Music`,
     movies: `${home}/Movies`,
+    public: `${home}/Public`,
     applications: "/Applications",
     apps: "/Applications",
     home,
     trash: `${home}/.Trash`,
   };
+  // “invoices folder on the desktop” / “invoices in Downloads”.
+  const located = /^(.+?)\s+(?:folder\s+)?(?:on|in)\s+(?:the\s+)?([a-z]+)$/i.exec(value);
+  if (located && folders[located[2].toLowerCase().replace(/[^a-z]/g, "")]) {
+    const name = simplifyFolderName(located[1]);
+    const base = folders[located[2].toLowerCase().replace(/[^a-z]/g, "")];
+    value = name ? `${base.split("/").pop()}/${name}` : base;
+  }
   const [head, ...rest] = value.split("/");
   const key = head.toLowerCase().replace(/[^a-z]/g, "");
   if (folders[key]) return rest.length ? `${folders[key]}/${rest.join("/")}` : folders[key];
   if (value === "~") return home;
   if (value.startsWith("~/")) return `${home}${value.slice(1)}`;
   if (value.startsWith("/")) return value;
-  const found = await searchScreenFiles(value, undefined, 5).catch(() => [] as FoundFile[]);
-  return found.length ? found[0].path : value;
+
+  // A bare name: check the usual places on disk first, exact match then
+  // case-insensitive. This is fast and does not need Spotlight.
+  const name = simplifyFolderName(value);
+  const places = [
+    home,
+    `${home}/Desktop`,
+    `${home}/Documents`,
+    `${home}/Downloads`,
+    `${home}/Pictures`,
+    `${home}/Movies`,
+    `${home}/Music`,
+    `${home}/Public`,
+  ];
+  const candidates = name && name !== value ? [name, value] : [value];
+  let partialHit = "";
+  for (const candidate of candidates) {
+    for (const place of places) {
+      const hit = await findEntryIn(place, candidate);
+      if (!hit) continue;
+      const kind = await pathKind(hit);
+      if (options.preferDir) {
+        if (kind === "dir") return hit;
+        if (!partialHit) partialHit = hit;
+      } else {
+        return hit;
+      }
+    }
+  }
+  if (partialHit) return partialHit;
+
+  // Spotlight next (the Rust side also walks common folders as a fallback).
+  const found = await searchScreenFiles(name || value, undefined, 8).catch(() => [] as FoundFile[]);
+  if (found.length) {
+    if (options.preferDir) {
+      for (const entry of found) {
+        if ((await pathKind(entry.path)) === "dir") return entry.path;
+      }
+    }
+    return found[0].path;
+  }
+  return name && options.preferDir ? name : value;
 }
 
 /**
@@ -1308,11 +1420,21 @@ export async function runScreenAction(
 ): Promise<ScreenResult> {
   let action = String(args.action ?? "snapshot").trim().toLowerCase();
   const requestedAction = action;
+  // Models often say “open_folder”, “open_directory” or “find_folder”. Treat
+  // them as the real open and Finder-search actions instead of failing with
+  // “Unknown screen action”.
+  let openAsFolder = false;
+  if (["open_folder", "open_dir", "open_directory", "open_in_finder"].includes(action)) {
+    action = "open";
+    openAsFolder = true;
+  } else if (["find_folder", "search_folders", "folders", "find", "search"].includes(action)) {
+    action = "files";
+  }
   // Models often ask to "look", "view", "peek" or "inspect" a screen or a
   // file. Those are plain reads: a path reads that file, no path looks at the
   // whole screen. Treating them as unknown actions made them fall through to
   // "Unknown screen action" or trip the permission deny-all rule.
-  const hasFilePath = Boolean(args.path ?? args.file ?? args.from);
+  const hasFilePath = Boolean(args.path ?? args.file ?? args.from ?? args.folder ?? args.dir);
   if (action === "look" || action === "view" || action === "peek") {
     action = hasFilePath ? "read" : "snapshot";
   } else if (action === "inspect" && hasFilePath) {
@@ -1484,19 +1606,32 @@ export async function runScreenAction(
       action === "reveal"
     ) {
       // `name` is how a model usually opens an app: {"action":"open","name":"Notes"}.
+      // A folder request may use folder/dir/directory/query instead of path.
       const target = String(
-        args.path ?? args.file ?? args.url ?? args.target ?? args.name ?? "",
+        args.path ??
+          args.file ??
+          args.folder ??
+          args.dir ??
+          args.directory ??
+          args.url ??
+          args.target ??
+          args.name ??
+          args.query ??
+          "",
       ).trim();
       const app = String(args.app ?? args.application ?? "").trim();
       if (!target && !app) {
         throw new Error(
-          'Give the path to open, e.g. {"action":"open","path":"/Users/me/Desktop/report.pdf"}, or an app name with {"action":"open","app":"Safari"}. After a files search, pass the path it returned.',
+          'Give the path to open, e.g. {"action":"open","path":"/Users/me/Desktop/report.pdf"} or {"action":"open_folder","folder":"invoices"}, or an app name with {"action":"open","app":"Safari"}. After a files search, pass the path it returned.',
         );
       }
-      // A bare name is looked up with Spotlight and a folder word is the real
-      // folder, so “open the invoices folder on my Desktop” needs no path.
-      const resolvedPath = target ? await naturalPath(target) : "";
+      // A bare name is looked up on disk and with Spotlight, and a folder word
+      // is the real folder, so “open the invoices folder on my Desktop” needs
+      // no path. Folder requests prefer a directory over a file of that name.
+      const wantsFolder = openAsFolder || /\b(folder|directory|dir)\b/i.test(target);
+      const resolvedPath = target ? await naturalPath(target, { preferDir: wantsFolder }) : "";
       const revealed = action === "reveal";
+      const targetIsDir = resolvedPath ? (await pathKind(resolvedPath)) === "dir" : false;
       let openedAs = resolvedPath || app;
       try {
         openedAs = await openScreenTarget(resolvedPath, {
@@ -1541,23 +1676,28 @@ export async function runScreenAction(
             `macOS refused to open “${resolvedPath || app}”: ${reason}`,
             app
               ? `Check that “${app}” is installed. The name does not have to be exact.`
-              : `If that was an app rather than a file, call open with app: {"action":"open","app":"${resolvedPath}"}.`,
+              : `Lantas looked in the home folder, Desktop, Documents, Downloads, Pictures, Movies, Music and Applications, and Spotlight found no item named “${resolvedPath}”. Ask the user where it is, or call files {"query":"${resolvedPath}"} to search by part of the name. If it is an app, call open with app: {"action":"open","app":"${resolvedPath}"}.`,
           ].join("\n"),
           resource,
         };
       }
       const name = app || openedAs.split("/").filter(Boolean).pop() || openedAs;
+      const shownInFinder = revealed || (!app && targetIsDir);
       return {
         ok: true,
-        summary: `${revealed ? "Revealed" : "Opened"} ${name}`,
+        summary: shownInFinder
+          ? `${revealed ? "Revealed" : "Opened"} ${name} in Finder`
+          : `${revealed ? "Revealed" : "Opened"} ${name}`,
         content: [
           revealed
             ? `Shown in Finder: ${resolvedPath}`
             : app
               ? `Opened ${app}${resolvedPath ? ` with ${resolvedPath}` : ""}.`
-              : `Opened ${resolvedPath} with its default app.`,
-          revealed
-            ? "The file is selected in its folder now; a snapshot reads that Finder window."
+              : targetIsDir
+                ? `Finder is showing the folder ${resolvedPath}.`
+                : `Opened ${resolvedPath} with its default app.`,
+          revealed || (!app && targetIsDir)
+            ? "The item is selected in Finder now; a snapshot reads that Finder window."
             : "A snapshot now shows whatever came to the front, so continue with click and type.",
         ].join("\n"),
         resource,
@@ -1985,23 +2125,32 @@ export async function runScreenAction(
     }
 
     if (action === "files" || action === "find_files" || action === "search_files") {
-      const query = String(args.query ?? args.name ?? args.text ?? "").trim();
+      const query = String(
+        args.query ?? args.name ?? args.text ?? args.folder ?? args.dir ?? args.target ?? "",
+      ).trim();
       if (!query) throw new Error("A file name or part of one is required.");
       const limit = Math.min(30, Math.max(1, num(args.limit) ?? 12));
       const root = args.root ? String(args.root) : undefined;
       const found = await searchScreenFiles(query, root, limit);
+      // Mark folders so a model that was asked to “open X folder” picks the
+      // folder instead of a file with a similar name.
+      const labelled: string[] = [];
+      for (const file of found) {
+        const kind = await pathKind(file.path);
+        labelled.push(`${kind === "dir" ? "folder" : kind === "file" ? "file" : "item"} ${file.name} — ${file.path}`);
+      }
       return {
         ok: true,
         summary: found.length
-          ? `${found.length} file${found.length === 1 ? "" : "s"} for “${query}”`
-          : `No file matched “${query}”`,
+          ? `Searched in Finder for “${query}” · ${found.length} item${found.length === 1 ? "" : "s"}`
+          : `Searched in Finder for “${query}” · no match`,
         content: found.length
           ? [
-              `Files matching “${query}”:`,
-              ...found.map((file) => `${file.name} — ${file.path}`),
-              "Ask before deleting or moving one. Read it with the read tool if this surface has one, or open it for the user.",
+              `Items matching “${query}” (searching in Finder):`,
+              ...labelled,
+              'To open a folder in Finder, call screen with {"action":"open_folder","folder":"<full path or name>"} or {"action":"open","path":"<path>"}. Ask before deleting or moving one.',
             ].join("\n")
-          : "Spotlight found nothing. Try a shorter part of the name, or ask the user where it lives.",
+          : "Spotlight and a folder walk found nothing. Try a shorter part of the name, check Desktop, Documents and Downloads, or ask the user where it lives.",
         resource,
       };
     }

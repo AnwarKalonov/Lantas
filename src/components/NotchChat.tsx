@@ -10,6 +10,7 @@ import {
   type NotchChatMessage,
 } from "../lib/notch";
 import { getProvider, isConfigured, prettyModel, streamChat, type ChatTurn } from "../lib/providers";
+import { resolveTaskModel } from "../lib/taskModels";
 import type { Settings } from "../lib/types";
 import { instantAnswer } from "../lib/instant";
 import { cx, uid } from "../lib/util";
@@ -86,10 +87,11 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const provider = settings?.defaultProvider ?? "anthropic";
+  const taskChoice = settings ? resolveTaskModel(settings, "notch") : null;
+  const provider = taskChoice?.provider ?? settings?.defaultProvider ?? "anthropic";
   const meta = getProvider(provider);
   const config = settings?.providers?.[provider];
-  const model = settings?.defaultModel ?? meta.models[0] ?? "claude-opus-4-5";
+  const model = taskChoice?.model || settings?.defaultModel || meta.models[0] || "claude-opus-4-5";
   const ready = Boolean(settings && config && isConfigured(provider, config));
   const configuredAny = Boolean(
     settings &&

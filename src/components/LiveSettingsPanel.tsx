@@ -9,6 +9,7 @@ import {
   type KokoroVoice,
 } from "../lib/voice";
 import type { LiveCommand, LiveSettings } from "../lib/types";
+import { modelOptionsFor, taskModelLabel } from "../lib/taskModels";
 import { Icon } from "./Icons";
 
 function Collapsible({
@@ -75,6 +76,7 @@ export function LiveSettingsPanel({
   const [opening, setOpening] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({
     wake: true,
+    model: true,
     voice: true,
     commands: true,
     status: false,
@@ -82,6 +84,22 @@ export function LiveSettingsPanel({
 
   const patchLive = (patch: Partial<LiveSettings>) =>
     setSettings({ live: { ...EMPTY_DEFAULTS, ...live, ...patch } });
+
+  const taskModels = state.settings.taskModels ?? {};
+  const modelChoices = modelOptionsFor(state.settings);
+  const liveChoice = taskModels.live;
+  const liveKey = liveChoice ? `${liveChoice.provider}/${liveChoice.model}` : "";
+  const liveInList = Boolean(liveKey) && modelChoices.some((option) => option.key === liveKey);
+  const setLiveModel = (key: string) => {
+    const next = { ...taskModels };
+    if (!key) {
+      delete next.live;
+    } else {
+      const picked = modelChoices.find((option) => option.key === key);
+      if (picked) next.live = { provider: picked.provider, model: picked.model };
+    }
+    setSettings({ taskModels: next });
+  };
 
   const updateCommand = (id: string, patch: Partial<LiveCommand>) =>
     patchLive({
@@ -118,8 +136,12 @@ export function LiveSettingsPanel({
   };
 
   const wake = (live.wakeWord || "lantas").toLowerCase();
-  const engine = live.voiceEngine === "kokoro" ? "kokoro" : "system";
+  const engine =
+    live.voiceEngine === "kokoro" ? "kokoro" : live.voiceEngine === "custom" ? "custom" : "system";
   const selected: KokoroVoice = kokoroVoice(live.kokoroVoice || DEFAULT_KOKORO_VOICE);
+  const customVoices = state.settings.voice.customVoices ?? [];
+  const selectedCustom =
+    customVoices.find((entry) => entry.id === state.settings.voice.customVoiceId) ?? customVoices[0];
   const groups = Array.from(new Set(KOKORO_VOICES.map((entry) => entry.languageLabel)));
 
   return (
@@ -178,8 +200,47 @@ export function LiveSettingsPanel({
       </Collapsible>
 
       <Collapsible
+        title="Model"
+        hint={liveKey && liveInList ? taskModelLabel(state.settings, "live") : "Same as default"}
+        open={open.model}
+        onToggle={() => setOpen((prev) => ({ ...prev, model: !prev.model }))}
+      >
+        <div className="settings-field glass-field">
+          <span className="field-label">Lantas Live model</span>
+          <div className="settings-inline">
+            <select
+              className="settings-select glass-select"
+              value={liveInList ? liveKey : ""}
+              onChange={(event) => setLiveModel(event.target.value)}
+              aria-label="Lantas Live model"
+            >
+              <option value="">Same as default</option>
+              {!liveInList && liveKey && (
+                <option value={liveKey}>{taskModelLabel(state.settings, "live")}</option>
+              )}
+              {modelChoices.map((option) => (
+                <option key={option.key} value={option.key}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <span className="field-help">
+            Voice commands and computer control use this model. Other surfaces keep their own
+            choice, so a smaller faster model works well here.
+          </span>
+        </div>
+      </Collapsible>
+
+      <Collapsible
         title="Voice"
-        hint={engine === "kokoro" ? `${selected.name} · Kokoro` : "System voice"}
+        hint={
+          engine === "kokoro"
+            ? `${selected.name} · Kokoro`
+            : engine === "custom"
+              ? `${selectedCustom?.name ?? "Custom voice"} · Voice API`
+              : "System voice"
+        }
         open={open.voice}
         onToggle={() => setOpen((prev) => ({ ...prev, voice: !prev.voice }))}
       >
@@ -193,6 +254,15 @@ export function LiveSettingsPanel({
             >
               Kokoro
             </button>
+            {(customVoices.length > 0 || engine === "custom") && (
+              <button
+                type="button"
+                className={cx(engine === "custom" && "is-active")}
+                onClick={() => patchLive({ voiceEngine: "custom" })}
+              >
+                Custom API
+              </button>
+            )}
             <button
               type="button"
               className={cx(engine === "system" && "is-active")}
@@ -220,11 +290,17 @@ export function LiveSettingsPanel({
                 ))}
               </select>
               <span className="field-help">
-                Kokoro is bundled with Lantas and runs on this Mac with no key and no network. Lantas Live sends each
-                spoken sentence to the Lantas app&apos;s on-device Kokoro voice. If Lantas is closed or Kokoro cannot
-                load, Lantas Live speaks with the macOS system voice instead.
+                Kokoro runs on this Mac through the local Kokoro helper. Install it once in Voice settings.
+                Lantas Live sends each spoken sentence to the Lantas app. If Lantas is closed or Kokoro cannot
+                speak, Lantas Live uses the macOS system voice instead.
               </span>
             </>
+          ) : engine === "custom" ? (
+            <span className="field-help">
+              {selectedCustom
+                ? `Speaks with “${selectedCustom.name}” (${selectedCustom.model || selectedCustom.voice || "OpenAI-compatible voice API"}) from Voice settings.`
+                : "Add an OpenAI-compatible voice in Voice settings first."}
+            </span>
           ) : (
             <span className="field-help">
               Uses the macOS system voice selected in Voice settings. Works offline with no bridge.

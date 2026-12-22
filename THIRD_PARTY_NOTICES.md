@@ -19,6 +19,7 @@ Contents:
 - Document libraries: pdf-lib, @pdf-lib/fontkit, docx and pptxgenjs (MIT)
 - PDF.js (Apache-2.0)
 - Kokoro and kokoro-js (Apache-2.0); onnxruntime-web (MIT)
+- kokoro-onnx (MIT; optional local install on the user's computer); Kokoro model files (Apache-2.0)
 - OpenSCAD WASM (GPL-3.0-or-later; bundled OpenSCAD and support libraries)
 - Microsoft TRELLIS (MIT, optional external install)
 - llama.cpp (MIT, optional external engine downloaded by the user)
@@ -94,6 +95,26 @@ network request. Lantas Live sends spoken
 sentences to the Lantas app's on-device Kokoro voice through
 `~/.lantas/live/speak.request`; when the Lantas app is closed it uses the
 macOS system voice.
+
+## kokoro-onnx
+
+- Project: kokoro-onnx — https://github.com/thewh1teagle/kokoro-onnx (MIT)
+- Model files: `kokoro-v1.0.int8.onnx` and `voices-v1.0.bin` from the
+  `model-files-v1.1` release of kokoro-onnx (Kokoro-82M, Apache-2.0,
+  https://github.com/hexgrad/kokoro)
+- License: MIT for kokoro-onnx; Apache License 2.0 for the model files
+
+In the desktop app, Settings → Voice installs Kokoro on first use. The app
+writes `engine/kokoro_server.py` to `~/.lantas/kokoro`, makes a private Python
+environment there with pip, installs the `kokoro-onnx` package from PyPI, and
+downloads the two model files from the kokoro-onnx GitHub release. The helper
+runs on loopback (`127.0.0.1:8790`) and serves `/health`, `/voices`,
+`/v1/models` and `/v1/audio/speech`. Lantas speaks to it from
+`src-tauri/src/kokoro.rs` and plays the returned WAV with the system audio
+player (`afplay`, PowerShell, `paplay`, `aplay` or `ffplay`). Nothing from
+kokoro-onnx is bundled in the installer; the install is optional and made by
+the user in the app. The earlier `kokoro-js` web engine is still present as
+the browser preview path.
 
 ## llama.cpp
 

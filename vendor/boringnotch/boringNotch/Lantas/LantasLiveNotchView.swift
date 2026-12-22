@@ -127,14 +127,21 @@ struct LantasLiveNotchView: View {
 
     private var live: LantasLive? { bridge.state.live }
     private var phase: String { (live?.phase ?? "").lowercased() }
-    private var listening: Bool {
-        phase == "listening"
-            || (live?.status ?? "").lowercased() == "listening"
-            || (live?.status ?? "").lowercased() == "dictating"
+    /// True while the Lantas Live helper is still writing its heartbeat. A
+    /// stale live.json (helper quit) must never leave the notch on Listening.
+    private var helperLive: Bool {
+        guard let at = live?.updatedAt, at > 0 else { return false }
+        return Date().timeIntervalSince1970 - at < 12
     }
-    private var thinking: Bool { phase == "thinking" }
-    private var acting: Bool { phase == "acting" }
-    private var streaming: Bool { live?.streaming ?? false }
+    private var listening: Bool {
+        guard helperLive, live?.paused != true else { return false }
+        if phase == "listening" { return true }
+        let status = (live?.status ?? "").lowercased()
+        return status == "listening" || status == "dictating"
+    }
+    private var thinking: Bool { helperLive && phase == "thinking" }
+    private var acting: Bool { helperLive && phase == "acting" }
+    private var streaming: Bool { (live?.streaming ?? false) && helperLive }
     private var errorText: String {
         (live?.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -151,6 +158,9 @@ struct LantasLiveNotchView: View {
     private var confirming: Bool { !confirmSummary.isEmpty || phase == "confirming" }
     private var transcript: String {
         (live?.transcript ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private var partialText: String {
+        (live?.partial ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
     private var replyText: String {
         (live?.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -180,7 +190,7 @@ struct LantasLiveNotchView: View {
     /// A finished reply stays a little while so it can be read, then the notch
     /// goes quiet again instead of showing old output as if it were live.
     private var recentlyActive: Bool {
-        guard let at = live?.updatedAt, at > 0 else { return agentRunning }
+        guard let at = live?.activityAt ?? live?.updatedAt, at > 0 else { return agentRunning }
         return Date().timeIntervalSince1970 - at < 20
     }
 
@@ -236,17 +246,51 @@ struct LantasLiveNotchView: View {
 
     // MARK: - Idle
 
-    /// One quiet line: the two ways to talk to Lantas, nothing else.
+    /// One quiet line: the two ways to talk to Lantas, plus a native button to
+    /// start Lantas Live without leaving the notch.
     private var idleHint: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             Image(systemName: "mic")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.46))
             Text("Hold ⌃⌥ or say “Hey Lantas”")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.42))
+                .foregroundStyle(Color.white.opacity(0.46))
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            Spacer(minLength: 6)
+            if live?.control == true {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(Color(red: 0.36, green: 0.92, blue: 0.56))
+                        .frame(width: 6, height: 6)
+                    Text("Lantas Live on")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.78))
+                        .lineLimit(1)
+                }
+            } else {
+                Button {
+                    LantasBridge.startLantasLive()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 8.5, weight: .bold))
+                        Text("Start Lantas Live")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(LantasVoiceStyle.ink)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.white.opacity(0.92)))
+                }
+                .buttonStyle(.plain)
+                .help("Start Lantas Live and turn on computer control")
+            }
         }
+        .padding(.horizontal, 4)
+        .animation(.snappy(duration: 0.22), value: live?.control)
     }
 
     // MARK: - Activity strip
@@ -256,8 +300,8 @@ struct LantasLiveNotchView: View {
             HStack(spacing: 7) {
                 statusMark
                 Text(statusLabel)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.92))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.94))
                     .lineLimit(1)
                 if busy && runningStep == nil && !listening {
                     ProgressView()
@@ -274,13 +318,23 @@ struct LantasLiveNotchView: View {
                         .help("Lantas can see where you are pointing")
                 }
             }
-            if listening && !transcript.isEmpty {
-                Text(transcript)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.62))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if listening {
+                if !partialText.isEmpty {
+                    Text(partialText + " ▍")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.74))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack(spacing: 5) {
+                        LantasWaveformMark(active: true, tint: Color.white.opacity(0.72), width: 16, height: 11)
+                        Text("Go ahead — I’m listening")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.48))
+                            .lineLimit(1)
+                    }
+                }
             }
             if !steps.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
@@ -308,17 +362,11 @@ struct LantasLiveNotchView: View {
                 }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(0.055))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.white.opacity(0.08), lineWidth: 0.8)
-        )
+        .animation(.snappy(duration: 0.24), value: statusLabel)
+        .animation(.snappy(duration: 0.24), value: partialText)
     }
 
     /// The mark at the left of the status line: mic for listening, a turning
@@ -523,11 +571,12 @@ struct LantasClosedLiveActivity: View {
         let confirming = !(live?.confirmSummary ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || phase == "confirming"
         let error = phase == "error" || !(live?.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let streaming = live?.streaming ?? false
-        let listening = phase == "listening"
+        let helperLive = live?.updatedAt.map { Date().timeIntervalSince1970 - $0 < 12 } ?? false
+        let listening = helperLive && live?.paused != true && (phase == "listening"
             || status.lowercased() == "listening"
-            || status.lowercased() == "dictating"
+            || status.lowercased() == "dictating")
         let step = runningStep(live)
-        let busy = streaming || phase == "thinking" || phase == "acting" || step != nil
+        let busy = helperLive && (streaming || phase == "thinking" || phase == "acting" || step != nil)
         let visible = listening || busy || confirming || error
 
         if visible {

@@ -1,3 +1,37 @@
+Lantas 1.34.0
+Kokoro that runs on your computer, simpler voices and models, clipboard history, and a Lantas Live that hears and shows what you say.
+
+Kokoro with kokoro-onnx
+- Kokoro now runs on your computer through kokoro-onnx (thewh1teagle/kokoro-onnx), not inside the webview. Settings > Voice has one Install button. It makes a Python environment in ~/.lantas/kokoro, installs kokoro-onnx, downloads the model files once (about 150 MB), and starts a local server on 127.0.0.1:8790.
+- Lantas plays Kokoro speech through the system audio output. Settings > Voice shows the install progress and the current state.
+
+Voices and models, simpler
+- Settings > Voice has three engines: Kokoro, OpenAI-compatible API and System. The extra custom voice tabs are gone. The API card has Server URL, Model, Voice, API key and Speed, and works with Qwen3-TTS or any OpenAI-compatible speech server.
+- Settings > Models has a Models by task section: Chat, Notch chat, Lantas Live, Browser, Routines and Subagent each can use their own provider and model.
+- The custom model provider is named OpenAI-compatible API and accepts any compatible endpoint, model and key.
+
+Notch and Lantas Live
+- Start Lantas Live from the notch with the Start Lantas Live button.
+- Highlight text in any app, then give a Lantas Live command. The selected text is sent as the reference.
+- The notch shows the words you say while you speak, then the final transcript. Listening appears only when speech is active.
+- Lantas Live voices: Kokoro, a custom OpenAI-compatible voice from Voice settings, or the system voice.
+- Local models no longer answer with the start of the system prompt. Lantas retries without tools and shows a clear error if the model still echoes.
+
+Computer control, documents and 3D models
+- Ask Lantas to open a folder or find a folder. It checks common folders first, then Spotlight, opens it in Finder, and shows Searching in Finder and Opening in Finder steps.
+- PDF delivery and STL builds work again: document delivery is no longer blocked by the file permission gate, local OpenSCAD is allowed in every agent mode, and a SCAD reply without a tool call is compiled to an STL automatically.
+- Thinking loops stop: a repeated reply with no tool call ends the turn, missing deliver and model3d calls share one nudge limit, and a reasoning-only reply shows a message.
+- Routines catch up one missed run after start, unless a manual run already covered the slot.
+
+Clipboard history
+- A new Clipboard page in the sidebar keeps the last 80 text clips. Copy a clip again, remove one, clear all, or search.
+
+Notes
+- The Kokoro helper needs Python 3.10 to 3.13 on the computer. If Python is missing, the Voice page shows the error and the system voice still works.
+- Computer control and screen reading need Screen Recording and Accessibility in System Settings > Privacy & Security. Lantas Live and the notch helper need macOS 14 or newer.
+- Builds are not notarized yet: macOS asks once in System Settings > Privacy & Security, Windows asks once under More info > Run anyway.
+- The developer download page is https://lantas-download.vercel.app.
+
 Lantas 1.33.0
 Routines, your own Qwen3-TTS voices, a cleaner PDF viewer, and computer control that opens apps for you.
 

@@ -8,6 +8,8 @@ import Foundation
 enum LiveNotchBridge {
     @MainActor private static var lastPayloadKey = ""
     @MainActor private static var lastPhase = ""
+    @MainActor private static var lastActivitySignature = ""
+    @MainActor private static var lastActivityAt: TimeInterval = 0
 
     static var fileURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -46,9 +48,17 @@ enum LiveNotchBridge {
             LiveSteps.finish(failed: phaseRaw == "error")
         }
         lastPhase = phaseRaw
+        let activitySignature = [phaseRaw, transcript, reply, state.livePartialText, String(errorText.count)].joined(separator: "|")
+        let now = Date().timeIntervalSince1970
+        if activitySignature != lastActivitySignature {
+            lastActivitySignature = activitySignature
+            lastActivityAt = now
+        }
         let details: [String: Any] = [
             "steps": LiveSteps.snapshot(),
             "transcript": String(transcript.suffix(200)),
+            "partial": String(state.livePartialText.suffix(160)),
+            "activityAt": lastActivityAt,
             "reply": String(reply.suffix(1000)),
             "streaming": state.isReplyStreaming,
             "confirmSummary": confirmation?.summary ?? "",
@@ -113,7 +123,7 @@ enum LiveNotchBridge {
 enum LiveStepText {
     static func kind(for op: String) -> String {
         switch op {
-        case "web_search", "find_files": return "search"
+        case "web_search", "find_files", "open_path": return "search"
         case "fetch_url", "open_url", "cdp_eval": return "browser"
         case "read_text", "read_file", "screen_history": return "read"
         case "write_file", "edit_file", "replace_selection": return "edit"
@@ -127,7 +137,8 @@ enum LiveStepText {
         if !explicit.isEmpty { return String(explicit.prefix(56)) }
         switch action.op {
         case "web_search": return "Web search"
-        case "find_files": return "Find files"
+        case "find_files": return "Searching in Finder"
+        case "open_path": return "Open in Finder"
         case "fetch_url", "open_url": return "Open page"
         case "cdp_eval": return "Read page"
         case "screen_history", "read_text", "read_file": return "Read"

@@ -490,6 +490,26 @@ public final class SafetyGate {
                 )
             }
 
+        case "open_path":
+            let raw = (action.path ?? action.target ?? action.query ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let hasControl = raw.unicodeScalars.contains(where: { $0.value <= 0x1F || $0.value == 0x7F })
+            if hasControl || raw.contains("..") || raw.contains("\\") {
+                return SafetyRisk(
+                    reason: "Blocked unsafe path",
+                    summary: "Blocked open_path",
+                    preview: String(raw.prefix(80)),
+                    hardBlocked: true
+                )
+            }
+            if containsSecretRawOrDecoded(raw) {
+                return SafetyRisk(
+                    reason: "Blocked path containing a detected secret",
+                    summary: "Blocked secret in path",
+                    preview: "[REDACTED_PATH]",
+                    hardBlocked: true
+                )
+            }
+
         case "clipboard_set":
             let txt = action.text ?? ""
             let norm = normalizeForInspection(txt)

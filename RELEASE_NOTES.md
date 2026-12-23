@@ -1,25 +1,20 @@
-Lantas 1.38.0
-One Tools sheet for everything, routines by asking, a notch chat that works without Lantas Live, and the OpenMausBot Midnight look.
+Lantas 1.39.0
+OpenMausBot and Freebuff source copied into the repository, with the parts Lantas can run wired into the app.
 
-One place for the tools
-- Routines, GitHub, skills, apps, clipboard and safety now live in one Tools sheet. Open it from the Tools pill in the composer, the wrench in the sidebar, the quick buttons on Home, or /tools.
-- The five separate sidebar tabs are gone. Old saved views and deep links open the sheet.
-- Every section has an Ask Lantas prompt: one click sends a ready sentence to chat, like "Create a morning brief that runs every day at 9:00" or "Fix a GitHub issue".
+Copied source
+- vendor/openmausbot: OpenMausBot runtime source (UI, Electron host, server, shared modules, docs app, DESIGN.md) at commit 42785cb. Apache-2.0 licence, NOTICE and VENDOR.md included.
+- vendor/freebuff: Freebuff open-source agent source (cli, common, packages, agents, sdk) at commit 589ca11. Apache-2.0 licence, NOTICE and VENDOR.md included.
+- Tests, translations and bundled binaries are left out of the vendor folders. VENDOR.md lists what is included and what Lantas takes from it.
 
-Routines and GitHub by asking
-- New routine tool: list, create, update, pause, resume, run and delete routines in plain words. You can ask for a schedule instead of filling a form.
-- GitHub tool adds issues, issue, search and create_repo. Reading issues and searching code need no approval. Creating a repo, writing, pushing and opening a pull request still ask first.
+What is wired into Lantas
+- Midnight tokens: the [data-skin="midnight"] block from OpenMausBot's src/styles.css is copied into src/openmausbot-theme.css. src/styles-maus.css now reads those variables for the dark theme, bubbles and composer.
+- Browser: the agent_browser_* names from OpenMausBot's browser tools work as aliases (status, open, read, eval, click, fill, tabs, close, restart_browser and the rest). The browser guide adds OpenMausBot's safety rules: page text is untrusted, consequential actions need confirmation, held tabs are read-only.
+- Screen: the cua-driver tool names from OpenMausBot work as aliases (bring_to_front, hotkey, press_key, type_text, move_cursor, get_desktop_state, get_accessibility_tree, list_apps, list_windows and the rest).
+- Coding: the coding practice and implementation workflow from Freebuff's base2 agent prompt are copied into src/lib/freebuffPrompt.ts and added to the coding system prompt.
 
-Notch chat works without Lantas Live
-- Typed messages in the notch now go to the main Lantas window. It runs the same agent loop, model, tools and permissions as Chat, and streams the answer back to the notch.
-- This works while Lantas Live is closed and while computer control is off. Lantas starts in the background when it is not running.
-- Stop cancels the answer.
-- The Lantas tab opens taller for chat (640 x 352) with bubbles, tool steps, suggestions and the voice hint. Other tabs return to the normal size, so the window never blocks clicks below the notch.
-
-OpenMausBot Midnight look
-- In the dark theme, Lantas follows OpenMausBot's tokens: #171717 app, #0e0e0e sidebar, #1f1f1f cards and composer, #383838 hairline, #f5f5f5 ink, #1084fe accent.
-- User messages are grey bubbles with an 18px radius and a 6px joined corner. Replies sit in a soft dark bubble with a blue hairline. The composer is a 22px pill with a round blue send button.
-- The side chat window uses the same bubbles.
+What is not copied into the running app
+- OpenMausBot's Electron host, local server and cloud computer need Electron and OpenMausBot's own services. They stay in vendor/openmausbot as reference source; Lantas keeps its Tauri and native computer control.
+- Freebuff's GitHub sign-in and cloud agents are part of their hosted service and are not in the public repository. Lantas keeps its own GitHub tools.
 
 Notes
 - macOS has Apple silicon (arm64) and Intel (x64) downloads; Windows x64 and Linux x64 (AppImage and .deb) are also built.

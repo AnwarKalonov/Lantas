@@ -1,27 +1,27 @@
 /* ==========================================================================
    Lantas — OpenMausBot "Midnight" finish (dark theme)
-   Design tokens from OpenMausBot (github.com/milind-soni/OpenMausBot,
-   Apache-2.0 except enterprise/): app #171717, panel #0e0e0e, card #1f1f1f,
-   hairline #383838, ink #f5f5f5, accent #1084fe, user bubble #5a5a5a,
-   bubbles 18px with a 6px joined corner, composer 22px pill.
+   Values come from OpenMausBot's Midnight skin block, copied into
+   src/openmausbot-theme.css from vendor/openmausbot/src/styles.css
+   (milind-soni/OpenMausBot, Apache-2.0, except enterprise/).
+   Bubbles are 18px with a 6px joined corner; the composer is a 22px pill.
    Loaded last: it remaps the dark ramp and draws the chat bubbles.
    ========================================================================== */
 
 [data-theme="dark"] {
-  --m-app: #171717;
-  --m-panel: #0e0e0e;
-  --m-card: #1f1f1f;
+  --m-app: var(--color-app);
+  --m-panel: var(--color-panel);
+  --m-card: var(--color-card);
   --m-raised: #262626;
-  --m-line: #383838;
+  --m-line: var(--color-hairline);
   --m-edge: rgba(245, 245, 245, 0.08);
-  --m-ink: #f5f5f5;
-  --m-ink-2: rgba(245, 245, 245, 0.66);
-  --m-ink-3: rgba(245, 245, 245, 0.57);
-  --m-accent: #1084fe;
-  --m-accent-text: #7fc0ff;
+  --m-ink: var(--color-ink);
+  --m-ink-2: var(--color-ink-secondary);
+  --m-ink-3: var(--color-ink-tertiary);
+  --m-accent: var(--color-accent);
+  --m-accent-text: var(--color-accent-text);
   --m-accent-soft: rgba(16, 132, 254, 0.14);
-  --m-bubble-user: #5a5a5a;
-  --m-bubble-bot: #1f1f1f;
+  --m-bubble-user: var(--color-bubble-user);
+  --m-bubble-bot: var(--color-card);
 
   /* The system ramp becomes the same flat Midnight surfaces. */
   --bg: #171717;

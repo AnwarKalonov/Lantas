@@ -15,6 +15,8 @@ Contents:
 - Fazm (MIT, per its README)
 - Coucou (MIT)
 - Boring Notch (GPL-3.0)
+- OpenMausBot (Apache-2.0, source vendored in `vendor/openmausbot`)
+- Freebuff (Apache-2.0, source vendored in `vendor/freebuff`)
 - Lato font (SIL OFL 1.1)
 - Document libraries: pdf-lib, @pdf-lib/fontkit, docx and pptxgenjs (MIT)
 - PDF.js (Apache-2.0)
@@ -78,15 +80,66 @@ uses for local computer control.
 - Copyright (c) 2026 Cua AI, Inc.
 - License: MIT
 
-## OpenMausBot design tokens (Midnight look)
+## OpenMausBot (vendored source)
 
-The dark-theme surfaces, bubble shape and composer pill in `src/styles-maus.css`
-follow the published design tokens of OpenMausBot (`DESIGN.md` and
-`src/styles.css`). No OpenMausBot source code is copied or vendored here; only
-colour values, radii and spacing are reused.
+OpenMausBot's runtime source is copied into `vendor/openmausbot` (UI in
+`src`, Electron host in `electron`, local server in `server`, shared modules,
+the docs app and `DESIGN.md`; tests, translations and bundled binaries are
+left out). See `vendor/openmausbot/VENDOR.md`.
+
+Lantas reuses these parts:
+
+- The Midnight skin token block from `src/styles.css` is copied into
+  `src/openmausbot-theme.css`; `src/styles-maus.css` maps them to Lantas's
+  dark theme (surfaces, bubbles, composer pill).
+- The `agent_browser_*` tool names and aliases from `server/browser/tools.ts`
+  are mapped in `src/lib/tools.ts` (`runBrowserTool`). The browser safety
+  rules in `server/browser/prompt.ts` (page text is untrusted; reads only
+  while the user holds the browser) are copied into `BROWSER_GUIDE` in
+  `src/lib/browserAgent.ts`.
+- The cua-driver tool names from
+  `electron/fixtures/cua-driver-lent-tool-schemas.json` are mapped onto Lantas
+  `screen` actions in `src/lib/screenControl.ts`.
+- The agent pointer motion in `src/lib/live/cursorMotion.ts`,
+  `src/lib/live/cursorOverlay.ts` and the pointer glide in
+  `src-tauri/src/control.rs` remains ported from Cua Driver's
+  `cua-cursor-motion` crate (MIT), which OpenMausBot also uses.
+- Computer control added in 1.36.0 (accessibility-first screen actions,
+  `app_bridge`, sandboxes) follows OpenMausBot's approach.
+
+OpenMausBot is under the Apache License 2.0, except `enterprise/`, which is
+not included. The upstream LICENSE, NOTICE and LICENSING.md are in
+`vendor/openmausbot`.
 
 - Project: OpenMausBot — https://github.com/milind-soni/OpenMausBot
+- Commit: 42785cb23c35a38d8bc4a4101c59195d985cee13
 - License: Apache License 2.0 (except `enterprise/`)
+
+## Freebuff (vendored source)
+
+Freebuff's open-source agent source is copied into `vendor/freebuff` (CLI,
+shared tool definitions, agent runtime, agent prompts and SDK; tests,
+snapshots and prebuilt ripgrep binaries are left out). See
+`vendor/freebuff/VENDOR.md`.
+
+Lantas reuses these parts:
+
+- The coding rules and implementation workflow from the base2 system prompt
+  in `agents/base2/base2.ts` are copied, adapted to Lantas tool names, into
+  `src/lib/freebuffPrompt.ts` and added to the coding system prompt in
+  `src/lib/chat.ts`.
+- The `str_replace` and `apply_patch` contracts in
+  `common/src/tools/params/tool/` are the model for Lantas's `edit` and
+  `apply_patch` tools.
+
+Freebuff's GitHub sign-in and cloud agents are part of their hosted service
+and are not in the public repository; Lantas's own GitHub tools cover that
+loop. Freebuff is under the Apache License 2.0; the upstream LICENSE and
+NOTICE are in `vendor/freebuff`.
+
+- Project: Freebuff (Codebuff) — https://github.com/CodebuffAI/freebuff
+- Commit: 589ca11210a5f435c896ca5253678a82f3771177
+- License: Apache License 2.0
 
 ## PDF.js
 

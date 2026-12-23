@@ -2,6 +2,7 @@ import type { ChatTurn } from "./providers";
 import type { AgentId, Session, Skill, WorkspaceFile } from "./types";
 import { TOOL_MANUAL } from "./tools";
 import { BROWSER_GUIDE } from "./browserAgent";
+import { FREEBUFF_CODING_GUIDE } from "./freebuffPrompt";
 import { projectProfile, projectRules } from "./projectContext";
 import type { ElPage } from "./el";
 
@@ -79,6 +80,7 @@ export function buildSystemPrompt(
     "When you write or edit an .html file in the workspace, it opens in the side Workbench automatically, like PDFs and 3D models. Do not paste its HTML into the chat.",
     "When a GitHub repository is linked to this project, file changes are saved in the project folder. Use github (clone, push, pr) or git (status, diff, add, commit, push) for GitHub. Pushing is a real remote change: do it when the user asks to commit or push, or when auto save to GitHub is on. Lantas pushes to a lantas/… branch, never straight to the default branch.",
     "The message history holds the earlier conversation in this thread. Remember names, decisions, preferences and facts the user gave earlier, and use them without asking again. Never claim you cannot remember earlier messages when they are in the history.",
+    FREEBUFF_CODING_GUIDE,
     TOOL_MANUAL,
   ].join("\n\n") +
     treeBlock +

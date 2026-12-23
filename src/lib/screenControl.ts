@@ -1508,6 +1508,35 @@ export interface DryRunTarget {
   label?: string;
 }
 
+/**
+ * OpenMausBot's cua-driver tool names mapped onto Lantas screen actions.
+ * Names come from vendor/openmausbot/electron/fixtures/cua-driver-lent-tool-schemas.json
+ * (bring_to_front, hotkey, press_key, type_text, move_cursor, get_desktop_state, …).
+ */
+const CUA_ACTION_ALIASES: Record<string, string> = {
+  bring_to_front: "focus",
+  get_desktop_state: "snapshot",
+  get_browser_state: "snapshot",
+  get_window_state: "snapshot",
+  get_accessibility_tree: "snapshot",
+  get_screen_size: "snapshot",
+  check_permissions: "snapshot",
+  hotkey: "key",
+  press_key: "key",
+  type_text: "type",
+  move_cursor: "cursor",
+  get_cursor_position: "cursor",
+  get_agent_cursor_state: "cursor",
+  launch_app: "open",
+  list_apps: "apps",
+  list_windows: "windows",
+};
+
+export function normalizeScreenAction(raw: string): string {
+  const key = raw.trim().toLowerCase();
+  return CUA_ACTION_ALIASES[key] ?? key;
+}
+
 export async function runScreenAction(
   args: Record<string, unknown>,
   options: {
@@ -1521,8 +1550,8 @@ export async function runScreenAction(
     ) => Promise<{ x?: number; y?: number; cancelled?: boolean } | null>;
   },
 ): Promise<ScreenResult> {
-  let action = String(args.action ?? "snapshot").trim().toLowerCase();
-  const requestedAction = action;
+  const requestedAction = String(args.action ?? "snapshot").trim().toLowerCase();
+  let action = normalizeScreenAction(requestedAction);
   // Models often say “open_folder”, “open_directory” or “find_folder”. Treat
   // them as the real open and Finder-search actions instead of failing with
   // “Unknown screen action”.

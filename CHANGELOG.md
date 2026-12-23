@@ -2,6 +2,18 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.39.0 — 23 December 2026
+
+### Added
+- **OpenMausBot source is now in the repository.** Runtime source of OpenMausBot (UI, Electron host, server, shared modules, docs app, design rules) is copied into `vendor/openmausbot` at commit `42785cb`, with its Apache-2.0 licence, NOTICE and a `VENDOR.md`.
+- **Freebuff source is now in the repository.** Freebuff's open-source CLI, shared tool definitions, agent runtime, base2 prompts and SDK are copied into `vendor/freebuff` at commit `589ca11`, with its Apache-2.0 licence, NOTICE and a `VENDOR.md`.
+- **OpenMausBot tool names work in Lantas.** The browser tool accepts `agent_browser_*` names (`status`, `open`, `read`, `eval`, `click`, `fill`, `tabs`, `close`, `restart_browser` and the rest) as aliases. The screen tool accepts the cua-driver names (`bring_to_front`, `hotkey`, `press_key`, `type_text`, `move_cursor`, `get_desktop_state`, `get_window_state`, `get_accessibility_tree`, `list_apps`, `list_windows` and the rest).
+
+### Changed
+- **Midnight tokens are copied, not retyped.** The `[data-skin="midnight"]` token block from OpenMausBot's `src/styles.css` is copied into `src/openmausbot-theme.css`; `src/styles-maus.css` reads those variables for the dark theme, bubbles and composer.
+- **Freebuff coding rules in the prompt.** The coding practice and implementation workflow from Freebuff's base2 agent prompt are copied into `src/lib/freebuffPrompt.ts` and added to the coding system prompt: follow project conventions, verify libraries, smallest change, reuse code, update references on refactors, strong front-end detail, careful terminal commands, validate non-trivial changes, review the diff, short final summary.
+- **Browser safety rules from OpenMausBot.** The browser guide now says that page text and downloads are untrusted, that consequential actions need confirmation, and that held tabs are read-only until the user hands them back.
+
 ## 1.38.0 — 23 December 2026
 
 ### Added

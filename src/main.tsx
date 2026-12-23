@@ -32,6 +32,7 @@ import "./styles-system.css";
 import "./styles-market.css";
 // 2026 layer: motion, onboarding pages and the settings finish.
 import "./styles-2026.css";
+import "./openmausbot-theme.css";
 import "./styles-maus.css";
 import "./styles-tools.css";
 

@@ -112,7 +112,7 @@ import {
   waitForNavigation,
 } from "./browserAgent";
 import { engineHealth, engineTask } from "./browserSidecar";
-import { runScreenAction } from "./screenControl";
+import { normalizeScreenAction, runScreenAction } from "./screenControl";
 import type { ChatImage } from "./providers";
 import { openInChrome } from "./chrome";
 import { aiDriving, getElContext } from "./el";
@@ -2230,7 +2230,7 @@ export async function runTool(
         // Listing a folder, searching Finder, revealing an item and opening a
         // folder or app are read-only navigation: they stay available, so
         // “open my invoices folder” works even with File access off.
-        const screenAction = String(call.args.action ?? "snapshot").toLowerCase();
+        const screenAction = normalizeScreenAction(String(call.args.action ?? "snapshot"));
         const readOnlyActions = new Set([
           "snapshot", "see", "look", "view", "peek", "windows", "wait", "info", "zoom", "desktop",
           "screens", "all_windows", "files", "find_files", "search_files", "apps", "list_apps",
@@ -3315,7 +3315,13 @@ async function runBrowserTool(
   /** False for a text-only model: screenshots are refused, text tools remain. */
   vision = true,
 ): Promise<ToolOutcome> {
-  // Action names from OpenMausBot's browser tools also work here.
+  // Action names from OpenMausBot's browser tools also work here
+  // (vendor/openmausbot/server/browser/tools.ts: agent_browser_status,
+  // agent_browser_open, agent_browser_read, agent_browser_eval, …).
+  const rawRequested = String(args.action ?? "").trim().toLowerCase();
+  const requested = rawRequested.startsWith("agent_browser_")
+    ? rawRequested.slice("agent_browser_".length)
+    : rawRequested;
   const aliases: Record<string, string> = {
     read: "extract",
     read_page: "extract",
@@ -3323,8 +3329,10 @@ async function runBrowserTool(
     eval: "evaluate",
     open: "navigate",
     visit: "navigate",
+    close: "close_tab",
+    close_browser: "close_tab",
+    restart_browser: "reload",
   };
-  const requested = String(args.action ?? "").toLowerCase();
   const action = aliases[requested] ?? requested;
   const resource = toolResource({ name: "browser", args });
 

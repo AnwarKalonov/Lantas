@@ -1,0 +1,68 @@
+{
+  "name": "freebuff",
+  "version": "0.2.39",
+  "description": "Free unlimited AI coding agent for terminal (CLI), desktop, browser, and full-stack deployment — used by 1M+ developers",
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "ai-coding-agent",
+    "cli",
+    "terminal",
+    "developer-tools",
+    "code-generation",
+    "full-stack",
+    "app-builder",
+    "vibe-coding",
+    "free",
+    "unlimited",
+    "deepseek",
+    "pair-programming",
+    "autonomous-agent",
+    "mcp",
+    "open-source",
+    "claude-code-alternative",
+    "cursor-alternative",
+    "freebuff"
+  ],
+  "license": "MIT",
+  "bin": {
+    "freebuff": "index.js"
+  },
+  "scripts": {
+    "prepack": "node ../../../cli/release-core/prepare-package.js",
+    "postpack": "node ../../../cli/release-core/prepare-package.js --clean"
+  },
+  "files": [
+    "index.js",
+    "launcher.js",
+    "http.js",
+    "README.md"
+  ],
+  "os": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ],
+  "engines": {
+    "node": ">=16"
+  },
+  "dependencies": {
+    "tar": "^7.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CodebuffAI/freebuff.git"
+  },
+  "homepage": "https://freebuff.com",
+  "bugs": {
+    "url": "https://github.com/CodebuffAI/freebuff/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": false
+  }
+}

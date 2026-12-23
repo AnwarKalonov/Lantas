@@ -134,6 +134,78 @@ pub fn notch_take_model_request() -> Option<Value> {
     Some(serde_json::json!({ "model": model, "provider": provider }))
 }
 
+/// Takes a chat message typed in the notch (`~/.lantas/notch/chat.request`).
+/// The main Lantas window runs the turn with its own model, tools and grants,
+/// so the notch chat works without the Lantas Live helper being open.
+#[tauri::command]
+pub fn notch_take_chat_request() -> Option<Value> {
+    let home = std::env::var("HOME").ok()?;
+    let file = std::path::PathBuf::from(home)
+        .join(".lantas")
+        .join("notch")
+        .join("chat.request");
+    let text = std::fs::read_to_string(&file).ok()?;
+    let _ = std::fs::remove_file(&file);
+    let value = serde_json::from_str::<Value>(&text).ok()?;
+    let raw = value
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if raw.is_empty() {
+        return None;
+    }
+    Some(serde_json::json!({ "text": raw }))
+}
+
+/// Writes the notch chat snapshot (`~/.lantas/notch/chat.json`) that the Lantas
+/// tab in the notch helper reads every half second.
+#[tauri::command]
+pub fn notch_write_chat(state: Value) -> Result<(), String> {
+    let home = std::env::var("HOME").map_err(|error| error.to_string())?;
+    let dir = std::path::PathBuf::from(home).join(".lantas").join("notch");
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let path = dir.join("chat.json");
+    let tmp = dir.join("chat.json.tmp");
+    let text = serde_json::to_string_pretty(&state).map_err(|error| error.to_string())?;
+    std::fs::write(&tmp, text).map_err(|error| error.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// Reads the last notch chat snapshot so the main window resumes the thread
+/// after a relaunch.
+#[tauri::command]
+pub fn notch_read_chat() -> Option<Value> {
+    let home = std::env::var("HOME").ok()?;
+    let path = std::path::PathBuf::from(home)
+        .join(".lantas")
+        .join("notch")
+        .join("chat.json");
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<Value>(&text).ok()
+}
+
+/// True once when the notch asks to stop the running answer
+/// (`~/.lantas/notch/chat.cancel`).
+#[tauri::command]
+pub fn notch_take_chat_cancel() -> bool {
+    let Ok(home) = std::env::var("HOME") else {
+        return false;
+    };
+    let path = std::path::PathBuf::from(home)
+        .join(".lantas")
+        .join("notch")
+        .join("chat.cancel");
+    if path.is_file() {
+        let _ = std::fs::remove_file(path);
+        true
+    } else {
+        false
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;

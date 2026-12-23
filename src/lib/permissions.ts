@@ -81,6 +81,10 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     // Settings are reversible and app-local: theme, quiet toggles, the model
     // picker, a settings panel. Nothing outside the window changes.
     { tool: "settings", pattern: "*", effect: "allow" },
+    // Routines are local schedules. Creating, pausing or deleting one changes
+    // only this app's own list, so asking the assistant to set one up is one
+    // sentence instead of a form.
+    { tool: "routine", pattern: "*", effect: "allow" },
     { tool: "todo", pattern: "*", effect: "allow" },
     // The helper agent only reads; it cannot edit or run anything.
     { tool: "subagent", pattern: "*", effect: "allow" },
@@ -98,6 +102,10 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "github", pattern: "branches*", effect: "allow" },
     { tool: "github", pattern: "tree*", effect: "allow" },
     { tool: "github", pattern: "read*", effect: "allow" },
+    { tool: "github", pattern: "issues*", effect: "allow" },
+    { tool: "github", pattern: "issue *", effect: "allow" },
+    { tool: "github", pattern: "search*", effect: "allow" },
+    { tool: "github", pattern: "create_repo*", effect: "ask" },
     { tool: "github", pattern: "create_branch*", effect: "ask" },
     { tool: "github", pattern: "status*", effect: "allow" },
     { tool: "github", pattern: "diff*", effect: "allow" },
@@ -366,6 +374,8 @@ export function describeAction(tool: string, resource: string): string {
       return `List ${resource}`;
     case "github":
       return `GitHub: ${resource}`;
+    case "routine":
+      return `Routine: ${resource}`;
     case "pdf":
       return `PDF: ${resource}`;
     case "model3d":

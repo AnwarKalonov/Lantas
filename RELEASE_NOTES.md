@@ -1,27 +1,25 @@
-Lantas 1.37.0
-The notch AI and the main chat act by asking, the NIM image error is gone, routines run, and Lantas Live speaks with one voice.
+Lantas 1.38.0
+One Tools sheet for everything, routines by asking, a notch chat that works without Lantas Live, and the OpenMausBot Midnight look.
 
-The notch and the main chat act by asking
-- The notch chat runs the full tool loop with the same tools as the main chat: open apps, see and control the screen and apps, read and write files, make and edit PDFs, make slide decks, documents, spreadsheets, images and 3D models, run sandbox commands, use the browser and the terminal.
-- A bare action object such as {"action":"see","app":"TextEdit"} or {"action":"list","path":"~/lantas"} now runs instead of printing as JSON. The same goes for glued tool names like app_bridge {…} and for several bare actions in one reply.
-- Terminal run, sandbox run, file read, write and edit, PDF info and edits, and browser steps go to the right tool.
-- "Make a slideshow on dogs" builds and delivers a real .pptx file in the main chat and in the notch. A delivered file from the notch is also saved in ~/Downloads.
-- A successful deliver no longer triggers a second deliver step or a second final answer.
+One place for the tools
+- Routines, GitHub, skills, apps, clipboard and safety now live in one Tools sheet. Open it from the Tools pill in the composer, the wrench in the sidebar, the quick buttons on Home, or /tools.
+- The five separate sidebar tabs are gone. Old saved views and deep links open the sheet.
+- Every section has an Ask Lantas prompt: one click sends a ready sentence to chat, like "Create a morning brief that runs every day at 9:00" or "Fix a GitHub issue".
 
-NVIDIA NIM and other text-only models
-- Images are dropped before the request when the model cannot see them, including NVIDIA NIM without multimodal processing.
-- If a cloud provider still rejects an image, Lantas retries the same request once without images.
-- The Swift helper uses the same rule for its own requests.
+Routines and GitHub by asking
+- New routine tool: list, create, update, pause, resume, run and delete routines in plain words. You can ask for a schedule instead of filling a form.
+- GitHub tool adds issues, issue, search and create_repo. Reading issues and searching code need no approval. Creating a repo, writing, pushing and opening a pull request still ask first.
 
-Routines
-- A routine due at startup no longer stops with "Stopped before anything streamed." when the app mounts twice.
-- Background routines use only the permissions you already granted and never wait for an approval card. They may extend their own step limit twice.
-- A routine that fails is marked failed, and its next run time is set again.
+Notch chat works without Lantas Live
+- Typed messages in the notch now go to the main Lantas window. It runs the same agent loop, model, tools and permissions as Chat, and streams the answer back to the notch.
+- This works while Lantas Live is closed and while computer control is off. Lantas starts in the background when it is not running.
+- Stop cancels the answer.
+- The Lantas tab opens taller for chat (640 x 352) with bubbles, tool steps, suggestions and the voice hint. Other tabs return to the normal size, so the window never blocks clicks below the notch.
 
-Lantas Live speaks once
-- Old Benson helpers and Lantas Live copies at another path are stopped when Lantas starts and when Lantas Live starts.
-- The helper no longer repeats a sentence in the system voice after the Lantas app already took it.
-- Kokoro playback waits up to 180 s for a long sentence instead of 45 s.
+OpenMausBot Midnight look
+- In the dark theme, Lantas follows OpenMausBot's tokens: #171717 app, #0e0e0e sidebar, #1f1f1f cards and composer, #383838 hairline, #f5f5f5 ink, #1084fe accent.
+- User messages are grey bubbles with an 18px radius and a 6px joined corner. Replies sit in a soft dark bubble with a blue hairline. The composer is a 22px pill with a round blue send button.
+- The side chat window uses the same bubbles.
 
 Notes
 - macOS has Apple silicon (arm64) and Intel (x64) downloads; Windows x64 and Linux x64 (AppImage and .deb) are also built.

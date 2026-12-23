@@ -1,0 +1,258 @@
+/* ==========================================================================
+   Lantas — OpenMausBot "Midnight" finish (dark theme)
+   Design tokens from OpenMausBot (github.com/milind-soni/OpenMausBot,
+   Apache-2.0 except enterprise/): app #171717, panel #0e0e0e, card #1f1f1f,
+   hairline #383838, ink #f5f5f5, accent #1084fe, user bubble #5a5a5a,
+   bubbles 18px with a 6px joined corner, composer 22px pill.
+   Loaded last: it remaps the dark ramp and draws the chat bubbles.
+   ========================================================================== */
+
+[data-theme="dark"] {
+  --m-app: #171717;
+  --m-panel: #0e0e0e;
+  --m-card: #1f1f1f;
+  --m-raised: #262626;
+  --m-line: #383838;
+  --m-edge: rgba(245, 245, 245, 0.08);
+  --m-ink: #f5f5f5;
+  --m-ink-2: rgba(245, 245, 245, 0.66);
+  --m-ink-3: rgba(245, 245, 245, 0.57);
+  --m-accent: #1084fe;
+  --m-accent-text: #7fc0ff;
+  --m-accent-soft: rgba(16, 132, 254, 0.14);
+  --m-bubble-user: #5a5a5a;
+  --m-bubble-bot: #1f1f1f;
+
+  /* The system ramp becomes the same flat Midnight surfaces. */
+  --bg: #171717;
+  --surface: #171717;
+  --chat-bg: #171717;
+  --nav-bg: #0e0e0e;
+  --rail-bg: #0e0e0e;
+  --raised: #1f1f1f;
+  --raised-2: #262626;
+  --overlay: #1a1a1a;
+  --card-bg: #1c1c1c;
+  --card-line: #383838;
+  --line: rgba(245, 245, 245, 0.08);
+  --line-strong: rgba(245, 245, 245, 0.14);
+  --text: #f5f5f5;
+  --text-2: rgba(245, 245, 245, 0.66);
+  --text-3: rgba(245, 245, 245, 0.57);
+  --text-4: rgba(245, 245, 245, 0.4);
+  --thread-active: #262626;
+  --pill-bg: #202020;
+  --pill-line: rgba(245, 245, 245, 0.12);
+  --sel: rgba(245, 245, 245, 0.06);
+}
+
+/* ── Sidebar: flat panel with one hairline edge ─────────────────────────── */
+
+[data-theme="dark"] #root .shell-nav .nav-panel {
+  border-right: 1px solid rgba(245, 245, 245, 0.06);
+}
+
+[data-theme="dark"] #root .shell-nav .rail {
+  border-right: 1px solid rgba(245, 245, 245, 0.06);
+}
+
+[data-theme="dark"] #root .shell-nav .thread.is-active,
+[data-theme="dark"] #root .shell-nav .thread-row.is-active {
+  background: #262626;
+}
+
+/* ── Chat: OpenMausBot bubbles ──────────────────────────────────────────── */
+
+[data-theme="dark"] .session.chat .msg-user {
+  margin-bottom: 14px;
+}
+
+[data-theme="dark"] .session.chat .user-card {
+  max-width: min(520px, 82%);
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 18px;
+  border-bottom-right-radius: 6px;
+  background: var(--m-bubble-user);
+  color: #f5f5f5;
+}
+
+[data-theme="dark"] .session.chat .user-card p {
+  color: #f5f5f5;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+[data-theme="dark"] .session.chat .msg-user + .msg-user {
+  margin-top: -8px;
+}
+
+[data-theme="dark"] .session.chat .msg-assistant {
+  margin-bottom: 18px;
+}
+
+[data-theme="dark"] .session.chat .assistant-head {
+  color: rgba(245, 245, 245, 0.45);
+}
+
+[data-theme="dark"] .session.chat .assistant-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+[data-theme="dark"] .session.chat .assistant-block > * {
+  margin-top: 0;
+}
+
+/* Prose replies sit in the soft bot bubble. Tool runs, diffs, shell output and
+   artifact cards stay flat rows, so the work stays readable. */
+[data-theme="dark"] .session.chat .assistant-block > .md {
+  width: fit-content;
+  max-width: min(600px, 94%);
+  padding: 11px 15px;
+  border: 1px solid rgba(16, 132, 254, 0.22);
+  border-radius: 18px;
+  border-bottom-left-radius: 6px;
+  background: var(--m-bubble-bot);
+  color: #f5f5f5;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+}
+
+[data-theme="dark"] .session.chat .assistant-block > .md + .md {
+  border-top-left-radius: 6px;
+}
+
+[data-theme="dark"] .session.chat .assistant-block > .md p,
+[data-theme="dark"] .session.chat .assistant-block > .md li {
+  color: #f5f5f5;
+}
+
+[data-theme="dark"] .session.chat .assistant-block > .md p:first-child {
+  margin-top: 0;
+}
+
+[data-theme="dark"] .session.chat .assistant-block > .md p:last-child {
+  margin-bottom: 0;
+}
+
+[data-theme="dark"] .session.chat .assistant-block > .md pre {
+  max-width: 100%;
+}
+
+[data-theme="dark"] .session.chat .msg-actions {
+  margin-top: 6px;
+}
+
+/* A slim chat header with one hairline under it. */
+[data-theme="dark"] .session.chat .chat-head {
+  background: rgba(23, 23, 23, 0.86);
+  border-bottom: 1px solid var(--m-edge);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  backdrop-filter: blur(18px) saturate(1.1);
+}
+
+/* ── Composer: 22px pill, accent send ───────────────────────────────────── */
+
+[data-theme="dark"] .composer {
+  border: 1px solid #303030;
+  border-radius: 22px;
+  background: #1f1f1f;
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(245, 245, 245, 0.03);
+}
+
+[data-theme="dark"] .composer:focus-within {
+  border-color: rgba(16, 132, 254, 0.55);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.34),
+    0 0 0 3px rgba(16, 132, 254, 0.13);
+}
+
+[data-theme="dark"] .home .send-button:not(.is-stop):not(:disabled),
+[data-theme="dark"] .session.chat .send-button:not(.is-stop):not(:disabled) {
+  border-radius: 999px;
+  background: #1084fe;
+  color: #ffffff;
+}
+
+[data-theme="dark"] .home .send-button:not(.is-stop):not(:disabled):hover,
+[data-theme="dark"] .session.chat .send-button:not(.is-stop):not(:disabled):hover {
+  background: #2b93ff;
+  color: #ffffff;
+}
+
+/* ── Side chat window (separate notch-chat webview) ─────────────────────── */
+
+.notch-chat .notch-chat-panel {
+  border-color: #2a2a2a;
+  border-radius: 22px;
+  background: #0e0e0e;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 30px 90px rgba(0, 0, 0, 0.55);
+}
+
+.notch-chat .notch-mark {
+  background: rgba(16, 132, 254, 0.16);
+  color: #58a8ff;
+}
+
+.notch-chat .notch-chat-head {
+  border-bottom-color: rgba(245, 245, 245, 0.07);
+}
+
+.notch-chat .notch-chat-avatar {
+  border-color: rgba(16, 132, 254, 0.25);
+  background: rgba(16, 132, 254, 0.14);
+  color: #4da3ff;
+}
+
+.notch-chat .notch-chat-message.is-assistant .notch-chat-bubble {
+  border: 1px solid rgba(16, 132, 254, 0.22);
+  border-radius: 18px;
+  border-bottom-left-radius: 6px;
+  background: #1f1f1f;
+  color: #f5f5f5;
+}
+
+.notch-chat .notch-chat-message.is-user .notch-chat-bubble {
+  border: 0;
+  border-radius: 18px;
+  border-bottom-right-radius: 6px;
+  background: #5a5a5a;
+  color: #f5f5f5;
+}
+
+.notch-chat .notch-chat-suggestion {
+  border-color: #2f2f2f;
+  border-radius: 12px;
+  background: #1a1a1a;
+}
+
+.notch-chat .notch-chat-suggestion:hover {
+  border-color: rgba(16, 132, 254, 0.45);
+  background: #202020;
+}
+
+.notch-chat .notch-chat-input {
+  border-color: #303030;
+  border-radius: 22px;
+  background: #1a1a1a;
+}
+
+.notch-chat .notch-chat-input:focus-within {
+  border-color: rgba(16, 132, 254, 0.55);
+  box-shadow: 0 0 0 3px rgba(16, 132, 254, 0.12);
+}
+
+.notch-chat .notch-chat-send:not(.is-stop) {
+  background: #1084fe;
+  color: #ffffff;
+}
+
+.notch-chat .notch-chat-send:not(.is-stop):hover:not(:disabled) {
+  background: #2b93ff;
+}

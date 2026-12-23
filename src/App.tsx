@@ -33,6 +33,17 @@ import {
   writeAgentSnapshot,
   type NotchAgent,
 } from "./lib/notch";
+import {
+  newNotchId,
+  pushNotchChat,
+  readDiskNotchChat,
+  readLocalNotchChat,
+  runNotchTurn,
+  takeNotchChatCancel,
+  takeNotchChatRequest,
+  type NotchChatMessage,
+  type NotchChatSnapshot,
+} from "./lib/notchChat";
 import { openCliInTerminal } from "./lib/terminal";
 import { agentClick, agentEnter, agentScroll, agentType } from "./lib/browserAgent";
 import {
@@ -112,12 +123,10 @@ import {
   sendSelectionToComposer,
 } from "./lib/workbenchBus";
 import { Home } from "./components/Home";
-import { IntegrationsView } from "./components/IntegrationsView";
-import { RoutinesView } from "./components/RoutinesView";
-import { ClipboardView } from "./components/ClipboardView";
-import { SafetyView } from "./components/SafetyView";
+import { ToolsSheet, TOOLS_EVENT, type ToolsSection } from "./components/ToolsSheet";
 import {
   finishRun,
+  loadRoutines,
   recoverInterruptedRuns,
   startRun,
   tickRoutines,
@@ -135,7 +144,6 @@ import {
 } from "./lib/notchBridge";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
-import { SkillsView } from "./components/SkillsView";
 import { TitleBar } from "./components/TitleBar";
 import { MiniBrowser, type MiniPreview } from "./components/MiniBrowser";
 import { PROVIDERS, SLASH_COMMANDS } from "./lib/data";
@@ -655,6 +663,180 @@ export function App() {
     };
   }, [notify, setSettings]);
 
+  // Notch chat bridge. The notch helper writes a message to chat.request and
+  // reads the thread from chat.json. This window runs each message through the
+  // same agent loop, model and tools as Chat, so the notch can do everything
+  // Lantas can do, and it works even when Lantas Live is closed.
+  useEffect(() => {
+    if (!isMacDesktop()) return;
+    if (new URLSearchParams(window.location.search).get("notch") === "chat") return;
+    let stopped = false;
+    let running = false;
+    let controller: AbortController | null = null;
+    let snapshot: NotchChatSnapshot = readLocalNotchChat();
+    const pending: string[] = [];
+    const publish = (next: NotchChatSnapshot) => {
+      snapshot = next;
+      void pushNotchChat(next);
+    };
+
+    // After a relaunch the main window keeps the thread in local storage. If
+    // that is empty, the copy on disk is the last notch conversation.
+    void readDiskNotchChat().then((disk) => {
+      if (stopped || running || !disk || disk.messages.length === 0) return;
+      if (snapshot.messages.length === 0 || disk.updatedAt > snapshot.updatedAt) {
+        publish({ ...disk, streaming: false, error: "", updatedAt: Date.now() });
+      }
+    });
+
+    const runOne = async (text: string) => {
+      if (stopped) return;
+      if (running) {
+        pending.push(text);
+        return;
+      }
+      running = true;
+      const settings = stateRef.current.settings;
+      const choice = resolveTaskModel(settings, "notch");
+      const history = snapshot.messages.slice(-12);
+      const userId = newNotchId("u");
+      const assistantId = newNotchId("a");
+      publish({
+        ...snapshot,
+        messages: [
+          ...snapshot.messages,
+          { id: userId, role: "user" as const, text },
+          { id: assistantId, role: "assistant" as const, text: "", steps: [] },
+        ].slice(-40),
+        streaming: true,
+        error: "",
+        model: choice.model,
+        provider: choice.provider,
+        updatedAt: Date.now(),
+      });
+      const activeController = new AbortController();
+      controller = activeController;
+      const patch = (
+        change: (message: NotchChatMessage) => NotchChatMessage,
+        streaming = true,
+        error = "",
+      ) => {
+        publish({
+          ...snapshot,
+          messages: snapshot.messages.map((message) =>
+            message.id === assistantId ? change(message) : message,
+          ),
+          streaming,
+          error,
+          model: choice.model,
+          provider: choice.provider,
+          updatedAt: Date.now(),
+        });
+      };
+      let buffer = "";
+      let flushTimer = 0;
+      const flush = () => {
+        if (flushTimer) {
+          window.clearTimeout(flushTimer);
+          flushTimer = 0;
+        }
+        if (!buffer) return;
+        const piece = buffer;
+        buffer = "";
+        patch((message) => ({ ...message, text: message.text + piece }));
+      };
+      let result = { reply: "", error: "" };
+      try {
+        result = await runNotchTurn(settings, history, text, activeController.signal, {
+          onText: (delta) => {
+            buffer += delta;
+            if (!flushTimer) flushTimer = window.setTimeout(flush, 110);
+          },
+          onToolStart: (id, label) => {
+            flush();
+            patch((message) => ({
+              ...message,
+              steps: [...(message.steps ?? []), { id, label, state: "run" as const }],
+            }));
+          },
+          onToolDone: (id, _outcome, state) => {
+            flush();
+            patch((message) => ({
+              ...message,
+              steps: (message.steps ?? []).map((step) =>
+                step.id === id ? { ...step, state } : step,
+              ),
+            }));
+          },
+          onNote: () => undefined,
+          onSavedToDownloads: (label) => notify(label),
+        });
+      } catch (error) {
+        result = { reply: "", error: error instanceof Error ? error.message : String(error) };
+      }
+      if (stopped) return;
+      flush();
+      const aborted = activeController.signal.aborted;
+      const failed = aborted ? "" : result.error;
+      const current = snapshot.messages.find((message) => message.id === assistantId);
+      const hasContent =
+        Boolean(current?.text.trim()) || (current?.steps?.length ?? 0) > 0;
+      const finalText = aborted
+        ? current?.text || "Stopped."
+        : current?.text || (failed ? "" : hasContent ? "" : "Done.");
+      patch(
+        (message) => ({
+          ...message,
+          text: finalText,
+          steps: message.steps?.map((step) =>
+            step.state === "run" ? { ...step, state: failed ? ("error" as const) : ("done" as const) } : step,
+          ),
+        }),
+        false,
+        failed,
+      );
+      controller = null;
+      running = false;
+      const next = pending.shift();
+      if (next) void runOne(next);
+    };
+
+    const tick = async () => {
+      if (stopped) return;
+      if (await takeNotchChatCancel()) controller?.abort();
+      const text = await takeNotchChatRequest();
+      if (text) void runOne(text);
+    };
+    const timer = window.setInterval(() => void tick(), 450);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      controller?.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Old library tabs now live in the Tools sheet. Saved state, deep links and
+  // old commands that still set one of those views open the sheet instead of
+  // a separate page.
+  useEffect(() => {
+    const section: ToolsSection | null =
+      state.view === "routines"
+        ? "routines"
+        : state.view === "skills"
+          ? "skills"
+          : state.view === "integrations"
+            ? "apps"
+            : state.view === "clipboard"
+              ? "clipboard"
+              : state.view === "safety"
+                ? "safety"
+                : null;
+    if (!section) return;
+    setView("chats");
+    window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section } }));
+  }, [state.view, setView]);
+
   // Lantas Live cannot load the on-device Kokoro model itself, so it writes a
   // small speak.request file. This window speaks it with the bundled Kokoro
   // voice and writes speak.done so Lantas Live knows when the sentence ended.
@@ -735,15 +917,24 @@ export function App() {
           }),
           listen<string>("lantas:open-view", (event) => {
             const next = event.payload as ViewId;
-            if (
-              next === "chats" ||
-              next === "skills" ||
-              next === "integrations" ||
-              next === "routines" ||
-              next === "clipboard" ||
-              next === "safety"
-            )
-              setView(next);
+            const section: ToolsSection | null =
+              next === "routines"
+                ? "routines"
+                : next === "skills"
+                  ? "skills"
+                  : next === "integrations"
+                    ? "apps"
+                    : next === "clipboard"
+                      ? "clipboard"
+                      : next === "safety"
+                        ? "safety"
+                        : null;
+            if (section) {
+              setView("chats");
+              window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section } }));
+              return;
+            }
+            if (next === "chats") setView(next);
           }),
           listen("lantas:new-thread", () => {
             createSession();
@@ -1143,11 +1334,26 @@ export function App() {
         case "/agents":
           openSettings("agents");
           return true;
+        case "/tools":
+          window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: {} }));
+          return true;
         case "/skills":
-          openSettings("skills");
+          window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section: "skills" } }));
           return true;
         case "/mcp":
-          openSettings("integrations");
+          window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section: "apps" } }));
+          return true;
+        case "/routines":
+          window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section: "routines" } }));
+          return true;
+        case "/github":
+          window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section: "github" } }));
+          return true;
+        case "/clipboard":
+          window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section: "clipboard" } }));
+          return true;
+        case "/safety":
+          window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section: "safety" } }));
           return true;
         case "/permissions":
           openSettings("permissions");
@@ -2989,6 +3195,19 @@ export function App() {
     };
   }, []);
 
+  // The routine tool lets the user (or the notch) run a routine by asking.
+  // The event keeps that on the same path as the Run now button.
+  useEffect(() => {
+    const onRun = (event: Event) => {
+      const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+      if (!id) return;
+      const routine = loadRoutines().find((item) => item.id === id);
+      if (routine) void runRoutineRef.current(routine);
+    };
+    window.addEventListener("lantas:run-routine", onRun);
+    return () => window.removeEventListener("lantas:run-routine", onRun);
+  }, []);
+
   // A queued follow-up goes out as soon as the current turn stops streaming.
   // This effect sits after the ref update so it calls the fresh handleSend.
   useEffect(() => {
@@ -3330,17 +3549,6 @@ export function App() {
               animate={enter.animate}
               transition={timing(0.26, still)}
             >
-              {state.view === "skills" && <SkillsView />}
-              {state.view === "integrations" && <IntegrationsView />}
-              {state.view === "routines" && (
-                <RoutinesView
-                  running={routineRunning}
-                  onRunNow={(routine) => void runRoutine(routine)}
-                  onOpenSession={(sessionId) => selectSession(sessionId)}
-                />
-              )}
-              {state.view === "clipboard" && <ClipboardView />}
-              {state.view === "safety" && <SafetyView />}
               {state.view === "chats" &&
                 (compareOpen ? (
                   <ErrorBoundary label="Compare">
@@ -3416,6 +3624,12 @@ export function App() {
           />
         )}
       </div>
+
+      <ToolsSheet
+        running={routineRunning}
+        onRunNow={(routine) => void runRoutine(routine)}
+        onOpenSession={(sessionId) => selectSession(sessionId)}
+      />
 
       {state.mode === "chat" && !compareOpen && (
         <BrowserActivityDock

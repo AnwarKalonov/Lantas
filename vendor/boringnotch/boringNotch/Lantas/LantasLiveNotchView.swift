@@ -243,16 +243,33 @@ struct LantasLiveNotchView: View {
         return "Done"
     }
 
+    /// Chat typed in the notch: the thread the main Lantas app writes to
+    /// chat.json. Voice activity and safety cards still take priority while
+    /// they are live; otherwise the notch is a clean chat panel.
+    private var chat: LantasChatState { bridge.chat }
+    private var chatMessages: [LantasChatMessage] { chat.messages ?? [] }
+    private var chatStreaming: Bool { chat.streaming ?? false }
+    private var chatError: String {
+        (chat.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private var showChat: Bool {
+        if confirming { return false }
+        if chatStreaming || !chatError.isEmpty { return true }
+        return !hasContent && !hasError
+    }
+
     var body: some View {
         VStack(spacing: 6) {
             if confirming {
                 confirmCard
+            } else if showChat {
+                chatPane
             } else if hasError {
                 errorCard
             } else if hasContent {
                 activity
             } else {
-                idleHint
+                chatPane
             }
             typeRow
         }
@@ -269,7 +286,7 @@ struct LantasLiveNotchView: View {
             Image(systemName: "keyboard")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.46))
-            TextField("Type to Lantas…", text: $typedCommand)
+            TextField("Message Lantas…", text: $typedCommand)
                 .textFieldStyle(.plain)
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(Color.white.opacity(0.95))
@@ -281,7 +298,19 @@ struct LantasLiveNotchView: View {
                     }
                 )
                 .onSubmit { sendTyped() }
-            if !typedCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if chatStreaming {
+                Button {
+                    LantasBridge.cancelChat()
+                } label: {
+                    Text("Stop")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.86))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                }
+                .buttonStyle(.plain)
+            } else if !typedCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button {
                     sendTyped()
                 } label: {
@@ -312,7 +341,226 @@ struct LantasLiveNotchView: View {
         let text = typedCommand.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         typedCommand = ""
-        LantasBridge.sendLiveCommand(text, mode: "agent")
+        // Typed messages go to the main Lantas app, which runs them with the
+        // full tool set. Voice still goes through Lantas Live.
+        LantasBridge.sendChatCommand(text)
+    }
+
+    // MARK: - Chat thread
+
+    @ViewBuilder
+    private var chatPane: some View {
+        if chatMessages.isEmpty {
+            chatWelcome
+        } else {
+            chatThread
+        }
+    }
+
+    private var chatWelcome: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.25, green: 0.62, blue: 1.0))
+                    .padding(.top, 1)
+                Text("Ask Lantas anything. It can act on this Mac, make a PDF or slideshow, browse or work on GitHub.")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.62))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 5) {
+                chatSuggestion("Open TextEdit")
+                chatSuggestion("What's on my screen?")
+                chatSuggestion("Make a slideshow about dogs")
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "mic")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.42))
+                Text("Voice: hold ⌃⌥ or say “Hey Lantas”")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.42))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if live?.control == true {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(Color(red: 0.36, green: 0.92, blue: 0.56))
+                            .frame(width: 5, height: 5)
+                        Text("Lantas Live on")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.6))
+                            .lineLimit(1)
+                    }
+                } else {
+                    Button {
+                        LantasBridge.startLantasLive()
+                    } label: {
+                        Text("Start Lantas Live")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .lineLimit(1)
+                            .foregroundStyle(LantasVoiceStyle.ink)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3.5)
+                            .background(Capsule().fill(Color.white.opacity(0.86)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Start Lantas Live and turn on computer control")
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func chatSuggestion(_ text: String) -> some View {
+        Button {
+            LantasBridge.sendChatCommand(text)
+        } label: {
+            Text(text)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.84))
+                .lineLimit(1)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Color.white.opacity(0.075)))
+                .overlay(Capsule().stroke(Color.white.opacity(0.09), lineWidth: 0.6))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var chatThread: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(chatMessages) { message in
+                        chatBubble(message).id(message.id)
+                    }
+                    if chatStreaming,
+                       let last = chatMessages.last,
+                       last.role == "assistant",
+                       last.text.isEmpty,
+                       (last.steps ?? []).isEmpty {
+                        HStack(spacing: 5) {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .scaleEffect(0.5)
+                                .frame(width: 10, height: 10)
+                                .tint(.white)
+                            Text("Thinking…")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(Color.white.opacity(0.5))
+                        }
+                        .padding(.leading, 4)
+                    }
+                    if !chatError.isEmpty {
+                        HStack(alignment: .top, spacing: 5) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(LantasVoiceStyle.red)
+                                .padding(.top, 1)
+                            Text(chatError)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(Color.white.opacity(0.8))
+                                .lineLimit(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(LantasVoiceStyle.red.opacity(0.1))
+                        )
+                    }
+                    Color.clear.frame(height: 1).id("lantas-chat-bottom")
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+            }
+            .onChange(of: chatMessages) { _, _ in
+                withAnimation(.easeOut(duration: 0.16)) {
+                    proxy.scrollTo("lantas-chat-bottom", anchor: .bottom)
+                }
+            }
+            .onChange(of: chatStreaming) { _, _ in
+                withAnimation(.easeOut(duration: 0.16)) {
+                    proxy.scrollTo("lantas-chat-bottom", anchor: .bottom)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func chatBubble(_ message: LantasChatMessage) -> some View {
+        let isUser = message.role == "user"
+        let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: isUser ? .trailing : .leading, spacing: 4) {
+            if !isUser, let steps = message.steps, !steps.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(steps) { step in
+                        chatStepRow(step)
+                    }
+                }
+                .padding(.leading, 2)
+            }
+            if !text.isEmpty {
+                Text(text)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(isUser ? 0.96 : 0.92))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(
+                                isUser
+                                    ? Color(red: 0.353, green: 0.353, blue: 0.353).opacity(0.92)
+                                    : Color.white.opacity(0.07)
+                            )
+                    )
+                    .frame(maxWidth: 460, alignment: isUser ? .trailing : .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
+    }
+
+    private func chatStepRow(_ step: LantasChatStep) -> some View {
+        let running = step.state == "run"
+        let failed = step.state == "error"
+        return HStack(spacing: 5) {
+            Group {
+                if running {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .scaleEffect(0.48)
+                        .frame(width: 10, height: 10)
+                        .tint(.white)
+                } else if failed {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(LantasVoiceStyle.red.opacity(0.9))
+                } else {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(0.5))
+                }
+            }
+            .frame(width: 10, height: 10)
+            Text(step.label)
+                .font(.system(size: 10, weight: running ? .semibold : .medium))
+                .foregroundStyle(
+                    failed
+                        ? LantasVoiceStyle.red.opacity(0.9)
+                        : Color.white.opacity(running ? 0.9 : 0.55)
+                )
+                .lineLimit(1)
+        }
     }
 
     // MARK: - Idle

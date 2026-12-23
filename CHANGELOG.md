@@ -2,6 +2,21 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.38.0 — 23 December 2026
+
+### Added
+- **One Tools sheet instead of five tabs.** Routines, GitHub, skills, apps, clipboard and safety now live in one sheet. Open it from the **Tools** pill in the composer, the wrench in the sidebar, the quick buttons on Home, `/tools`, or `/routines`, `/github`, `/skills`, `/mcp`, `/clipboard`, `/safety`, `/tools`. The five separate sidebar entries are gone; old saved views and deep links open the sheet.
+- **Ask Lantas right from Tools.** Each section has one or two ready prompts under “Ask Lantas”. A click closes the sheet and sends the prompt to chat, for example “Create a morning brief that runs every day at 9:00” or “Fix a GitHub issue”.
+- **Routines by asking.** A new `routine` tool lists, creates, updates, pauses, resumes, runs and deletes routines in plain language. “Remind me every Friday at 4 to write my update” sets up the routine without a form; “run my morning brief now” starts it.
+- **GitHub issues, code search and new repos.** The `github` tool adds `issues`, `issue`, `search` and `create_repo`. Reading issues and searching code need no approval; creating a repo, writing, pushing and opening a pull request still ask first.
+- **Notch chat no longer depends on Lantas Live.** A message typed in the notch’s Lantas tab goes to `~/.lantas/notch/chat.request`. The main Lantas window runs it with the same model, agent loop, tools and permissions as Chat, streams the answer to `~/.lantas/notch/chat.json`, and the notch shows it. Typed notch chat works while Lantas Live is closed and while computer control is off, and Lantas starts in the background when it is not running. **Stop** in the notch cancels the running answer.
+- **The notch chat has its own room.** The Lantas tab opens taller (640 × 352) and shows a clean thread: grey user bubbles, dark assistant bubbles with a blue hairline, tool step rows with a spinner and check marks, “Thinking…”, error cards, suggestion chips, and the voice hint with **Start Lantas Live**. Other tabs keep the normal height and the notch window shrinks back so it never blocks clicks below it.
+
+### Changed
+- **OpenMausBot “Midnight” look in the dark theme.** Surfaces follow OpenMausBot’s tokens: `#171717` app and chat, `#0e0e0e` sidebar and panels, `#1f1f1f` cards and composer, `#383838` hairlines, `#f5f5f5` ink and `#1084fe` accent. User messages are `#5a5a5a` bubbles with an 18 px radius and a 6 px joined corner; assistant replies sit in a soft `#1f1f1f` bubble with a blue hairline. The composer is a 22 px pill with a round blue send button. Tool runs, diffs, shell output and file cards stay flat rows.
+- **The side chat window (`?notch=chat`) matches.** It shares the one notch turn runner and the same bubble style as the main chat.
+- **Notch tool guide covers more.** The compact notch prompt now lists `github`, `routine` and `skill`, with the GitHub clone → edit → push → pull request loop and one-line routine examples.
+
 ## 1.37.0 — 22 December 2026
 
 ### Added

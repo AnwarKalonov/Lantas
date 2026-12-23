@@ -537,6 +537,18 @@ export function Composer({
 
             <button
               type="button"
+              className="bar-pill bar-tools"
+              onClick={() =>
+                window.dispatchEvent(new CustomEvent("lantas:open-tools", { detail: {} }))
+              }
+              title="Tools: routines, GitHub, skills, apps, clipboard, safety"
+            >
+              <Icon name="wrench" size={13} />
+              Tools
+            </button>
+
+            <button
+              type="button"
               className={cx("bar-pill", menu === "agent" && "is-open")}
               onClick={() => setMenu(menu === "agent" ? null : "agent")}
               title="Agent"

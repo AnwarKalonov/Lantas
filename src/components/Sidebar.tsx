@@ -14,19 +14,10 @@ interface RowMenu {
 }
 
 const NAV: Array<{
-  id: "chats" | "skills" | "integrations" | "routines" | "clipboard" | "safety";
+  id: "chats";
   label: string;
   icon: IconName;
-}> = [
-  { id: "chats", label: "Chats", icon: "message" },
-  { id: "safety", label: "Safety", icon: "shield" },
-  { id: "routines", label: "Routines", icon: "clock" },
-  { id: "clipboard", label: "Clipboard", icon: "copy" },
-  { id: "skills", label: "Skills", icon: "book" },
-  // The view keeps its old id, so saved settings and deep links still work;
-  // the label says what the page leads with: the MCP market.
-  { id: "integrations", label: "Marketplace", icon: "plug" },
-];
+}> = [{ id: "chats", label: "Chats", icon: "message" }];
 
 function projectName(cwd: string) {
   const parts = cwd.split("/").filter((part) => part && part !== "~" && part !== ".");
@@ -348,6 +339,19 @@ export function Sidebar({
               <Icon name={item.icon} size={16} />
             </button>
           ))}
+          {/* Routines, GitHub, skills, apps, clipboard and safety are one
+              sheet, not five tabs. */}
+          <button
+            type="button"
+            className="rail-button"
+            onClick={() =>
+              window.dispatchEvent(new CustomEvent("lantas:open-tools", { detail: {} }))
+            }
+            title="Tools: routines, GitHub, skills, apps, clipboard, safety"
+            aria-label="Tools"
+          >
+            <Icon name="wrench" size={16} />
+          </button>
         </div>
 
         <span className="rail-spacer" />

@@ -112,6 +112,33 @@ struct LantasLive: Codable, Equatable {
     init() {}
 }
 
+/// One tool step in a notch chat reply ("reading", "editing", …).
+struct LantasChatStep: Codable, Identifiable, Equatable {
+    let id: String
+    var label: String
+    var state: String
+}
+
+/// One bubble in the notch chat thread.
+struct LantasChatMessage: Codable, Identifiable, Equatable {
+    let id: String
+    let role: String
+    var text: String
+    var steps: [LantasChatStep]?
+}
+
+/// The thread Lantas writes to `~/.lantas/notch/chat.json` for the notch.
+struct LantasChatState: Codable, Equatable {
+    var messages: [LantasChatMessage]?
+    var streaming: Bool?
+    var error: String?
+    var model: String?
+    var provider: String?
+    var updatedAt: Double?
+
+    init() {}
+}
+
 extension Notification.Name {
     /// Opens the Lantas notch on its Live tab.
     static let lantasNotchOpenRequested = Notification.Name("app.lantas.notch.open")
@@ -211,10 +238,13 @@ final class LantasBridge: ObservableObject {
     }
 
     @Published private(set) var state = LantasBridgeState(characters: true, avatar: nil, agents: [], live: nil)
+    /// The chat thread typed in the notch, written by the main Lantas app.
+    @Published private(set) var chat = LantasChatState()
     /// Bumped when Lantas asks the notch to open on the Live tab.
     @Published var openLiveTick = 0
 
     private var lastText = ""
+    private var lastChatText = ""
     private var timer: Timer?
     private var lastHeartbeat = Date.distantPast
 
@@ -233,6 +263,10 @@ final class LantasBridge: ObservableObject {
 
     private var liveFileURL: URL {
         LantasBridge.folder.appendingPathComponent("live.json")
+    }
+
+    private var chatFileURL: URL {
+        LantasBridge.folder.appendingPathComponent("chat.json")
     }
 
     static var liveFolder: URL {
@@ -265,6 +299,83 @@ final class LantasBridge: ObservableObject {
             ],
             to: liveFolder.appendingPathComponent("command.request")
         )
+    }
+
+    /// Sends a typed message from the notch to the main Lantas app. The app
+    /// runs it with its own model, tools and grants, then writes chat.json,
+    /// which this helper shows as the chat thread. This works while Lantas
+    /// Live is closed and without turning computer control on first.
+    static func sendChatCommand(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        writeJSON(
+            ["text": trimmed, "at": Date().timeIntervalSince1970],
+            to: folder.appendingPathComponent("chat.request")
+        )
+        // Show the message at once, so the thread answers the keystroke before
+        // the main app writes the first snapshot.
+        let apply = {
+            let bridge = LantasBridge.shared
+            var next = bridge.chat
+            var messages = next.messages ?? []
+            messages.append(
+                LantasChatMessage(id: "u-\(UUID().uuidString)", role: "user", text: trimmed, steps: nil)
+            )
+            messages.append(
+                LantasChatMessage(id: "a-\(UUID().uuidString)", role: "assistant", text: "", steps: [])
+            )
+            if messages.count > 40 { messages = Array(messages.suffix(40)) }
+            next.messages = messages
+            next.streaming = true
+            next.error = ""
+            next.updatedAt = Date().timeIntervalSince1970 * 1000
+            bridge.chat = next
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
+        // Start Lantas in the background when it is closed. The answer still
+        // lands in the notch and the app in front keeps focus.
+        let running = NSWorkspace.shared.runningApplications.contains {
+            $0.bundleIdentifier == "app.lantas.desktop"
+        }
+        if !running {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = false
+            configuration.createsNewApplicationInstance = false
+            if let appURL = lantasAppURL()
+                ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "app.lantas.desktop")
+            {
+                NSWorkspace.shared.openApplication(
+                    at: appURL,
+                    configuration: configuration,
+                    completionHandler: nil
+                )
+            }
+        }
+    }
+
+    /// Asks the main app to stop the answer that is streaming in the notch.
+    static func cancelChat() {
+        let directory = folder
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? Data("1".utf8).write(
+            to: directory.appendingPathComponent("chat.cancel"),
+            options: .atomic
+        )
+        let apply = {
+            let bridge = LantasBridge.shared
+            var next = bridge.chat
+            next.streaming = false
+            bridge.chat = next
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
     }
 
     /// Turns the blue cursor trail ("Point & Ask") on or off in Lantas Live.
@@ -429,9 +540,30 @@ final class LantasBridge: ObservableObject {
         }
     }
 
+    /// Decodes chat.json only when it changed. The notch keeps its optimistic
+    /// echo of the sent message until the main app writes the new snapshot.
+    private func loadChat() {
+        let text = (try? String(contentsOf: chatFileURL, encoding: .utf8)) ?? ""
+        guard text != lastChatText else { return }
+        guard !text.isEmpty, let data = text.data(using: .utf8) else {
+            lastChatText = text
+            return
+        }
+        guard let decoded = try? JSONDecoder().decode(LantasChatState.self, from: data) else { return }
+        lastChatText = text
+        if Thread.isMainThread {
+            self.chat = decoded
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.chat = decoded
+            }
+        }
+    }
+
     func load() {
         handleOpenRequest()
         writeHeartbeat()
+        loadChat()
         let bridgeText = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
         let liveText = (try? String(contentsOf: liveFileURL, encoding: .utf8)) ?? ""
         let key = bridgeText + "\u{1F}" + liveText

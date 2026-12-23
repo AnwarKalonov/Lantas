@@ -1,0 +1,525 @@
+import { artifactBytes } from "./artifacts";
+import { runToolLoop } from "./agentRuntime";
+import { instantAnswer } from "./instant";
+import { inTauri } from "./native";
+import { defaultRules } from "./permissions";
+import { canSeeImages, getProvider, isConfigured, streamChat } from "./providers";
+import type { ChatImage, ChatTurn } from "./providers";
+import { resolveTaskModel } from "./taskModels";
+import { TOOL_MANUAL, type ToolContext, type ToolOutcome } from "./tools";
+import type { Settings, WorkspaceFile } from "./types";
+import { uid } from "./util";
+
+/**
+ * Chat typed in the notch.
+ *
+ * The notch is a separate Swift app, so it writes the message to
+ * `~/.lantas/notch/chat.request` and reads the thread back from
+ * `~/.lantas/notch/chat.json`. The main Lantas window runs the turn with the
+ * same model, tools and grants as a normal chat, which means the notch works
+ * without Lantas Live being open and can do everything the app can do.
+ */
+export const NOTCH_CHAT_STORE_KEY = "lantas.notch.bridge.chat.v1";
+
+export interface NotchChatStep {
+  id: string;
+  label: string;
+  state: "run" | "done" | "error";
+}
+
+export interface NotchChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  steps?: NotchChatStep[];
+}
+
+export interface NotchChatSnapshot {
+  messages: NotchChatMessage[];
+  streaming: boolean;
+  error: string;
+  model: string;
+  provider: string;
+  updatedAt: number;
+}
+
+const COMPACT_TOOL_GUIDE = TOOL_MANUAL.split("\n")
+  .filter(
+    (line) =>
+      /^- (read|list|glob|grep|write|edit|terminal|cli|screen|deliver|model3d|pdf|app_bridge|sandbox|browser|github|routine|skill) /.test(
+        line,
+      ) ||
+      /^- (For a 3D model|You can create ANY file) /.test(line),
+  )
+  .join("\n");
+
+const NOTCH_SYSTEM = [
+  "You are Lantas, a calm, sharp assistant living in the macOS notch.",
+  "The user opened you from a small bar at the top of the screen, over whatever they were doing.",
+  "Be direct and concise. Prefer a short answer over a long one; expand only when asked.",
+  "You can act on this Mac by calling tools: open apps, look at and control the screen and apps, open and search files, write and edit documents, make and edit PDFs, make slide decks and spreadsheets, download files, use the browser, work in GitHub repositories and run commands.",
+  "When the user asks you to do something, do it with tools instead of describing it or asking them to do it.",
+  "Do all of what the user asked and nothing more. Finish the task, not the first step.",
+  "When you need a tool, send one complete <tool_call> block with JSON arguments and no prose around it.",
+  'Example: <tool_call>{"name":"screen","arguments":{"action":"open","app":"TextEdit"}}</tool_call> Another: <tool_call>{"name":"app_bridge","arguments":{"action":"see","app":"TextEdit"}}</tool_call>',
+  "Never print raw JSON as the answer. When the work is done, answer in one or two short sentences.",
+].join(" ");
+
+export function newNotchId(prefix: string): string {
+  try {
+    return `${prefix}-${crypto.randomUUID()}`;
+  } catch {
+    return uid(prefix);
+  }
+}
+
+export function emptyNotchSnapshot(): NotchChatSnapshot {
+  return { messages: [], streaming: false, error: "", model: "", provider: "", updatedAt: 0 };
+}
+
+export function readLocalNotchChat(): NotchChatSnapshot {
+  try {
+    const raw = localStorage.getItem(NOTCH_CHAT_STORE_KEY);
+    if (!raw) return emptyNotchSnapshot();
+    const parsed = JSON.parse(raw) as Partial<NotchChatSnapshot>;
+    const messages = Array.isArray(parsed.messages)
+      ? parsed.messages
+          .filter((message): message is NotchChatMessage =>
+            Boolean(message && typeof message.text === "string" && typeof message.id === "string"),
+          )
+          .map((message): NotchChatMessage => ({
+            ...message,
+            role: message.role === "user" ? ("user" as const) : ("assistant" as const),
+            steps: Array.isArray(message.steps)
+              ? message.steps
+                  .filter((step) => step && typeof step.id === "string")
+                  .map((step): NotchChatStep => ({
+                    id: String(step.id),
+                    label: String(step.label ?? ""),
+                    state:
+                      step.state === "run" || step.state === "error"
+                        ? step.state
+                        : ("done" as const),
+                  }))
+              : undefined,
+          }))
+          .slice(-40)
+      : [];
+    return {
+      messages,
+      streaming: false,
+      error: "",
+      model: typeof parsed.model === "string" ? parsed.model : "",
+      provider: typeof parsed.provider === "string" ? parsed.provider : "",
+      updatedAt: Date.now(),
+    };
+  } catch {
+    return emptyNotchSnapshot();
+  }
+}
+
+export function writeLocalNotchChat(snapshot: NotchChatSnapshot): void {
+  try {
+    localStorage.setItem(NOTCH_CHAT_STORE_KEY, JSON.stringify(snapshot));
+  } catch {
+    /* a full store must never break the turn */
+  }
+}
+
+/** Sends the snapshot to the notch helper through `~/.lantas/notch/chat.json`. */
+export async function pushNotchChat(snapshot: NotchChatSnapshot): Promise<void> {
+  writeLocalNotchChat(snapshot);
+  if (!inTauri()) return;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("notch_write_chat", { state: snapshot });
+  } catch {
+    /* the app still has the local copy */
+  }
+}
+
+export async function readDiskNotchChat(): Promise<NotchChatSnapshot | null> {
+  if (!inTauri()) return null;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const state = await invoke<Partial<NotchChatSnapshot> | null>("notch_read_chat");
+    if (!state || !Array.isArray(state.messages)) return null;
+    return {
+      messages: state.messages,
+      streaming: false,
+      error: "",
+      model: typeof state.model === "string" ? state.model : "",
+      provider: typeof state.provider === "string" ? state.provider : "",
+      updatedAt: typeof state.updatedAt === "number" ? state.updatedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function takeNotchChatRequest(): Promise<string | null> {
+  if (!inTauri()) return null;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const request = await invoke<{ text?: string } | null>("notch_take_chat_request");
+    const text = typeof request?.text === "string" ? request.text.trim() : "";
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function takeNotchChatCancel(): Promise<boolean> {
+  if (!inTauri()) return false;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return await invoke<boolean>("notch_take_chat_cancel");
+  } catch {
+    return false;
+  }
+}
+
+/** `~/x` and relative paths become absolute paths under the home folder. */
+async function homePath(path: string): Promise<string> {
+  const { homeDir } = await import("@tauri-apps/api/path");
+  const home = (await homeDir()).replace(/\/$/, "");
+  if (path.startsWith("~/")) return `${home}/${path.slice(2)}`;
+  if (path.startsWith("/")) return path;
+  return `${home}/${path.replace(/^\.\//, "")}`;
+}
+
+function notchTools(toolFiles: WorkspaceFile[]): ToolContext {
+  const readAbsoluteFile = async (path: string): Promise<string | null> => {
+    try {
+      const fs = await import("@tauri-apps/plugin-fs");
+      return await fs.readTextFile(await homePath(path));
+    } catch {
+      return null;
+    }
+  };
+  const readBytes = async (path: string): Promise<Uint8Array | null> => {
+    try {
+      const fs = await import("@tauri-apps/plugin-fs");
+      const bytes = await fs.readFile(await homePath(path));
+      return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    } catch {
+      return null;
+    }
+  };
+  const writeBytes = async (path: string, bytes: Uint8Array): Promise<boolean> => {
+    try {
+      const fs = await import("@tauri-apps/plugin-fs");
+      const full = await homePath(path);
+      const parent = full.slice(0, full.lastIndexOf("/"));
+      if (parent) await fs.mkdir(parent, { recursive: true }).catch(() => undefined);
+      await fs.writeFile(full, bytes);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const writeAbsoluteFile = async (path: string, text: string): Promise<boolean> => {
+    try {
+      const fs = await import("@tauri-apps/plugin-fs");
+      const full = await homePath(path);
+      const parent = full.slice(0, full.lastIndexOf("/"));
+      if (parent) await fs.mkdir(parent, { recursive: true }).catch(() => undefined);
+      await fs.writeTextFile(full, text);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return {
+    files: toolFiles,
+    root: "~",
+    agent: "build",
+    skills: [],
+    readFile: readAbsoluteFile,
+    saveFile: async (path, text) => {
+      const written = await writeAbsoluteFile(path, text);
+      if (!written) return false;
+      const index = toolFiles.findIndex((file) => file.path === path);
+      const entry: WorkspaceFile = {
+        id: index >= 0 ? toolFiles[index].id : path,
+        name: path.split("/").pop() ?? path,
+        path,
+        size: text.length,
+        text,
+        added: Date.now(),
+      };
+      if (index >= 0) toolFiles[index] = entry;
+      else toolFiles.push(entry);
+      return true;
+    },
+    readAbsoluteFile,
+    readAbsoluteImage: async (path): Promise<ChatImage | null> => {
+      try {
+        const fs = await import("@tauri-apps/plugin-fs");
+        const full = await homePath(path);
+        const bytes = await fs.readFile(full);
+        const lower = full.toLowerCase();
+        const mime = lower.endsWith(".png")
+          ? "image/png"
+          : lower.endsWith(".webp")
+            ? "image/webp"
+            : lower.endsWith(".gif")
+              ? "image/gif"
+              : "image/jpeg";
+        let binary = "";
+        for (let index = 0; index < bytes.length; index += 0x8000) {
+          binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+        }
+        return { mime, data: btoa(binary) };
+      } catch {
+        return null;
+      }
+    },
+    writeAbsoluteFile,
+    deleteAbsoluteFile: async (path) => {
+      try {
+        const fs = await import("@tauri-apps/plugin-fs");
+        await fs.remove(await homePath(path));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    listAbsoluteDir: async (path) => {
+      try {
+        const fs = await import("@tauri-apps/plugin-fs");
+        const entries = await fs.readDir(await homePath(path));
+        return entries.map((entry) => ({ name: entry.name, dir: Boolean(entry.isDirectory) }));
+      } catch {
+        return null;
+      }
+    },
+    readBytes,
+    writeBytes,
+    askUser: async () => {
+      throw new Error("This chat has no question form. Ask the user directly in your answer.");
+    },
+  };
+}
+
+/** A tool context for the notch with every power a normal Chat turn has. */
+export function buildNotchToolContext(
+  settings: Settings,
+  model: string,
+  question: string,
+  toolFiles: WorkspaceFile[],
+): ToolContext {
+  const ctx = notchTools(toolFiles);
+  const choice = resolveTaskModel(settings, "notch");
+  ctx.task = question;
+  ctx.vision = canSeeImages(choice.provider, model);
+  ctx.root = "~";
+  ctx.skills = [];
+  ctx.agent = "build";
+  ctx.screen = inTauri()
+    ? settings.screenAccess
+      ? settings.computerControl
+        ? "control"
+        : "read"
+      : "files"
+    : undefined;
+  ctx.drive = settings.computerControl;
+  ctx.grants = {
+    files: settings.fileAccess,
+    terminal: settings.terminalAccess,
+    control: settings.computerControl,
+  };
+  ctx.settings = {
+    theme: settings.theme,
+    reduceMotion: settings.reduceMotion,
+    notifications: settings.notifications,
+    sendOnEnter: settings.sendOnEnter,
+    defaultAgent: settings.defaultAgent,
+    provider: choice.provider,
+    model,
+  };
+  return ctx;
+}
+
+export interface NotchTurnHooks {
+  onText: (delta: string) => void;
+  onToolStart: (id: string, label: string) => void;
+  onToolDone: (id: string, outcome: ToolOutcome, state: "done" | "error") => void;
+  onNote: (text: string) => void;
+  onSavedToDownloads?: (label: string) => void;
+}
+
+/**
+ * Saves a delivered file to ~/Downloads too, so the file is on the Mac and not
+ * only inside the chat. Shared by the notch bridge and the side chat window.
+ */
+export async function saveNotchArtifactToDownloads(
+  info: NonNullable<ToolOutcome["artifact"]>,
+): Promise<boolean> {
+  try {
+    const bytes = await artifactBytes(info.id);
+    if (!bytes) return false;
+    const { homeDir, join } = await import("@tauri-apps/api/path");
+    const fs = await import("@tauri-apps/plugin-fs");
+    const dir = await join(await homeDir(), "Downloads");
+    await fs.mkdir(dir, { recursive: true }).catch(() => undefined);
+    await fs.writeFile(await join(dir, info.name), bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Runs one notch turn. It resolves the notch task model, enforces the same
+ * grants as the app, streams the answer and reports each tool step.
+ */
+export async function runNotchTurn(
+  settings: Settings,
+  history: NotchChatMessage[],
+  question: string,
+  signal: AbortSignal,
+  hooks: NotchTurnHooks,
+  extraContext = "",
+): Promise<{ reply: string; error: string }> {
+  const instant = instantAnswer(question);
+  if (instant) {
+    hooks.onText(instant);
+    return { reply: instant, error: "" };
+  }
+  const choice = resolveTaskModel(settings, "notch");
+  const provider = choice.provider ?? settings.defaultProvider;
+  const meta = getProvider(provider);
+  const config = settings.providers[provider];
+  const model = choice.model || settings.defaultModel || meta.models[0] || "";
+  if (!config || !isConfigured(provider, config)) {
+    const error = `No model is connected for the notch. Add a key for ${meta.name} in Lantas, or pick a connected model in Settings.`;
+    return { reply: "", error };
+  }
+  const turns: ChatTurn[] = history
+    .filter((message) => message.text.trim().length > 0)
+    .map((message) => ({ role: message.role, content: message.text }));
+  if (!inTauri()) {
+    let reply = "";
+    await streamChat({
+      provider,
+      config,
+      model,
+      system: extraContext ? `${NOTCH_SYSTEM}\n\n${extraContext}` : NOTCH_SYSTEM,
+      messages: [...turns, { role: "user", content: question }],
+      signal,
+      onDelta: (delta) => {
+        reply += delta;
+        hooks.onText(delta);
+      },
+    });
+    return { reply, error: "" };
+  }
+  const toolFiles: WorkspaceFile[] = [];
+  const rules = [
+    ...defaultRules(settings.permissionMode, true),
+    { tool: "ask_user", pattern: "*", effect: "allow" as const },
+    // Computer control is the grant for acting on the Mac. Once it is on, the
+    // notch does not ask again for every click.
+    ...(settings.computerControl
+      ? [
+          { tool: "screen", pattern: "*", effect: "allow" as const },
+          { tool: "app_bridge", pattern: "*", effect: "allow" as const },
+          { tool: "browser", pattern: "*", effect: "allow" as const },
+          { tool: "sandbox", pattern: "*", effect: "allow" as const },
+        ]
+      : []),
+  ];
+  const access = [
+    `File access: ${settings.fileAccess ? "on" : "off"}.`,
+    `Computer control: ${settings.computerControl ? "on" : "off"}.`,
+    `Screen access: ${settings.screenAccess ? "on" : "off"}.`,
+    `Terminal: ${settings.terminalAccess ? "on" : "off"}.`,
+  ].join(" ");
+  const system = [
+    NOTCH_SYSTEM,
+    "",
+    "Notch shortcuts:",
+    '- Open an app or a file: screen {"action":"open","app":"TextEdit"} or screen {"action":"open","path":"~/Desktop/report.pdf"}.',
+    '- Look at the screen: screen {"action":"snapshot"}. Look at an app: app_bridge {"action":"see","app":"TextEdit"}.',
+    '- Open apps and files with ~/... paths. Use absolute paths (like "~/Desktop/notes.txt") for files outside a project.',
+    '- Make a document, PDF, spreadsheet or slide deck: deliver {"name":"dogs","format":"pptx","content":"# Title\\n- point\\n\\n# Next slide\\n- point"}. A slideshow is pptx.',
+    '- Edit a PDF: pdf {"action":"info","path":"~/Desktop/a.pdf"} then pdf {"action":"edit","path":"~/Desktop/a.pdf","out":"~/Desktop/a-new.pdf","ops":[{"op":"rotate","pages":"all","degrees":90}]}.',
+    '- Schedule recurring work: routine {"action":"create","name":"Morning brief","prompt":"…","schedule":"0 9 * * *"}.',
+    '- GitHub work: github {"action":"clone","repo":"owner/name"} then edit files and github {"action":"push","message":"…"} then github {"action":"pr","title":"…"}.',
+    access,
+    extraContext,
+    "",
+    COMPACT_TOOL_GUIDE,
+  ].join("\n");
+
+  let extraBudget = 0;
+  let reply = "";
+  let failure = "";
+  try {
+    await runToolLoop({
+      provider,
+      config,
+      model,
+      system,
+      messages: [...turns, { role: "user", content: question }],
+      ctx: buildNotchToolContext(settings, model, question, toolFiles),
+      rules,
+      signal,
+      maxSteps: 8,
+      onLimit: async () => {
+        if (extraBudget >= 2) return false;
+        extraBudget += 1;
+        return true;
+      },
+      approve: async (call) => {
+        if (["read", "list", "glob", "grep", "semantic_search", "skill", "routine", "deliver", "settings"].includes(call.name)) {
+          return true;
+        }
+        if (call.name === "ask_user") return true;
+        if (call.name === "github") {
+          const action = String(call.args.action ?? "").toLowerCase();
+          if (["whoami", "repos", "branches", "tree", "read", "status", "diff", "log", "issues", "issue", "search"].includes(action)) {
+            return true;
+          }
+          return settings.fileAccess && settings.terminalAccess;
+        }
+        if (["write", "edit", "apply_patch", "pdf", "model3d"].includes(call.name)) return settings.fileAccess;
+        if (call.name === "terminal" || call.name === "cli") return settings.terminalAccess;
+        if (["screen", "app_bridge", "browser", "sandbox"].includes(call.name)) {
+          const action = String(call.args.action ?? "").toLowerCase();
+          if (call.name === "browser" && ["snapshot", "extract", "find", "screenshot", "wait", "tabs"].includes(action)) {
+            return true;
+          }
+          return settings.computerControl;
+        }
+        return false;
+      },
+      onText: (delta) => {
+        reply += delta;
+        hooks.onText(delta);
+      },
+      onToolStart: (id, _call, label) => hooks.onToolStart(id, label),
+      onToolDone: (id, outcome, state) => {
+        hooks.onToolDone(id, outcome, state);
+        const info = outcome.artifact;
+        if (outcome.ok && info) {
+          void saveNotchArtifactToDownloads(info).then((saved) => {
+            if (saved) hooks.onSavedToDownloads?.(`Saved ${info.name} to Downloads`);
+          });
+        }
+      },
+      onNote: (note) => {
+        if (/^Request failed\.|Stopped before anything streamed/i.test(note.trim())) failure = note.trim();
+        hooks.onNote(note);
+      },
+    });
+  } catch (error) {
+    if ((error as Error)?.name === "AbortError") {
+      return { reply, error: "" };
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    failure = reply ? "" : `I couldn't reach ${meta.name}. ${detail}`;
+  }
+  return { reply, error: failure };
+}

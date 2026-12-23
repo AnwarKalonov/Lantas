@@ -18,7 +18,12 @@ const SUGGESTION_ICONS: Record<string, IconName> = {
   compass: "compass",
   wrench: "wrench",
   diff: "diff",
+  clock: "clock",
 };
+
+function openTools(section?: "routines" | "github" | "skills" | "apps" | "clipboard" | "safety") {
+  window.dispatchEvent(new CustomEvent("lantas:open-tools", { detail: section ? { section } : {} }));
+}
 
 interface HomeProps {
   onSend: (
@@ -122,6 +127,30 @@ export function Home({ onSend, onOpenSettings, compare }: HomeProps) {
               </SpotlightCard>
             </FadeContent>
           ))}
+        </div>
+
+        <div className="home-tools-row">
+          <span className="home-tools-label">
+            <Icon name="wrench" size={12} /> Tools
+          </span>
+          <button type="button" className="home-tool-pill" onClick={() => openTools("routines")}>
+            <Icon name="clock" size={12} /> Routines
+          </button>
+          <button type="button" className="home-tool-pill" onClick={() => openTools("github")}>
+            <Icon name="branch" size={12} /> GitHub
+          </button>
+          <button type="button" className="home-tool-pill" onClick={() => openTools("skills")}>
+            <Icon name="book" size={12} /> Skills
+          </button>
+          <button type="button" className="home-tool-pill" onClick={() => openTools("apps")}>
+            <Icon name="plug" size={12} /> Apps
+          </button>
+          <button type="button" className="home-tool-pill" onClick={() => openTools("clipboard")}>
+            <Icon name="copy" size={12} /> Clipboard
+          </button>
+          <button type="button" className="home-tool-pill" onClick={() => openTools("safety")}>
+            <Icon name="shield" size={12} /> Safety
+          </button>
         </div>
 
         <div className="home-foot">

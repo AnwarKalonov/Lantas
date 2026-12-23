@@ -177,11 +177,24 @@ struct ContentView: View {
                         }
                     }
                     .onChange(of: vm.notchState) { _, newState in
+                        resizeNotchWindows()
                         if newState == .closed && isHovering {
                             withAnimation {
                                 isHovering = false
                             }
                         }
+                    }
+                    .onReceive(coordinator.$currentView.dropFirst()) { _ in
+                        // Switching between the Lantas tab (taller, with chat)
+                        // and the other tabs resizes the open notch smoothly.
+                        if vm.notchState == .open {
+                            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                                vm.notchSize = coordinator.currentView == .coucou
+                                    ? lantasNotchSize
+                                    : openNotchSize
+                            }
+                        }
+                        resizeNotchWindows()
                     }
                     .onChange(of: vm.isBatteryPopoverActive) {
                         if !vm.isBatteryPopoverActive && !isHovering && vm.notchState == .open && !SharingStateManager.shared.preventNotchClose {
@@ -528,6 +541,26 @@ struct ContentView: View {
     private func doOpen() {
         withAnimation(animationSpring) {
             vm.open()
+        }
+    }
+
+    /// The notch window only needs the tall frame while the Lantas chat tab is
+    /// open. Everywhere else it shrinks back, so it never blocks clicks below
+    /// the notch. The top edge stays where the screen put it.
+    private func resizeNotchWindows() {
+        let tall = vm.notchState == .open && coordinator.currentView == .coucou
+        let height = (tall ? lantasNotchSize.height : openNotchSize.height) + shadowPadding
+        for window in NSApp.windows
+        where window is BoringNotchSkyLightWindow || window is BoringNotchWindow {
+            let frame = window.frame
+            guard abs(frame.height - height) > 0.5 else { continue }
+            var next = frame
+            next.size = NSSize(width: windowSize.width, height: height)
+            next.origin = NSPoint(
+                x: frame.midX - next.size.width / 2,
+                y: frame.maxY - height
+            )
+            window.setFrame(next, display: true)
         }
     }
 

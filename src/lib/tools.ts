@@ -27,13 +27,27 @@ import {
   commitFile,
   createBranch,
   createPullRequest,
+  createRepo,
   getFile,
+  getIssue,
   getRepo,
   getTree,
   listBranches,
+  listIssues,
   listRepos,
+  searchCode,
   whoami,
 } from "./github";
+import {
+  createRoutine,
+  CRON_PRESETS,
+  cronText,
+  cronValid,
+  deleteRoutine,
+  loadRoutines,
+  toggleRoutine,
+  updateRoutine,
+} from "./routines";
 import { languageFor } from "./workspace";
 import { semanticSearch } from "./semantic";
 import {
@@ -289,6 +303,7 @@ export const TOOL_NAMES = [
   "screen",
   "mcp",
   "github",
+  "routine",
   "subagent",
   "app_bridge",
   "sandbox",
@@ -321,6 +336,7 @@ export const TOOL_LABELS: Record<string, string> = {
   screen: "Screen",
   mcp: "MCP server",
   github: "GitHub",
+  routine: "Routine",
   subagent: "Subagent",
   app_bridge: "Mac app bridge",
   sandbox: "Sandbox",
@@ -441,6 +457,11 @@ export function toolLabel(call: ToolCall): string {
     const action = String(call.args.action ?? "repos").toLowerCase();
     const repo = String(call.args.repo ?? "").trim();
     return repo ? `GitHub · ${action} ${repo}` : `GitHub · ${action}`;
+  }
+  if (call.name === "routine") {
+    const action = String(call.args.action ?? "list").toLowerCase();
+    const name = String(call.args.name ?? call.args.id ?? "").trim();
+    return `Routine · ${action}${name ? ` ${name.slice(0, 60)}` : ""}`;
   }
   if (call.name === "subagent") {
     const task = String(call.args.task ?? call.args.prompt ?? "").replace(/\s+/g, " ").trim();
@@ -564,6 +585,11 @@ export function toolResource(call: ToolCall): string {
   if (call.name === "github") {
     const action = String(call.args.action ?? "repos").toLowerCase();
     return `${action} ${String(call.args.repo ?? "")}`.trim();
+  }
+  if (call.name === "routine") {
+    const action = String(call.args.action ?? "list").toLowerCase();
+    const name = String(call.args.name ?? call.args.id ?? "").trim();
+    return `${action} ${name}`.trim();
   }
   if (call.name === "subagent") {
     return String(call.args.task ?? call.args.prompt ?? "task").slice(0, 200);
@@ -2620,6 +2646,9 @@ export async function runTool(
       case "github":
         return await runGithubTool(call.args, context);
 
+      case "routine":
+        return runRoutineTool(call.args);
+
       case "subagent":
         return {
           ok: false,
@@ -4394,6 +4423,156 @@ async function runCliAnything(
 }
 
 /** GitHub actions from the connected account, usable by the coding agent. */
+/**
+ * Routines: scheduled prompts the app runs by itself. Asking in chat is the
+ * short path to the same feature a form would set up.
+ */
+function runRoutineTool(args: Record<string, unknown>): ToolOutcome {
+  const action = String(args.action ?? "list").trim().toLowerCase();
+  const fail = (summary: string, content: string): ToolOutcome => ({
+    ok: false,
+    summary,
+    content,
+    resource: `routine ${action}`,
+  });
+  const find = () => {
+    const wanted = String(args.id ?? args.name ?? "").trim().toLowerCase();
+    if (!wanted) return null;
+    const list = loadRoutines();
+    return (
+      list.find((item) => item.id.toLowerCase() === wanted) ??
+      list.find((item) => item.name.toLowerCase() === wanted) ??
+      list.find((item) => item.name.toLowerCase().includes(wanted)) ??
+      null
+    );
+  };
+  const describe = (item: ReturnType<typeof loadRoutines>[number]) =>
+    `${item.name} [id ${item.id}] — ${cronText(item.schedule)} (${item.schedule}) — ${item.enabled ? "on" : "paused"}${
+      item.nextRunAt ? ` — next run ${new Date(item.nextRunAt).toLocaleString()}` : ""
+    }`;
+  const cleanScheduleInput = (raw: unknown): string => {
+    const value = String(raw ?? "").trim().replace(/\s+/g, " ");
+    if (!value) return "";
+    const preset = CRON_PRESETS.find(
+      (entry) =>
+        entry.cron === value || entry.label.toLowerCase() === value.toLowerCase(),
+    );
+    if (preset) return preset.cron;
+    const hour = (rawHour: string | undefined, rawMinute: string | undefined, rawMeridiem: string | undefined) => {
+      let h = Number(rawHour ?? 9);
+      const m = Number(rawMinute ?? 0);
+      const meridiem = (rawMeridiem ?? "").toLowerCase();
+      if (meridiem === "pm" && h < 12) h += 12;
+      if (meridiem === "am" && h === 12) h = 0;
+      return `${Number.isFinite(m) ? m : 0} ${Number.isFinite(h) ? h : 9}`;
+    };
+    const daily = /^every day(?: at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(value);
+    if (daily) return `${hour(daily[1], daily[2], daily[3])} * * *`;
+    const weekdays = /^every weekday(?: at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(value);
+    if (weekdays) return `${hour(weekdays[1], weekdays[2], weekdays[3])} * * 1-5`;
+    if (/^every hour$/i.test(value)) return "0 * * * *";
+    if (/^every 15 minutes$/i.test(value)) return "*/15 * * * *";
+    return value;
+  };
+  if (action === "list" || action === "ls") {
+    const list = loadRoutines();
+    return {
+      ok: true,
+      summary: `Routines · ${list.length}`,
+      content: list.length
+        ? `Scheduled routines:\n${list.map((item) => `- ${describe(item)}`).join("\n")}`
+        : "No routines yet. Create one with routine {\"action\":\"create\",\"name\":\"…\",\"prompt\":\"…\",\"schedule\":\"0 9 * * *\"}.",
+      resource: "routine list",
+    };
+  }
+  if (action === "create" || action === "add") {
+    const name = String(args.name ?? "").trim();
+    const prompt = String(args.prompt ?? "").trim();
+    const schedule = cleanScheduleInput(args.schedule ?? args.cron);
+    if (!name || !prompt) {
+      return fail("Routine needs a name and a prompt", 'Pass {"action":"create","name":"Morning brief","prompt":"Summarise my day","schedule":"0 9 * * *"}.');
+    }
+    if (!cronValid(schedule)) {
+      return fail(
+        `Invalid schedule: ${schedule || "(empty)"}`,
+        `Use a 5-field cron rule (minute hour day month weekday). Examples: ${CRON_PRESETS.map((item) => `${item.label} = ${item.cron}`).join("; ")}.`,
+      );
+    }
+    const routine = createRoutine({
+      name,
+      prompt,
+      schedule,
+      enabled: args.paused === true || args.enabled === false ? false : true,
+      notify: args.notify !== false,
+    });
+    return {
+      ok: true,
+      summary: `Routine · created ${routine.name}`,
+      content: `Created the routine "${routine.name}" [id ${routine.id}]. It runs ${cronText(routine.schedule)} (${routine.schedule}) while Lantas is open. It will run by itself on that schedule. Use action "run" with the id or name to start it now, "pause" to stop it, or "delete" to remove it.`,
+      resource: `create ${routine.name}`,
+    };
+  }
+  if (action === "run" || action === "run_now" || action === "start") {
+    const routine = find();
+    if (!routine) return fail("Routine not found", "Call routine list to see the names, or pass the routine id.");
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("lantas:run-routine", { detail: { id: routine.id } }));
+    }
+    return {
+      ok: true,
+      summary: `Routine · ran ${routine.name}`,
+      content: `Started the routine "${routine.name}" now. Its answer opens in a new thread in Chats. The run log is in Tools → Routines.`,
+      resource: `run ${routine.name}`,
+    };
+  }
+  if (action === "pause" || action === "resume" || action === "enable" || action === "disable") {
+    const routine = find();
+    if (!routine) return fail("Routine not found", "Call routine list to see the names, or pass the routine id.");
+    const enable = action === "resume" || action === "enable";
+    const next = toggleRoutine(routine.id, enable);
+    return {
+      ok: true,
+      summary: `Routine · ${enable ? "resumed" : "paused"} ${routine.name}`,
+      content: next ? `${next.name} is now ${next.enabled ? "on" : "paused"}.${next.nextRunAt ? ` Next run: ${new Date(next.nextRunAt).toLocaleString()}.` : ""}` : `Updated ${routine.name}.`,
+      resource: `${action} ${routine.name}`,
+    };
+  }
+  if (action === "update" || action === "edit") {
+    const routine = find();
+    if (!routine) return fail("Routine not found", "Call routine list to see the names, or pass the routine id.");
+    const patch: { name?: string; prompt?: string; schedule?: string } = {};
+    if (typeof args.newName === "string" && args.newName.trim()) patch.name = args.newName.trim();
+    else if (typeof args.name === "string" && args.id && args.name.trim()) patch.name = args.name.trim();
+    if (typeof args.prompt === "string" && args.prompt.trim()) patch.prompt = args.prompt.trim();
+    if (args.schedule !== undefined || args.cron !== undefined) {
+      const schedule = cleanScheduleInput(args.schedule ?? args.cron);
+      if (schedule && !cronValid(schedule)) {
+        return fail(`Invalid schedule: ${schedule}`, `Use a 5-field cron rule, e.g. "0 9 * * *". Presets: ${CRON_PRESETS.map((item) => `${item.label} = ${item.cron}`).join("; ")}.`);
+      }
+      if (schedule) patch.schedule = schedule;
+    }
+    const next = updateRoutine(routine.id, patch);
+    return next
+      ? { ok: true, summary: `Routine · updated ${next.name}`, content: `Updated: ${describe(next)}.`, resource: `update ${next.name}` }
+      : fail("Routine was not updated", "Try routine list and pass the id.");
+  }
+  if (action === "delete" || action === "remove") {
+    const routine = find();
+    if (!routine) return fail("Routine not found", "Call routine list to see the names, or pass the routine id.");
+    deleteRoutine(routine.id);
+    return {
+      ok: true,
+      summary: `Routine · deleted ${routine.name}`,
+      content: `Deleted the routine "${routine.name}" and its run log.`,
+      resource: `delete ${routine.name}`,
+    };
+  }
+  return fail(
+    `Unknown routine action: ${action}`,
+    "Actions: list, create, update, pause, resume, run, delete. A schedule is a 5-field cron rule such as 0 9 * * * (every day at 9:00).",
+  );
+}
+
 async function runGithubTool(
   args: Record<string, unknown>,
   context?: ToolContext,
@@ -4540,9 +4719,75 @@ async function runGithubTool(
         resource: "repos",
       };
     }
-    if (!repo) return fail("repo is required", `Say which repository, e.g. owner/name. Actions: repos, whoami, branches, tree, read, create_branch, write, clone, push, pr.`);
+    if (action === "create_repo" || action === "new_repo") {
+      const name = String(args.name ?? "").trim();
+      if (!name) return fail("Repository name is required", 'Pass {"action":"create_repo","name":"my-project","private":true}.');
+      const created = await createRepo(name, args.private !== false, String(args.description ?? ""));
+      return {
+        ok: true,
+        summary: `GitHub · created ${created.full_name}`,
+        content: `Created ${created.full_name} (${created.private ? "private" : "public"}). Clone it with github clone {\"repo\":\"${created.full_name}\"} to start working on it.`,
+        resource: `create_repo ${created.full_name}`,
+      };
+    }
+    if (!repo) return fail("repo is required", `Say which repository, e.g. owner/name. Actions: repos, whoami, branches, tree, read, issues, issue, search, create_branch, write, create_repo, clone, push, pr.`);
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || repo.split("/").some((part) => part === "." || part === "..")) {
       return fail("invalid repository", `Use the form owner/name, e.g. acme/demo. Got "${repo}".`);
+    }
+    if (action === "issues" || action === "list_issues") {
+      const state = String(args.state ?? "open").trim().toLowerCase();
+      const issues = await listIssues(repo, ["open", "closed", "all"].includes(state) ? state : "open");
+      return {
+        ok: true,
+        summary: `GitHub · ${issues.length} issues`,
+        content: issues.length
+          ? issues
+              .slice(0, 40)
+              .map(
+                (issue) =>
+                  `#${issue.number} ${issue.title}${issue.labels?.length ? ` [${issue.labels.join(", ")}]` : ""} — ${issue.url}`,
+              )
+              .join("\n")
+          : `${repo} has no ${state} issues.`,
+        resource: `issues ${repo}`,
+      };
+    }
+    if (action === "issue" || action === "read_issue") {
+      const number = Math.max(1, Number(args.number ?? args.issue ?? 0) || 0);
+      if (!number) return fail("Issue number is required", 'Pass {"action":"issue","repo":"owner/name","number":12}.');
+      const issue = await getIssue(repo, number);
+      return {
+        ok: true,
+        summary: `GitHub · issue #${issue.number}`,
+        content: [
+          `#${issue.number} ${issue.title} (${issue.state})`,
+          issue.labels?.length ? `Labels: ${issue.labels.join(", ")}` : "",
+          issue.url,
+          "",
+          (issue.body || "(no body)").slice(0, 12_000),
+          "",
+          "To fix it: github clone {\"repo\":\"…\"}, read the files, edit them, github push {\"message\":\"…\"}, then github pr {\"title\":\"…\",\"body\":\"Fixes #" + issue.number + "\"}.",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        resource: `issue ${repo}#${issue.number}`,
+      };
+    }
+    if (action === "search" || action === "find_code") {
+      const query = String(args.query ?? args.q ?? "").trim();
+      if (!query) return fail("Search query is required", 'Pass {"action":"search","repo":"owner/name","query":"function name"}.');
+      const hits = await searchCode(repo, query);
+      return {
+        ok: true,
+        summary: `GitHub · ${hits.length} code hits`,
+        content: hits.length
+          ? hits
+              .slice(0, 30)
+              .map((hit) => `${hit.path}${hit.text ? `\n  ${hit.text.replace(/\s+/g, " ").slice(0, 220)}` : ""}`)
+              .join("\n")
+          : `No code in ${repo} matches "${query}". Try a different identifier, or use tree and read.`,
+        resource: `search ${repo}`,
+      };
     }
     if (action === "clone") {
       const target = await getRepo(repo);
@@ -4681,7 +4926,7 @@ async function runGithubTool(
     }
     return fail(
       `Unknown github action: ${action}`,
-      "Actions are whoami, repos, branches, tree, read, create_branch, write, clone, link, status, diff, log, commit, pull, push and pr.",
+      "Actions are whoami, repos, branches, tree, read, issues, issue, search, create_branch, write, create_repo, clone, link, status, diff, log, commit, pull, push and pr.",
     );
   } catch (error) {
     return fail(
@@ -4707,6 +4952,7 @@ export const TOOL_MANUAL = [
   "- Browser control uses the browser tool: snapshot first, then click by ref; use click_at only with a fresh screenshot grid, and steps for a known sequence. Use browser task for multi-page jobs and desktop browser only when the user asks for Chrome.",
   "- Computer control is CUA-style and accessibility-first for speed: call screen snapshot or app_bridge see to get fresh refs, press controls by ref (AXPress) before falling back to x/y clicks, and use screen sky to batch several steps in one call. Prefer highlight/point to show a spot without clicking. If you are unsure where a target is, call screen {\"action\":\"lasso\"} and let the user circle it instead of guessing coordinates.",
   "- Other desktop apps use app_bridge: tools, see {\"app?\",\"window?\"}, click {\"ref\"|\"title\"|\"x\",\"y\"}, type {\"ref\",\"text\"}, set_value, press {\"key\",\"modifiers?\"}, action {\"ref\",\"actionName?\"}, window {\"app\",\"window?\"}; macOS adds shortcut and applescript, Windows uses UI Automation. Every acting call returns a receipt (confirmed, sent or unverifiable); re-read with see after acting.",
+  "- Routines, skills, GitHub, apps, clipboard and safety live in one Tools sheet, opened from the composer Tools button, the /tools command, or just by asking. When the user asks to schedule recurring work, use the routine tool directly; when they ask what is connected or how to set something up, do it for them with tools or open the right sheet with settings.",
   "- GitHub coding flow: clone (or link an open folder), read and edit local files, github status → diff → commit {\"message\"} → push (Lantas pushes a lantas/… branch) → pr {\"title\"}. Use the git tool for plain local git. Never force push or reset.",
   "- Sandboxes: sandbox create copies the project to an isolated folder, then sandbox files/read/write/run work there without touching the real project; sandbox apply copies chosen files back and destroy removes the copy. Use it for risky experiments or untrusted code.",
   '- read {"path","offset?","limit?"} — a text file with line numbers. Read before editing. Read several files in one call with {"paths":["a.ts","b.ts"]} (entries may also be {"path","offset?","limit?"}).',
@@ -4734,7 +4980,8 @@ export const TOOL_MANUAL = [
   "",
   BROWSER_GUIDE,
   '- integrations {"action",...} — apps, tools {"toolkit"}, inbox {"limit","query"}, search_email {"query","limit"}, run {"slug","arguments"}.',
-  '- github {"action","repo?","branch?","path?","content?","message?","title?","head?","base?","body?","from?","text?","paths?","staged?","limit?"} — the user\'s connected GitHub account and the Freebuff-style coding loop. Remote reads: whoami, repos, branches {\"repo\"}, tree {\"repo\",\"branch?\"}, read {\"repo\",\"path\",\"branch?\"}. Remote writes: create_branch, write {\"repo\",\"path\",\"content\",\"message\"}, clone {\"repo\"} (clones to ~/Lantas/<name>, opens and links it), link {\"repo\"} (connects the open folder), push, pr. Local project actions: status (branch, ahead/behind, changed files), diff {\"path?\",\"staged?\"}, log {\"limit?\"}, commit {\"message\",\"paths?\"} (stages and commits locally, does not push), pull (fast-forward from GitHub). For coding work: clone or link, edit local files, status/diff, commit, push to the lantas/… branch, then pr. Every remote write, clone, push, pull request and apply asks first.',
+  '- github {"action","repo?","branch?","path?","content?","message?","title?","head?","base?","body?","from?","text?","paths?","staged?","limit?"} — the user\'s connected GitHub account and the Freebuff-style coding loop. Remote reads: whoami, repos, branches {\"repo\"}, tree {\"repo\",\"branch?\"}, read {\"repo\",\"path\",\"branch?\"}, issues {\"repo\",\"state?\"}, issue {\"repo\",\"number\"}, search {\"repo\",\"query\"}. Remote writes: create_branch, write {\"repo\",\"path\",\"content\",\"message\"}, create_repo {\"name\",\"private?\",\"description?\"}, clone {\"repo\"} (clones to ~/Lantas/<name>, opens and links it), link {\"repo\"} (connects the open folder), push, pr. Local project actions: status (branch, ahead/behind, changed files), diff {\"path?\",\"staged?\"}, log {\"limit?\"}, commit {\"message\",\"paths?\"} (stages and commits locally, does not push), pull (fast-forward from GitHub). For coding work: clone or link, edit local files, status/diff, commit, push to the lantas/… branch, then pr. Every remote write, clone, push, pull request and apply asks first.',
+  '- routine {"action","id?","name?","prompt?","schedule?","paused?","notify?","newName?"} — scheduled tasks the app runs by itself while it is open. Actions: list, create {"name","prompt","schedule"} (schedule is a 5-field cron rule like 0 9 * * * or a preset label from CRON_PRESETS), update {"id","prompt?","schedule?","newName?"}, pause {"id"}, resume {"id"}, run {"id"} (starts it now in a new thread), delete {"id"}. When the user asks for something to happen on a schedule or every day, create the routine without sending them to a form.',
   '- subagent {"task","kind?":"explore|review"} — a read-only helper agent for broad codebase exploration or an independent review. It has its own context and can only read, glob, grep and semantic_search, so it cannot edit files. Give a self-contained task with the change or question to inspect; it returns findings with file paths and line numbers. Use it when a question spans many files or when a fresh review of an edit is useful, not for a single obvious read.',
   '- mcp {"action",...} — the MCP servers the user connected. servers lists them, tools {"server?"} lists the tools a server publishes (name, description, JSON schema), call {"server","tool","arguments"} runs one and returns its real result. Read a server\'s tool list before calling it, and pass arguments exactly as its schema asks. A local (stdio) server needs the desktop app; a remote one works here. Never say an MCP server has no tools without asking for its list first.',
   "- inbox reads up to 300 messages by paging Composio's cursor, and search_email the same. When the user asks what is in their mail, ask for enough: limit 50 to 100 covers a normal day, 200 when they say everything or a whole week. Never summarize from a single page of 10 if the question is about what needs attention; read broadly, then group the results.",

@@ -78,6 +78,16 @@ uses for local computer control.
 - Copyright (c) 2026 Cua AI, Inc.
 - License: MIT
 
+## OpenMausBot design tokens (Midnight look)
+
+The dark-theme surfaces, bubble shape and composer pill in `src/styles-maus.css`
+follow the published design tokens of OpenMausBot (`DESIGN.md` and
+`src/styles.css`). No OpenMausBot source code is copied or vendored here; only
+colour values, radii and spacing are reused.
+
+- Project: OpenMausBot — https://github.com/milind-soni/OpenMausBot
+- License: Apache License 2.0 (except `enterprise/`)
+
 ## PDF.js
 
 - Project: PDF.js — https://github.com/mozilla/pdf.js

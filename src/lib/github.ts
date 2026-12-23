@@ -196,6 +196,66 @@ export async function createPullRequest(
   };
 }
 
+export interface GithubIssue {
+  number: number;
+  title: string;
+  state: string;
+  body: string;
+  url: string;
+  labels: string[];
+}
+
+function mapIssue(raw: any): GithubIssue {
+  return {
+    number: Number(raw?.number ?? 0),
+    title: String(raw?.title ?? ""),
+    state: String(raw?.state ?? "open"),
+    body: String(raw?.body ?? ""),
+    url: String(raw?.html_url ?? ""),
+    labels: Array.isArray(raw?.labels)
+      ? raw.labels
+          .map((label: unknown) =>
+            typeof label === "string" ? label : String((label as { name?: unknown })?.name ?? ""),
+          )
+          .filter(Boolean)
+      : [],
+  };
+}
+
+/** Open (or closed) issues of a repository, newest first. Pull requests are skipped. */
+export async function listIssues(fullName: string, state = "open"): Promise<GithubIssue[]> {
+  const data = await gh<any[]>(
+    `/repos/${fullName}/issues?state=${encodeURIComponent(state)}&sort=updated&per_page=50`,
+  );
+  return data
+    .filter((item) => !item?.pull_request)
+    .map(mapIssue)
+    .filter((issue) => issue.number > 0);
+}
+
+export async function getIssue(fullName: string, number: number): Promise<GithubIssue> {
+  return mapIssue(await gh<any>(`/repos/${fullName}/issues/${number}`));
+}
+
+export interface CodeSearchHit {
+  path: string;
+  text: string;
+}
+
+/** Code search inside one repository, for the "find where X lives" step. */
+export async function searchCode(fullName: string, query: string): Promise<CodeSearchHit[]> {
+  const q = `${query} repo:${fullName}`;
+  const data = await gh<any>(`/search/code?q=${encodeURIComponent(q)}&per_page=20`, {
+    headers: { accept: "application/vnd.github.text-match+json" },
+  });
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return items.map((item: any) => {
+    const matches = Array.isArray(item?.text_matches) ? item.text_matches : [];
+    const first = matches[0]?.fragment ?? "";
+    return { path: String(item?.path ?? ""), text: String(first) };
+  });
+}
+
 export async function createRepo(name: string, isPrivate: boolean, description = ""): Promise<Repo> {
   const repo = await gh<any>("/user/repos", {
     method: "POST",

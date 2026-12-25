@@ -21,6 +21,7 @@ import {
   openExternal,
 } from "../lib/native";
 import { acceleratorFromEvent, shortcutLabel } from "../lib/notch";
+import { listScreenApps } from "../lib/screenControl";
 import {
   BORING_ACCENTS,
   BORING_HIDE_LABELS,
@@ -202,6 +203,77 @@ function Group({ title, badge, footer, children }: { title: string; badge?: stri
       <div className="bn-group-body">{children}</div>
       {footer ? <p className="bn-group-foot">{footer}</p> : null}
     </section>
+  );
+}
+
+/** Picks the apps where the notch hides itself until the pointer hits the top edge. */
+function HiddenAppsPicker({
+  value,
+  onChange,
+}: {
+  value: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const [apps, setApps] = useState<string[]>([]);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    listScreenApps()
+      .then((list) => {
+        if (live) setApps(list);
+      })
+      .catch(() => {
+        if (live) setFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const options = apps.filter((app) => !value.includes(app));
+  const add = (name: string) => {
+    const clean = name.trim();
+    if (!clean || value.includes(clean)) return;
+    onChange([...value, clean]);
+  };
+
+  return (
+    <>
+      {value.length > 0 && (
+        <div className="bn-apps">
+          {value.map((app) => (
+            <span className="bn-chip" key={app}>
+              {app}
+              <button
+                type="button"
+                aria-label={`Show the notch in ${app}`}
+                onClick={() => onChange(value.filter((item) => item !== app))}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <label className="bn-row is-select">
+        <span className="bn-row-label">Add an app</span>
+        <select
+          className="bn-select"
+          value=""
+          onChange={(event) => add(event.target.value)}
+        >
+          <option value="">
+            {failed ? "App list not available" : options.length ? "Choose an app…" : "All apps added"}
+          </option>
+          {options.map((app) => (
+            <option key={app} value={app}>
+              {app}
+            </option>
+          ))}
+        </select>
+      </label>
+    </>
   );
 }
 
@@ -700,6 +772,23 @@ export function NotchBoringSettings({
                   step={0.1}
                   display={`${boring.minimumHoverDuration.toFixed(1)}s`}
                   onChange={(value) => patch({ minimumHoverDuration: value })}
+                />
+              )}
+            </Group>
+
+            <Group
+              title="Hide in apps"
+              footer="The notch is gone while one of these apps is in front. Move the pointer to the top edge of the screen to bring it back. Approvals, questions and finished turns still show a bubble."
+            >
+              <Toggle
+                label="Hide the notch in chosen apps"
+                on={boring.hideForApps}
+                onClick={() => patch({ hideForApps: !boring.hideForApps })}
+              />
+              {boring.hideForApps && (
+                <HiddenAppsPicker
+                  value={boring.hiddenApps}
+                  onChange={(apps) => patch({ hiddenApps: apps })}
                 />
               )}
             </Group>

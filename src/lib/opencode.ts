@@ -15,6 +15,12 @@ export interface OpenCodeStatus {
   detail: string;
 }
 
+export interface OpenCodeServer {
+  base: string;
+  /** HTTP Basic password (user "opencode"); empty when the server has none. */
+  password: string;
+}
+
 function desktop(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
@@ -48,26 +54,31 @@ export async function opencodeStatus(): Promise<OpenCodeStatus> {
   }
 }
 
-let knownPort = 0;
+let known: { port: number; password: string } | null = null;
 
-/** Starts (or reuses) the local OpenCode server and returns its port. */
-export async function opencodeServe(): Promise<number> {
+/** Starts (or reuses) the local OpenCode server and returns its port and password. */
+export async function opencodeServe(): Promise<{ port: number; password: string }> {
   if (!desktop()) {
     throw new Error("OpenCode on this Mac needs the Lantas desktop app.");
   }
-  if (knownPort) return knownPort;
+  if (known) return { ...known };
   const { invoke } = await import("@tauri-apps/api/core");
   const raw = await invoke<string>("opencode_serve");
-  const parsed = JSON.parse(raw) as { ok?: boolean; port?: number; error?: string };
+  const parsed = JSON.parse(raw) as {
+    ok?: boolean;
+    port?: number;
+    password?: string;
+    error?: string;
+  };
   if (!parsed.port) {
     throw new Error(parsed.error || "OpenCode did not report a local port.");
   }
-  knownPort = parsed.port;
-  return knownPort;
+  known = { port: parsed.port, password: typeof parsed.password === "string" ? parsed.password : "" };
+  return { ...known };
 }
 
 export async function opencodeStop(): Promise<void> {
-  knownPort = 0;
+  known = null;
   if (!desktop()) return;
   try {
     const { invoke } = await import("@tauri-apps/api/core");
@@ -79,5 +90,11 @@ export async function opencodeStop(): Promise<void> {
 
 /** The base URL of the local server, once it is running. */
 export async function opencodeBase(): Promise<string> {
-  return `http://127.0.0.1:${await opencodeServe()}`;
+  return (await opencodeServer()).base;
+}
+
+/** The base URL and password of the local server, once it is running. */
+export async function opencodeServer(): Promise<OpenCodeServer> {
+  const { port, password } = await opencodeServe();
+  return { base: `http://127.0.0.1:${port}`, password };
 }

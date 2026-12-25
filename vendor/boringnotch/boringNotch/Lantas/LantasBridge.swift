@@ -8,6 +8,7 @@
 import AppKit
 import Combine
 import Darwin
+import Defaults
 import Foundation
 
 struct LantasAvatar: Codable, Equatable {
@@ -621,5 +622,219 @@ final class LantasBridge: ObservableObject {
                 self?.state = decoded
             }
         }
+    }
+}
+
+// MARK: - Hide the notch in chosen apps, reveal at the top edge, bubbles
+
+/// One notice under the notch (`~/.lantas/notch/bubble.json`), written by
+/// Lantas for approvals, questions and finished turns.
+struct LantasBubble: Codable, Equatable, Identifiable {
+    let title: String
+    let body: String
+    let at: Double
+
+    var id: Double { at }
+}
+
+/// Decides when the notch is out of the way. When the user lists apps in
+/// Lantas Settings → Notch, the notch is invisible while one of them is in
+/// front and the window ignores the pointer. Moving the pointer to the top
+/// edge of the screen brings it back. A notice, or a Lantas Live confirmation
+/// or error, makes the notch (or a bubble under it) visible right away.
+final class LantasConceal: ObservableObject {
+    static let shared = LantasConceal()
+
+    /// True while the notch is hidden for the app in front.
+    @Published private(set) var concealed = false
+    /// True after the pointer reached the top edge while hidden.
+    @Published private(set) var revealedAtTop = false
+    /// The notice shown under the closed notch, if any.
+    @Published private(set) var bubble: LantasBubble?
+
+    private var timer: Timer?
+    /// Windows this class set to alpha 0, so showing restores only those.
+    private let hiddenWindows = NSHashTable<NSWindow>.weakObjects()
+    private var lastReveal = Date.distantPast
+    private var bubbleHideAt = Date.distantPast
+    private var lastBubbleAt: Double = 0
+    private var attentionUntil = Date.distantPast
+
+    private init() {}
+
+    func start() {
+        guard timer == nil else { return }
+        poll()
+        let timer = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.poll()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    /// The apps the user chose, from the defaults Lantas writes.
+    private func hiddenApps() -> [String] {
+        guard Defaults[.lantasHideForApps] else { return [] }
+        let raw = Defaults[.lantasHiddenApps]
+        guard let data = raw.data(using: .utf8),
+              let list = try? JSONDecoder().decode([String].self, from: data) else {
+            return []
+        }
+        return list.map(normalized).filter { !$0.isEmpty }
+    }
+
+    private func normalized(_ name: String) -> String {
+        var value = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if value.hasSuffix(".app") { value = String(value.dropLast(4)) }
+        return value
+    }
+
+    private func matches(_ front: NSRunningApplication, _ wanted: String) -> Bool {
+        let squash: (String) -> String = { $0.replacingOccurrences(of: " ", with: "") }
+        if let raw = front.bundleIdentifier {
+            let bundle = normalized(raw)
+            if !bundle.isEmpty && (bundle == wanted || squash(bundle) == squash(wanted)) {
+                return true
+            }
+        }
+        let name = normalized(front.localizedName ?? "")
+        if !name.isEmpty && (name == wanted || squash(name) == squash(wanted)) {
+            return true
+        }
+        if let url = front.bundleURL {
+            let file = normalized(url.deletingPathExtension().lastPathComponent)
+            if !file.isEmpty && (file == wanted || squash(file) == squash(wanted)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func notchWindows() -> [NSWindow] {
+        NSApp.windows.filter {
+            $0 is BoringNotchSkyLightWindow || $0 is BoringNotchWindow
+        }
+    }
+
+    /// True while a Lantas Live confirmation or error waits for the user.
+    private func liveAttention() -> Bool {
+        guard let live = LantasBridge.shared.state.live else { return false }
+        let confirm = (live.confirmSummary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let error = (live.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return !confirm.isEmpty || !error.isEmpty
+    }
+
+    /// True when the pointer sits on the top edge, centered on the notch.
+    private func edgeHit() -> Bool {
+        let point = NSEvent.mouseLocation
+        let screens: [NSScreen]
+        if Defaults[.showOnAllDisplays] {
+            screens = NSScreen.screens
+        } else if let screen = notchWindows().first?.screen ?? NSScreen.main {
+            screens = [screen]
+        } else {
+            screens = []
+        }
+        for screen in screens {
+            let frame = screen.frame
+            if abs(point.x - frame.midX) <= 320
+                && point.y >= frame.maxY - 6
+                && point.y <= frame.maxY + 2 {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// True while the pointer is on or right next to the notch window, so an
+    /// open notch stays visible while the pointer is inside it.
+    private func pointerNearNotch() -> Bool {
+        let point = NSEvent.mouseLocation
+        return notchWindows().contains { window in
+            window.frame.insetBy(dx: -24, dy: -24).contains(point)
+        }
+    }
+
+    /// Reads a new notice written by Lantas (`~/.lantas/notch/bubble.json`).
+    private func readBubble() {
+        let url = LantasBridge.folder.appendingPathComponent("bubble.json")
+        guard let data = try? Data(contentsOf: url),
+              let next = try? JSONDecoder().decode(LantasBubble.self, from: data),
+              !(next.title.isEmpty && next.body.isEmpty) else { return }
+        let now = Date().timeIntervalSince1970
+        guard next.at > lastBubbleAt, now - next.at < 12 else { return }
+        lastBubbleAt = next.at
+        bubble = next
+        bubbleHideAt = Date().addingTimeInterval(6)
+    }
+
+    private func applyWindows() {
+        let windows = notchWindows()
+        if concealed {
+            for window in windows {
+                if window.alphaValue != 0 { window.alphaValue = 0 }
+                if !window.ignoresMouseEvents { window.ignoresMouseEvents = true }
+                hiddenWindows.add(window)
+            }
+            return
+        }
+        let restore = hiddenWindows.allObjects
+        guard !restore.isEmpty else { return }
+        for window in restore {
+            window.alphaValue = 1
+            window.ignoresMouseEvents = false
+        }
+        hiddenWindows.removeAllObjects()
+    }
+
+    private func poll() {
+        let now = Date()
+        readBubble()
+        if bubble != nil && now >= bubbleHideAt {
+            bubble = nil
+        }
+
+        let wanted = hiddenApps()
+        let front = NSWorkspace.shared.frontmostApplication
+        let appFront: Bool
+        if let front, !wanted.isEmpty {
+            appFront = wanted.contains { matches(front, $0) }
+        } else {
+            appFront = false
+        }
+
+        if liveAttention() {
+            attentionUntil = now.addingTimeInterval(2.5)
+        }
+        let attentionOn = now < attentionUntil
+        let bubbleOn = bubble != nil
+
+        // The notch hides only for a chosen app, and never while a notice or a
+        // confirmation is on screen.
+        var hidden = appFront && !bubbleOn && !attentionOn
+
+        let edge = edgeHit()
+        if edge && appFront {
+            // The pointer reached the top edge: reveal the notch.
+            if !revealedAtTop { revealedAtTop = true }
+            lastReveal = now
+            hidden = false
+        } else if revealedAtTop {
+            // Stay revealed while the pointer is on the notch, and for a short
+            // moment after it leaves the top edge.
+            if edge || pointerNearNotch() || now.timeIntervalSince(lastReveal) < 1.2 {
+                hidden = false
+                lastReveal = now
+            } else {
+                revealedAtTop = false
+            }
+        }
+
+        if concealed != hidden {
+            concealed = hidden
+        }
+        applyWindows()
     }
 }

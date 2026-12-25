@@ -4,6 +4,7 @@ import {
   publishNotchQuestion,
   subscribeNotchAnswers,
 } from "./notchBridge";
+import { notchBubble } from "./native";
 import { uid } from "./util";
 
 /**
@@ -117,8 +118,12 @@ function publish() {
   const current = pending?.ask ?? null;
   // The notch shows the same question, so it can be answered without leaving
   // the top of the screen. Clearing it takes the card down in both windows.
-  if (current) publishNotchQuestion({ id: current.id, ask: current, at: Date.now() });
-  else clearNotchQuestion();
+  if (current) {
+    publishNotchQuestion({ id: current.id, ask: current, at: Date.now() });
+    // A question pops a bubble under the notch even when it is hidden for the
+    // front app.
+    void notchBubble("Lantas has a question", current.question);
+  } else clearNotchQuestion();
   for (const listener of listeners) listener(current);
 }
 

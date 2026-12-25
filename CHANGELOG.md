@@ -2,6 +2,19 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.41.0 — 25 December 2026
+
+### Added
+- **Notch hides in chosen apps.** Settings › Notch › General › Hide in apps has a switch and an app picker. While a chosen app is in front, the notch window is invisible, ignores clicks and does not take space. Move the pointer to the top edge of the screen, centered on the notch, to bring it back; it hides again when the pointer leaves the notch.
+- **Notch bubbles.** Approvals, questions and finished turns pop a bubble under the closed notch, also while the notch is hidden for the app in front. Tap the bubble to open Lantas. A waiting Lantas Live confirmation or error shows the notch too.
+
+### Changed
+- **App requests run locally more often.** The local parser accepts filler words (“on the device”, “on my Mac”, “for me”), common verb typos (“tpye”, “creat”, “mkae”, “opne”) and trailing place words (“type dog on it” types “dog”). “Open text editor on the device, create a new file, and tpye dog on it” now runs as open TextEdit, Cmd+N, type dog with no model call.
+- **App control waits until the app is ready.** After opening an app, Lantas waits until the app is in front and has a window (up to 7 seconds) before it presses a key or types. Before each key press and typed text it raises the opened app again if focus moved. The local fast path opens apps even when Computer control is off; keys, typing, clicks and scrolling still need Computer control.
+
+### Fixed
+- **OpenCode 2 servers work.** Lantas detects the server version and uses `/api/session`, `/api/session/:id/prompt` and message polling on OpenCode 2, with HTTP Basic auth (user `opencode`). It starts its own server with a fresh random password on every launch. OpenCode 1 servers keep working. A server that needs a password now gives a clear message instead of “405 Method Not Allowed”.
+
 ## 1.40.0 — 25 December 2026
 
 ### Added

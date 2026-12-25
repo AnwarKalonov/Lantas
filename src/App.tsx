@@ -16,6 +16,7 @@ import {
   isMacDesktop,
   notchBoringApply,
   notchBridgePush,
+  notchBubble,
   notchSetEnabled,
   notchSetShortcut,
 } from "./lib/native";
@@ -1198,6 +1199,9 @@ export function App() {
         const id = uid("approval");
         approvalIdRef.current = id;
         publishNotchApproval({ id, call, resource, label, at: Date.now() });
+        // A bubble under the notch makes the request visible even when the
+        // notch is hidden for the app in front.
+        void notchBubble("Lantas needs approval", label);
         setApproval({ call, resource, label });
       });
     },
@@ -1784,8 +1788,7 @@ export function App() {
         !routineTurn &&
         !attachments.length &&
         !action &&
-        inTauri() &&
-        state.settings.computerControl
+        inTauri()
           ? parseLocalDesktop(text)
           : null;
       if (localSteps) {
@@ -1800,7 +1803,13 @@ export function App() {
         let result: { ok: boolean; summary: string; content: string };
         try {
           result = await runDesktopSteps(localSteps, {
-            mode: state.settings.screenAccess ? "control" : "input",
+            mode: state.settings.computerControl
+              ? state.settings.screenAccess
+                ? "control"
+                : "input"
+              : state.settings.screenAccess
+                ? "read"
+                : "files",
           });
         } catch (error) {
           result = {
@@ -3010,9 +3019,12 @@ export function App() {
           }));
         }
 
-        if (state.settings.notifications && !document.hasFocus() && "Notification" in window) {
-          if (Notification.permission === "granted") {
-            new Notification("Lantas", { body: "The turn finished." });
+        if (state.settings.notifications) {
+          void notchBubble("Lantas", "The turn finished.");
+          if (!document.hasFocus() && "Notification" in window) {
+            if (Notification.permission === "granted") {
+              new Notification("Lantas", { body: "The turn finished." });
+            }
           }
         }
       } catch (error) {

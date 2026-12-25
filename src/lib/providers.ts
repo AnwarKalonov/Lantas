@@ -1,6 +1,6 @@
 import type { ProviderConfig, ProviderId, ProviderMeta } from "./types";
 import { PROVIDERS } from "./data";
-import { opencodeBase, opencodeStatus } from "./opencode";
+import { opencodeServer, opencodeStatus } from "./opencode";
 import { MarkerFilter, ThinkTagFilter } from "./text";
 
 /* ------------------------------------------------------------------ *
@@ -362,12 +362,249 @@ async function streamOpenAI(options: StreamOptions): Promise<void> {
  * conversation.
  * ------------------------------------------------------------------ */
 
+/** OpenCode 2 uses HTTP Basic auth with the fixed user name `opencode`. */
+function openCodeAuth(password: string): Record<string, string> {
+  if (!password) return {};
+  try {
+    return { authorization: `Basic ${btoa(`opencode:${password}`)}` };
+  } catch {
+    return {};
+  }
+}
+
+/** Reads the sentence out of an OpenCode error object. */
+function openCodeError(data: any): string {
+  const error = data?.info?.error ?? data?.error;
+  if (!error) return "";
+  if (typeof error === "string") return error;
+  const message = error?.data?.message ?? error?.message ?? error?.name ?? error?._tag;
+  if (typeof message === "string") return message;
+  try {
+    return JSON.stringify(error).slice(0, 300);
+  } catch {
+    return "";
+  }
+}
+
+/** `provider/model` from `opencode models`, or the same pairs in v2. */
+function openCodeModel(model: string): { providerID: string; modelID: string } {
+  const slash = model.indexOf("/");
+  return slash > 0
+    ? { providerID: model.slice(0, slash), modelID: model.slice(slash + 1) }
+    : { providerID: "opencode", modelID: model };
+}
+
+function openCodePrompt(options: StreamOptions, transcript: string, images: number): string {
+  const parts: string[] = [];
+  // OpenCode 2 has no per-prompt system field, so the instructions travel in
+  // the prompt text ahead of the conversation.
+  if (options.system) parts.push(`[Instructions]\n${options.system}`);
+  parts.push(
+    `[Conversation]\n${transcript}${
+      images
+        ? `\n\n[${images} image${images === 1 ? " is" : "s are"} attached to this chat but not sent to this provider.]`
+        : ""
+    }`,
+  );
+  return parts.join("\n\n");
+}
+
+/**
+ * OpenCode 2 server: POST /api/session, POST /api/session/:id/prompt, then
+ * poll GET /api/session/:id/message until the session records an idle message
+ * and read the assistant's text parts. One session per turn.
+ */
+async function streamOpenCodeV2(
+  options: StreamOptions,
+  base: string,
+  auth: Record<string, string>,
+  providerID: string,
+  modelID: string,
+  promptText: string,
+): Promise<void> {
+  const headers = { ...auth, "content-type": "application/json" };
+  const created = await httpFetch(`${base}/api/session`, {
+    method: "POST",
+    signal: options.signal,
+    headers,
+    body: JSON.stringify({
+      title: "Lantas",
+      model: { providerID, id: modelID },
+      // OpenCode is the model gateway here; Lantas owns the tools, so every
+      // OpenCode tool is denied for this session.
+      permissions: [{ action: "*", resource: "*", effect: "deny" }],
+    }),
+  });
+  if (!created.ok) throw await httpError(created);
+  const createdData: any = await created.json();
+  const id: string | undefined = createdData?.data?.id ?? createdData?.id;
+  if (!id) throw new Error("OpenCode did not return a session.");
+  const path = `${base}/api/session/${encodeURIComponent(id)}`;
+
+  try {
+    const sent = await httpFetch(`${path}/prompt`, {
+      method: "POST",
+      signal: options.signal,
+      headers,
+      body: JSON.stringify({ text: promptText }),
+    });
+    if (!sent.ok) throw await httpError(sent);
+
+    let emitted = "";
+    let emittedReasoning = "";
+    let usageSent = false;
+    const deadline = Date.now() + 10 * 60_000;
+    while (Date.now() < deadline) {
+      if (options.signal.aborted) {
+        void httpFetch(`${path}/interrupt`, {
+          method: "POST",
+          headers,
+          body: "{}",
+        }).catch(() => {});
+        throw new DOMException("aborted", "AbortError");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 320));
+      const listed = await httpFetch(`${path}/message?order=asc&limit=200`, {
+        method: "GET",
+        headers: auth,
+        signal: options.signal,
+      });
+      if (!listed.ok) {
+        if (listed.status >= 500) continue;
+        throw await httpError(listed);
+      }
+      const listedData: any = await listed.json();
+      const messages: any[] = Array.isArray(listedData?.data) ? listedData.data : [];
+      const assistants = messages.filter((message) => message?.type === "assistant");
+      const content = assistants.flatMap((message) =>
+        Array.isArray(message.content) ? message.content : [],
+      );
+      const text = content
+        .filter((part: any) => part?.type === "text" && typeof part.text === "string")
+        .map((part: any) => part.text)
+        .join("");
+      const reasoning = content
+        .filter((part: any) => part?.type === "reasoning" && typeof part.text === "string")
+        .map((part: any) => part.text)
+        .join("");
+      if (reasoning.length > emittedReasoning.length && reasoning.startsWith(emittedReasoning)) {
+        options.onReasoning?.(reasoning.slice(emittedReasoning.length));
+        emittedReasoning = reasoning;
+      }
+      if (text.length > emitted.length && text.startsWith(emitted)) {
+        options.onDelta(text.slice(emitted.length));
+        emitted = text;
+      }
+      if (!usageSent) {
+        const tokens = assistants[assistants.length - 1]?.tokens;
+        if (tokens && (tokens.input !== undefined || tokens.output !== undefined || tokens.prompt !== undefined || tokens.completion !== undefined)) {
+          options.onUsage?.({
+            input: tokens.input ?? tokens.prompt,
+            output: tokens.output ?? tokens.completion,
+          });
+          usageSent = true;
+        }
+      }
+      const idle = messages.find((message) => message?.type === "idle");
+      if (!idle) continue;
+      const failedOutcome = idle.outcome === "failed" || idle.outcome === "interrupted";
+      const reason = failedOutcome
+        ? openCodeError(idle) ||
+          openCodeError(assistants[assistants.length - 1] ?? {}) ||
+          String(idle.outcome || "failed")
+        : openCodeError(assistants[assistants.length - 1] ?? {});
+      // A failed turn is an error even when part of an answer arrived.
+      if (reason && (failedOutcome || !emitted)) throw new Error(`OpenCode: ${reason}`);
+      if (!emitted) {
+        throw new Error(
+          "OpenCode returned an empty answer. Check the model in Settings → Providers, then try again.",
+        );
+      }
+      return;
+    }
+    throw new Error("OpenCode did not finish within 10 minutes.");
+  } finally {
+    // A session per turn keeps the transcript in Lantas; do not leave one
+    // behind for every message.
+    try {
+      await httpFetch(path, { method: "DELETE", headers: auth });
+    } catch {
+      /* the session is harmless when it stays behind */
+    }
+  }
+}
+
 async function streamOpenCodeLocal(options: StreamOptions): Promise<void> {
-  const base = await opencodeBase();
+  const { base, password } = await opencodeServer();
+  const auth = openCodeAuth(password);
+
+  // OpenCode 2 moved the server API under /api: POST /api/session,
+  // POST /api/session/:id/prompt and GET /api/session/:id/message, and it
+  // always requires Basic auth. OpenCode 1 uses POST /session and
+  // POST /session/:id/message. A 1.x server answers /api/info with 404.
+  let v2 = false;
+  let probe = await httpFetch(`${base}/api/info`, {
+    method: "GET",
+    headers: auth,
+    signal: options.signal,
+  });
+  if (!probe.ok && probe.status === 404) {
+    probe = await httpFetch(`${base}/api/health`, {
+      method: "GET",
+      headers: auth,
+      signal: options.signal,
+    });
+  }
+  if (probe.ok) {
+    v2 = true;
+  } else if (probe.status === 401) {
+    throw new Error(
+      "OpenCode asked for its server password. Close other OpenCode servers on this Mac, or restart Lantas so it can start its own.",
+    );
+  } else {
+    const legacy = await httpFetch(`${base}/config`, {
+      method: "GET",
+      headers: auth,
+      signal: options.signal,
+    });
+    if (!legacy.ok) {
+      if (legacy.status === 401) {
+        throw new Error(
+          "OpenCode asked for its server password. Close other OpenCode servers on this Mac, or restart Lantas so it can start its own.",
+        );
+      }
+      throw await httpError(legacy);
+    }
+  }
+
+  const transcript = options.messages
+    .map(
+      (message) =>
+        `${message.role === "user" ? "User" : "Assistant"}:\n${message.content}`,
+    )
+    .join("\n\n");
+  const images = options.messages.reduce(
+    (total, message) => total + (message.images?.length ?? 0),
+    0,
+  );
+  const { providerID, modelID } = openCodeModel(options.model);
+
+  if (v2) {
+    await streamOpenCodeV2(
+      options,
+      base,
+      auth,
+      providerID,
+      modelID,
+      openCodePrompt(options, transcript, images),
+    );
+    return;
+  }
+
   const created = await httpFetch(`${base}/session`, {
     method: "POST",
     signal: options.signal,
-    headers: { "content-type": "application/json" },
+    headers: { ...auth, "content-type": "application/json" },
     body: JSON.stringify({ title: "Lantas" }),
   });
   if (!created.ok) throw await httpError(created);
@@ -376,24 +613,10 @@ async function streamOpenCodeLocal(options: StreamOptions): Promise<void> {
   if (!id) throw new Error("OpenCode did not return a session.");
 
   try {
-    const transcript = options.messages
-      .map(
-        (message) =>
-          `${message.role === "user" ? "User" : "Assistant"}:\n${message.content}`,
-      )
-      .join("\n\n");
-    const images = options.messages.reduce(
-      (total, message) => total + (message.images?.length ?? 0),
-      0,
-    );
-    const slash = options.model.indexOf("/");
-    const providerID = slash > 0 ? options.model.slice(0, slash) : "opencode";
-    const modelID = slash > 0 ? options.model.slice(slash + 1) : options.model;
-
     const response = await httpFetch(`${base}/session/${id}/message`, {
       method: "POST",
       signal: options.signal,
-      headers: { "content-type": "application/json" },
+      headers: { ...auth, "content-type": "application/json" },
       body: JSON.stringify({
         model: { providerID, modelID },
         ...(options.system ? { system: options.system } : {}),
@@ -443,7 +666,11 @@ async function streamOpenCodeLocal(options: StreamOptions): Promise<void> {
   } finally {
     // A session per turn keeps the transcript in Lantas; do not leave one
     // behind for every message.
-    void httpFetch(`${base}/session/${id}`, { method: "DELETE" }).catch(() => {});
+    try {
+      await httpFetch(`${base}/session/${id}`, { method: "DELETE", headers: auth });
+    } catch {
+      /* the session is harmless when it stays behind */
+    }
   }
 }
 

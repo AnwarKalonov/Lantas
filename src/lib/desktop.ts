@@ -10,10 +10,12 @@
  */
 import {
   clickScreen,
+  ensureScreenTargetApp,
   moveScreenPointer,
   newPath,
   openScreenTarget,
   pressScreenKey,
+  readScreenTree,
   rememberScreenApp,
   screenInfo,
   screenPointer,
@@ -59,6 +61,8 @@ const PROGRAMS: Record<string, string> = {
   slack: "Slack",
   discord: "Discord",
   textedit: "TextEdit",
+  texteditor: "TextEdit",
+  "text editer": "TextEdit",
   "text edit": "TextEdit",
   "text editor": "TextEdit",
   notepad: "TextEdit",
@@ -259,14 +263,45 @@ function cleanRequest(input: string): string {
     .trim();
 }
 
+/** Removes place words that do not change the command: "on the device", "for me". */
+function stripFillers(value: string): string {
+  return value
+    .replace(
+      /^[\s,;]*(?:on|from)\s+(?:the|this|my|our)\s+(?:device|computer|mac|macbook|laptop|machine|system)\b[\s,;.]*/i,
+      "",
+    )
+    .replace(
+      /[\s,;]+(?:on|from)\s+(?:the|this|my|our)\s+(?:device|computer|mac|macbook|laptop|machine|system)\b[\s,;.]*/gi,
+      " ",
+    )
+    .replace(/^[\s,;]*(?:for me|right now|please)\b[\s,;.]*/i, "")
+    .replace(/[\s,;]+(?:please|right now|for me)\b[\s,;.]*$/i, "")
+    .replace(/^[\s,;.]+/, "")
+    .trim();
+}
+
+// Command verbs accept the typos people type in chat ("tpye dog", "creat a file").
 const TYPE_CLAUSE =
-  /^(?:type|write|enter|put)\s+(?:the\s+)?(?:text\s+)?["“']?([\s\S]+?)["”']?$/i;
+  /^(?:type|tpye|tyep|tyoe|typpe|write|writ|wirte|enter|put)\s+(?:the\s+)?(?:text\s+)?([\s\S]+)$/i;
 // Matches the clause plus the joiner that follows it, so the next clause can
 // be read from the rest of the sentence.
 const NEW_FILE_CLAUSE =
-  /^(?:make|create|start|open|add|get)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:new\s+)?(?:blank\s+)?(?:untitled\s+)?(?:file|document|doc|note|text file|text document|textedit file)(?:\s*[,;]?\s*(?:and\s+then|then|and)\b)?[\s,;]*/i;
+  /^(?:make|mkae|maek|create|craete|creat|start|open|add|get)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:new\s+)?(?:blank\s+)?(?:untitled\s+)?(?:file|document|doc|note|text file|text document|textedit file)(?:\s*[,;]?\s*(?:and\s+then|then|and)\b)?[\s,;]*/i;
 const SAVE_CLAUSE =
-  /^save(?:\s+it)?(?:\s+as\b)?(?:\s*[,;]?\s*(?:and\s+then|then|and)\b)?[\s,;]*/i;
+  /^(?:save|sav)(?:\s+it)?(?:\s+as\b)?(?:\s*[,;]?\s*(?:and\s+then|then|and)\b)?[\s,;]*/i;
+
+/** "type dog on it" types "dog": place words after the text point at the file. */
+function cleanTypedText(raw: string): string {
+  let text = raw.trim();
+  if (text.length >= 2 && /^["“'].*["”']$/.test(text)) text = text.slice(1, -1).trim();
+  return text
+    .replace(
+      /\s+(?:on|in|into|inside|onto|to)\s+(?:it|that|this|there|the\s+(?:file|document|doc|note|text\s*file|textedit))\b[\s.!?]*$/i,
+      "",
+    )
+    .replace(/\s+(?:there|here)\b[\s.!?]*$/i, "")
+    .trim();
+}
 
 /**
  * Parses a whole request into steps. Returns null when any part is not a
@@ -284,7 +319,7 @@ export function parseLocalDesktop(input: string): DesktopStep[] | null {
   const [head, restRaw] = splitAfterApp(open[1]);
   const resolved = resolveOpenTarget(head);
   if (!resolved) return null;
-  const rest = restRaw.trim();
+  const rest = stripFillers(restRaw);
 
   const steps: DesktopStep[] = [{ action: "open", text: resolved.target }];
   if (!rest) return steps;
@@ -293,17 +328,20 @@ export function parseLocalDesktop(input: string): DesktopStep[] | null {
   let pending = rest;
   let guard = 0;
   while (pending && guard++ < 8) {
-    pending = pending
-      .replace(/^[\s,;]+/, "")
-      .replace(/^(?:and\s+then|and|then)\b[\s,;]*/i, "")
+    pending = stripFillers(pending)
+      .replace(/^[\s,;.]+/, "")
+      .replace(/^(?:and\s+then|then|and)\b[\s,;]*/i, "")
       .trim();
     if (!pending) break;
     // A type/write clause takes the whole rest of the sentence as its text.
     const typed = TYPE_CLAUSE.exec(pending);
-    if (typed && typed[1].trim()) {
-      steps.push({ action: "type", text: typed[1].trim() });
-      pending = "";
-      break;
+    if (typed) {
+      const value = cleanTypedText(typed[1]);
+      if (value) {
+        steps.push({ action: "type", text: value });
+        pending = "";
+        break;
+      }
     }
     const newFile = NEW_FILE_CLAUSE.exec(pending);
     if (newFile) {
@@ -337,9 +375,13 @@ export function parseLocalDesktop(input: string): DesktopStep[] | null {
 function splitAfterApp(raw: string): [string, string] {
   const value = raw.trim();
   // Longest known name first, so "text editor" wins over "text".
-  const names = [...Object.keys(PROGRAMS), ...Object.keys(ALIASES), ...Object.keys(FOLDERS)].sort(
-    (a, b) => b.length - a.length,
-  );
+  const names = [
+    ...Object.keys(PROGRAMS),
+    ...Object.keys(ALIASES),
+    ...Object.keys(FOLDERS),
+    "text editer",
+    "texteditor",
+  ].sort((a, b) => b.length - a.length);
   const lower = value.toLowerCase();
   for (const name of names) {
     if (!lower.startsWith(name)) continue;
@@ -432,6 +474,40 @@ export function normalizeSteps(raw: unknown): { steps: DesktopStep[] } | { error
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function sameAppName(a: string, b: string): boolean {
+  const clean = (value: string) => value.trim().toLowerCase().replace(/\.app$/, "");
+  const left = clean(a);
+  const right = clean(b);
+  return Boolean(left && right && (left === right || left.includes(right) || right.includes(left)));
+}
+
+/**
+ * Waits until the opened app is in front and has drawn its first window.
+ * Pressing Cmd+N 450 ms after `open` fired before TextEdit was ready, so the
+ * shortcut landed on Lantas and no file was made. When the accessibility
+ * read is not available, a fixed wait gives the app time to launch.
+ */
+async function settleOpenedApp(app: string, timeoutMs = 7000): Promise<void> {
+  const started = Date.now();
+  let sawFront = false;
+  await delay(240);
+  while (Date.now() - started < timeoutMs) {
+    try {
+      const tree = await readScreenTree();
+      if (sameAppName(tree.app, app)) {
+        sawFront = true;
+        break;
+      }
+    } catch {
+      break;
+    }
+    await delay(220);
+  }
+  const target = sawFront ? 650 : 1800;
+  const elapsed = Date.now() - started;
+  if (elapsed < target) await delay(target - elapsed);
+}
+
 /** 0–1000 on each axis to display points, like OpenSky's desktop tool. */
 async function pointAt(x: number | undefined, y: number | undefined): Promise<{ x: number; y: number }> {
   if (x !== undefined && y !== undefined) {
@@ -469,13 +545,18 @@ export async function runDesktopSteps(
   }
   const lines: string[] = [];
   const started = Date.now();
+  // After a click the pointer owns the focus; do not pull the opened app back.
+  let pointerActive = false;
   for (const step of steps) {
     if (step.action === "open") {
       const resolved = resolveOpenTarget(step.text);
       if (resolved?.kind === "app") {
         await openScreenTarget("", { app: resolved.target });
         rememberScreenApp(resolved.target);
-        await delay(450);
+        await settleOpenedApp(resolved.target);
+        // The settle poll reads the front app; keep the opened app as the
+        // target so the keys below go there even after a slow launch.
+        rememberScreenApp(resolved.target);
         lines.push(`Opened ${resolved.target}.`);
         continue;
       }
@@ -498,9 +579,11 @@ export async function runDesktopSteps(
       } else {
         await openScreenTarget("", { app: raw });
         rememberScreenApp(raw);
-        await delay(450);
+        await settleOpenedApp(raw);
+        rememberScreenApp(raw);
         lines.push(`Opened ${raw}.`);
       }
+      pointerActive = false;
       continue;
     }
     if (step.action === "wait") {
@@ -511,18 +594,21 @@ export async function runDesktopSteps(
     if (step.action === "press") {
       const parsed = chordToLantas(step.text);
       if (!parsed) throw new Error(`Unsupported shortcut "${step.text}".`);
+      if (!pointerActive) await ensureScreenTargetApp();
       await pressScreenKey(parsed.key, parsed.modifiers);
       await delay(140);
       lines.push(`Pressed ${step.text.replace(/primary/g, "cmd")}.`);
       continue;
     }
     if (step.action === "type") {
+      if (!pointerActive) await ensureScreenTargetApp();
       await typeScreenText(step.text);
       await delay(220);
       lines.push(`Typed ${step.text.length} character${step.text.length === 1 ? "" : "s"}: “${step.text.slice(0, 80)}${step.text.length > 80 ? "…" : ""}”.`);
       continue;
     }
     if (step.action === "click" || step.action === "double_click" || step.action === "right_click") {
+      pointerActive = true;
       const point = await pointAt(step.x, step.y);
       await moveScreenPointer(point.x, point.y);
       const button = step.action === "right_click" ? "right" : "left";

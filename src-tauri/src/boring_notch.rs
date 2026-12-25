@@ -406,6 +406,7 @@ mod mac {
             ("gestureSensitivity", "gestureSensitivity"),
             ("minimumHoverDuration", "minimumHoverDuration"),
             ("waitInterval", "waitInterval"),
+            ("hideForApps", "lantasHideForApps"),
         ] {
             number_key(settings, react, swift)?;
         }
@@ -469,6 +470,20 @@ mod mac {
                 ("none", "No Action"),
             ],
         )?;
+
+        // Lantas: the apps where the notch hides itself, stored as a JSON
+        // array string so the helper reads it with one Defaults key.
+        if let Some(apps) = settings.get("hiddenApps").and_then(Value::as_array) {
+            let list: Vec<String> = apps
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|entry| !entry.is_empty())
+                .map(str::to_string)
+                .collect();
+            let text = serde_json::to_string(&list).map_err(|error| error.to_string())?;
+            defaults_write("lantasHiddenApps", "-string", &text)?;
+        }
         Ok(())
     }
 }
@@ -560,6 +575,46 @@ pub fn notch_boring_apply(app: AppHandle, settings: Value) -> Result<(), String>
         let _ = (&app, &settings);
     }
     Ok(())
+}
+
+/// Shows a short notice under the notch. While the notch is hidden for the
+/// front app, this is the bubble that pops up; without hiding, the notch
+/// shows the same card under its closed shape. Writes
+/// `~/.lantas/notch/bubble.json`, which the helper polls.
+#[tauri::command]
+pub fn notch_bubble(title: String, body: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var("HOME").map_err(|error| error.to_string())?;
+        let dir = std::path::PathBuf::from(home).join(".lantas").join("notch");
+        std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+        let title: String = title.trim().chars().take(80).collect();
+        let body: String = body.trim().chars().take(220).collect();
+        if title.is_empty() && body.is_empty() {
+            return Ok(());
+        }
+        let payload = serde_json::json!({
+            "title": title,
+            "body": body,
+            "at": std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|span| span.as_secs_f64())
+                .unwrap_or(0.0),
+        });
+        let temp = dir.join("bubble.json.tmp");
+        std::fs::write(
+            &temp,
+            serde_json::to_string(&payload).map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| error.to_string())?;
+        std::fs::rename(&temp, dir.join("bubble.json")).map_err(|error| error.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (title, body);
+        Ok(())
+    }
 }
 
 /// Called by the main window when agents, diffs or the Lantas character change.

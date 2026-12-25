@@ -152,6 +152,20 @@ export async function notchBoringApply(settings: unknown): Promise<void> {
 }
 
 /**
+ * Shows a short bubble under the notch. While the notch is hidden for the
+ * front app, this is the bubble that pops up for approvals, questions and a
+ * finished turn. No-op outside macOS.
+ */
+export async function notchBubble(title: string, body: string): Promise<void> {
+  if (!isMacDesktop()) return;
+  try {
+    await command("notch_bubble", { title, body });
+  } catch {
+    /* The bubble is best effort. */
+  }
+}
+
+/**
  * Sends the live notch state to the helper's Coucou tab: agents with their
  * steps, changed files and diffs, plus the chosen Lantas character and the
  * Characters switch. The helper reads it from ~/.lantas/notch/bridge.json.

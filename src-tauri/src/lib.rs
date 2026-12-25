@@ -1771,6 +1771,7 @@ pub fn run() {
             notch::notch_open_view,
             notch::notch_new_thread,
             boring_notch::notch_boring_apply,
+            boring_notch::notch_bubble,
             boring_notch::notch_bridge_push,
             boring_notch::notch_take_chat_request,
             boring_notch::notch_write_chat,

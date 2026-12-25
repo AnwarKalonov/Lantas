@@ -177,6 +177,9 @@ export interface BoringNotchSettings {
   alwaysShowTabs: boolean;
   rememberLastTab: boolean;
   minimumHoverDuration: number;
+  // Lantas: the notch gets out of the way while these apps are in front.
+  hideForApps: boolean;
+  hiddenApps: string[];
   // Appearance
   settingsIconInNotch: boolean;
   coloredSpectrogram: boolean;

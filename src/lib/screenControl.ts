@@ -1513,6 +1513,15 @@ async function activateTargetApp(): Promise<void> {
   }
 }
 
+/**
+ * Makes sure the app opened or remembered for this turn is in front before
+ * keys or text are sent. A no-op when it is already front, so it never opens
+ * a second blank document in TextEdit.
+ */
+export async function ensureScreenTargetApp(): Promise<void> {
+  await activateTargetApp();
+}
+
 async function focusElement(element: ScreenElement | undefined): Promise<boolean> {
   if (!element?.path) return false;
   try {

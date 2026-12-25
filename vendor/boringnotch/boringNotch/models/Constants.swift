@@ -199,4 +199,10 @@ extension Defaults.Keys {
     }
 
     static let didClearLegacyURLCacheV1 = Key<Bool>("didClearLegacyURLCache_v1", default: false)
+
+    // MARK: Lantas
+    // Hide the notch while one of the chosen apps is in front (set from
+    // Lantas Settings → Notch). The apps are stored as a JSON array string.
+    static let lantasHideForApps = Key<Bool>("lantasHideForApps", default: false)
+    static let lantasHiddenApps = Key<String>("lantasHiddenApps", default: "[]")
 }

@@ -275,6 +275,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
 
+        // Watches for the hidden-in-apps rule, the top-edge reveal and notices
+        // from Lantas (~/.lantas/notch/bubble.json).
+        Task { @MainActor in
+            LantasConceal.shared.start()
+        }
+
         // Lantas asks the notch to open on its Live tab (hotkey, mic button or
         // a command from the main app).
         NotificationCenter.default.addObserver(

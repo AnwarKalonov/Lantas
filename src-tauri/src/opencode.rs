@@ -19,6 +19,9 @@ use std::time::{Duration, Instant};
 struct Server {
     child: Option<Child>,
     port: u16,
+    /// The HTTP Basic password for the server. Empty for a server Lantas did
+    /// not start (for example a 1.x server the user runs themselves).
+    password: String,
 }
 
 pub struct OpenCodeState {
@@ -246,6 +249,22 @@ pub fn opencode_status() -> Result<String, String> {
     .to_string())
 }
 
+/// A fresh random password for the server Lantas starts. OpenCode 2 always
+/// requires Basic auth (user `opencode`), so the server never runs open.
+fn new_password() -> String {
+    let mut bytes = [0u8; 24];
+    if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
+        if file.read_exact(&mut bytes).is_ok() {
+            return bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        }
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|span| span.as_nanos())
+        .unwrap_or(0);
+    format!("{now:x}{:x}", std::process::id())
+}
+
 fn free_port() -> Result<u16, String> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0")
         .map_err(|error| format!("Could not reserve a local port: {error}"))?;
@@ -304,7 +323,9 @@ pub fn opencode_serve(state: tauri::State<'_, OpenCodeState>) -> Result<String, 
             None => true,
         };
         if alive && listening(server.port) {
-            return Ok(json!({ "ok": true, "port": server.port }).to_string());
+            return Ok(
+                json!({ "ok": true, "port": server.port, "password": server.password }).to_string(),
+            );
         }
         if let Some(mut child) = server.child.take() {
             let _ = child.kill();
@@ -314,14 +335,19 @@ pub fn opencode_serve(state: tauri::State<'_, OpenCodeState>) -> Result<String, 
     }
 
     if let Some(port) = existing_server() {
-        *guard = Some(Server { child: None, port });
-        return Ok(json!({ "ok": true, "port": port }).to_string());
+        *guard = Some(Server {
+            child: None,
+            port,
+            password: String::new(),
+        });
+        return Ok(json!({ "ok": true, "port": port, "password": "" }).to_string());
     }
 
     let bin = find_bin().ok_or_else(|| {
         "OpenCode is not installed. Install it from opencode.ai, then run `opencode auth login` in Terminal.".to_string()
     })?;
     let port = free_port()?;
+    let password = new_password();
     let log = std::env::temp_dir().join(format!("lantas-opencode-{}.log", std::process::id()));
     let log_file = std::fs::File::create(&log)
         .map_err(|error| format!("Could not open the OpenCode log: {error}"))?;
@@ -336,6 +362,9 @@ pub fn opencode_serve(state: tauri::State<'_, OpenCodeState>) -> Result<String, 
         ])
         .current_dir(home())
         .env("NO_COLOR", "1")
+        // OpenCode 2 reads OPENCODE_PASSWORD; 1.x reads OPENCODE_SERVER_PASSWORD.
+        .env("OPENCODE_PASSWORD", &password)
+        .env("OPENCODE_SERVER_PASSWORD", &password)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::from(log_file))
@@ -349,8 +378,11 @@ pub fn opencode_serve(state: tauri::State<'_, OpenCodeState>) -> Result<String, 
             *guard = Some(Server {
                 child: Some(child),
                 port,
+                password: password.clone(),
             });
-            return Ok(json!({ "ok": true, "port": port }).to_string());
+            return Ok(
+                json!({ "ok": true, "port": port, "password": password.clone() }).to_string(),
+            );
         }
         match child.try_wait() {
             Ok(Some(status)) => {

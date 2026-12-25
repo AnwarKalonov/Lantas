@@ -79,6 +79,9 @@ export const BORING_DEFAULTS: BoringNotchSettings = {
   alwaysShowTabs: true,
   rememberLastTab: false,
   minimumHoverDuration: 0.3,
+  // Lantas: hide the notch while chosen apps are in front (off by default).
+  hideForApps: false,
+  hiddenApps: [],
   // Appearance
   settingsIconInNotch: true,
   coloredSpectrogram: true,
@@ -178,6 +181,15 @@ export function normalizeBoringNotch(raw: any): BoringNotchSettings {
   const hiddenCalendars: string[] = Array.isArray(source.hiddenCalendars)
     ? source.hiddenCalendars.filter((item: unknown): item is string => typeof item === "string")
     : d.hiddenCalendars;
+  const rawHiddenApps: unknown[] = Array.isArray(source.hiddenApps) ? source.hiddenApps : [];
+  const hiddenApps: string[] = Array.from(
+    new Set(
+      rawHiddenApps
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  ).slice(0, 200);
   return {
     showMenuBarIcon: bool(source.showMenuBarIcon, d.showMenuBarIcon),
     launchAtLogin: bool(source.launchAtLogin, d.launchAtLogin),
@@ -196,6 +208,8 @@ export function normalizeBoringNotch(raw: any): BoringNotchSettings {
     alwaysShowTabs: bool(source.alwaysShowTabs, d.alwaysShowTabs),
     rememberLastTab: bool(source.rememberLastTab, d.rememberLastTab),
     minimumHoverDuration: Math.round(num(source.minimumHoverDuration, d.minimumHoverDuration, 0, 1) * 10) / 10,
+    hideForApps: bool(source.hideForApps, d.hideForApps),
+    hiddenApps,
     settingsIconInNotch: bool(source.settingsIconInNotch, d.settingsIconInNotch),
     coloredSpectrogram: bool(source.coloredSpectrogram, d.coloredSpectrogram),
     playerColorTinting: bool(source.playerColorTinting, d.playerColorTinting),

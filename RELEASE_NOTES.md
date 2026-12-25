@@ -1,23 +1,22 @@
-Lantas 1.40.0
-Faster app control from OpenSky, a simpler voice page, a dictation-only microphone, a quieter interface and the Pixel theme.
+Lantas 1.41.0
+Reliable app control, OpenCode 2 support and a notch that hides in chosen apps.
 
 App control
-- OpenSky runtime source is in vendor/opensky at commit 0a6ff97 (MIT), with VENDOR.md and notices.
-- New desktop tool: 1–8 ordered steps in one call (open, wait, press, type, click, scroll, move), with no screenshot.
-- Short requests run locally before any model call, for example "open TextEdit" or "open TextEdit and make a new file and type hello".
-- Computer control now types and presses keys without Screen Recording. Opening an app remembers it as the target for the next step, waits for its window and does not raise an old app over it.
-- The agent guide tells the model to keep going after open, and the desktop tool reports each step it ran.
+- "Open text editor on the device, create a new file, and tpye dog on it" runs locally: open TextEdit, Cmd+N, type dog. No model call, no long wait.
+- The local parser ignores filler words (on the device, on my Mac, for me), common verb typos (tpye, creat, mkae, opne) and trailing place words ("type dog on it" types dog).
+- After opening an app, Lantas waits until the app is in front and has a window (up to 7 seconds) before it presses a key or types, then raises the same app again before keys or text if focus moved.
+- The local fast path opens apps even with Computer control off. Key presses, typing, clicks and scrolling still need Computer control and Accessibility permission.
 
-Voice and dictation
-- Settings > Voice is one page: Voice picker, speaking speed, language, Read replies aloud and Play sample. The OpenAI-compatible voice API sits under Advanced.
-- The chat microphone is dictation only: words land in the message box as text, nothing is sent and no reply is spoken. The button says Dictate.
+OpenCode
+- Works with OpenCode 2 servers: /api/session, /api/session/:id/prompt and message polling, with HTTP Basic auth (user opencode).
+- Lantas starts its own OpenCode server with a fresh random password on every launch.
+- OpenCode 1 servers keep working. A server that asks for a password gives a clear message instead of "405 Method Not Allowed".
 
-Settings and interface
-- The Tools sheet and its entry points are removed; routines, GitHub, skills, apps, clipboard and safety run through chat and Settings.
-- PDFs open as a preview without the Live editor / PDF preview tabs.
-- Settings backup in Settings > General > Workspace & backup: export (without API keys), import and reset.
-- Desktop notifications switch in Settings > General > Sounds.
-- New Pixel theme in Settings > Appearance, the title bar, the command palette and /theme: Nothing-UI style, OLED black, hard 1px lines, Doto display type, Space Grotesk body, Space Mono ALL CAPS labels, one red accent. Fonts are bundled for offline use.
+Notch
+- Settings > Notch > General > Hide in apps: a switch and an app picker.
+- While a chosen app is in front, the notch is not shown: the window is transparent, ignores clicks and does not block the app below.
+- Move the pointer to the top edge of the screen, centered on the notch, to bring it back. It stays while the pointer is on the notch and hides again after the pointer leaves.
+- Approvals, questions and finished turns pop a bubble under the closed notch, also while the notch is hidden for the app in front. Tap the bubble to open Lantas. A waiting Lantas Live confirmation or error shows the notch too.
 
 Notes
 - macOS has Apple silicon (arm64) and Intel (x64) downloads; Windows x64 and Linux x64 (AppImage and .deb) are also built.

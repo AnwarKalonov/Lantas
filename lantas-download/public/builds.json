@@ -1,6 +1,102 @@
 {
   "builds": [
     {
+      "version": "1.41.0",
+      "label": "Lantas 1.41.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-25T22:44:25Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.41.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.41.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.41.0-arm64.dmg",
+          "size": 140247234,
+          "sha256": "2d9ef1f1cc4a177ec94451cc3fa13d68fcf4e73e2da964746d5f04f2b1b0bdbd"
+        },
+        "macos-x64": {
+          "label": "macOS (Intel)",
+          "arch": "Intel",
+          "format": "dmg",
+          "file": "Lantas-1.41.0-x64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.41.0-x64.dmg",
+          "size": 140771640,
+          "sha256": "46b74fe5806ad3fb8e8be23af3094c3d3d601681ee1b9ffef2c4a31e6ba5267d"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.41.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.41.0-x64-setup.exe",
+          "size": 94328411,
+          "sha256": "5f9696df416ff2cf2a70a92a29415bbb34965e3b0012a7a9000a3a39b603fe46"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.41.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.41.0-amd64.AppImage",
+          "size": 174369272,
+          "sha256": "5a3cb5e598a50805e777c7ca72655804b5fc38860830ef31abfff30b1993eebe"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.41.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.41.0-amd64.deb",
+          "size": 96530184,
+          "sha256": "c5d6dafc03ec1f60f902c0d143cdbd0066adbf91373f88298d93218cb9b922c9"
+        }
+      },
+      "sections": [
+        {
+          "title": "The notch and the main chat act by asking",
+          "items": [
+            "The notch chat runs the full tool loop with the same tools as the main chat: open apps, see and control the screen and apps, read and write files, make and edit PDFs, make slide decks, documents, spreadsheets, images and 3D models, run sandbox commands, use the browser and the terminal.",
+            "Bare tool actions without a wrapper, such as an action object for see, open, list, write, edit, a PDF edit, a terminal command or a sandbox run, now run instead of printing as JSON.",
+            "Delivered files from the notch are saved in ~/Downloads.",
+            "Slideshow requests build and deliver a real .pptx file, and the post-task nudge no longer repeats a deliver step or the final answer."
+          ]
+        },
+        {
+          "title": "NVIDIA NIM and other text-only models",
+          "items": [
+            "Images are dropped before the request when the model cannot see them, including NVIDIA NIM without multimodal processing.",
+            "A cloud provider that still rejects an image gets one clean retry without images."
+          ]
+        },
+        {
+          "title": "Routines",
+          "items": [
+            "The startup tick no longer aborts a due routine when the app mounts twice. A scheduled routine now runs and updates its next run time.",
+            "Background routines act only with permissions you already granted and extend their own step limit twice, so no approval card blocks them."
+          ]
+        },
+        {
+          "title": "One voice in Lantas Live",
+          "items": [
+            "Old Benson helpers and Lantas Live copies at another path are stopped when Lantas or Lantas Live starts.",
+            "The helper no longer speaks a sentence again in the system voice after Lantas already took it. A 180 s playback window replaces the old 45 s cutoff."
+          ]
+        },
+        {
+          "title": "Notes",
+          "items": [
+            "macOS has Apple silicon (arm64) and Intel (x64) downloads; Windows x64 and Linux x64 (AppImage and .deb) are also built.",
+            "Builds are not notarized yet: macOS asks once in System Settings > Privacy & Security, Windows asks under More info > Run anyway."
+          ]
+        }
+      ],
+      "size": 140247234,
+      "sha256": "2d9ef1f1cc4a177ec94451cc3fa13d68fcf4e73e2da964746d5f04f2b1b0bdbd"
+    },
+    {
       "version": "1.40.0",
       "label": "Lantas 1.40.0 development build",
       "dev": true,

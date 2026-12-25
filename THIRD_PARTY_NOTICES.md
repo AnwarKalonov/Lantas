@@ -7,7 +7,7 @@ except for the parts derived from Boring Notch: those parts are GPL-3.0.
 Contents:
 
 - OpenSkydive (MIT)
-- Opensky (MIT)
+- Opensky / OpenSky (MIT, source vendored in `vendor/opensky`)
 - Benson (MIT)
 - Agent-S (Apache-2.0)
 - UI-TARS Desktop (Apache-2.0)
@@ -18,6 +18,8 @@ Contents:
 - OpenMausBot (Apache-2.0, source vendored in `vendor/openmausbot`)
 - Freebuff (Apache-2.0, source vendored in `vendor/freebuff`)
 - Lato font (SIL OFL 1.1)
+- Doto, Space Grotesk and Space Mono fonts (SIL OFL 1.1)
+- Nothing Design skill (MIT; Pixel theme tokens and rules)
 - Document libraries: pdf-lib, @pdf-lib/fontkit, docx and pptxgenjs (MIT)
 - PDF.js (Apache-2.0)
 - Kokoro and kokoro-js (Apache-2.0); onnxruntime-web (MIT)
@@ -375,10 +377,73 @@ Lantas adapts Opensky's pointing and overlay ideas:
 - `src/lib/live/session.ts`, `src/components/LantasLive.tsx`: planned run
   summaries, quick commands and find-by-name pointing.
 
+OpenSky's runtime source is also vendored in `vendor/opensky` at commit
+`0a6ff97217bc3d23113c0b79122160ae77ee1ee6` (v0.9.16, MIT; see
+`vendor/opensky/VENDOR.md`). Lantas takes the fast app-control path from it:
+
+- `src/lib/desktop.ts`: the local command parser, shortcut chord aliases and
+  the `desktop` step schema and validation, adapted from `app/commands.js` and
+  `app/shortcuts.js`; the open-wait-press-type flow follows `openLocal` and
+  `act` in `app/main.js`.
+- `src/lib/tools.ts`: the new `desktop` tool runs those steps directly.
+- `src/lib/screenControl.ts`: Computer control now allows typing, pressing keys
+  and clicking without Screen Recording, and opening an app remembers it as
+  the target so the next step lands in that app.
+
 ```text
 MIT License
 
 Copyright (c) 2026 Saad Kamal and Opensky contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Doto, Space Grotesk and Space Mono fonts
+
+- Projects: Doto — https://github.com/oliverlalan/Doto ; Space Grotesk —
+  https://github.com/floriankarsten/space-grotesk ; Space Mono —
+  https://github.com/googlefonts/spacemono
+- Copyright: The Doto Project Authors; The Space Grotesk Project Authors; The
+  Space Mono Project Authors
+- License: SIL Open Font License, Version 1.1
+
+`public/fonts/Doto.woff2`, `SpaceGrotesk.woff2`, `SpaceMono-Regular.woff2` and
+`SpaceMono-Bold.woff2` are used only by the Pixel theme
+(`src/styles-pixel.css`). The full OFL 1.1 text is in `public/fonts/OFL.txt`.
+
+## Nothing Design skill
+
+- Project: Nothing Design skill — https://github.com/dominikmartn/nothing-design-skill
+- Copyright (c) 2026 Dominik Martin
+- License: MIT
+
+The skill's token and rule documents guided the Pixel theme in
+`src/components/SettingsModal.tsx`, `src/components/TitleBar.tsx`,
+`src/components/CommandPalette.tsx` and `src/styles-pixel.css` (OLED black
+surface, 1px lines, Doto display type, Space Grotesk body, Space Mono ALL CAPS
+labels, one signal red accent, no shadows or gradients). No skill files are
+copied into the repository.
+
+```text
+MIT License
+
+Copyright (c) 2026 Dominik Martin
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

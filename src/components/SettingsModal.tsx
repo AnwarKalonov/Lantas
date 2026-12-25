@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { AGENTS, KEYBINDS, PROVIDERS } from "../lib/data";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { AGENTS, DEFAULT_SETTINGS, KEYBINDS, PROVIDERS } from "../lib/data";
 import {
   getProvider,
   isConfigured,
@@ -542,6 +542,114 @@ export function SettingsModal({
     onClose();
   }, [onClose]);
 
+  const settingsFileRef = useRef<HTMLInputElement>(null);
+  const exportSettings = () => {
+    // Never export secrets: API keys stay on this Mac.
+    const providers = Object.fromEntries(
+      Object.entries(state.settings.providers).map(([id, config]) => [id, { ...config, apiKey: "" }]),
+    );
+    const voice = {
+      ...state.settings.voice,
+      customVoices: state.settings.voice.customVoices.map((item) => ({ ...item, apiKey: "" })),
+    };
+    const payload = {
+      app: "Lantas",
+      kind: "settings",
+      version: APP_VERSION,
+      exported: new Date().toISOString(),
+      settings: { ...state.settings, providers, voice },
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `lantas-settings-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    notify("Settings exported without API keys");
+  };
+
+  const importSettings = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text());
+      const incoming = (
+        parsed?.settings && typeof parsed.settings === "object" ? parsed.settings : parsed
+      ) as Partial<Settings>;
+      if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) {
+        throw new Error("Not a Lantas settings file");
+      }
+      const allowed = new Set([
+        "theme",
+        "accent",
+        "chatSize",
+        "voice",
+        "sendOnEnter",
+        "reduceMotion",
+        "defaultAgent",
+        "defaultProvider",
+        "defaultModel",
+        "taskModels",
+        "permissionMode",
+        "controlPointer",
+        "activationFx",
+        "sound",
+        "chimeDone",
+        "chimeError",
+        "chimeAsk",
+        "notifications",
+        "telemetry",
+        "favoriteModels",
+      ]);
+      const next: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(incoming)) {
+        if (allowed.has(key) && value !== undefined) next[key] = value;
+      }
+      if (next.theme && !["dark", "light", "pixel", "system"].includes(String(next.theme))) {
+        delete next.theme;
+      }
+      // A settings file must not grant access or erase keys: permissions and
+      // API keys always stay as they are on this Mac.
+      if (next.voice && typeof next.voice === "object" && !Array.isArray(next.voice)) {
+        const current = state.settings.voice;
+        const incomingVoice = next.voice as Partial<Settings["voice"]>;
+        const keys = new Map(current.customVoices.map((item) => [item.id, item.apiKey]));
+        const customVoices = Array.isArray(incomingVoice.customVoices)
+          ? incomingVoice.customVoices.map((item) => ({
+              ...item,
+              apiKey: keys.get(item.id) ?? item.apiKey ?? "",
+            }))
+          : current.customVoices;
+        next.voice = { ...current, ...incomingVoice, customVoices };
+      }
+      setSettings(next as Partial<Settings>);
+      notify(`Settings imported (${Object.keys(next).length} values). API keys and permissions were kept.`);
+    } catch (error) {
+      notify(
+        error instanceof Error ? `Could not import: ${error.message}` : "Could not import that file",
+        "error",
+      );
+    }
+  };
+
+  const resetSettings = () => {
+    if (!window.confirm("Reset settings to their defaults? Chats, API keys and permission grants stay.")) {
+      return;
+    }
+    const defaults = { ...DEFAULT_SETTINGS };
+    setSettings({
+      ...defaults,
+      providers: state.settings.providers,
+      fileAccess: state.settings.fileAccess,
+      terminalAccess: state.settings.terminalAccess,
+      screenAccess: state.settings.screenAccess,
+      computerControl: state.settings.computerControl,
+      permissionsReviewed: state.settings.permissionsReviewed,
+      onboardingDone: state.settings.onboardingDone,
+      allowedRules: state.settings.allowedRules,
+    });
+    notify("Settings reset to defaults");
+  };
+
   useEffect(() => subscribeAudit(() => setAudit(getAuditLog())), []);
 
   const openWorkspaceInCode = async () => {
@@ -880,6 +988,12 @@ export function SettingsModal({
                     </span>
                   </div>
                 )}
+                <Toggle
+                  label="Desktop notifications"
+                  description="An alert when a reply finishes while Lantas is in the background."
+                  checked={settings.notifications}
+                  onChange={(next) => setSettings({ notifications: next })}
+                />
               </Fold>
 
               <Fold
@@ -995,6 +1109,40 @@ export function SettingsModal({
                     >
                       <Icon name="refresh" size={13} />
                       Restore from disk
+                    </button>
+                  </div>
+                </div>
+
+                <div className="settings-field glass-field">
+                  <span className="field-label">Settings backup</span>
+                  <input
+                    ref={settingsFileRef}
+                    type="file"
+                    accept="application/json,.json"
+                    hidden
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (file) void importSettings(file);
+                    }}
+                  />
+                  <span className="field-help">
+                    Export theme, voice, model and composer choices to a JSON file. API keys and
+                    permission grants stay on this Mac.
+                  </span>
+                  <div className="settings-inline">
+                    <button type="button" className="button-quiet" onClick={exportSettings}>
+                      <Icon name="download" size={13} /> Export
+                    </button>
+                    <button
+                      type="button"
+                      className="button-quiet"
+                      onClick={() => settingsFileRef.current?.click()}
+                    >
+                      <Icon name="folder" size={13} /> Import
+                    </button>
+                    <button type="button" className="button-quiet" onClick={resetSettings}>
+                      <Icon name="refresh" size={13} /> Reset
                     </button>
                   </div>
                 </div>
@@ -1653,6 +1801,7 @@ export function SettingsModal({
                   {(
                     [
                       { id: "dark", label: "Dark", icon: "moon" },
+                      { id: "pixel", label: "Pixel", icon: "grid" },
                       { id: "light", label: "Light", icon: "sun" },
                       { id: "system", label: "System", icon: "monitor" },
                     ] as Array<{ id: ThemeMode; label: string; icon: IconName }>
@@ -1671,6 +1820,7 @@ export function SettingsModal({
                 </div>
               </div>
 
+              {settings.theme !== "pixel" && (
               <div className="settings-field">
                 <span className="field-label">Accent colour</span>
                 <p className="settings-lede compact">
@@ -1694,6 +1844,7 @@ export function SettingsModal({
                   ))}
                 </div>
               </div>
+              )}
 
               <div className="settings-field">
                 <span className="field-label">Chat text size</span>

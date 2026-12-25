@@ -25,6 +25,7 @@ import { chooseHybridRoute, loadHybrid, pickScreenLasso, recordHybridResult } fr
 import { drawLassoOnScreen, playActivationFx } from "./lib/live/overlay";
 import { setPointerPrefs } from "./lib/pointerPrefs";
 import { instantAnswer } from "./lib/instant";
+import { parseLocalDesktop, runDesktopSteps } from "./lib/desktop";
 import { speakFromSettings, stopSpeaking as stopVoiceSpeaking } from "./lib/voice";
 import { resolveAvatar } from "./lib/mascot";
 import {
@@ -123,7 +124,6 @@ import {
   sendSelectionToComposer,
 } from "./lib/workbenchBus";
 import { Home } from "./components/Home";
-import { ToolsSheet, TOOLS_EVENT, type ToolsSection } from "./components/ToolsSheet";
 import {
   finishRun,
   loadRoutines,
@@ -148,7 +148,7 @@ import { TitleBar } from "./components/TitleBar";
 import { MiniBrowser, type MiniPreview } from "./components/MiniBrowser";
 import { PROVIDERS, SLASH_COMMANDS } from "./lib/data";
 
-const THEME_ORDER = ["dark", "light", "system"] as const;
+const THEME_ORDER = ["dark", "pixel", "light", "system"] as const;
 
 /** Only configured providers are offered to the Chrome panel; the rest are shown as disconnected. */
 function chromeCatalog(settings: Settings): ChromeCatalogProvider[] {
@@ -816,25 +816,12 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Old library tabs now live in the Tools sheet. Saved state, deep links and
-  // old commands that still set one of those views open the sheet instead of
-  // a separate page.
+  // The old library tabs are gone: every feature runs through the chat. Saved
+  // state or a deep link that still names one goes to the chat page.
   useEffect(() => {
-    const section: ToolsSection | null =
-      state.view === "routines"
-        ? "routines"
-        : state.view === "skills"
-          ? "skills"
-          : state.view === "integrations"
-            ? "apps"
-            : state.view === "clipboard"
-              ? "clipboard"
-              : state.view === "safety"
-                ? "safety"
-                : null;
-    if (!section) return;
+    const legacy = ["routines", "skills", "integrations", "clipboard", "safety"];
+    if (!legacy.includes(state.view)) return;
     setView("chats");
-    window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section } }));
   }, [state.view, setView]);
 
   // Lantas Live cannot load the on-device Kokoro model itself, so it writes a
@@ -917,24 +904,8 @@ export function App() {
           }),
           listen<string>("lantas:open-view", (event) => {
             const next = event.payload as ViewId;
-            const section: ToolsSection | null =
-              next === "routines"
-                ? "routines"
-                : next === "skills"
-                  ? "skills"
-                  : next === "integrations"
-                    ? "apps"
-                    : next === "clipboard"
-                      ? "clipboard"
-                      : next === "safety"
-                        ? "safety"
-                        : null;
-            if (section) {
-              setView("chats");
-              window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section } }));
-              return;
-            }
-            if (next === "chats") setView(next);
+            const legacy = ["chats", "routines", "skills", "integrations", "clipboard", "safety"];
+            if (legacy.includes(next)) setView("chats");
           }),
           listen("lantas:new-thread", () => {
             createSession();
@@ -1335,25 +1306,25 @@ export function App() {
           openSettings("agents");
           return true;
         case "/tools":
-          window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: {} }));
+          notify("Ask Lantas in chat — routines, GitHub, skills, apps, clipboard and safety all run there.");
           return true;
         case "/skills":
-          window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section: "skills" } }));
+          openSettings("skills");
           return true;
         case "/mcp":
-          window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section: "apps" } }));
+          openSettings("integrations");
           return true;
         case "/routines":
-          window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section: "routines" } }));
+          notify("Ask in chat, for example: every day at 9, summarise my day.");
           return true;
         case "/github":
-          window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section: "github" } }));
+          openSettings("integrations");
           return true;
         case "/clipboard":
-          window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section: "clipboard" } }));
+          notify("Ask in chat, for example: copy this text to the clipboard.");
           return true;
         case "/safety":
-          window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { section: "safety" } }));
+          openSettings("permissions");
           return true;
         case "/permissions":
           openSettings("permissions");
@@ -1806,6 +1777,55 @@ export function App() {
             })
           : null;
 
+      // OpenSky-style fast path: short desktop commands such as "open TextEdit"
+      // or "open TextEdit and make a new file and type hello" run locally,
+      // with no model call and no screenshot. Unknown phrases go to the model.
+      const localSteps =
+        !routineTurn &&
+        !attachments.length &&
+        !action &&
+        inTauri() &&
+        state.settings.computerControl
+          ? parseLocalDesktop(text)
+          : null;
+      if (localSteps) {
+        const localSession = existing ? existing.id : createSession();
+        const freshLocal = !existing || existing.messages.length === 0;
+        addMessage(localSession, {
+          id: uid("msg"),
+          role: "user",
+          parts: [{ id: uid("part"), kind: "text", text }],
+          created: Date.now(),
+        });
+        let result: { ok: boolean; summary: string; content: string };
+        try {
+          result = await runDesktopSteps(localSteps, {
+            mode: state.settings.screenAccess ? "control" : "input",
+          });
+        } catch (error) {
+          result = {
+            ok: false,
+            summary: "Desktop command failed",
+            content: `Could not run the desktop command: ${error instanceof Error ? error.message : String(error)}`,
+          };
+        }
+        addMessage(localSession, {
+          id: uid("msg"),
+          role: "assistant",
+          parts: [{ id: uid("part"), kind: "text", text: result.content }],
+          created: Date.now(),
+          durationMs: 1,
+          tokens: 0,
+        });
+        updateSession(localSession, (session) => ({
+          ...session,
+          updated: Date.now(),
+          title: freshLocal ? titleFrom(text) : session.title,
+        }));
+        if (result.ok && state.settings.sound) playChime(state.settings.chimeDone, "done");
+        return;
+      }
+
       // Clock, date and day questions are answered here in under a millisecond.
       // No provider call, no tool loop, no waiting.
       const instant = !routineTurn && !attachments.length ? instantAnswer(text) : null;
@@ -2251,11 +2271,13 @@ export function App() {
             // With Screen access off, file and app actions still work, so
             // “open Logi Options” does not need the card first.
             screen: inTauri()
-              ? state.settings.screenAccess
-                ? state.settings.computerControl
+              ? state.settings.computerControl
+                ? state.settings.screenAccess
                   ? "control"
-                  : "read"
-                : "files"
+                  : "input"
+                : state.settings.screenAccess
+                  ? "read"
+                  : "files"
               : undefined,
             // Outside the browser panel there is no Act switch to read, so the
             // app-wide Computer control grant is what lets a Chat turn act.
@@ -3624,12 +3646,6 @@ export function App() {
           />
         )}
       </div>
-
-      <ToolsSheet
-        running={routineRunning}
-        onRunNow={(routine) => void runRoutine(routine)}
-        onOpenSession={(sessionId) => selectSession(sessionId)}
-      />
 
       {state.mode === "chat" && !compareOpen && (
         <BrowserActivityDock

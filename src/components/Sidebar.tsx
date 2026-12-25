@@ -339,19 +339,6 @@ export function Sidebar({
               <Icon name={item.icon} size={16} />
             </button>
           ))}
-          {/* Routines, GitHub, skills, apps, clipboard and safety are one
-              sheet, not five tabs. */}
-          <button
-            type="button"
-            className="rail-button"
-            onClick={() =>
-              window.dispatchEvent(new CustomEvent("lantas:open-tools", { detail: {} }))
-            }
-            title="Tools: routines, GitHub, skills, apps, clipboard, safety"
-            aria-label="Tools"
-          >
-            <Icon name="wrench" size={16} />
-          </button>
         </div>
 
         <span className="rail-spacer" />

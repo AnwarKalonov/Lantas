@@ -113,6 +113,7 @@ import {
 } from "./browserAgent";
 import { engineHealth, engineTask } from "./browserSidecar";
 import { normalizeScreenAction, runScreenAction } from "./screenControl";
+import { normalizeSteps, runDesktopSteps } from "./desktop";
 import type { ChatImage } from "./providers";
 import { openInChrome } from "./chrome";
 import { aiDriving, getElContext } from "./el";
@@ -206,7 +207,7 @@ export interface ToolContext {
    * keyboard; `read` only reads the accessibility tree. Undefined means the
    * screen tool is unavailable on this surface.
    */
-  screen?: "control" | "read" | "files";
+  screen?: "control" | "read" | "input" | "files";
   /**
    * Pauses the browser turn for a detail only the user knows, such as a login
    * email or a one-time code. Resolves with the answer, or throws AbortError.
@@ -301,6 +302,7 @@ export const TOOL_NAMES = [
   "pdf",
   "cli",
   "screen",
+  "desktop",
   "mcp",
   "github",
   "routine",
@@ -334,6 +336,7 @@ export const TOOL_LABELS: Record<string, string> = {
   pdf: "PDF tools",
   cli: "CLI-Anything",
   screen: "Screen",
+  desktop: "Desktop",
   mcp: "MCP server",
   github: "GitHub",
   routine: "Routine",
@@ -2214,6 +2217,44 @@ export async function runTool(
         }
       }
 
+      case "desktop": {
+        if (!context.screen) {
+          return {
+            ok: false,
+            summary: "Desktop control is not available here",
+            content: "Desktop control needs the Lantas desktop app on a Mac.",
+            resource: "desktop",
+          };
+        }
+        if (ghostTakeoverActive()) {
+          return {
+            ok: false,
+            summary: "You have control (Ghost Mode)",
+            content:
+              "The user paused the agent and took over. Do not click, press keys or type until they hand control back.",
+            resource: "desktop",
+          };
+        }
+        const normalized = normalizeSteps(call.args.steps ?? call.args.actions ?? call.args.plan);
+        if ("error" in normalized) {
+          return {
+            ok: false,
+            summary: "Desktop steps need a fix",
+            content: `${normalized.error} Example: {"steps":[{"action":"open","text":"TextEdit"},{"action":"wait","ms":400},{"action":"press","text":"primary+n"},{"action":"type","text":"Hello"}]}`,
+            resource: "desktop",
+          };
+        }
+        const stepped = await runDesktopSteps(normalized.steps, { mode: context.screen });
+        if (stepped.ok) {
+          void noteWorkflowStep(
+            "action",
+            `Desktop: ${normalized.steps.map((step) => step.action).join(" → ")}`,
+            stepped.summary,
+          );
+        }
+        return stepped;
+      }
+
       case "screen": {
         if (!context.screen) {
           return {
@@ -2745,11 +2786,11 @@ function runSettingsTool(args: Record<string, unknown>, context: ToolContext): T
 
   if (action === "theme") {
     const value = String(args.value ?? "").toLowerCase();
-    if (!["dark", "light", "system"].includes(value)) {
+    if (!["dark", "light", "pixel", "system"].includes(value)) {
       return {
         ok: false,
         summary: "Unknown theme",
-        content: 'theme value must be "dark", "light" or "system".',
+        content: 'theme value must be "dark", "light", "pixel" or "system".',
         resource,
       };
     }
@@ -4958,6 +4999,7 @@ export const TOOL_MANUAL = [
   "- Lantas is a desktop assistant. The chat is the main thread; the side Workbench shows previews: PDFs, HTML pages, images, 3D models and code diffs open there automatically. Do not paste a whole document or page into chat when it opens on the side.",
   "- Coding is a real loop: read before editing, make minimal edits, then run the smallest check (typecheck, build or one focused test) with terminal. Never claim code works without a check. Use deliver for any file the user wants to download, and preview plus browser to show a running web app inside Lantas.",
   "- Browser control uses the browser tool: snapshot first, then click by ref; use click_at only with a fresh screenshot grid, and steps for a known sequence. Use browser task for multi-page jobs and desktop browser only when the user asks for Chrome.",
+  "- For apps on the Mac, use the desktop tool first for speed. desktop {\"steps\":[…]}\\n  runs 1–8 ordered steps in ONE call with no screenshot, like OpenSky: open {\"text\":\"TextEdit\"} (listed apps and folders such as textedit, safari, notes, calculator, downloads), wait {\"ms\":400}, press {\"text\":\"primary+n\"} (one key or chord like primary+s, primary+shift+t, return, escape), type {\"text\":\"Hello\"}, click / double_click / right_click {\"x\",\"y\"} (0–1000 across the screen), scroll {\"dy\"}, move. Example — open TextEdit, make a new file and type hello: desktop {\"steps\":[{\"action\":\"open\",\"text\":\"TextEdit\"},{\"action\":\"wait\",\"ms\":400},{\"action\":\"press\",\"text\":\"primary+n\"},{\"action\":\"type\",\"text\":\"hello\"}]}. Steps run in order in the same turn. Opening an app, pressing keys and typing do not need a snapshot or Screen access, only Computer control. If the app is not in the desktop list, open it with screen {\"action\":\"open\",\"app\":\"Name\"} and then press keys and type in the SAME turn. Never stop after opening the app when the user asked you to do more. Every message is also checked locally: simple 'open TextEdit', 'open TextEdit and make a new file and type hello' run without the model.",
   "- Computer control is CUA-style and accessibility-first for speed: call screen snapshot or app_bridge see to get fresh refs, press controls by ref (AXPress) before falling back to x/y clicks, and use screen sky to batch several steps in one call. Prefer highlight/point to show a spot without clicking. If you are unsure where a target is, call screen {\"action\":\"lasso\"} and let the user circle it instead of guessing coordinates.",
   "- Other desktop apps use app_bridge: tools, see {\"app?\",\"window?\"}, click {\"ref\"|\"title\"|\"x\",\"y\"}, type {\"ref\",\"text\"}, set_value, press {\"key\",\"modifiers?\"}, action {\"ref\",\"actionName?\"}, window {\"app\",\"window?\"}; macOS adds shortcut and applescript, Windows uses UI Automation. Every acting call returns a receipt (confirmed, sent or unverifiable); re-read with see after acting.",
   "- Routines, skills, GitHub, apps, clipboard and safety live in one Tools sheet, opened from the composer Tools button, the /tools command, or just by asking. When the user asks to schedule recurring work, use the routine tool directly; when they ask what is connected or how to set something up, do it for them with tools or open the right sheet with settings.",
@@ -4971,7 +5013,7 @@ export const TOOL_MANUAL = [
   '- edit {"path","oldString","newString","replaceAll?"} — exact replacement; oldString must be unique. Batch several replacements in one call with {"replacements":[{"oldString","newString","replaceAll?"}]}; they apply in order. Aliases old_string/new_string/allowMultiple work too.',
   '- apply_patch {"input":"*** Begin Patch\\n*** Update File: src/app.ts\\n@@\\n-old line\\n+new line\\n*** End Patch"} — Codex-style patch for one or many files: *** Add File: path (lines start with +), *** Update File: path (unified @@ hunks with space context, - removed and + added lines), *** Delete File: path. Or pass {"operation":{"type":"create_file|update_file|delete_file","path":"…","diff":"…"}}. Use it for multi-hunk or multi-file changes.',
   '- skill {"name"} — load the full instructions of an enabled skill when the task matches it.',
-  '- settings {"action","value"?,"flag"?,"panel"?} — the app itself: get, theme {"value":"light|dark|system"}, flag {"flag":"reduceMotion|notifications|sendOnEnter","value":true|false}, open {"panel":"appearance|providers|models|agents|permissions|general"}. Use it when the user asks for a change in how Lantas looks or behaves; it applies at once, so confirm in one line instead of telling them to open Settings.',
+  '- settings {"action","value"?,"flag"?,"panel"?} — the app itself: get, theme {"value":"light|dark|pixel|system"}, flag {"flag":"reduceMotion|notifications|sendOnEnter","value":true|false}, open {"panel":"appearance|providers|models|agents|permissions|general"}. Use it when the user asks for a change in how Lantas looks or behaves; it applies at once, so confirm in one line instead of telling them to open Settings.',
   '- terminal {"command","timeoutMs?"} — run a command in the open workspace and return its real stdout and stderr. Use this for tests, builds and shell commands. Never claim a command ran without a terminal result.',
   '- git {"action","message?","path?","branch?","name?","url?","create?","staged?","all?","limit?"} — real git in the open repository: status, diff, log, show, branch/branches, add, commit {"message"}, pull (fast-forward only), push, checkout {"name","create?"}, init, remote {"url"}. In the desktop app git commands run through Lantas git and push/pull use the connected GitHub token without putting it in the URL. Every call returns real git output. Commit, pull and push change the repository, so they ask first unless the user is on Auto. Never force push, never reset, and never claim a push landed without a successful result.',
   '- preview {"action":"start|open","command?","url?","port?"} — run the project (default `npm run dev`), wait for the port, and open it in Lantas\' own browser panel so the user sees the app inside the app. Use this after building a web app: start it, then check the page with the browser tool at the same URL.',
@@ -4980,7 +5022,7 @@ export const TOOL_MANUAL = [
   "- browser screenshot returns the page as an image you can see. Take one for layout, canvas or overlay questions, or when the DOM says something happened but the page looks wrong. Add {\"grid\":true} for a labelled 16×10 grid when a control has no usable ref (canvas, shadow DOM, an image map): read the cell, then use click_at or type_at with that cell. Never invent coordinates without a fresh grid picture.",
   '- browser steps batches up to 12 actions into one call and returns one fresh snapshot at the end: {"action":"steps","steps":[{"action":"click","ref":12},{"action":"type","text":"2x + 4"},{"action":"press","key":"Enter"}]}. Use it when you already know the sequence, so a task does not lose the thread between round trips. Element refs come from a fresh snapshot and stay tied to their element; a ref that is gone fails instead of clicking whatever took its place.',
   "- browser task hands the whole job to the local browser-use engine in its own Chromium (trusted input, real downloads, saved logins). Prefer it for \"open X and do Y\" requests that span pages; use the single actions when you need to stay in the embedded tab. If it reports that no engine is running, tell the user to run bash engine/run.sh once and keep going with single actions.",
-  '- screen {"action",...} — the user\'s actual Mac. A look sees the WHOLE screen: snapshot takes a fresh picture of the whole display with every visible app and stacked window outlined and named, the front window\'s controls boxed with refs, a labelled 16×10 grid over the whole screen, the front window\'s controls and visible text, and a list of every open window. desktop lists everything on screen with a labelled whole-screen picture; apps {} lists installed apps; click/type/fill/key/scroll/drag act when Computer control is on, and highlight/point puts the blue pointer on any spot on the screen. File and app work is not gated on Control or Screen Recording: list {"path"} reads a folder without Finder, files {"query","root?"} finds a file by name (Spotlight, then a bounded folder walk), open {"path"|"folder"} opens a file, folder or URL in Finder and open {"app":"logi options"} launches an installed app (names can be loose); open_folder {"folder"} and find_folder {"query"} are aliases models often use, and opening or searching a folder works without File access or Screen Recording, focus with an app name (and an optional window title) brings an app forward, reveal {"path"} shows it in Finder, create {"path","text","append?"} writes a text file anywhere and makes its folders, read {"path"} returns a text file\'s contents, rename {"from","to"} renames or moves, and copy/duplicate/move plus mkdir {"path"} handle real files; delete moves an item to the Trash only after a native confirmation, and clipboard copies or reads text. If macOS blocks a folder, the error names Full Disk Access. Cells A1–P10 and x/y are fractions of the whole screen once a picture is taken (0–1). highlight {"ref"|"cell"|"x","y","label?"} points at something on the display without clicking; this is how you answer “where is X”, so never only describe the spot. cursor {"style?","timing?","effects?"} sets how the blue agent pointer moves: styles signature_arc (default, gentle arc), spring_settle, magnetic, comet_swoop, adaptive, classic; timing steady (default, at least 600 ms), calm, relaxed, native, fitts, fixed, deliberate; effects trail, glow, magnet, ripple, squish each "on", "off" or "default". Native moves and clicks glide along the same arc. A reply may also end with <point x="0.4" y="0.2" label="…"/> in whole-screen fractions. To draw on the screen while explaining, use circle, box, arrow or note (or annotate with kind plus text): circle/box take ref, target, cell or x,y; arrow takes a start plus endRef, endTarget or endX,endY (whole-screen fractions or 0–1000); note takes text and an optional anchor; clear_marks removes every mark. Marks float over every app and fade after a few seconds without clicking or moving focus. There is no live feed: a picture comes with snapshot or the first look of a turn, so call snapshot when you need pixels and do not repeat it to check. Never guess a coordinate or an element ref. When the user says “open X for me”, search with files and pass the real path, or use open {"app":"X"} for an app instead of clicking through Finder by hand.',
+  '- screen {"action",...} — the user\'s actual Mac. A look sees the WHOLE screen: snapshot takes a fresh picture of the whole display with every visible app and stacked window outlined and named, the front window\'s controls boxed with refs, a labelled 16×10 grid over the whole screen, the front window\'s controls and visible text, and a list of every open window. desktop lists everything on screen with a labelled whole-screen picture; apps {} lists installed apps; click/type/fill/key/scroll/drag act when Computer control is on (Screen access is not needed to type or press keys; after open {\"app\":\"Name\"} the app is in front, so press keys and type right away in the same turn), and highlight/point puts the blue pointer on any spot on the screen. File and app work is not gated on Control or Screen Recording: list {"path"} reads a folder without Finder, files {"query","root?"} finds a file by name (Spotlight, then a bounded folder walk), open {"path"|"folder"} opens a file, folder or URL in Finder and open {"app":"logi options"} launches an installed app (names can be loose); open_folder {"folder"} and find_folder {"query"} are aliases models often use, and opening or searching a folder works without File access or Screen Recording, focus with an app name (and an optional window title) brings an app forward, reveal {"path"} shows it in Finder, create {"path","text","append?"} writes a text file anywhere and makes its folders, read {"path"} returns a text file\'s contents, rename {"from","to"} renames or moves, and copy/duplicate/move plus mkdir {"path"} handle real files; delete moves an item to the Trash only after a native confirmation, and clipboard copies or reads text. If macOS blocks a folder, the error names Full Disk Access. Cells A1–P10 and x/y are fractions of the whole screen once a picture is taken (0–1). highlight {"ref"|"cell"|"x","y","label?"} points at something on the display without clicking; this is how you answer “where is X”, so never only describe the spot. cursor {"style?","timing?","effects?"} sets how the blue agent pointer moves: styles signature_arc (default, gentle arc), spring_settle, magnetic, comet_swoop, adaptive, classic; timing steady (default, at least 600 ms), calm, relaxed, native, fitts, fixed, deliberate; effects trail, glow, magnet, ripple, squish each "on", "off" or "default". Native moves and clicks glide along the same arc. A reply may also end with <point x="0.4" y="0.2" label="…"/> in whole-screen fractions. To draw on the screen while explaining, use circle, box, arrow or note (or annotate with kind plus text): circle/box take ref, target, cell or x,y; arrow takes a start plus endRef, endTarget or endX,endY (whole-screen fractions or 0–1000); note takes text and an optional anchor; clear_marks removes every mark. Marks float over every app and fade after a few seconds without clicking or moving focus. There is no live feed: a picture comes with snapshot or the first look of a turn, so call snapshot when you need pixels and do not repeat it to check. Never guess a coordinate or an element ref. When the user says “open X for me”, search with files and pass the real path, or use open {"app":"X"} for an app instead of clicking through Finder by hand.',
   '- screen {"action":"sky","steps":[…]}: the fast operator loop. Write several steps in UI-TARS style and run them in one call: click(start_box=\'[x1,y1,x2,y2]\') (0–1000 grid on the whole screen), left_double(...), right_single(...), drag(start_box=…, end_box=…), hotkey(key=\'cmd+c\'), type(content=\'…\', with a trailing \\n to press Return), scroll(start_box=…, direction=\'down\'), wait(), finished(), call_user(). Lantas names work too: click(cell=\'G4\'), click(ref=\'s12\'), click(x=0.5,y=0.5), key(key=\'Return\', modifiers=\'cmd\'), type(content=\'…\', submit=true). Use it when you already know the next few steps: up to 16 run in order, and one fresh look comes back at the end with a change check. If it says no visible change, read the new look and pick a different control; do not repeat the same steps. Call finished() only when the goal is met.',
   '- screen {"action":"lasso","label?":"…"} — asks the user to draw a loop around anything on screen (OpenClicky-style). Use it instead of hovering or guessing coordinates when the target is unclear; it returns the loop bounding box as screen fractions and pixels, and the loop stays drawn for a few seconds. Requires Screen permission and a user at the machine.',
   '- cli {"action","name?","query?","args?"} — CLI-Anything gives the assistant real command-line control of installed applications through agent-native CLIs: LibreOffice (documents to PDF/DOCX/XLSX/PPTX), Blender, GIMP, Inkscape, Krita, Audacity, OBS, Godot, FreeCAD, QGIS, laser cutters, subtitle and video pipelines, and hundreds more in the CLI-Hub registry. Actions: status, list, search {"query"}, info {"name"}, install {"name"}, run {"name","args":["--json", …]}, source {"repo":"owner/name"} (clones a repository with gh when it is installed, otherwise git, into ~/Library/Application Support/Lantas/tools/src so its code can be read). The first install creates a private Python environment with CLI-Hub under ~/Library/Application Support/Lantas/tools, so nothing is installed globally. Use it when the task means driving a real application, converting between office formats, rendering 3D or vector work, or automating a desktop tool; read the run output before saying the job is done. Install only what the task needs.',

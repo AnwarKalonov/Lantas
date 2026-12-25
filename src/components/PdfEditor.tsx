@@ -164,7 +164,9 @@ export function PdfEditor({
   onSelect?: (text: string, label: string) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [view, setView] = useState<"edit" | "pdf">("edit");
+  // PDFs open as a finished preview; edits go through the chat or the PDF
+  // tool, so the old Live editor / PDF preview tabs are gone.
+  const [view, setView] = useState<"edit" | "pdf">("pdf");
   const [addKind, setAddKind] = useState<PdfBlockKind>("paragraph");
   const titleRef = useRef<HTMLInputElement>(null);
 
@@ -218,26 +220,6 @@ export function PdfEditor({
   return (
     <div className="pdf-editor">
       <div className="pdf-editor-head">
-        <div className="wb-pills" role="tablist" aria-label="PDF view">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === "edit"}
-            className={cx("wb-pill", view === "edit" && "is-active")}
-            onClick={() => setView("edit")}
-          >
-            Live editor
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === "pdf"}
-            className={cx("wb-pill", view === "pdf" && "is-active")}
-            onClick={() => setView("pdf")}
-          >
-            PDF preview
-          </button>
-        </div>
         <span className="pdf-editor-name" title={name}>
           {name}
         </span>
@@ -498,7 +480,7 @@ export function PdfEditor({
           </span>
         ) : (
           <span className="wb-status">
-            <Icon name="pencil" size={10} /> Live editor · every change rebuilds the PDF
+            <Icon name="pencil" size={10} /> Ask Lantas in chat to change this PDF
           </span>
         )}
       </div>

@@ -179,6 +179,14 @@ export async function readScreenTree(): Promise<ScreenTree> {
   return parsed;
 }
 
+/** Remembers which app the next keys and text should go to. "" clears it. */
+export function rememberScreenApp(app: string): void {
+  latestApp = app;
+  latestElements = [];
+  latestWindowFrame = null;
+  latestPoint = null;
+}
+
 export async function readScreenWindows(): Promise<{
   app: string;
   windows: ScreenWindowInfo[];
@@ -1466,20 +1474,40 @@ export async function setScreenRefText(ref: string, text: string): Promise<{ ok:
  * instead of the app being worked on. A click normally does this, but typing
  * without a target does not.
  */
+function sameApp(a: string, b: string): boolean {
+  const clean = (value: string) => value.trim().toLowerCase().replace(/\.app$/, "");
+  const left = clean(a);
+  const right = clean(b);
+  return Boolean(left && right && (left === right || left.includes(right) || right.includes(left)));
+}
+
 async function activateTargetApp(): Promise<void> {
-  // With no earlier look there is no app to raise, and synthetic keys would
-  // land in whatever is in front — often Lantas itself. Read the front window
-  // once so the keystrokes go to the app the user means.
-  if (!latestApp) {
+  const target = latestApp;
+  // No app was opened, focused or seen yet: read the front app once so keys
+  // land where the user looks. If the read fails, leave focus alone.
+  if (!target) {
     try {
       await readScreenTree();
     } catch {
-      /* no tree: fall back to the current app */
+      /* keep the current app */
     }
+    return;
   }
-  if (!latestApp) return;
+  // readScreenTree moves latestApp to the front app. Compare first: an app
+  // that is already in front must not be opened again, because `open -a`
+  // on TextEdit adds another blank document and steals the text.
   try {
-    await focusScreenApp(latestApp);
+    const tree = await readScreenTree();
+    if (tree.app && sameApp(tree.app, target)) {
+      latestApp = target;
+      return;
+    }
+  } catch {
+    /* read failed: raise the target below */
+  }
+  try {
+    await focusScreenApp(target);
+    latestApp = target;
   } catch {
     /* the keys still go to the current app */
   }
@@ -1541,7 +1569,7 @@ export async function runScreenAction(
   args: Record<string, unknown>,
   options: {
     vision: boolean;
-    mode: "control" | "read" | "files";
+    mode: "control" | "read" | "input" | "files";
     task?: string;
     /** Shows a draggable ghost box before a pointer action and returns the adjusted aim. */
     dryRun?: (
@@ -1680,12 +1708,57 @@ export async function runScreenAction(
     "delete",
     "trash",
   ];
+  // Typing, pressing keys, clicking and scrolling need Accessibility (the
+  // Computer control switch), not Screen Recording. An app can be opened and
+  // driven in the same turn while Screen access stays off.
+  const inputActions = [
+    "type",
+    "write",
+    "fill",
+    "set_value",
+    "key",
+    "press",
+    "click",
+    "double_click",
+    "right_click",
+    "scroll",
+    "drag",
+    "move",
+    "hold",
+    "hold_key",
+    "release",
+    "release_key",
+    "release_keys",
+  ];
   if (options.mode === "files" && !fileActions.includes(action)) {
+    if (inputActions.includes(action)) {
+      return {
+        ok: false,
+        summary: "Computer control is off",
+        content:
+          "Computer control is off, so Lantas cannot press keys, type, click or scroll. Open Settings › Permissions and turn Computer control on. Opening apps, focusing an app and working with files still work without it.",
+        resource,
+      };
+    }
     return {
       ok: false,
       summary: "Screen access is off",
       content:
         "Screen access is off, so the screen cannot be read or controlled. Opening apps, focusing an app and opening, revealing and managing files still work. Ask the user to turn on Screen access for anything that needs to look at the display.",
+      resource,
+    };
+  }
+  if (
+    options.mode === "input" &&
+    !fileActions.includes(action) &&
+    !inputActions.includes(action) &&
+    !["wait", "sleep"].includes(action)
+  ) {
+    return {
+      ok: false,
+      summary: "Screen access is off",
+      content:
+        "Screen access is off, so Lantas cannot look at the display. Opening apps and files, and typing, pressing keys, clicking and scrolling, still work with Computer control on. Turn on Screen access in Settings › Permissions to take snapshots.",
       resource,
     };
   }
@@ -1801,10 +1874,12 @@ export async function runScreenAction(
           }
         }
         if (retried) {
+          rememberScreenApp(openedAs);
+          await new Promise((resolve) => setTimeout(resolve, 450));
           return {
             ok: true,
             summary: `Opened ${openedAs}`,
-            content: `Opened the app ${openedAs}. A snapshot now shows whatever came to the front.`,
+            content: `Opened the app ${openedAs}. It is in front now; press keys or type right away, in this same turn (no snapshot needed), or take a snapshot to see it.`,
             resource,
           };
         }
@@ -1824,6 +1899,14 @@ export async function runScreenAction(
       }
       const name = app || openedAs.split("/").filter(Boolean).pop() || openedAs;
       const shownInFinder = revealed || (!app && targetIsDir);
+      // The opened app is in front now. Remember it for the next type/key step
+      // and drop refs from the old window, so text lands in the new app and
+      // not in an app left over from an earlier turn.
+      if (!shownInFinder) {
+        rememberScreenApp(app || "");
+        // A cold start needs a moment before the window takes keys.
+        await new Promise((resolve) => setTimeout(resolve, 450));
+      }
       return {
         ok: true,
         summary: shownInFinder
@@ -1839,7 +1922,9 @@ export async function runScreenAction(
                 : `Opened ${resolvedPath} with its default app.`,
           revealed || (!app && targetIsDir)
             ? "The item is selected in Finder now; a snapshot reads that Finder window."
-            : "A snapshot now shows whatever came to the front, so continue with click and type.",
+            : app
+              ? `It is in front now. Keep going in this turn: press keys (for example primary+n for a new document) and type with the screen tool or a desktop steps batch. No snapshot is needed to type.`
+              : "A snapshot now shows whatever came to the front, so continue with click and type.",
         ].join("\n"),
         resource,
       };
@@ -2001,6 +2086,7 @@ export async function runScreenAction(
         opened = false;
       }
       if (!opened || window) await focusScreenApp(app, window);
+      rememberScreenApp(app);
       await new Promise((resolve) => setTimeout(resolve, 320));
       const seen = await observe(options.vision, `Focused ${app}${window ? ` — ${window}` : ""}.`);
       return {
@@ -2616,7 +2702,7 @@ export async function runScreenAction(
         : [];
       // A shortcut (Cmd+S, Cmd+Tab) has to go to the app being worked on, not
       // to the card. Plain arrows usually follow a click, which already did.
-      if (modifiers.length) await activateTargetApp();
+      if (modifiers.length || key.includes("+")) await activateTargetApp();
       if (latestPoint) {
         await showScreenCursor(latestPoint, {
           label: `${modifiers.length ? `${modifiers.join("+")}+` : ""}${key}`,

@@ -77,8 +77,11 @@ export function Composer({
   const barRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const listeningRef = useRef(false);
-  const voiceLive = useRef({ onSend, onTyping, attachments, streaming, settings: state.settings.voice });
-  voiceLive.current = { onSend, onTyping, attachments, streaming, settings: state.settings.voice };
+  // Dictation adds words to the draft. This keeps what was typed before the
+  // microphone started, so dictating twice in a row appends instead of replacing.
+  const dictationBase = useRef("");
+  const voiceLive = useRef({ onTyping, settings: state.settings.voice });
+  voiceLive.current = { onTyping, settings: state.settings.voice };
   const setListeningState = (next: boolean) => {
     listeningRef.current = next;
     setListening(next);
@@ -185,9 +188,15 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [text]);
 
-  // Voice conversation: the microphone turns speech into words, then the
-  // finished words go to the model by themselves and the reply is spoken.
+  // Microphone as pure dictation: speech goes into the message box as text,
+  // live, and stopping hands the caret straight back. Nothing is sent and no
+  // reply is spoken. Click again to add more words.
   useEffect(() => {
+    const join = (base: string, words: string) => {
+      const head = base.trimEnd();
+      if (!words) return head;
+      return head ? `${head} ${words}` : words;
+    };
     const off = onVoiceEvent((event) => {
       const live = voiceLive.current;
       switch (event.type) {
@@ -197,36 +206,28 @@ export function Composer({
           break;
         case "partial":
           if (event.text) {
-            setText(event.text);
+            setText(join(dictationBase.current, event.text));
             live.onTyping?.(true);
           }
           break;
         case "final": {
           setListeningState(false);
           const words = (event.text ?? "").trim();
-          if (!words) break;
-          setText(words);
-          if (live.settings.autoSend && !live.streaming) {
-            const files = live.attachments;
-            window.setTimeout(() => {
-              setText("");
-              setAttachments([]);
-              live.onTyping?.(false);
-              live.onSend(words, files, { spoken: true });
-            }, 120);
-          } else {
-            live.onTyping?.(true);
-            textareaRef.current?.focus();
-          }
+          const next = join(dictationBase.current, words);
+          dictationBase.current = next;
+          setText(next);
+          live.onTyping?.(Boolean(next.trim()));
+          textareaRef.current?.focus();
           break;
         }
         case "stopping":
         case "canceled":
           setListeningState(false);
+          textareaRef.current?.focus();
           break;
         case "error":
           setListeningState(false);
-          notify(event.message || "Voice input did not work. Try again.", "error");
+          notify(event.message || "Dictation did not work. Try again.", "error");
           break;
         default:
           break;
@@ -240,24 +241,17 @@ export function Composer({
 
   const toggleMic = async () => {
     if (listeningRef.current) {
+      // Stop now: the last words land in the box as soon as they arrive.
       void stopListening();
       return;
     }
-    if (!connected) {
-      notify("Connect a model first, then talk to Lantas", "error");
-      onOpenProviders();
-      return;
-    }
-    if (streaming) {
-      notify("Wait for this reply to finish, or press Stop");
-      return;
-    }
     if (!isVoiceSupported()) {
-      notify("Voice chat works in the Lantas desktop app", "error");
+      notify("Dictation works in the Lantas desktop app", "error");
       return;
     }
-    await stopSpeaking();
+    void stopSpeaking();
     setMenu(null);
+    dictationBase.current = text;
     textareaRef.current?.focus();
     setListeningState(true);
     const started = await startListening(state.settings.voice.language || "en-US");
@@ -405,7 +399,7 @@ export function Composer({
           aria-label="Message Lantas"
           placeholder={
             listening
-              ? "Listening — speak now…"
+              ? "Listening — your words go here…"
               : variant === "home"
                 ? "Ask anything, or describe a task"
                 : "Follow up…"
@@ -537,18 +531,6 @@ export function Composer({
 
             <button
               type="button"
-              className="bar-pill bar-tools"
-              onClick={() =>
-                window.dispatchEvent(new CustomEvent("lantas:open-tools", { detail: {} }))
-              }
-              title="Tools: routines, GitHub, skills, apps, clipboard, safety"
-            >
-              <Icon name="wrench" size={13} />
-              Tools
-            </button>
-
-            <button
-              type="button"
               className={cx("bar-pill", menu === "agent" && "is-open")}
               onClick={() => setMenu(menu === "agent" ? null : "agent")}
               title="Agent"
@@ -577,13 +559,13 @@ export function Composer({
               onClick={() => void toggleMic()}
               title={
                 listening
-                  ? "Stop listening"
-                  : "Talk to Lantas: your words are sent and the reply is spoken"
+                  ? "Stop dictation"
+                  : "Dictate: your words go into the message box, nothing is sent"
               }
             >
               <span className={cx("bar-voice-dot", listening && "is-live")} />
               <Icon name="mic" size={13} />
-              {listening ? "Listening…" : "Talk"}
+              {listening ? "Listening…" : "Dictate"}
             </button>
 
           </div>

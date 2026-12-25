@@ -25,7 +25,9 @@ export function TitleBar({
   onOpenCli,
 }: TitleBarProps) {
   const { state, toggleSidebar, togglePanel, setSettings } = useStore();
-  const nextTheme = state.settings.theme === "light" ? "dark" : "light";
+  const nextTheme: "dark" | "pixel" | "light" =
+    state.settings.theme === "dark" ? "pixel" : state.settings.theme === "pixel" ? "light" : "dark";
+  const themeIcon = state.settings.theme === "light" ? "moon" : state.settings.theme === "pixel" ? "grid" : "sun";
   const last = state.sessions.find((session) => session.id === state.activeId)?.messages.at(-1);
   const mood = last?.streaming ? liveMood(last) : null;
 
@@ -97,11 +99,11 @@ export function TitleBar({
         <button
           className="icon-button"
           onClick={() => setSettings({ theme: nextTheme })}
-          title={`Switch to ${nextTheme} theme`}
-          aria-label={`Switch to ${nextTheme} theme`}
+          title={`Theme: ${state.settings.theme} · switch to ${nextTheme}`}
+          aria-label={`Theme: ${state.settings.theme} · switch to ${nextTheme}`}
           type="button"
         >
-          <Icon name={state.settings.theme === "light" ? "moon" : "sun"} size={15} />
+          <Icon name={themeIcon} size={15} />
         </button>
         <button
           className={`icon-button ${state.sidebarOpen ? "is-on" : ""}`}

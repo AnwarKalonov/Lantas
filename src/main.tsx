@@ -35,6 +35,8 @@ import "./styles-2026.css";
 import "./openmausbot-theme.css";
 import "./styles-maus.css";
 import "./styles-tools.css";
+// Pixel theme: Nothing-UI tokens and rules, loaded last so it wins.
+import "./styles-pixel.css";
 
 const params = new URLSearchParams(window.location.search);
 

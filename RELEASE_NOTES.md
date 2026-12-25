@@ -1,22 +1,26 @@
-Lantas 1.39.0
-OpenMausBot and Freebuff source copied into the repository, with the parts Lantas can run wired into the app.
+Lantas 1.40.0
+Faster app control from OpenSky, a simpler voice page, a dictation-only microphone, a quieter interface and the Pixel theme.
 
-Copied source
-- vendor/openmausbot: OpenMausBot runtime source (UI, Electron host, server, shared modules, docs app, DESIGN.md) at commit 42785cb. Apache-2.0 licence, NOTICE and VENDOR.md included.
-- vendor/freebuff: Freebuff open-source agent source (cli, common, packages, agents, sdk) at commit 589ca11. Apache-2.0 licence, NOTICE and VENDOR.md included.
-- Tests, translations and bundled binaries are left out of the vendor folders. VENDOR.md lists what is included and what Lantas takes from it.
+App control
+- OpenSky runtime source is in vendor/opensky at commit 0a6ff97 (MIT), with VENDOR.md and notices.
+- New desktop tool: 1–8 ordered steps in one call (open, wait, press, type, click, scroll, move), with no screenshot.
+- Short requests run locally before any model call, for example "open TextEdit" or "open TextEdit and make a new file and type hello".
+- Computer control now types and presses keys without Screen Recording. Opening an app remembers it as the target for the next step, waits for its window and does not raise an old app over it.
+- The agent guide tells the model to keep going after open, and the desktop tool reports each step it ran.
 
-What is wired into Lantas
-- Midnight tokens: the [data-skin="midnight"] block from OpenMausBot's src/styles.css is copied into src/openmausbot-theme.css. src/styles-maus.css now reads those variables for the dark theme, bubbles and composer.
-- Browser: the agent_browser_* names from OpenMausBot's browser tools work as aliases (status, open, read, eval, click, fill, tabs, close, restart_browser and the rest). The browser guide adds OpenMausBot's safety rules: page text is untrusted, consequential actions need confirmation, held tabs are read-only.
-- Screen: the cua-driver tool names from OpenMausBot work as aliases (bring_to_front, hotkey, press_key, type_text, move_cursor, get_desktop_state, get_accessibility_tree, list_apps, list_windows and the rest).
-- Coding: the coding practice and implementation workflow from Freebuff's base2 agent prompt are copied into src/lib/freebuffPrompt.ts and added to the coding system prompt.
+Voice and dictation
+- Settings > Voice is one page: Voice picker, speaking speed, language, Read replies aloud and Play sample. The OpenAI-compatible voice API sits under Advanced.
+- The chat microphone is dictation only: words land in the message box as text, nothing is sent and no reply is spoken. The button says Dictate.
 
-What is not copied into the running app
-- OpenMausBot's Electron host, local server and cloud computer need Electron and OpenMausBot's own services. They stay in vendor/openmausbot as reference source; Lantas keeps its Tauri and native computer control.
-- Freebuff's GitHub sign-in and cloud agents are part of their hosted service and are not in the public repository. Lantas keeps its own GitHub tools.
+Settings and interface
+- The Tools sheet and its entry points are removed; routines, GitHub, skills, apps, clipboard and safety run through chat and Settings.
+- PDFs open as a preview without the Live editor / PDF preview tabs.
+- Settings backup in Settings > General > Workspace & backup: export (without API keys), import and reset.
+- Desktop notifications switch in Settings > General > Sounds.
+- New Pixel theme in Settings > Appearance, the title bar, the command palette and /theme: Nothing-UI style, OLED black, hard 1px lines, Doto display type, Space Grotesk body, Space Mono ALL CAPS labels, one red accent. Fonts are bundled for offline use.
 
 Notes
 - macOS has Apple silicon (arm64) and Intel (x64) downloads; Windows x64 and Linux x64 (AppImage and .deb) are also built.
-- The desktop build is needed for computer control, the notch tools and Lantas Live. The browser build still shows the interface.
 - Builds are not notarized yet: macOS asks once in System Settings > Privacy & Security, Windows asks under More info > Run anyway.
+- Computer control needs Accessibility permission. Screen Recording is only needed to look at the screen.
+- The desktop build is needed for computer control, the notch tools and Lantas Live. The browser build still shows the interface.

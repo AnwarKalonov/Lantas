@@ -1,0 +1,555 @@
+/**
+ * Fast desktop commands, adapted from OpenSky (vendor/opensky, MIT):
+ * `app/commands.js`, `app/shortcuts.js` and `app/main.js` (openLocal, act).
+ *
+ * Two jobs:
+ * 1. Parse short requests such as "open TextEdit", or
+ *    "open TextEdit and make a new file and type hello" into validated steps.
+ * 2. Run the steps directly against the native input functions, with no model
+ *    call and no screenshot. This is the fast path for app control.
+ */
+import {
+  clickScreen,
+  moveScreenPointer,
+  newPath,
+  openScreenTarget,
+  pressScreenKey,
+  rememberScreenApp,
+  screenInfo,
+  screenPointer,
+  scrollScreen,
+  typeScreenText,
+} from "./screenControl";
+
+export type DesktopStep =
+  | { action: "open"; text: string }
+  | { action: "wait"; ms?: number }
+  | { action: "press"; text: string }
+  | { action: "type"; text: string }
+  | { action: "click" | "double_click" | "right_click"; x?: number; y?: number }
+  | { action: "scroll"; dy: number }
+  | { action: "move"; x: number; y: number };
+
+export interface DesktopResult {
+  ok: boolean;
+  summary: string;
+  content: string;
+  resource: string;
+}
+
+/** Installed app names that the fast path may open, keyed by loose names. */
+const PROGRAMS: Record<string, string> = {
+  calendar: "Calendar",
+  mail: "Mail",
+  calculator: "Calculator",
+  notes: "Notes",
+  files: "Finder",
+  finder: "Finder",
+  browser: "Safari",
+  safari: "Safari",
+  settings: "System Settings",
+  "system settings": "System Settings",
+  "system preferences": "System Settings",
+  music: "Music",
+  camera: "Photo Booth",
+  "photo booth": "Photo Booth",
+  spotify: "Spotify",
+  chrome: "Google Chrome",
+  "google chrome": "Google Chrome",
+  slack: "Slack",
+  discord: "Discord",
+  textedit: "TextEdit",
+  "text edit": "TextEdit",
+  "text editor": "TextEdit",
+  notepad: "TextEdit",
+  terminal: "Terminal",
+  vscode: "Visual Studio Code",
+  "vs code": "Visual Studio Code",
+  code: "Visual Studio Code",
+  "visual studio code": "Visual Studio Code",
+  word: "Microsoft Word",
+  "microsoft word": "Microsoft Word",
+  excel: "Microsoft Excel",
+  "microsoft excel": "Microsoft Excel",
+  powerpoint: "Microsoft PowerPoint",
+  "microsoft powerpoint": "Microsoft PowerPoint",
+  preview: "Preview",
+  messages: "Messages",
+  facetime: "FaceTime",
+  photos: "Photos",
+  reminders: "Reminders",
+  maps: "Maps",
+  weather: "Weather",
+  clock: "Clock",
+  "app store": "App Store",
+  appstore: "App Store",
+  books: "Books",
+  podcasts: "Podcasts",
+  news: "News",
+  stocks: "Stocks",
+  pages: "Pages",
+  numbers: "Numbers",
+  keynote: "Keynote",
+  notion: "Notion",
+  figma: "Figma",
+  obsidian: "Obsidian",
+  xcode: "Xcode",
+  cursor: "Cursor",
+  warp: "Warp",
+};
+
+/** Finder folders the fast path may open. */
+const FOLDERS: Record<string, string> = {
+  desktop: "Desktop",
+  downloads: "Downloads",
+  documents: "Documents",
+  pictures: "Pictures",
+  movies: "Movies",
+  videos: "Movies",
+  music: "Music",
+  home: "~",
+  applications: "/Applications",
+};
+
+/** Same aliases OpenSky maps before looking a program up. */
+const ALIASES: Record<string, string> = {
+  safari: "browser",
+  "web browser": "browser",
+  "default browser": "browser",
+  "google chrome": "chrome",
+  finder: "files",
+  "file explorer": "files",
+  "system preferences": "settings",
+  "photo booth": "camera",
+  "apple music": "music",
+  "visual studio code": "vscode",
+  "vs code": "vscode",
+};
+
+/** Maps a loose app or folder name onto the real app name or folder path. */
+export function resolveOpenTarget(raw: string): { kind: "app" | "folder"; target: string } | null {
+  const name = raw
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/\.app$/i, "")
+    .toLowerCase();
+  if (!name) return null;
+  const aliased = Object.hasOwn(ALIASES, name) ? ALIASES[name] : name;
+  if (Object.hasOwn(FOLDERS, aliased)) {
+    return { kind: "folder", target: FOLDERS[aliased] };
+  }
+  if (Object.hasOwn(PROGRAMS, aliased)) {
+    return { kind: "app", target: PROGRAMS[aliased] };
+  }
+  return null;
+}
+
+/* ── shortcut chords, from OpenSky app/commands.js ─────────────────────── */
+
+const aliasKeys: Record<string, string> = {
+  control: "ctrl",
+  ctl: "ctrl",
+  cmd: "primary",
+  command: "primary",
+  win: "meta",
+  windows: "meta",
+  super: "meta",
+  os: "meta",
+  gui: "meta",
+  option: "alt",
+  opt: "alt",
+  return: "enter",
+  cr: "enter",
+  esc: "escape",
+  del: "delete",
+  bs: "backspace",
+  spacebar: "space",
+  "space bar": "space",
+  arrowup: "up",
+  arrow_up: "up",
+  "arrow up": "up",
+  arrowdown: "down",
+  arrow_down: "down",
+  "arrow down": "down",
+  arrowleft: "left",
+  arrow_left: "left",
+  "arrow left": "left",
+  arrowright: "right",
+  arrow_right: "right",
+  "arrow right": "right",
+  pgup: "pageup",
+  page_up: "pageup",
+  "page up": "pageup",
+  prior: "pageup",
+  pgdn: "pagedown",
+  page_down: "pagedown",
+  "page down": "pagedown",
+  next: "pagedown",
+  equal: "=",
+  equals: "=",
+  minus: "-",
+  dash: "-",
+  hyphen: "-",
+  comma: ",",
+  period: ".",
+  dot: ".",
+  slash: "/",
+  forwardslash: "/",
+  bracketleft: "[",
+  leftbracket: "[",
+  bracketright: "]",
+  rightbracket: "]",
+};
+
+const MODIFIERS = "(?:(?:primary|ctrl|alt|shift|meta)\\s*\\+\\s*){0,4}";
+const KEY_NAME =
+  "(?:[a-z0-9,./=\\[\\]-]|space|enter|tab|escape|backspace|delete|home|end|left|right|up|down|pageup|pagedown)";
+const chordPattern = new RegExp("^" + MODIFIERS + KEY_NAME + "$", "i");
+
+/** "Cmd+Shift+S", "command shift s" and "press primary+s" all become one chord. */
+export function normalizeShortcut(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\s*\+\s*/g, "+")
+    .split("+")
+    .map((part) => (Object.hasOwn(aliasKeys, part) ? aliasKeys[part] : part))
+    .join("+");
+}
+
+/** Turns "primary shift n" (spoken, no plus) into "primary+shift+n". */
+export function cleanChord(raw: string): string {
+  let chord = normalizeShortcut(raw);
+  if (!chord.includes("+") && chord.includes(" ")) {
+    const words = chord.split(" ");
+    const mods: string[] = [];
+    while (mods.length < 4 && words.length > 1) {
+      const first = normalizeShortcut(words[0]);
+      if (!/^(primary|ctrl|alt|shift|meta)$/.test(first)) break;
+      mods.push(first);
+      words.shift();
+    }
+    chord = [...mods, normalizeShortcut(words.join(" "))].join("+");
+  }
+  return chord;
+}
+
+function chordToLantas(chord: string): { key: string; modifiers: string[] } | null {
+  const parts = chord.split("+");
+  if (!parts.length || !chordPattern.test(chord)) return null;
+  const key = parts[parts.length - 1];
+  const modifiers = parts.slice(0, -1).map((part) => {
+    if (part === "primary" || part === "meta") return "cmd";
+    return part;
+  });
+  return { key, modifiers };
+}
+
+/* ── local command parser ──────────────────────────────────────────────── */
+
+function cleanRequest(input: string): string {
+  return input
+    .trim()
+    .replace(/^(?:hey,?\s+)?lantas,?\s+/i, "")
+    .replace(/^(?:please,?\s+)?(?:can|could)\s+you\s+(?:please\s+)?/i, "")
+    .replace(/^please,?\s+/i, "")
+    .replace(/,?\s*please$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const TYPE_CLAUSE =
+  /^(?:type|write|enter|put)\s+(?:the\s+)?(?:text\s+)?["“']?([\s\S]+?)["”']?$/i;
+// Matches the clause plus the joiner that follows it, so the next clause can
+// be read from the rest of the sentence.
+const NEW_FILE_CLAUSE =
+  /^(?:make|create|start|open|add|get)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:new\s+)?(?:blank\s+)?(?:untitled\s+)?(?:file|document|doc|note|text file|text document|textedit file)(?:\s*[,;]?\s*(?:and\s+then|then|and)\b)?[\s,;]*/i;
+const SAVE_CLAUSE =
+  /^save(?:\s+it)?(?:\s+as\b)?(?:\s*[,;]?\s*(?:and\s+then|then|and)\b)?[\s,;]*/i;
+
+/**
+ * Parses a whole request into steps. Returns null when any part is not a
+ * known command, so the request goes to the model instead.
+ */
+export function parseLocalDesktop(input: string): DesktopStep[] | null {
+  const text = cleanRequest(input);
+  if (!text) return null;
+
+  // "type ..." alone is not a local command in the chat: the user is typing
+  // in Lantas, so the text would land in Lantas itself. It is only valid
+  // after an app has been opened (or in the desktop tool).
+  const open = /^open\s+(?:up\s+)?(?:(?:the|my)\s+)?(.+?)(?:\s+(?:app|application|folder))?$/i.exec(text);
+  if (!open) return null;
+  const [head, restRaw] = splitAfterApp(open[1]);
+  const resolved = resolveOpenTarget(head);
+  if (!resolved) return null;
+  const rest = restRaw.trim();
+
+  const steps: DesktopStep[] = [{ action: "open", text: resolved.target }];
+  if (!rest) return steps;
+  if (resolved.kind === "folder") return null;
+
+  let pending = rest;
+  let guard = 0;
+  while (pending && guard++ < 8) {
+    pending = pending
+      .replace(/^[\s,;]+/, "")
+      .replace(/^(?:and\s+then|and|then)\b[\s,;]*/i, "")
+      .trim();
+    if (!pending) break;
+    // A type/write clause takes the whole rest of the sentence as its text.
+    const typed = TYPE_CLAUSE.exec(pending);
+    if (typed && typed[1].trim()) {
+      steps.push({ action: "type", text: typed[1].trim() });
+      pending = "";
+      break;
+    }
+    const newFile = NEW_FILE_CLAUSE.exec(pending);
+    if (newFile) {
+      steps.push({ action: "press", text: "primary+n" });
+      steps.push({ action: "wait", ms: 450 });
+      pending = pending.slice(newFile[0].length);
+      continue;
+    }
+    const saved = SAVE_CLAUSE.exec(pending);
+    if (saved) {
+      steps.push({ action: "press", text: "primary+s" });
+      pending = pending.slice(saved[0].length);
+      if (!pending) break;
+      // After Save, only typing a file name makes sense; anything else is
+      // left to the model.
+      const name = TYPE_CLAUSE.exec(pending);
+      if (name && name[1].trim()) {
+        steps.push({ action: "wait", ms: 450 });
+        steps.push({ action: "type", text: name[1].trim() });
+        pending = "";
+        break;
+      }
+      return null;
+    }
+    return null;
+  }
+  return steps;
+}
+
+/** Splits "textedit and make a new file" into the app name and the rest. */
+function splitAfterApp(raw: string): [string, string] {
+  const value = raw.trim();
+  // Longest known name first, so "text editor" wins over "text".
+  const names = [...Object.keys(PROGRAMS), ...Object.keys(ALIASES), ...Object.keys(FOLDERS)].sort(
+    (a, b) => b.length - a.length,
+  );
+  const lower = value.toLowerCase();
+  for (const name of names) {
+    if (!lower.startsWith(name)) continue;
+    const cut = value.slice(name.length);
+    if (cut && !/^[\s,;]/.test(cut)) continue;
+    return [value.slice(0, name.length), cut];
+  }
+  const match = /^(.+?)(?:\s*[,;]\s*|\s+(?:and\s+then|then|and)\s+)([\s\S]+)$/i.exec(value);
+  if (match) return [match[1], match[2]];
+  return [value, ""];
+}
+
+/* ── step validation, from OpenSky app/commands.js ─────────────────────── */
+
+export const MAX_DESKTOP_STEPS = 8;
+
+export function normalizeSteps(raw: unknown): { steps: DesktopStep[] } | { error: string } {
+  const list = Array.isArray(raw) ? raw : null;
+  if (!list || !list.length || list.length > MAX_DESKTOP_STEPS) {
+    return { error: `Expected 1–${MAX_DESKTOP_STEPS} actions in "steps".` };
+  }
+  const steps: DesktopStep[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") return { error: "Each step must be an object." };
+    const step = item as Record<string, unknown>;
+    let action = String(step.action ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (action === "launch_app" || action === "open_app" || action === "launch") action = "open";
+    if (action === "hotkey" || action === "press_key" || action === "key") action = "press";
+    if (action === "type_text" || action === "write") action = "type";
+    if (action === "doubleclick") action = "double_click";
+    if (action === "rightclick") action = "right_click";
+    const x = step.x === undefined ? undefined : Number(step.x);
+    const y = step.y === undefined ? undefined : Number(step.y);
+    const positionOk = (a?: number, b?: number) =>
+      a !== undefined && b !== undefined && Number.isFinite(a) && Number.isFinite(b) && a >= 0 && a <= 1000 && b >= 0 && b <= 1000;
+
+    if (action === "wait") {
+      const ms = step.ms === undefined ? 400 : Number(step.ms);
+      if (!Number.isFinite(ms) || ms < 0) return { error: "wait takes ms from 0 to 8000." };
+      steps.push({ action: "wait", ms: Math.min(8000, Math.round(ms)) });
+      continue;
+    }
+    if (action === "open") {
+      const text = String(step.text ?? step.app ?? step.name ?? step.path ?? "").trim();
+      if (!text) return { error: 'open needs text, for example {"action":"open","text":"TextEdit"}.' };
+      if (text.length > 5000) return { error: "open text is too long." };
+      steps.push({ action: "open", text });
+      continue;
+    }
+    if (action === "press") {
+      const rawChord = String(step.text ?? step.key ?? step.keys ?? "").trim();
+      const chord = cleanChord(rawChord);
+      if (!chord || !chordPattern.test(chord)) {
+        return {
+          error: `Unsupported shortcut "${rawChord}". Use one key or a chord such as primary+n, primary+s, return, escape or shift+primary+t.`,
+        };
+      }
+      steps.push({ action: "press", text: chord });
+      continue;
+    }
+    if (action === "type") {
+      const text = String(step.text ?? step.value ?? "");
+      if (!text) return { error: "type needs text." };
+      if (text.length > 5000) return { error: "type text is too long, limit is 5000 characters." };
+      steps.push({ action: "type", text });
+      continue;
+    }
+    if (action === "click" || action === "double_click" || action === "right_click") {
+      if (x !== undefined || y !== undefined) {
+        if (!positionOk(x, y)) return { error: "x and y must both be 0–1000." };
+        steps.push({ action, x, y });
+      } else steps.push({ action });
+      continue;
+    }
+    if (action === "scroll") {
+      const dy = Number(step.dy ?? step.amount ?? 0);
+      if (!Number.isFinite(dy) || Math.abs(dy) > 3000) return { error: "scroll takes dy from -3000 to 3000." };
+      steps.push({ action: "scroll", dy: Math.round(dy) });
+      continue;
+    }
+    if (action === "move") {
+      if (!positionOk(x, y)) return { error: "move needs x and y from 0 to 1000." };
+      steps.push({ action: "move", x: x as number, y: y as number });
+      continue;
+    }
+    return { error: `Unsupported action "${action}". Use open, press, type, click, double_click, right_click, scroll, move or wait.` };
+  }
+  return { steps };
+}
+
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** 0–1000 on each axis to display points, like OpenSky's desktop tool. */
+async function pointAt(x: number | undefined, y: number | undefined): Promise<{ x: number; y: number }> {
+  if (x !== undefined && y !== undefined) {
+    const info = await screenInfo();
+    return { x: info.x + (x / 1000) * info.width, y: info.y + (y / 1000) * info.height };
+  }
+  const pointer = await screenPointer();
+  if (pointer) return pointer;
+  throw new Error("No pointer position. Give x and y from 0 to 1000.");
+}
+
+export interface DesktopOptions {
+  /** Same meaning as the screen tool mode. */
+  mode: "control" | "input" | "read" | "files";
+}
+
+/**
+ * Runs validated steps directly. Input steps need Computer control; opening
+ * an app or folder only needs the desktop app.
+ */
+export async function runDesktopSteps(
+  steps: DesktopStep[],
+  options: DesktopOptions,
+): Promise<DesktopResult> {
+  const inputAction = (step: DesktopStep) => step.action !== "open" && step.action !== "wait";
+  const needsInput = steps.some(inputAction);
+  if (needsInput && options.mode !== "control" && options.mode !== "input") {
+    return {
+      ok: false,
+      summary: "Computer control is off",
+      content:
+        "Computer control is off, so Lantas cannot press keys, type, click or scroll. Open Settings › Permissions and turn Computer control on. Opening apps and files still works.",
+      resource: "desktop",
+    };
+  }
+  const lines: string[] = [];
+  const started = Date.now();
+  for (const step of steps) {
+    if (step.action === "open") {
+      const resolved = resolveOpenTarget(step.text);
+      if (resolved?.kind === "app") {
+        await openScreenTarget("", { app: resolved.target });
+        rememberScreenApp(resolved.target);
+        await delay(450);
+        lines.push(`Opened ${resolved.target}.`);
+        continue;
+      }
+      if (resolved?.kind === "folder") {
+        const path = await newPath(resolved.target.startsWith("/") ? resolved.target : `~/${resolved.target}`);
+        await openScreenTarget(path);
+        rememberScreenApp("");
+        await delay(250);
+        lines.push(`Opened ${resolved.target} in Finder.`);
+        continue;
+      }
+      // A path or arbitrary app name: let the native opener resolve it.
+      const raw = step.text;
+      if (raw.startsWith("/") || raw.startsWith("~") || raw.startsWith(".")) {
+        const path = await newPath(raw);
+        await openScreenTarget(path);
+        rememberScreenApp("");
+        await delay(250);
+        lines.push(`Opened ${path}.`);
+      } else {
+        await openScreenTarget("", { app: raw });
+        rememberScreenApp(raw);
+        await delay(450);
+        lines.push(`Opened ${raw}.`);
+      }
+      continue;
+    }
+    if (step.action === "wait") {
+      await delay(step.ms ?? 400);
+      lines.push(`Waited ${step.ms ?? 400} ms.`);
+      continue;
+    }
+    if (step.action === "press") {
+      const parsed = chordToLantas(step.text);
+      if (!parsed) throw new Error(`Unsupported shortcut "${step.text}".`);
+      await pressScreenKey(parsed.key, parsed.modifiers);
+      await delay(140);
+      lines.push(`Pressed ${step.text.replace(/primary/g, "cmd")}.`);
+      continue;
+    }
+    if (step.action === "type") {
+      await typeScreenText(step.text);
+      await delay(220);
+      lines.push(`Typed ${step.text.length} character${step.text.length === 1 ? "" : "s"}: “${step.text.slice(0, 80)}${step.text.length > 80 ? "…" : ""}”.`);
+      continue;
+    }
+    if (step.action === "click" || step.action === "double_click" || step.action === "right_click") {
+      const point = await pointAt(step.x, step.y);
+      await moveScreenPointer(point.x, point.y);
+      const button = step.action === "right_click" ? "right" : "left";
+      const count = step.action === "double_click" ? 2 : 1;
+      await clickScreen(point.x, point.y, button, count);
+      await delay(260);
+      lines.push(`${step.action === "double_click" ? "Double-clicked" : step.action === "right_click" ? "Right-clicked" : "Clicked"} at ${Math.round(point.x)},${Math.round(point.y)}.`);
+      continue;
+    }
+    if (step.action === "scroll") {
+      // OpenSky scroll dy is in wheel steps; the Mac driver clamps to ±40.
+      await scrollScreen(0, step.dy / 10);
+      await delay(200);
+      lines.push(`Scrolled ${step.dy < 0 ? "up" : "down"}.`);
+      continue;
+    }
+    if (step.action === "move") {
+      const point = await pointAt(step.x, step.y);
+      await moveScreenPointer(point.x, point.y);
+      lines.push(`Moved the pointer to ${Math.round(point.x)},${Math.round(point.y)}.`);
+    }
+  }
+  const seconds = ((Date.now() - started) / 1000).toFixed(2);
+  return {
+    ok: true,
+    summary: lines[0]?.replace(/\.$/, "") ?? "Done",
+    content: `${lines.join("\n")}\nDone in ${seconds}s. No screenshot was taken; take screen snapshot only if you need to see the result.`,
+    resource: "desktop",
+  };
+}

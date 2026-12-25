@@ -2,6 +2,22 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.40.0 — 25 December 2026
+
+### Added
+- **OpenSky source is in the repository.** Runtime source of OpenSky (`app`, `bin`, `packaging`, `scripts`, `assets`) is copied into `vendor/opensky` at commit `0a6ff97`, with its MIT licence and `VENDOR.md`.
+- **Fast desktop control.** A new `desktop` tool runs 1–8 ordered steps in one call with no screenshot: open an app or folder, wait, press a key or chord, type, click, double-click, right-click, scroll or move. Simple requests such as “open TextEdit”, “open TextEdit and make a new file and type hello” run locally with no model call.
+- **Pixel theme.** A Nothing-UI style theme: OLED black, 1px lines, Doto display type, Space Grotesk body, Space Mono ALL CAPS labels and one signal red accent, with no shadows or gradients. The fonts are bundled in `public/fonts/`. Pick it in Settings › Appearance, the title bar theme button, the command palette or `/theme pixel`.
+- **Settings backup.** Settings › General › Workspace & backup exports settings to a JSON file without API keys, imports them back, and resets settings to defaults while keeping keys and permission grants.
+- **Desktop notifications switch.** Settings › General › Sounds turns reply notifications on or off.
+
+### Changed
+- **Apps can be opened and then typed in.** Computer control now allows typing, pressing keys and clicking without Screen Recording. Opening an app remembers it as the target for the next steps, waits for its window and does not raise an old app over it. The agent guide and the `desktop` tool tell the model not to stop after opening the app.
+- **Voice settings are one short page.** One Voice picker for Kokoro, system voices and voice APIs, a speaking speed slider, a language picker, one “Read replies aloud” switch and “Play sample”. The OpenAI-compatible voice API sits under “Advanced”.
+- **The microphone in chat is pure dictation.** Speech goes into the message box as text, live, and stopping hands the caret back. It never sends and never speaks. The button is labelled “Dictate”.
+- **The Tools sheet and PDF tabs are gone.** The Tools sheet, its sidebar wrench, composer Tools pill and Home tool pills are removed; routines, GitHub, skills, apps, clipboard and safety run through chat and Settings. PDFs open as a preview with no “Live editor / PDF preview” tabs; edits go through chat or the `pdf` tool.
+- **Commands follow the new layout.** `/skills` and `/mcp` open Settings; `/tools`, `/routines`, `/github`, `/clipboard` and `/safety` point to chat or Settings instead of a removed sheet.
+
 ## 1.39.0 — 23 December 2026
 
 ### Added

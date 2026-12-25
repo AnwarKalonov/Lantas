@@ -25,7 +25,7 @@ export type ProviderId =
   | "custom";
 
 export type AgentId = "build" | "plan" | "chat";
-export type ThemeMode = "dark" | "light" | "system";
+export type ThemeMode = "dark" | "light" | "pixel" | "system";
 /** The one ink colour that marks primary actions and the selected row. */
 export type AccentId = "blue" | "violet" | "green" | "amber" | "rose" | "mono";
 /** Chat text size in the thread and the composer. */

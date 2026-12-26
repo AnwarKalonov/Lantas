@@ -1,30 +1,25 @@
-Lantas 1.44.0
-Lantas builds projects from chat, edits PDFs, previews every file type and shares a to-do list.
+Lantas 1.45.0
+Lantas talks and acts on the desktop with Sky, drags and holds, and lets the AI manage the app.
 
-Computer control
-- The computer tool now uses Lantas's own native screen control. It moves the real cursor, clicks by screen ref or visible text, types with the real keyboard, presses keys and scrolls.
-- A click refreshes the accessibility tree when the target is missing, so clicks work on menus and dialogs that just opened.
-- Only one glass bubble follows your real cursor. The fake AI cursor, label chip, ripple and breathing animation are removed.
+Sky voice and desktop control
+- The notch has a microphone button that starts Sky voice, a Gemini Live session that listens, talks back, sees the screen and runs desktop steps.
+- Sky is a port of OpenSky's Gemini Live pipeline (OpenSky 0.9.17 is vendored in vendor/opensky). It uses gemini-4-live, then gemini-3.8-live, with 16 kHz audio in, 24 kHz audio out, 1 fps screen frames, live transcription and reconnect on a drop.
+- A desktop command typed in the main chat also runs through Sky. The notch opens, the transcript and steps appear in both threads, and Stop stops it.
+- The desktop step runner and the computer tool now support drag and hold.
 
-Projects and GitHub
-- A new project gets a real folder (on the Desktop by default) and opens in Build mode with file and terminal access.
-- Opening a project again grants file and terminal access, so Lantas can write into an empty folder and run commands there.
-- Each project row in the sidebar has a GitHub button that opens the GitHub panel for that project to connect, create or clone a repository.
+The AI can manage Lantas
+- The model can list, create, rename, open and delete chats; list, create and delete projects; read or change permissions; manage MCP servers; and open settings panels. It refuses to delete the running chat.
+- The notch chat now receives your connected MCP servers.
 
-Previews and PDF
-- Every previewable file type has a viewer. Settings has a Preview Extensions panel that switches 22 built-in viewers on or off, or resets them.
-- PDF files open with a quick editor that changes the font of the text, replaces words, deletes text and reads the text back. The AI can read PDF text too.
-- Restyling a PDF draws new text over the old layer, so copied text from an edited page can show old and new words together. On colored pages the cover is white.
+Notch slide and pixel Hello
+- The notch slides down from the top edge to open and rises back up to close. Reduce Motion keeps a fade.
+- The first-run Hello types letter by letter in a 5x7 pixel font. Boring Notch's own onboarding window is no longer shown.
 
-Context, to-do list and chat actions
-- The Context panel has a shared To-do list. You and the AI add, check and remove items; AI items carry an AI tag; a progress line shows the count.
-- The context meter shows the tokens of the last request and the total spent in the session, with ≈ when the number is estimated. Gemini usage is now counted once per reply.
-- The AI can create a project, delete a project, delete one chat, delete all chats, list projects, list chats and change the theme from chat.
-
-Look and feel
-- The pixel theme and its fonts are removed. Themes are Dark, Light and System.
-- The notch opens and closes with a curtain transition instead of a cross-fade. The overlay draws a single ring around the pointer.
+Voice, keys and errors
+- The microphone is cancelled while Lantas or Sky speaks, waits 480 ms after speech and drops recognized text that repeats the last reply.
+- OpenCode's free-limit error is short and says the key is fine. Testing a provider key sends one read-only request with a 10 s deadline and clear messages for 401, 402, 403, 404, 429 and 5xx.
 
 Notes
-- Preview Extensions switches built-in viewers on and off. It is not a downloadable store.
-- The macOS build compiles the Swift changes, but real cursor and keyboard permissions, the notch transition and the overlay still need a check on a real Mac.
+- Sky needs a Google AI Studio key and Computer control on.
+- Sky ports OpenSky's Gemini Live desktop-control path. Its Electron shell, browser extension, coach and updater are not included.
+- Sky voice, audio playback and native drag and hold still need a check on a real Mac.

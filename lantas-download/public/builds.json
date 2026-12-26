@@ -1,6 +1,104 @@
 {
   "builds": [
     {
+      "version": "1.45.0",
+      "label": "Lantas 1.45.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-26T21:37:42Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.45.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.45.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.45.0-arm64.dmg",
+          "size": null,
+          "sha256": null
+        },
+        "macos-x64": {
+          "label": "macOS (Intel)",
+          "arch": "Intel",
+          "format": "dmg",
+          "file": "Lantas-1.45.0-x64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.45.0-x64.dmg",
+          "size": null,
+          "sha256": null
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.45.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.45.0-x64-setup.exe",
+          "size": null,
+          "sha256": null
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.45.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.45.0-amd64.AppImage",
+          "size": null,
+          "sha256": null
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.45.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.45.0-amd64.deb",
+          "size": null,
+          "sha256": null
+        }
+      },
+      "sections": [
+        {
+          "title": "Sky voice and desktop control",
+          "items": [
+            "The notch has a microphone button that starts Sky voice: a Gemini Live session that listens, talks back, sees the screen and runs desktop steps.",
+            "Sky is a port of OpenSky's Gemini Live pipeline. OpenSky 0.9.17 is vendored in vendor/opensky. Sky uses gemini-4-live, then gemini-3.8-live, with 16 kHz audio in, 24 kHz audio out, 1 fps screen frames, live transcription and reconnect on a drop.",
+            "A desktop command typed in the main chat also runs through Sky: the notch opens, the transcript and steps appear in both threads, and Stop stops it.",
+            "The desktop step runner and the computer tool now support drag and hold."
+          ]
+        },
+        {
+          "title": "The AI can manage Lantas",
+          "items": [
+            "The model can list, create, rename, open and delete chats; list, create and delete projects; read or change permissions; manage MCP servers; and open settings panels. It refuses to delete the running chat.",
+            "The notch chat now receives your connected MCP servers."
+          ]
+        },
+        {
+          "title": "Notch slide and pixel Hello",
+          "items": [
+            "The notch slides down from the top edge to open and rises back up to close. Reduce Motion keeps a fade.",
+            "The first-run Hello types letter by letter in a 5x7 pixel font. Boring Notch's own onboarding window is no longer shown."
+          ]
+        },
+        {
+          "title": "Voice, keys and errors",
+          "items": [
+            "The microphone is cancelled while Lantas or Sky speaks, waits 480 ms after speech and drops recognized text that repeats the last reply.",
+            "OpenCode's free-limit error is short: it says the free limit is reached, to wait or pick another model, and that the key is fine.",
+            "Testing a provider key sends one read-only request with a 10 s deadline and clear messages for 401, 402, 403, 404, 429 and 5xx."
+          ]
+        },
+        {
+          "title": "Notes",
+          "items": [
+            "Sky needs a Google AI Studio key and Computer control on. Sky voice, audio playback and native drag and hold still need a check on a real Mac.",
+            "Sky is a port of OpenSky's Gemini Live desktop-control path. Its Electron shell, browser extension, coach and updater are not included.",
+            "The public Versions page now shows the newest development build, with its real downloads and date."
+          ]
+        }
+      ],
+      "size": null,
+      "sha256": null
+    },
+    {
       "version": "1.44.0",
       "label": "Lantas 1.44.0 development build",
       "dev": true,

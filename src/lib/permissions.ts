@@ -141,6 +141,10 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     // Choosing how the blue agent pointer moves changes only a visual.
     { tool: "screen", pattern: "cursor*", effect: "allow" },
     { tool: "screen", pattern: "set_cursor*", effect: "allow" },
+    // Looking through Benson's engine (Lantas Live) is reading too.
+    { tool: "computer", pattern: "screenshot*", effect: "allow" },
+    { tool: "computer", pattern: "look*", effect: "allow" },
+    { tool: "computer", pattern: "context*", effect: "allow" },
     // Opening or revealing a folder in Finder and searching for a file change
     // nothing on disk, so these stay allowed when the user asks for them.
     { tool: "screen", pattern: "open*", effect: "allow" },
@@ -218,6 +222,12 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
       { tool: "browser", pattern: "new_tab*", effect: "deny" },
       { tool: "browser", pattern: "close_tab*", effect: "deny" },
       { tool: "screen", pattern: "*", effect: "deny" },
+      // Computer control uses Benson's engine and changes the Mac, so the
+      // read-only agents may only look at it.
+      { tool: "computer", pattern: "*", effect: "deny" },
+      { tool: "computer", pattern: "screenshot*", effect: "allow" },
+      { tool: "computer", pattern: "look*", effect: "allow" },
+      { tool: "computer", pattern: "context*", effect: "allow" },
       { tool: "screen", pattern: "snapshot", effect: "allow" },
       { tool: "screen", pattern: "zoom", effect: "allow" },
       { tool: "screen", pattern: "windows", effect: "allow" },
@@ -309,6 +319,12 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "git", pattern: "diff*", effect: "allow" },
     { tool: "git", pattern: "log*", effect: "allow" },
     { tool: "git", pattern: "show*", effect: "allow" },
+    // The computer tool is Benson's Lantas Live engine (real mouse and
+    // keyboard). Acting follows the approval mode; looking is always free.
+    { tool: "computer", pattern: "*", effect: mode === "auto" ? "allow" : "ask" },
+    { tool: "computer", pattern: "screenshot*", effect: "allow" },
+    { tool: "computer", pattern: "look*", effect: "allow" },
+    { tool: "computer", pattern: "context*", effect: "allow" },
     // Broad rule first, then the read-only exceptions, because the last
     // matching rule wins.
     { tool: "screen", pattern: "*", effect: mode === "auto" ? "allow" : "ask" },

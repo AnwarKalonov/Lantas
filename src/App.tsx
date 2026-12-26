@@ -2651,7 +2651,7 @@ export function App() {
                 if (call.name === "terminal" || call.name === "cli") {
                   return Promise.resolve(state.settings.terminalAccess);
                 }
-                if (["screen", "app_bridge", "browser", "sandbox"].includes(call.name)) {
+                if (["screen", "app_bridge", "browser", "sandbox", "computer"].includes(call.name)) {
                   return Promise.resolve(state.settings.computerControl);
                 }
                 return Promise.resolve(false);
@@ -2738,6 +2738,7 @@ export function App() {
                   "pdf",
                   "model3d",
                   "screen",
+                  "computer",
                   "app_bridge",
                   "browser",
                   "terminal",

@@ -72,6 +72,37 @@ pub fn live_sync_config(config: serde_json::Value) -> Result<(), String> {
     Ok(())
 }
 
+/// The shell command that starts the bundled Lantas Live helper in its MCP
+/// (stdio) mode: `"/…/LantasLive" --mcp`.
+///
+/// That helper is built from the vendored Benson source, so its
+/// `lantas_click`, `lantas_type`, `lantas_hotkey`, `lantas_scroll`,
+/// `lantas_screenshot` and `lantas_open_app` tools run Benson's own
+/// InputInjector, AccessibilityEngine and SafetyGate. The Lantas `computer`
+/// tool calls them through this command: the same mouse and keyboard code
+/// that Lantas Live uses, under the real cursor.
+#[tauri::command]
+pub fn lantas_live_mcp_command(app: tauri::AppHandle) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let binary = mac::helper_candidates(&app)
+            .into_iter()
+            .map(|bundle| bundle.join("Contents").join("MacOS").join("LantasLive"))
+            .find(|path| path.is_file())
+            .ok_or_else(|| {
+                "The Lantas Live helper is not in this build. Install a fresh Lantas build to use computer control."
+                    .to_string()
+            })?;
+        let quoted = format!("'{}'", binary.display().to_string().replace('\'', "'\\''"));
+        Ok(format!("{quoted} --mcp"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("Computer control with the Lantas Live engine needs macOS.".to_string())
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use std::path::{Path, PathBuf};

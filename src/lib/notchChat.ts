@@ -424,6 +424,7 @@ export async function runNotchTurn(
     ...(settings.computerControl
       ? [
           { tool: "screen", pattern: "*", effect: "allow" as const },
+          { tool: "computer", pattern: "*", effect: "allow" as const },
           { tool: "app_bridge", pattern: "*", effect: "allow" as const },
           { tool: "browser", pattern: "*", effect: "allow" as const },
           { tool: "sandbox", pattern: "*", effect: "allow" as const },
@@ -442,6 +443,7 @@ export async function runNotchTurn(
     "Notch shortcuts:",
     '- Open an app or a file: screen {"action":"open","app":"TextEdit"} or screen {"action":"open","path":"~/Desktop/report.pdf"}.',
     '- Look at the screen: screen {"action":"snapshot"}. Look at an app: app_bridge {"action":"see","app":"TextEdit"}.',
+    '- Control the Mac with the real mouse and keyboard (Benson engine): computer {"steps":[{"action":"open","text":"Calculator"},{"action":"wait","ms":400},{"action":"type","text":"23*45"},{"action":"press","text":"enter"}]}. Look with computer {"action":"screenshot"}; click, type, hotkey and scroll with the same tool.',
     '- Open apps and files with ~/... paths. Use absolute paths (like "~/Desktop/notes.txt") for files outside a project.',
     '- Make a document, PDF, spreadsheet or slide deck: deliver {"name":"dogs","format":"pptx","content":"# Title\\n- point\\n\\n# Next slide\\n- point"}. A slideshow is pptx.',
     '- Edit a PDF: pdf {"action":"info","path":"~/Desktop/a.pdf"} then pdf {"action":"edit","path":"~/Desktop/a.pdf","out":"~/Desktop/a-new.pdf","ops":[{"op":"rotate","pages":"all","degrees":90}]}.',
@@ -486,10 +488,13 @@ export async function runNotchTurn(
         }
         if (["write", "edit", "apply_patch", "pdf", "model3d"].includes(call.name)) return settings.fileAccess;
         if (call.name === "terminal" || call.name === "cli") return settings.terminalAccess;
-        if (["screen", "app_bridge", "browser", "sandbox"].includes(call.name)) {
+        if (["screen", "app_bridge", "browser", "sandbox", "computer"].includes(call.name)) {
           const action = String(call.args.action ?? "").toLowerCase();
           if (call.name === "browser" && ["snapshot", "extract", "find", "screenshot", "wait", "tabs"].includes(action)) {
             return true;
+          }
+          if (call.name === "computer" && ["screenshot", "look", "see", "snapshot", "context", "desktop_context", "tree"].includes(action)) {
+            return settings.screenAccess;
           }
           return settings.computerControl;
         }

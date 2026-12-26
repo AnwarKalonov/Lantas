@@ -2,6 +2,17 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.42.1 — 26 December 2026
+
+### Added
+- **Computer control runs on Benson's own engine.** A new `computer` tool in every chat and in the notch starts the bundled Lantas Live helper (built from the vendored Benson source) in its MCP mode and calls Benson's own tools: `lantas_click`, `lantas_type`, `lantas_hotkey`, `lantas_scroll`, `lantas_open_app`, `lantas_open_url`, `lantas_screenshot` and `lantas_desktop_context`. Clicks, typing, keys and scrolling use Benson's InputInjector with the real cursor and keyboard. Screenshots and window context use Benson's AccessibilityEngine and ScreenVisionEngine. SafetyGate checks each action. The model picks the steps for any task; nothing is tied to a fixed task name.
+- **OpenSky's act steps on that engine.** `computer {"action":"act","steps":[…]}` takes OpenSky's 1–8 step schema (open, wait, press, type, click, double_click, right_click, scroll, move) and runs the steps in one helper process. A URL in `open` opens in the browser; an app name opens that app. Chords such as `primary+l` become Benson hotkeys. The last acting step returns the desktop context after the action, so the next round sees what changed.
+- **Single actions and looking.** `computer` also takes screenshot, context, click (x/y on a 0–1000 screen grid, visible text or ax_id), type, hotkey, scroll, open_app and open_url. Screenshot images go back to vision models.
+
+### Changed
+- The tool guide sends Mac tasks to `computer` first; `desktop` and `screen` stay as fallbacks. The local fast-path commands stay as a quiet speed shortcut and are no longer listed as the way to use the Mac.
+- Read-only agents may take `computer` screenshots and read its context. Acting follows Computer control and the approval mode, the same as `screen`.
+
 ## 1.42.0 — 26 December 2026
 
 ### Added

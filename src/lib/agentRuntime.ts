@@ -349,7 +349,7 @@ export function parseToolCalls(
   // only knew the browser and screen spellings, so the JSON became the reply.
   {
     const gluedTool =
-      /\b(app[ _-]?bridge|sandbox|pdf|deliver|model3d|terminal|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*(\{)/gi;
+      /\b(app[ _-]?bridge|computer|sandbox|pdf|deliver|model3d|terminal|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*(\{)/gi;
     let hit: RegExpExecArray | null;
     while ((hit = gluedTool.exec(raw))) {
       const nameStart = hit.index;
@@ -743,12 +743,12 @@ function canonicalToolName(raw: string): string | null {
 
 /** Any tool name followed by its JSON arguments, for glued calls in a stream. */
 const GLUED_TOOL_HOLD =
-  /\b(?:brows(?:er|e)?[a-z0-9_.]{0,20}|scre(?:en)?[a-z0-9_.]{0,20}|app[ _-]?bridge|sandbox|pdf|deliver|model3d|terminal|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*\{/i;
+  /\b(?:brows(?:er|e)?[a-z0-9_.]{0,20}|scre(?:en)?[a-z0-9_.]{0,20}|app[ _-]?bridge|computer|sandbox|pdf|deliver|model3d|terminal|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*\{/i;
 /** A bare action object with no tool name: `{"action":"see",...}`. */
 const JSON_ACTION_HOLD = /\{[ \t]*"(?:action|type)"[ \t]*:/;
 /** A tool name split at the end of a stream chunk, waiting for its `{`. */
 const GLUED_TOOL_PARTIAL =
-  /\b(?:brows(?:er|e)?[a-z0-9_.]{0,20}|scre(?:en)?[a-z0-9_.]{0,20}|app[ _-]?bridge|sandbox|pdf|deliver|model3d|terminal|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*$/i;
+  /\b(?:brows(?:er|e)?[a-z0-9_.]{0,20}|scre(?:en)?[a-z0-9_.]{0,20}|app[ _-]?bridge|computer|sandbox|pdf|deliver|model3d|terminal|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*$/i;
 
 /** JSON with one common model slip repaired: a trailing comma. */
 function safeParse(text: string): unknown {
@@ -1641,7 +1641,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       seen.set(signature, { outcome, step });
       if (
         outcome.ok &&
-        ["browser", "screen", "model3d", "deliver", "write", "edit", "apply_patch", "terminal", "cli"].includes(call.name)
+        ["browser", "screen", "computer", "model3d", "deliver", "write", "edit", "apply_patch", "terminal", "cli"].includes(call.name)
       ) {
         const actionArgs = JSON.stringify(call.args).slice(0, 420);
         const capture = call.name === "screen" || call.name === "browser";

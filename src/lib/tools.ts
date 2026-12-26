@@ -22,7 +22,7 @@ import type {
   Skill,
   WorkspaceFile,
 } from "./types";
-import { callMcpTool, listMcpTools } from "./mcp";
+import { callLocalTools, callMcpTool, listMcpTools } from "./mcp";
 import {
   commitFile,
   createBranch,
@@ -112,7 +112,7 @@ import {
   waitForNavigation,
 } from "./browserAgent";
 import { engineHealth, engineTask } from "./browserSidecar";
-import { normalizeScreenAction, runScreenAction } from "./screenControl";
+import { normalizeScreenAction, runScreenAction, screenInfo } from "./screenControl";
 import { normalizeSteps, runDesktopSteps } from "./desktop";
 import type { ChatImage } from "./providers";
 import { openInChrome } from "./chrome";
@@ -303,6 +303,7 @@ export const TOOL_NAMES = [
   "cli",
   "screen",
   "desktop",
+  "computer",
   "mcp",
   "github",
   "routine",
@@ -337,6 +338,7 @@ export const TOOL_LABELS: Record<string, string> = {
   cli: "CLI-Anything",
   screen: "Screen",
   desktop: "Desktop",
+  computer: "Computer",
   mcp: "MCP server",
   github: "GitHub",
   routine: "Routine",
@@ -2215,6 +2217,365 @@ export async function runTool(
             resource,
           };
         }
+      }
+
+      case "computer": {
+        // Benson's own hands: the Lantas Live helper (vendor/benson) runs in
+        // its MCP mode, so click, type, hotkey, scroll, open and screenshot
+        // are Benson's InputInjector, AccessibilityEngine and SafetyGate with
+        // the real cursor and keyboard. OpenSky's act steps (open, press,
+        // type, click, scroll, wait) are translated one to one and run in one
+        // helper process. Nothing here is tied to a task name.
+        if (!context.screen) {
+          return {
+            ok: false,
+            summary: "Computer control is not available here",
+            content: "Computer control needs the Lantas desktop app on a Mac.",
+            resource: "computer",
+          };
+        }
+        const canLook = context.screen !== "files";
+        const canAct = context.screen === "control" || context.screen === "input";
+        type LiveCall = { tool: string; arguments?: Record<string, unknown> };
+        type QueueItem = { wait?: number; call?: LiveCall; note?: string };
+        let action = String(call.args.action ?? "")
+          .trim()
+          .toLowerCase()
+          .replace(/[\s-]+/g, "_");
+        const stepsRaw = call.args.steps ?? call.args.actions ?? call.args.plan;
+        const wantsSteps = Array.isArray(stepsRaw) || ["act", "steps", "run", "do"].includes(action);
+        if (!action) action = Array.isArray(stepsRaw) ? "act" : "screenshot";
+        const aliases: Record<string, string> = {
+          look: "screenshot",
+          see: "screenshot",
+          snapshot: "screenshot",
+          screen: "screenshot",
+          desktop_context: "context",
+          tree: "context",
+          ax: "context",
+          write: "type",
+          text: "type",
+          key: "hotkey",
+          keys: "hotkey",
+          press: "hotkey",
+          doubleclick: "double_click",
+          rightclick: "right_click",
+          launch: "open_app",
+          launch_app: "open_app",
+          url: "open_url",
+          fetch: "fetch_url",
+        };
+        action = aliases[action] ?? action;
+        const looking = ["screenshot", "context"].includes(action);
+        const acting =
+          ["click", "double_click", "right_click", "type", "hotkey", "scroll", "open_app", "open_url", "web_search", "fetch_url", "act"].includes(action) ||
+          wantsSteps;
+        if (acting && !canAct) {
+          return {
+            ok: false,
+            summary: "Computer control is off",
+            content:
+              "Computer control is off in Settings › Permissions. Ask the user to turn Computer control on, or use screen to only look.",
+            resource: "computer",
+          };
+        }
+        if (looking && !canLook && !wantsSteps) {
+          return {
+            ok: false,
+            summary: "Screen access is off",
+            content: "Screen access is off in Settings › Permissions, so Lantas cannot take a screenshot.",
+            resource: "computer",
+          };
+        }
+        if (acting && ghostTakeoverActive()) {
+          return {
+            ok: false,
+            summary: "You have control (Ghost Mode)",
+            content:
+              "The user paused the agent and took over. Do not click, press keys or type until they hand control back.",
+            resource: "computer",
+          };
+        }
+        let helper = "";
+        let helperError = "";
+        try {
+          const { invoke } = await import("@tauri-apps/api/core");
+          helper = await invoke<string>("lantas_live_mcp_command");
+        } catch (error) {
+          helperError = error instanceof Error ? error.message : String(error);
+        }
+        if (!helper) {
+          return {
+            ok: false,
+            summary: "The Lantas Live engine is not available",
+            content: `${helperError || "The Lantas Live helper is not in this build."} Use the desktop tool or screen tool on this Mac instead.`,
+            resource: "computer",
+          };
+        }
+        const queue: QueueItem[] = [];
+        const isUrl = (text: string) =>
+          /^(https?:\/\/|www\.)/i.test(text) ||
+          (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(text) && !/\s/.test(text));
+        const openCall = (text: string): LiveCall => {
+          const value = text.trim();
+          if (isUrl(value)) {
+            return { tool: "lantas_open_url", arguments: { url: /^https?:\/\//i.test(value) ? value : `https://${value.replace(/^www\./i, "")}` } };
+          }
+          return { tool: "lantas_open_app", arguments: { app: value } };
+        };
+        const hotkeyMap: Record<string, string> = {
+          primary: "cmd",
+          meta: "cmd",
+          command: "cmd",
+          cmd: "cmd",
+          control: "ctrl",
+          option: "alt",
+          opt: "alt",
+          return: "return",
+          enter: "return",
+          esc: "escape",
+        };
+        const hotkeyCall = (chord: string): LiveCall => {
+          const parts = chord
+            .trim()
+            .toLowerCase()
+            .split("+")
+            .map((part) => part.trim())
+            .filter(Boolean);
+          if (parts.length <= 1) {
+            return { tool: "lantas_hotkey", arguments: { key: hotkeyMap[parts[0] ?? ""] ?? parts[0] ?? chord.trim().toLowerCase() } };
+          }
+          return { tool: "lantas_hotkey", arguments: { keys: parts.map((part) => hotkeyMap[part] ?? part) } };
+        };
+        if (wantsSteps) {
+          if (!Array.isArray(stepsRaw)) {
+            return {
+              ok: false,
+              summary: "Steps needed",
+              content: 'Give the steps array, for example {"steps":[{"action":"open","text":"Calculator"},{"action":"wait","ms":400},{"action":"type","text":"23*45"},{"action":"press","text":"enter"}]}.',
+              resource: "computer",
+            };
+          }
+          const normalized = normalizeSteps(stepsRaw);
+          if ("error" in normalized) {
+            return {
+              ok: false,
+              summary: "Computer steps need a fix",
+              content: `${normalized.error} Steps are OpenSky-style actions: open, wait, press, type, click, double_click, right_click, scroll. click x/y use a 0–1000 grid across the whole screen; leave them out to click where the pointer is.`,
+              resource: "computer",
+            };
+          }
+          let frame = { x: 0, y: 0, width: 0, height: 0 };
+          if (normalized.steps.some((step) => ["click", "double_click", "right_click", "move"].includes(step.action) && "x" in step && step.x !== undefined)) {
+            frame = await screenInfo().catch(() => frame);
+          }
+          const toPoint = (grid: number, origin: number, size: number) =>
+            Math.round(origin + (Math.min(1000, Math.max(0, grid)) / 1000) * size);
+          for (const step of normalized.steps) {
+            if (step.action === "wait") {
+              queue.push({ wait: Math.min(8000, step.ms ?? 400) });
+            } else if (step.action === "open") {
+              queue.push({ call: openCall(step.text) });
+            } else if (step.action === "press") {
+              queue.push({ call: hotkeyCall(step.text) });
+            } else if (step.action === "type") {
+              queue.push({ call: { tool: "lantas_type", arguments: { text: step.text } } });
+            } else if (step.action === "click" || step.action === "double_click" || step.action === "right_click") {
+              const args: Record<string, unknown> = {};
+              if (step.x !== undefined && step.y !== undefined) {
+                if (frame.width <= 0 || frame.height <= 0) {
+                  return {
+                    ok: false,
+                    summary: "Screen size unknown",
+                    content: "Lantas could not read the screen size to place the click. Take computer screenshot first, then pass x/y again.",
+                    resource: "computer",
+                  };
+                }
+                args.x = toPoint(step.x, frame.x, frame.width);
+                args.y = toPoint(step.y, frame.y, frame.height);
+              }
+              if (step.action === "double_click") args.double_click = true;
+              if (step.action === "right_click") args.right_click = true;
+              if (Object.keys(args).length === 0) {
+                queue.push({ note: "A click without x and y needs a target: take computer screenshot first, then pass x and y." });
+              } else {
+                queue.push({ call: { tool: "lantas_click", arguments: args } });
+              }
+            } else if (step.action === "scroll") {
+              queue.push({ call: { tool: "lantas_scroll", arguments: { dy: Math.round(step.dy) } } });
+            } else if (step.action === "move") {
+              queue.push({ note: "move is not a Lantas Live action; click or take a screenshot to place the pointer." });
+            }
+          }
+        } else if (action === "screenshot") {
+          queue.push({
+            call: {
+              tool: "lantas_screenshot",
+              arguments: { active_window_only: call.args.active_window_only === true || call.args.window === true },
+            },
+          });
+          if (call.args.context === true) queue.push({ call: { tool: "lantas_desktop_context", arguments: {} } });
+        } else if (action === "context") {
+          queue.push({
+            call: {
+              tool: "lantas_desktop_context",
+              arguments: { max_elements: Math.min(120, Math.max(5, Math.round(Number(call.args.max_elements ?? call.args.maxElements ?? 60) || 60))) },
+            },
+          });
+        } else if (action === "click" || action === "double_click" || action === "right_click") {
+          const args: Record<string, unknown> = {};
+          const px = call.args.x ?? call.args.screenX;
+          const py = call.args.y ?? call.args.screenY;
+          if (px !== undefined && py !== undefined) {
+            const nx = Number(px);
+            const ny = Number(py);
+            if (!Number.isFinite(nx) || !Number.isFinite(ny)) {
+              return { ok: false, summary: "Click needs numbers", content: "x and y must be numbers on a 0–1000 grid across the screen.", resource: "computer" };
+            }
+            const frame = await screenInfo().catch(() => ({ x: 0, y: 0, width: 0, height: 0 }));
+            if (frame.width <= 0 || frame.height <= 0) {
+              return { ok: false, summary: "Screen size unknown", content: "Lantas could not read the screen size to place the click. Take computer screenshot first, then click again.", resource: "computer" };
+            }
+            const gx = nx <= 1 && ny <= 1 ? nx * 1000 : nx;
+            const gy = nx <= 1 && ny <= 1 ? ny * 1000 : ny;
+            args.x = Math.round(frame.x + (Math.min(1000, Math.max(0, gx)) / 1000) * frame.width);
+            args.y = Math.round(frame.y + (Math.min(1000, Math.max(0, gy)) / 1000) * frame.height);
+          }
+          if (typeof call.args.text === "string" && call.args.text.trim()) args.text = call.args.text.trim();
+          if (call.args.ax_id !== undefined || call.args.axId !== undefined) args.ax_id = Number(call.args.ax_id ?? call.args.axId);
+          if (action === "double_click") args.double_click = true;
+          if (action === "right_click") args.right_click = true;
+          if (call.args.background === true) args.background = true;
+          if (!Object.keys(args).some((key) => ["x", "text", "ax_id"].includes(key))) {
+            return {
+              ok: false,
+              summary: "Click needs a target",
+              content: 'Give x and y on a 0–1000 grid across the screen (computer {"action":"click","x":500,"y":420}), visible text, or an ax_id from computer context.',
+              resource: "computer",
+            };
+          }
+          queue.push({ call: { tool: "lantas_click", arguments: args } });
+        } else if (action === "type") {
+          const text = String(call.args.text ?? call.args.content ?? "");
+          if (!text) return { ok: false, summary: "Type needs text", content: 'Give text: computer {"action":"type","text":"hello"}.', resource: "computer" };
+          queue.push({ call: { tool: "lantas_type", arguments: { text } } });
+        } else if (action === "hotkey") {
+          if (typeof call.args.key === "string" && call.args.key.trim()) {
+            queue.push({ call: hotkeyCall(call.args.key) });
+          } else if (Array.isArray(call.args.keys) && call.args.keys.length) {
+            const keys = call.args.keys.map((key) => hotkeyMap[String(key).trim().toLowerCase()] ?? String(key).trim().toLowerCase());
+            queue.push({ call: { tool: "lantas_hotkey", arguments: { keys } } });
+          } else if (typeof call.args.keys === "string" && call.args.keys.trim()) {
+            queue.push({ call: hotkeyCall(call.args.keys) });
+          } else {
+            return { ok: false, summary: "Hotkey needs a key", content: 'Give key ("return") or keys (["cmd","c"]).', resource: "computer" };
+          }
+        } else if (action === "scroll") {
+          const dy = Number(call.args.dy ?? call.args.deltaY ?? 0);
+          const dx = Number(call.args.dx ?? call.args.deltaX ?? 0);
+          if (!Number.isFinite(dy) || !Number.isFinite(dx) || (!dy && !dx)) {
+            return { ok: false, summary: "Scroll needs a distance", content: 'Give dy in pixels, for example {"action":"scroll","dy":-600} to scroll down.', resource: "computer" };
+          }
+          const args: Record<string, unknown> = { dy: Math.round(Math.max(-4000, Math.min(4000, dy))) };
+          if (dx) args.dx = Math.round(Math.max(-4000, Math.min(4000, dx)));
+          if (call.args.x !== undefined && call.args.y !== undefined) {
+            const frame = await screenInfo().catch(() => ({ x: 0, y: 0, width: 0, height: 0 }));
+            if (frame.width > 0 && frame.height > 0) {
+              const gx = Number(call.args.x) <= 1 ? Number(call.args.x) * 1000 : Number(call.args.x);
+              const gy = Number(call.args.y) <= 1 ? Number(call.args.y) * 1000 : Number(call.args.y);
+              args.x = Math.round(frame.x + (Math.min(1000, Math.max(0, gx)) / 1000) * frame.width);
+              args.y = Math.round(frame.y + (Math.min(1000, Math.max(0, gy)) / 1000) * frame.height);
+            }
+          }
+          queue.push({ call: { tool: "lantas_scroll", arguments: args } });
+        } else if (action === "open_app") {
+          const app = String(call.args.app ?? call.args.name ?? call.args.text ?? "").trim();
+          if (!app) return { ok: false, summary: "Open needs an app", content: 'Give app: computer {"action":"open_app","app":"Calculator"}.', resource: "computer" };
+          queue.push({ call: { tool: "lantas_open_app", arguments: { app } } });
+        } else if (action === "open_url") {
+          const raw = String(call.args.url ?? call.args.text ?? "").trim();
+          if (!raw) return { ok: false, summary: "Open needs a URL", content: 'Give a URL: computer {"action":"open_url","url":"https://youtube.com"}.', resource: "computer" };
+          queue.push({ call: openCall(raw) });
+        } else if (action === "web_search") {
+          const query = String(call.args.query ?? call.args.text ?? "").trim();
+          if (!query) return { ok: false, summary: "Search needs a query", content: 'Give query.', resource: "computer" };
+          queue.push({ call: { tool: "lantas_web_search", arguments: { query } } });
+        } else if (action === "fetch_url") {
+          const url = String(call.args.url ?? call.args.text ?? "").trim();
+          if (!url) return { ok: false, summary: "Fetch needs a URL", content: 'Give url.', resource: "computer" };
+          queue.push({ call: { tool: "lantas_fetch_url", arguments: { url } } });
+        } else {
+          return {
+            ok: false,
+            summary: `Unknown computer action: ${action}`,
+            content: 'Actions: act (OpenSky-style steps), screenshot, context, click, double_click, right_click, type, hotkey, scroll, open_app, open_url.',
+            resource: "computer",
+          };
+        }
+        if (!queue.length) {
+          return { ok: false, summary: "Nothing to do", content: "No computer step was given.", resource: "computer" };
+        }
+        // Act, then look: Benson's tools return the desktop context after the
+        // last acting step, so the next round knows what changed.
+        const observable = ["lantas_click", "lantas_type", "lantas_hotkey", "lantas_scroll", "lantas_open_app", "lantas_open_url"];
+        for (let index = queue.length - 1; index >= 0; index -= 1) {
+          const item = queue[index];
+          if (item.call && observable.includes(item.call.tool)) {
+            if (item.call.arguments?.observe === undefined && call.args.observe !== false) {
+              item.call.arguments = { ...(item.call.arguments ?? {}), observe: true };
+            }
+            break;
+          }
+          if (item.call && ["lantas_screenshot", "lantas_desktop_context"].includes(item.call.tool)) break;
+        }
+        const texts: string[] = [];
+        const notes: string[] = [];
+        const images: ChatImage[] = [];
+        let ok = true;
+        let ran = 0;
+        const flush = async (batch: LiveCall[]) => {
+          if (!batch.length) return;
+          ran += batch.length;
+          try {
+            const results = await callLocalTools(helper, batch);
+            results.forEach((result, index) => {
+              const label = batch[index]?.tool.replace(/^lantas_/, "") ?? "step";
+              if (!result.ok) ok = false;
+              const detail = result.text || result.error || "";
+              if (detail) texts.push(batch.length > 1 ? `${index + 1}. ${label}: ${detail}` : detail);
+              if (result.images?.length) images.push(...result.images);
+            });
+          } catch (error) {
+            ok = false;
+            texts.push(error instanceof Error ? error.message : String(error));
+          }
+        };
+        let batch: LiveCall[] = [];
+        for (const item of queue) {
+          if (item.note) {
+            notes.push(item.note);
+            continue;
+          }
+          if (item.wait !== undefined) {
+            await flush(batch);
+            batch = [];
+            await new Promise((resolve) => setTimeout(resolve, item.wait));
+            continue;
+          }
+          if (item.call) batch.push(item.call);
+        }
+        await flush(batch);
+        const content = [notes.join(" "), texts.join("\n")].filter(Boolean).join("\n").trim() || (ok ? "Done." : "The action did not complete.");
+        if (ok) {
+          void noteWorkflowStep("action", `Computer: ${action}${wantsSteps ? ` (${ran} steps)` : ""}`, `Computer ${action}`);
+        }
+        return {
+          ok,
+          summary: `Computer: ${action}${wantsSteps ? ` (${ran} steps)` : ""}`,
+          content,
+          images: images.length ? images : undefined,
+          resource: "computer",
+        };
       }
 
       case "desktop": {
@@ -5003,7 +5364,7 @@ export const TOOL_MANUAL = [
   "- Lantas is a desktop assistant. The chat is the main thread; the side Workbench shows previews: PDFs, HTML pages, images, 3D models and code diffs open there automatically. Do not paste a whole document or page into chat when it opens on the side.",
   "- Coding is a real loop: read before editing, make minimal edits, then run the smallest check (typecheck, build or one focused test) with terminal. Never claim code works without a check. Use deliver for any file the user wants to download, and preview plus browser to show a running web app inside Lantas.",
   "- Browser control uses the browser tool: snapshot first, then click by ref; use click_at only with a fresh screenshot grid, and steps for a known sequence. Use browser task for multi-page jobs and desktop browser only when the user asks for Chrome.",
-  "- For apps on the Mac, use the desktop tool first for speed. desktop {\"steps\":[…]}\\n  runs 1–8 ordered steps in ONE call with no screenshot, like OpenSky: open {\"text\":\"TextEdit\"} (listed apps and folders such as textedit, safari, notes, calculator, downloads), wait {\"ms\":400}, press {\"text\":\"primary+n\"} (one key or chord like primary+s, primary+shift+t, return, escape), type {\"text\":\"Hello\"}, click / double_click / right_click {\"x\",\"y\"} (0–1000 across the screen), scroll {\"dy\"}, move. Example — open TextEdit, make a new file and type hello: desktop {\"steps\":[{\"action\":\"open\",\"text\":\"TextEdit\"},{\"action\":\"wait\",\"ms\":400},{\"action\":\"press\",\"text\":\"primary+n\"},{\"action\":\"type\",\"text\":\"hello\"}]}. Steps run in order in the same turn. Opening an app, pressing keys and typing do not need a snapshot or Screen access, only Computer control. If the app is not in the desktop list, open it with screen {\"action\":\"open\",\"app\":\"Name\"} and then press keys and type in the SAME turn. Never stop after opening the app when the user asked you to do more. Every message is also checked locally: simple 'open TextEdit', 'open TextEdit and make a new file and type hello', 'open calculator and calculate 23*45', 'open youtube in chrome and pause it', 'open youtube in chrome and skip halfway' and 'skip 30 seconds' run without the model. More step types: open_url {\"url\":\"https://…\",\"app?\":\"Google Chrome\"} opens a page in the user's browser; media {\"name\":\"play|pause|toggle|seek-forward|seek-back|seek-half|mute|unmute|fullscreen|next|previous|volume-up|volume-down|speed-up|speed-down\",\"seconds?\":30,\"app?\":\"Google Chrome\"} controls the video in the active browser tab directly through its page (no cursor moves; keys as fallback); for Calculator open it then type the expression and press return. Add {\"background\":true} (with optional {\"app\":\"Name\"}) to co-exist with the user: the app opens behind their window (-g), keys and typing are posted to that app's process, and clicks use accessibility at x/y, so the user's own pointer and focus are never taken over. Background mode cannot scroll; use foreground for drag-like or scroll work.",
+  "- For ANYTHING on the user's Mac, use the computer tool. It is Benson's Lantas Live engine (the vendored InputInjector, AccessibilityEngine and SafetyGate) with the real cursor and keyboard, and it runs OpenSky's act steps: computer {\"steps\":[{\"action\":\"open\",\"text\":\"Calculator\"},{\"action\":\"wait\",\"ms\":400},{\"action\":\"type\",\"text\":\"23*45\"},{\"action\":\"press\",\"text\":\"enter\"}]}. Steps (1-8, in one call): open {text: app name or URL}, wait {ms}, press {text: one key or chord like primary+n, return, cmd+space}, type {text}, click / double_click / right_click {x,y} (0-1000 across the whole screen; leave x,y out to click where the pointer is), scroll {dy}. A URL in open goes to the browser; an app name opens that app. To see the screen use computer {\"action\":\"screenshot\"} (a real picture of the front window) and computer {\"action\":\"context\"} (the front window's controls, refs and cursor position); take one whenever you do not know where a control is, then act, then look again. Single actions: computer {\"action\":\"click\",\"x\":500,\"y\":420} (or \"text\":\"Send\" to click a visible label), {\"action\":\"double_click\"...}, {\"action\":\"right_click\"...}, {\"action\":\"type\",\"text\":\"...\"}, {\"action\":\"hotkey\",\"key\":\"return\"} or {\"action\":\"hotkey\",\"keys\":[\"cmd\",\"c\"]}, {\"action\":\"scroll\",\"dy\":-600}, {\"action\":\"open_app\",\"app\":\"Safari\"}, {\"action\":\"open_url\",\"url\":\"https://...\"}. It can do any task on the Mac this way: open apps, move between windows, click, type, press keys, scroll, play or pause a video. Do not stop after opening an app; continue until the task is done. Use screenshot to check the result. If computer reports that the Lantas Live engine is missing, use desktop or screen instead. desktop follows the same step schema with Lantas's native input driver when you need a quick app-open and keys without a screenshot; screen has refs, highlight/point and file actions.",
   "- Computer control is CUA-style and accessibility-first for speed: call screen snapshot or app_bridge see to get fresh refs, press controls by ref (AXPress) before falling back to x/y clicks, and use screen sky to batch several steps in one call. Prefer highlight/point to show a spot without clicking. If you are unsure where a target is, call screen {\"action\":\"lasso\"} and let the user circle it instead of guessing coordinates.",
   "- Other desktop apps use app_bridge: tools, see {\"app?\",\"window?\"}, click {\"ref\"|\"title\"|\"x\",\"y\"}, type {\"ref\",\"text\"}, set_value, press {\"key\",\"modifiers?\"}, action {\"ref\",\"actionName?\"}, window {\"app\",\"window?\"}; macOS adds shortcut and applescript, Windows uses UI Automation. Every acting call returns a receipt (confirmed, sent or unverifiable); re-read with see after acting.",
   "- Routines, skills, GitHub, apps, clipboard and safety live in one Tools sheet, opened from the composer Tools button, the /tools command, or just by asking. When the user asks to schedule recurring work, use the routine tool directly; when they ask what is connected or how to set something up, do it for them with tools or open the right sheet with settings.",

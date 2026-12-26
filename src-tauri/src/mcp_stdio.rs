@@ -336,3 +336,133 @@ pub async fn mcp_stdio_call(
         arguments.as_ref(),
     )
 }
+
+/// Runs several tools/call requests in ONE process of a local stdio server.
+///
+/// `calls` is an array of `{ "tool": "...", "arguments": { ... } }`. The
+/// Lantas Live helper (built from the vendored Benson source) carries the real
+/// InputInjector and AccessibilityEngine; a batch of OpenSky-style steps runs
+/// in a single helper process, so a click, a key and typing cost one start.
+/// Returns the JSON-RPC results in the same order.
+#[tauri::command]
+pub async fn mcp_stdio_tools(
+    command: String,
+    env: Option<HashMap<String, String>>,
+    calls: Vec<Value>,
+) -> Result<Vec<Value>, String> {
+    let command = command.trim();
+    if command.is_empty() {
+        return Err("This server has no command to run.".to_string());
+    }
+    if calls.is_empty() {
+        return Ok(Vec::new());
+    }
+    let env = env.unwrap_or_default();
+    let mut cmd = shell_command(command);
+    for (key, value) in env {
+        cmd.env(key, resolve_env_value(&value));
+    }
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("Could not start `{command}`: {error}"))?;
+    let mut stdin = match child.stdin.take() {
+        Some(stdin) => stdin,
+        None => {
+            stop_child(&mut child);
+            return Err("Could not open the server's input.".to_string());
+        }
+    };
+    let stdout = match child.stdout.take() {
+        Some(stdout) => stdout,
+        None => {
+            stop_child(&mut child);
+            return Err("Could not read the server's output.".to_string());
+        }
+    };
+    let stderr_pipe = child.stderr.take();
+    let (tx, rx) = mpsc::channel::<Line>();
+    thread::spawn(move || {
+        let reader = BufReader::new(stdout);
+        for line in reader.lines() {
+            match line {
+                Ok(text) => {
+                    if tx.send(Line::Text(text)).is_err() {
+                        return;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        let _ = tx.send(Line::Closed);
+    });
+    let stderr = Arc::new(Mutex::new(String::new()));
+    if let Some(pipe) = stderr_pipe {
+        let buffer = stderr.clone();
+        thread::spawn(move || {
+            let reader = BufReader::new(pipe);
+            for line in reader.lines().map_while(Result::ok) {
+                if let Ok(mut text) = buffer.lock() {
+                    text.push_str(&line);
+                    text.push('\n');
+                    if text.len() > STDERR_LIMIT {
+                        let cut = text.len() - STDERR_LIMIT;
+                        if text.is_char_boundary(cut) {
+                            text.drain(..cut);
+                        }
+                    }
+                }
+            }
+        });
+    }
+    let outcome = (|| -> Result<Vec<Value>, String> {
+        write_message(
+            &mut stdin,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": PROTOCOL,
+                    "capabilities": {},
+                    "clientInfo": { "name": "Lantas", "version": env!("CARGO_PKG_VERSION") }
+                }
+            }),
+        )?;
+        let _ = wait_for_id(&rx, 1, &stderr, Instant::now() + ANSWER_TIMEOUT)?;
+        write_message(
+            &mut stdin,
+            &json!({ "jsonrpc": "2.0", "method": "notifications/initialized", "params": {} }),
+        )?;
+        let mut results = Vec::with_capacity(calls.len());
+        for (index, call) in calls.iter().enumerate() {
+            let tool = call
+                .get("tool")
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if tool.is_empty() {
+                return Err("No tool name was given.".to_string());
+            }
+            let arguments = call.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let id = 2 + index as u64;
+            write_message(
+                &mut stdin,
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "method": "tools/call",
+                    "params": { "name": tool, "arguments": arguments }
+                }),
+            )?;
+            results.push(wait_for_id(&rx, id, &stderr, Instant::now() + ANSWER_TIMEOUT)?);
+        }
+        Ok(results)
+    })();
+    drop(stdin);
+    stop_child(&mut child);
+    outcome
+}

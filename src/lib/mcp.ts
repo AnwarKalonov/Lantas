@@ -381,6 +381,27 @@ function parseToolResult(result: unknown): McpResult {
   };
 }
 
+/**
+ * Runs several tools on ONE local (stdio) server process and returns each
+ * result as text and images. Used by the computer tool: the Lantas Live helper
+ * carries Benson's InputInjector and AccessibilityEngine, and a batch of
+ * OpenSky-style steps runs in a single helper start.
+ */
+export async function callLocalTools(
+  command: string,
+  calls: Array<{ tool: string; arguments?: Record<string, unknown> }>,
+): Promise<McpResult[]> {
+  if (!inTauri()) throw new Error(STDIO_UNAVAILABLE);
+  if (!calls.length) return [];
+  const { invoke } = await import("@tauri-apps/api/core");
+  const results = await invoke<Record<string, unknown>[]>("mcp_stdio_tools", {
+    command,
+    env: null,
+    calls: calls.map((call) => ({ tool: call.tool, arguments: call.arguments ?? {} })),
+  });
+  return (Array.isArray(results) ? results : []).map(parseToolResult);
+}
+
 export async function callMcpTool(
   server: McpServer,
   tool: string,

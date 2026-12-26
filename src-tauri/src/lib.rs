@@ -345,7 +345,12 @@ fn app_alias(name: &str) -> String {
 /// so the command never started and opening a Desktop folder failed. No shell,
 /// no working directory, and `open` resolves folders, documents and URLs.
 #[tauri::command]
-fn open_target(path: String, reveal: Option<bool>, app: Option<String>) -> Result<String, String> {
+fn open_target(
+    path: String,
+    reveal: Option<bool>,
+    app: Option<String>,
+    background: Option<bool>,
+) -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
         let target = path.trim().to_string();
@@ -397,6 +402,11 @@ fn open_target(path: String, reveal: Option<bool>, app: Option<String>) -> Resul
                 }
             }
         }
+        if background.unwrap_or(false) {
+            // Launch without bringing the app to the front, so the user keeps
+            // working in their own window while Lantas uses the app.
+            command.arg("-g");
+        }
         if reveal.unwrap_or(false) {
             command.arg("-R");
         }
@@ -419,7 +429,7 @@ fn open_target(path: String, reveal: Option<bool>, app: Option<String>) -> Resul
 
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (path, reveal, app);
+        let _ = (path, reveal, app, background);
         Err("Opening files and apps is macOS-only.".to_string())
     }
 }
@@ -1058,6 +1068,66 @@ fn open_in_chrome(url: String) -> Result<(), String> {
     open_in_browser(&url, true)
 }
 
+/// Runs one short script in the active tab of Chrome or Safari and returns
+/// what it reports. Used for media control (play, pause, seek, mute) on a
+/// page the user opened in their own browser.
+#[tauri::command]
+fn browser_js(app: Option<String>, code: String) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let code = code.replace('\n', " ").replace('\r', " ");
+        let escaped = code.replace('\\', "\\\\").replace('"', "\\\"");
+        let wanted = app.unwrap_or_default().to_lowercase();
+        // With no app named, act on the browser the user is looking at. A
+        // background page script has no visible target otherwise.
+        let front = std::process::Command::new("/usr/bin/osascript")
+            .args([
+                "-e",
+                "tell application \"System Events\" to get name of first application process whose frontmost is true",
+            ])
+            .output()
+            .ok()
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_lowercase())
+            .unwrap_or_default();
+        let browser = if wanted.is_empty() { front } else { wanted };
+        let (name, script) = if browser.contains("safari") {
+            (
+                "Safari",
+                format!(
+                    "tell application \"Safari\" to do JavaScript \"{}\" in front document",
+                    escaped
+                ),
+            )
+        } else {
+            (
+                "Google Chrome",
+                format!(
+                    "tell application \"Google Chrome\" to execute front window's active tab javascript \"{}\"",
+                    escaped
+                ),
+            )
+        };
+        let output = std::process::Command::new("/usr/bin/osascript")
+            .args(["-e", script.as_str()])
+            .output()
+            .map_err(|error| format!("Could not start osascript: {error}"))?;
+        if output.status.success() {
+            return Ok(String::from_utf8_lossy(&output.stdout).trim().to_string());
+        }
+        let reason = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if reason.is_empty() {
+            format!("{name} did not answer the page script.")
+        } else {
+            format!("{name}: {reason}")
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, code);
+        Err("Browser media control is macOS-only in this build.".to_string())
+    }
+}
+
 /// Opens the macOS Privacy & Security pane for one permission.
 ///
 /// An app cannot grant itself Screen Recording, Accessibility or Files access:
@@ -1622,6 +1692,7 @@ pub fn run() {
             chrome_extension_reveal,
             open_external,
             open_in_chrome,
+            browser_js,
             open_in_vscode,
             open_privacy_settings,
             screen_permission,
@@ -1682,6 +1753,9 @@ pub fn run() {
             control::screen_scroll,
             control::screen_type,
             control::screen_key,
+            control::screen_bg_type,
+            control::screen_bg_key,
+            control::screen_bg_click,
             control::screen_drag,
             control::screen_hold,
             control::screen_release,

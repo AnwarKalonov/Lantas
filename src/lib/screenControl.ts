@@ -431,6 +431,15 @@ export async function focusScreenApp(app: string, window?: string): Promise<stri
   return await invoke<string>("screen_focus", { app, window });
 }
 
+/**
+ * Opens an app in the background, without bringing it to the front or taking
+ * focus from the user's own window. Used by Lantas's co-exist mode, where the
+ * agent drives its own app while the user keeps working.
+ */
+export async function openScreenTargetBackground(app: string): Promise<void> {
+  await invoke("open_target", { path: "", app, reveal: false, background: true });
+}
+
 export async function moveScreenPointer(x: number, y: number): Promise<void> {
   // AI pointer mode (the default, copied from OpenClicky): the visible pointer
   // moves on the overlay instead of gliding the real cursor around. Clicks

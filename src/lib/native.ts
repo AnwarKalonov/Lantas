@@ -669,6 +669,49 @@ export async function elScreenshot(): Promise<string | null> {
   return command<string>("el_screenshot", {});
 }
 
+/** Runs a short script in the active tab of the user's Chrome or Safari. */
+export async function browserJs(code: string, app?: string): Promise<string> {
+  if (!inTauri()) throw new Error("Browser page scripts need the Lantas desktop app.");
+  const out = await command<string>("browser_js", { code, app: app ?? null });
+  if (out === null) {
+    throw new Error(elLastError() || "The browser did not answer the page script.");
+  }
+  return out;
+}
+
+/** Types into one app without moving the user's pointer or focus. */
+export async function backgroundType(app: string, text: string): Promise<void> {
+  await command("screen_bg_type", { app, text });
+  if (elLastError()) throw new Error(elLastError());
+}
+
+/** Sends one key or chord to one app without moving the user's pointer. */
+export async function backgroundKey(
+  app: string,
+  key: string,
+  modifiers: string[] = [],
+): Promise<void> {
+  await command("screen_bg_key", { app, key, modifiers });
+  if (elLastError()) throw new Error(elLastError());
+}
+
+/** Presses an accessible control at a point in a background app. */
+export async function backgroundClick(app: string, x: number, y: number): Promise<void> {
+  await command("screen_bg_click", { app, x, y });
+  if (elLastError()) throw new Error(elLastError());
+}
+
+/** Launch an app without taking focus from the user's own window. */
+export async function openAppBackground(app: string): Promise<void> {
+  await command("open_target", {
+    path: "",
+    app,
+    reveal: false,
+    background: true,
+  });
+  if (elLastError()) throw new Error(elLastError());
+}
+
 /**
  * Opens a URL outside the app. Tauri webviews swallow `target="_blank"`, so the
  * desktop build hands the URL to the OS (Chrome when asked, for OAuth).

@@ -220,6 +220,9 @@ struct ContentView: View {
                     }
                     .onChange(of: vm.notchState) { _, newState in
                         resizeNotchWindows()
+                        DispatchQueue.main.async {
+                            resizeNotchWindows()
+                        }
                         if newState == .closed && isHovering {
                             withAnimation {
                                 isHovering = false
@@ -228,15 +231,18 @@ struct ContentView: View {
                     }
                     .onReceive(coordinator.$currentView.dropFirst()) { _ in
                         // Switching between the Lantas tab (taller, with chat)
-                        // and the other tabs resizes the open notch smoothly.
+                        // and the other tabs changes the notch height. Set the
+                        // height once and resize the window right away, with no
+                        // extra animation, so the content never tears.
                         if vm.notchState == .open {
-                            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                                vm.notchSize = coordinator.currentView == .coucou
-                                    ? lantasNotchSize
-                                    : openNotchSize
-                            }
+                            vm.notchSize = coordinator.currentView == .coucou
+                                ? lantasNotchSize
+                                : openNotchSize
                         }
                         resizeNotchWindows()
+                        DispatchQueue.main.async {
+                            resizeNotchWindows()
+                        }
                     }
                     .onChange(of: vm.isBatteryPopoverActive) {
                         if !vm.isBatteryPopoverActive && !isHovering && vm.notchState == .open && !SharingStateManager.shared.preventNotchClose {
@@ -449,9 +455,8 @@ struct ContentView: View {
                     }
                 }
                 .transition(
-                    .scale(scale: 0.8, anchor: .top)
-                    .combined(with: .opacity)
-                    .animation(.smooth(duration: 0.35))
+                    .opacity
+                        .animation(.easeOut(duration: 0.16))
                 )
                 .zIndex(1)
                 .allowsHitTesting(vm.notchState == .open)

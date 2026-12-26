@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { hostOf } from "../lib/el";
+import { useBrowserActivity } from "../lib/browserActivity";
+import { claimMiniScreen, releaseMiniScreen } from "../lib/miniScreen";
 import { Icon } from "./Icons";
 
 export interface MiniPreview {
@@ -60,7 +62,8 @@ export function MiniBrowser({
   onOpen: () => void;
 }) {
   const [bounds, setBounds] = useState<Bounds>(initialBounds);
-  const [loaded, setLoaded] = useState(false);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const activity = useBrowserActivity();
   const drag = useRef<{
     mode: "move" | "resize";
     startX: number;
@@ -82,7 +85,31 @@ export function MiniBrowser({
     return () => window.removeEventListener("resize", keepInside);
   }, []);
 
-  useEffect(() => setLoaded(false), [preview.url, preview.nonce]);
+  // The stage is where the real page lives: the native browser webview is
+  // moved over this rectangle, and the dock's last frame is the fallback
+  // while the page is still loading. An iframe was blank on sites that block
+  // embedding (YouTube, Google, GitHub), which made the preview untruthful.
+  useEffect(() => {
+    const send = () => {
+      const rect = stageRef.current?.getBoundingClientRect();
+      if (!rect || rect.width < 2 || rect.height < 2) return;
+      claimMiniScreen("popup", {
+        x: rect.left,
+        y: rect.top,
+        width: rect.width,
+        height: rect.height,
+      });
+    };
+    send();
+    const observer = new ResizeObserver(send);
+    if (stageRef.current) observer.observe(stageRef.current);
+    window.addEventListener("resize", send);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", send);
+      releaseMiniScreen("popup");
+    };
+  }, [bounds, preview.url, preview.nonce]);
 
   const begin = useCallback(
     (mode: "move" | "resize", event: React.PointerEvent<HTMLElement>) => {
@@ -179,21 +206,15 @@ export function MiniBrowser({
         </button>
       </header>
 
-      <div className="mini-browser-stage">
-        {!loaded && (
+      <div className="mini-browser-stage" ref={stageRef}>
+        {activity.preview ? (
+          <img className="mini-browser-shot" src={activity.preview} alt="" />
+        ) : (
           <div className="mini-browser-loading" role="status">
             <span className="mini-browser-spinner" />
             Loading {host}
           </div>
         )}
-        <iframe
-          key={`${preview.url}-${preview.nonce}`}
-          className="mini-browser-frame"
-          src={preview.url}
-          title={`Preview of ${host}`}
-          onLoad={() => setLoaded(true)}
-          referrerPolicy="no-referrer"
-        />
       </div>
 
       <span

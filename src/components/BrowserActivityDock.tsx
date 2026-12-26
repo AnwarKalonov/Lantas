@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useBrowserActivity, dismissBrowserActivity } from "../lib/browserActivity";
 import { hostOf } from "../lib/el";
+import { claimMiniScreen, releaseMiniScreen } from "../lib/miniScreen";
 import { cx } from "../lib/util";
 import { Icon } from "./Icons";
 import { MarkGlyph } from "./Brand";
@@ -26,13 +27,13 @@ export function BrowserActivityDock({
     const send = () => {
       const node = pageRef.current;
       const rect = node?.getBoundingClientRect();
-      window.dispatchEvent(
-        new CustomEvent("lantas:mini-screen", {
-          detail: rect
-            ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
-            : null,
-        }),
-      );
+      if (!rect || rect.width < 2 || rect.height < 2) return;
+      claimMiniScreen("dock", {
+        x: rect.left,
+        y: rect.top,
+        width: rect.width,
+        height: rect.height,
+      });
     };
     send();
     const observer = new ResizeObserver(send);
@@ -41,7 +42,7 @@ export function BrowserActivityDock({
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", send);
-      window.dispatchEvent(new CustomEvent("lantas:mini-screen", { detail: null }));
+      releaseMiniScreen("dock");
     };
   }, [hasSteps]);
 
@@ -69,12 +70,18 @@ export function BrowserActivityDock({
             {activity.active && <span className="browser-dock-live">live</span>}
           </div>
           <div className="browser-dock-page" ref={pageRef}>
-            <span className="browser-dock-mark">
-              <MarkGlyph size={15} />
-            </span>
-            <span className="browser-dock-title">{activity.title || host}</span>
-            <span className="browser-dock-url">{activity.url || "Waiting for the page"}</span>
-            <span className="browser-dock-scan" aria-hidden="true" />
+            {activity.preview ? (
+              <img className="browser-dock-shot" src={activity.preview} alt="" />
+            ) : (
+              <>
+                <span className="browser-dock-mark">
+                  <MarkGlyph size={15} />
+                </span>
+                <span className="browser-dock-title">{activity.title || host}</span>
+                <span className="browser-dock-url">{activity.url || "Waiting for the page"}</span>
+                <span className="browser-dock-scan" aria-hidden="true" />
+              </>
+            )}
           </div>
         </div>
         <span className="browser-dock-open">

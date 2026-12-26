@@ -129,6 +129,15 @@
   background: #ffffff;
 }
 
+.mini-browser-shot {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: top left;
+  background: #ffffff;
+}
+
 .mini-browser-loading {
   position: absolute;
   inset: 0;

@@ -12,6 +12,7 @@ import { brandForTool } from "./lib/brands";
 import { getElContext, readPage, setElContext } from "./lib/el";
 import { consumeGoogleHash, getGoogleToken } from "./lib/google";
 import {
+  elScreenshot,
   inTauri,
   isMacDesktop,
   notchBoringApply,
@@ -2776,6 +2777,16 @@ export function App() {
                   title: page?.title,
                   error: !outcome.ok,
                 });
+                // Save the frame the page shows right now, so the chat
+                // preview keeps the real page even where the native webview
+                // cannot be overlaid (popup closed, sidebar moved, unfocused).
+                void (async () => {
+                  if (!inTauri()) return;
+                  const shot = await elScreenshot();
+                  if (shot) {
+                    updateBrowserActivity({ preview: `data:image/jpeg;base64,${shot}` });
+                  }
+                })();
               }
               patch((message) => ({
                 ...message,

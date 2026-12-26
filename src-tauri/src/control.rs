@@ -737,6 +737,28 @@ pub fn screen_key(key: String, modifiers: Option<Vec<String>>) -> Result<(), Str
     imp::key(&key, modifiers.unwrap_or_default())
 }
 
+/// Types into one app without moving the user's pointer or focus.
+#[tauri::command]
+pub fn screen_bg_type(app: String, text: String) -> Result<(), String> {
+    imp::bg_type(&app, &text)
+}
+
+/// Sends one key or chord to one app without moving the user's pointer.
+#[tauri::command]
+pub fn screen_bg_key(
+    app: String,
+    key: String,
+    modifiers: Option<Vec<String>>,
+) -> Result<(), String> {
+    imp::bg_key(&app, &key, modifiers.unwrap_or_default())
+}
+
+/// Presses an accessible control at a screen point in a background app.
+#[tauri::command]
+pub fn screen_bg_click(app: String, x: f64, y: f64) -> Result<(), String> {
+    imp::bg_click(&app, x, y)
+}
+
 #[tauri::command]
 pub fn screen_drag(from_x: f64, from_y: f64, to_x: f64, to_y: f64) -> Result<(), String> {
     imp::drag(from_x, from_y, to_x, to_y)
@@ -847,6 +869,15 @@ mod imp {
     pub fn key(_key: &str, _modifiers: Vec<String>) -> Result<(), String> {
         Err(ONLY_MAC.to_string())
     }
+    pub fn bg_type(_app: &str, _text: &str) -> Result<(), String> {
+        Err(ONLY_MAC.to_string())
+    }
+    pub fn bg_key(_app: &str, _key: &str, _modifiers: Vec<String>) -> Result<(), String> {
+        Err(ONLY_MAC.to_string())
+    }
+    pub fn bg_click(_app: &str, _x: f64, _y: f64) -> Result<(), String> {
+        Err(ONLY_MAC.to_string())
+    }
     pub fn drag(_from_x: f64, _from_y: f64, _to_x: f64, _to_y: f64) -> Result<(), String> {
         Err(ONLY_MAC.to_string())
     }
@@ -952,6 +983,7 @@ mod imp {
         fn CGEventSetFlags(event: *mut c_void, flags: u64);
         fn CGEventSetIntegerValueField(event: *mut c_void, field: u32, value: i64);
         fn CGEventPost(tap: u32, event: *mut c_void);
+        fn CGEventPostToPid(pid: i32, event: *mut c_void);
         fn CGWarpMouseCursorPosition(point: CGPoint) -> i32;
         fn CGWindowListCopyWindowInfo(option: u32, relative: u32) -> CFRef;
         fn CGRectMakeWithDictionaryRepresentation(dict: CFRef, rect: *mut CGRect) -> u8;
@@ -970,6 +1002,12 @@ mod imp {
             value: *mut CFRef,
         ) -> i32;
         fn AXUIElementPerformAction(element: AXRef, action: CFRef) -> i32;
+        fn AXUIElementCopyElementAtPosition(
+            application: AXRef,
+            x: f32,
+            y: f32,
+            element: *mut AXRef,
+        ) -> i32;
         fn AXUIElementSetAttributeValue(element: AXRef, attribute: CFRef, value: CFRef) -> i32;
         fn AXValueGetType(value: CFRef) -> u32;
         fn AXValueGetValue(value: CFRef, kind: u32, out: *mut c_void) -> u8;
@@ -2254,6 +2292,195 @@ mod imp {
             if !up.is_null() {
                 CGEventSetFlags(up, flags);
                 post(up);
+            }
+        }
+        Ok(())
+    }
+
+    /// The process that owns a window of the named app. Used for background
+    /// typing, where events go straight to that app and never touch the
+    /// user's own pointer or front window.
+    fn owner_pid(name: &str) -> Option<i32> {
+        let wanted = name.trim().to_lowercase();
+        if wanted.is_empty() {
+            return None;
+        }
+        let aliases: [(&str, &str); 6] = [
+            ("chrome", "chrome"),
+            ("vscode", "code"),
+            ("vs code", "code"),
+            ("visual studio code", "code"),
+            ("text editor", "textedit"),
+            ("textedit", "textedit"),
+        ];
+        let mut needle = wanted.clone();
+        for (key, value) in aliases.iter() {
+            if wanted == *key || wanted.contains(*key) {
+                needle = (*value).to_string();
+                break;
+            }
+        }
+        let needle = needle.as_str();
+        unsafe {
+            let list = CGWindowListCopyWindowInfo(0, 0);
+            if list.is_null() {
+                return None;
+            }
+            let mut found = None;
+            if CFGetTypeID(list) == CFArrayGetTypeID() {
+                let total = CFArrayGetCount(list).min(400);
+                for index in 0..total {
+                    let info = CFArrayGetValueAtIndex(list, index) as CFRef;
+                    if info.is_null() {
+                        continue;
+                    }
+                    let owner = dict_value(info, "kCGWindowOwnerName")
+                        .and_then(|value| string_of(value))
+                        .unwrap_or_default()
+                        .to_lowercase();
+                    let pid = dict_value(info, "kCGWindowOwnerPID")
+                        .and_then(|value| number_of(value))
+                        .unwrap_or(0.0) as i32;
+                    if pid <= 0 || owner.is_empty() {
+                        continue;
+                    }
+                    if owner == needle
+                        || owner.contains(needle)
+                        || needle.contains(owner.as_str())
+                    {
+                        found = Some(pid);
+                        break;
+                    }
+                }
+            }
+            CFRelease(list);
+            found
+        }
+    }
+
+    fn post_to(pid: Option<i32>, event: *mut c_void) {
+        if event.is_null() {
+            return;
+        }
+        unsafe {
+            match pid {
+                Some(target) => CGEventPostToPid(target, event),
+                None => CGEventPost(HID_TAP, event),
+            }
+            CFRelease(event as CFRef);
+        }
+    }
+
+    /// Types into an app without moving the user's pointer or focus.
+    pub fn bg_type(app: &str, text: &str) -> Result<(), String> {
+        need_trust()?;
+        let pid = owner_pid(app)
+            .ok_or_else(|| format!("{app} is not open. Open it first, then add text."))?;
+        if text.is_empty() {
+            return Ok(());
+        }
+        let chars: Vec<char> = text.chars().take(4_000).collect();
+        for character in chars {
+            let mut units: Vec<u16> = character.to_string().encode_utf16().collect();
+            unsafe {
+                let down = CGEventCreateKeyboardEvent(ptr::null_mut(), 0, true);
+                if !down.is_null() {
+                    CGEventKeyboardSetUnicodeString(down, units.len(), units.as_mut_ptr());
+                    post_to(Some(pid), down);
+                }
+                let up = CGEventCreateKeyboardEvent(ptr::null_mut(), 0, false);
+                if !up.is_null() {
+                    CGEventKeyboardSetUnicodeString(up, units.len(), units.as_mut_ptr());
+                    post_to(Some(pid), up);
+                }
+            }
+            sleep(Duration::from_millis(6));
+        }
+        Ok(())
+    }
+
+    /// Sends one key or chord to an app without moving the user's pointer.
+    pub fn bg_key(app: &str, name: &str, modifiers: Vec<String>) -> Result<(), String> {
+        need_trust()?;
+        let pid = owner_pid(app)
+            .ok_or_else(|| format!("{app} is not open. Open it first, then send the key."))?;
+        let mut parts: Vec<String> = name
+            .split('+')
+            .map(|part| part.trim().to_string())
+            .filter(|part| !part.is_empty())
+            .collect();
+        let mut modifiers = modifiers;
+        let key_name = if parts.len() > 1 {
+            let last = parts.pop().unwrap_or_default();
+            modifiers.extend(parts);
+            last
+        } else {
+            name.trim().to_string()
+        };
+        let code = key_code(&key_name).ok_or_else(|| format!("Unknown key “{key_name}”."))?;
+        let mut flags: u64 = 0;
+        for modifier in modifiers {
+            match modifier.trim().to_lowercase().as_str() {
+                "cmd" | "command" | "meta" | "primary" => flags |= 1 << 20,
+                "shift" => flags |= 1 << 17,
+                "alt" | "option" | "opt" => flags |= 1 << 19,
+                "ctrl" | "control" => flags |= 1 << 18,
+                "" => {}
+                other => {
+                    return Err(format!(
+                        "Unknown modifier “{other}”. Use cmd, shift, alt or ctrl."
+                    ))
+                }
+            }
+        }
+        unsafe {
+            let down = CGEventCreateKeyboardEvent(ptr::null_mut(), code, true);
+            if !down.is_null() {
+                CGEventSetFlags(down, flags);
+                post_to(Some(pid), down);
+            }
+            sleep(Duration::from_millis(22));
+            let up = CGEventCreateKeyboardEvent(ptr::null_mut(), code, false);
+            if !up.is_null() {
+                CGEventSetFlags(up, flags);
+                post_to(Some(pid), up);
+            }
+        }
+        Ok(())
+    }
+
+    /// Presses the control under a screen point in a background app through
+    /// Accessibility, so the user's own pointer and focus stay where they are.
+    pub fn bg_click(app: &str, x: f64, y: f64) -> Result<(), String> {
+        need_trust()?;
+        let pid = owner_pid(app)
+            .ok_or_else(|| format!("{app} is not open. Open it first, then click inside it."))?;
+        unsafe {
+            let root = AXUIElementCreateApplication(pid);
+            if root.is_null() {
+                return Err(format!("Could not reach {app}."));
+            }
+            let mut element: AXRef = ptr::null_mut();
+            let copied = AXUIElementCopyElementAtPosition(root, x as f32, y as f32, &mut element);
+            if copied != 0 || element.is_null() {
+                CFRelease(root as CFRef);
+                return Err(format!(
+                    "{app} has no accessible control at {}, {}. Use the screen tool to bring it forward and click, or an app_bridge control.",
+                    x.round(),
+                    y.round()
+                ));
+            }
+            let press = cfstr("AXPress");
+            let pressed = AXUIElementPerformAction(element, press);
+            CFRelease(press);
+            CFRelease(element as CFRef);
+            CFRelease(root as CFRef);
+            if pressed != 0 {
+                return Err(format!(
+                    "{app} did not accept a background press at {}, {}. Bring it forward for a real click.",
+                    x.round(),
+                    y.round()
+                ));
             }
         }
         Ok(())

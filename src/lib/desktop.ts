@@ -14,17 +14,45 @@ import {
   moveScreenPointer,
   newPath,
   openScreenTarget,
+  openScreenTargetBackground,
   pressScreenKey,
   readScreenTree,
   rememberScreenApp,
   screenInfo,
   screenPointer,
   scrollScreen,
+  showScreenCursor,
   typeScreenText,
 } from "./screenControl";
+import {
+  backgroundClick,
+  backgroundKey,
+  backgroundType,
+  browserJs,
+  openExternal,
+} from "./native";
+
+export type MediaAction =
+  | "play"
+  | "pause"
+  | "toggle"
+  | "seek-forward"
+  | "seek-back"
+  | "seek-half"
+  | "mute"
+  | "unmute"
+  | "fullscreen"
+  | "next"
+  | "previous"
+  | "volume-up"
+  | "volume-down"
+  | "speed-up"
+  | "speed-down";
 
 export type DesktopStep =
   | { action: "open"; text: string }
+  | { action: "open_url"; url: string; app?: string }
+  | { action: "media"; name: MediaAction; seconds?: number; app?: string }
   | { action: "wait"; ms?: number }
   | { action: "press"; text: string }
   | { action: "type"; text: string }
@@ -100,6 +128,36 @@ const PROGRAMS: Record<string, string> = {
   xcode: "Xcode",
   cursor: "Cursor",
   warp: "Warp",
+};
+
+/**
+ * Known sites the fast path opens directly in a browser. A bare domain such as
+ * `github.com` works too, so the model is never needed for "open youtube".
+ */
+const SITES: Record<string, string> = {
+  youtube: "https://www.youtube.com",
+  yt: "https://www.youtube.com",
+  google: "https://www.google.com",
+  gmail: "https://mail.google.com",
+  github: "https://github.com",
+  reddit: "https://www.reddit.com",
+  twitter: "https://x.com",
+  x: "https://x.com",
+  netflix: "https://www.netflix.com",
+  maps: "https://maps.google.com",
+  "google maps": "https://maps.google.com",
+  drive: "https://drive.google.com",
+  "google drive": "https://drive.google.com",
+  docs: "https://docs.google.com",
+  "google docs": "https://docs.google.com",
+  chatgpt: "https://chatgpt.com",
+  spotify: "https://open.spotify.com",
+  whatsapp: "https://web.whatsapp.com",
+  linkedin: "https://www.linkedin.com",
+  instagram: "https://www.instagram.com",
+  amazon: "https://www.amazon.com",
+  wikipedia: "https://www.wikipedia.org",
+  twitch: "https://www.twitch.tv",
 };
 
 /** Finder folders the fast path may open. */
@@ -290,6 +348,222 @@ const NEW_FILE_CLAUSE =
 const SAVE_CLAUSE =
   /^(?:save|sav)(?:\s+it)?(?:\s+as\b)?(?:\s*[,;]?\s*(?:and\s+then|then|and)\b)?[\s,;]*/i;
 
+/** Joins a known site name or domain into a full URL, or null when it is not one. */
+function siteUrl(raw: string): string | null {
+  const value = raw
+    .trim()
+    .replace(/^["“'`]+|["”'`]+$/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^(?:the\s+|website\s+|site\s+)/i, "")
+    .replace(/\s+(?:website|site|page)$/i, "")
+    .trim();
+  if (!value) return null;
+  if (/^https?:\/\//i.test(value)) return value;
+  if (/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?$/i.test(value)) return `https://${value}`;
+  const lower = value.toLowerCase();
+  if (Object.hasOwn(SITES, lower)) return SITES[lower];
+  return null;
+}
+
+/** Seconds from "30 seconds", "1 minute", "90s", or null. */
+function secondsFrom(raw: string): number | null {
+  const match = /(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|min|m)\b/i.exec(raw);
+  if (!match) return null;
+  const value = Number(match[1]);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  const seconds = /^m/i.test(match[2]) ? value * 60 : value;
+  return Math.max(1, Math.min(3600, Math.round(seconds)));
+}
+
+/**
+ * Reads one media clause for the video or audio in the page: "pause it",
+ * "skip 30 seconds", "skip halfway", "mute", "next video", "volume up".
+ * Returns null when the sentence is not a media command.
+ */
+export function parseMediaClause(raw: string): { name: MediaAction; seconds?: number } | null {
+  const text = stripFillers(raw)
+    .replace(/^[\s,;.]+/, "")
+    .replace(/^(?:and\s+then|then|and)\b[\s,;]*/i, "")
+    .replace(/[.!?]+$/, "")
+    .trim()
+    .toLowerCase();
+  if (!text) return null;
+  const seconds = secondsFrom(text);
+
+  if (/\b(?:unmute)\b/.test(text)) return { name: "unmute" };
+  if (/\b(?:mute)\b/.test(text)) return { name: "mute" };
+  if (/\b(?:full\s*screen)\b/.test(text)) return { name: "fullscreen" };
+  if (/\b(?:volume\s+up|louder|turn\s+(?:it|the\s+(?:volume|sound))\s+up|increase\s+(?:the\s+)?volume)\b/.test(text)) {
+    return { name: "volume-up" };
+  }
+  if (/\b(?:volume\s+down|quieter|turn\s+(?:it|the\s+(?:volume|sound))\s+down|lower\s+(?:the\s+)?volume)\b/.test(text)) {
+    return { name: "volume-down" };
+  }
+  if (/\b(?:speed\s+up|faster|play\s+(?:it\s+)?faster)\b/.test(text)) return { name: "speed-up" };
+  if (/\b(?:slow\s+down|slower|play\s+(?:it\s+)?slower)\b/.test(text)) return { name: "speed-down" };
+  if (
+    /\b(?:skip|jump|go|move|seek)\b/.test(text) &&
+    /(?:half[\s-]?way|\bmiddle\b|\bhalf\b|50%)/.test(text)
+  ) {
+    return { name: "seek-half" };
+  }
+  if (/\b(?:next)\s+(?:video|song|track|song|one|episode|clip)\b/.test(text) || /^(?:next|skip\s+(?:this|the)?\s*(?:video|song|track|one|clip))$/.test(text)) {
+    return { name: "next" };
+  }
+  if (
+    /\b(?:previous|last)\s+(?:video|song|track|episode|clip)\b/.test(text) ||
+    /^(?:previous|go\s+back\s+a\s+(?:video|song|track))$/.test(text)
+  ) {
+    return { name: "previous" };
+  }
+  // A skip with no length uses the default jump (10 s for mediaScript).
+  if (
+    /^(?:(?:skip|jump|seek|go|move)\s+)?(?:ahead|forward|forwards)$/.test(text) ||
+    /^(?:fast[\s-]?forward|skip\s+ahead|skip\s+forward)$/.test(text) ||
+    (seconds === null && /\bskip\s+(?:ahead|forward|forwards)\b/.test(text))
+  ) {
+    return { name: "seek-forward" };
+  }
+  if (
+    /^(?:(?:skip|jump|go|seek|move)\s+)?(?:back|backward|backwards)$/.test(text) ||
+    /^(?:rewind|skip\s+back|skip\s+backward)$/.test(text) ||
+    (seconds === null && /\bskip\s+(?:back|backward|backwards)\b/.test(text))
+  ) {
+    return { name: "seek-back" };
+  }
+  if (seconds !== null && /\b(?:back|backward|backwards|rewind|behind|return)\b/.test(text)) {
+    return { name: "seek-back", seconds };
+  }
+  if (
+    seconds !== null &&
+    /\b(?:skip|jump|forward|forwards|fast|seek|advance|move|go)\b/.test(text)
+  ) {
+    return { name: "seek-forward", seconds };
+  }
+  if (/^(?:pause|stop|freeze|hold\s+on)\b/.test(text) || /^pause\s+(?:it|the\s+(?:video|song|music|movie|clip))\b/.test(text)) {
+    return { name: "pause" };
+  }
+  if (/^(?:play|resume|unpause|continue)\b/.test(text) || /^play\s+(?:it|the\s+(?:video|song|music|movie|clip))\b/.test(text)) {
+    return { name: "play" };
+  }
+  return null;
+}
+
+/** One or more media clauses joined by "and", "then" or commas. */
+function parseMediaChain(raw: string): { name: MediaAction; seconds?: number }[] | null {
+  const parts = raw
+    .split(/\s*(?:[,;]|\band\s+then\b|\bthen\b|\band\b)\s*/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!parts.length) return null;
+  const out: { name: MediaAction; seconds?: number }[] = [];
+  for (const part of parts) {
+    const parsed = parseMediaClause(part);
+    if (!parsed) return null;
+    out.push(parsed);
+  }
+  return out;
+}
+
+/** Only a media command, starting with a media verb (not "open youtube and pause"). */
+function mediaOnly(text: string): { name: MediaAction; seconds?: number }[] | null {
+  if (!/^(?:pause|play|resume|unpause|continue|stop|mute|unmute|full\s*screen|next|previous|skip|jump|go\s+back|rewind|volume|louder|quieter|turn\s+(?:it|the\s+(?:volume|sound))|faster|slower|speed|seek|fast[\s-]?forward)\b/i.test(text)) {
+    return null;
+  }
+  return parseMediaChain(text);
+}
+
+/** Turns loose words the model wrote in a media step into a known action. */
+export function normalizeMediaName(raw: string): MediaAction | null {
+  const value = raw.trim().toLowerCase().replace(/[\s_]+/g, "-");
+  const names: MediaAction[] = [
+    "play", "pause", "toggle", "seek-forward", "seek-back", "seek-half",
+    "mute", "unmute", "fullscreen", "next", "previous", "volume-up",
+    "volume-down", "speed-up", "speed-down",
+  ];
+  if ((names as string[]).includes(value)) return value as MediaAction;
+  const aliases: Record<string, MediaAction> = {
+    "skip-forward": "seek-forward",
+    "skip-ahead": "seek-forward",
+    forward: "seek-forward",
+    "fast-forward": "seek-forward",
+    "jump-forward": "seek-forward",
+    rewind: "seek-back",
+    back: "seek-back",
+    "skip-back": "seek-back",
+    backward: "seek-back",
+    halfway: "seek-half",
+    "skip-halfway": "seek-half",
+    "half-way": "seek-half",
+    middle: "seek-half",
+    "seek-middle": "seek-half",
+    "full-screen": "fullscreen",
+    louder: "volume-up",
+    quieter: "volume-down",
+    faster: "speed-up",
+    slower: "speed-down",
+    resume: "play",
+    unpause: "play",
+    stop: "pause",
+  };
+  if (aliases[value]) return aliases[value];
+  const parsed = parseMediaClause(raw);
+  return parsed?.name ?? null;
+}
+
+/** One small script for the page's main video element. */
+export function mediaScript(name: MediaAction, seconds?: number): string {
+  const secs = Math.max(1, Math.min(3600, Math.round(seconds ?? 10)));
+  return [
+    "(function(){",
+    "var a=" + JSON.stringify(name) + ";var n=" + secs + ";",
+    "var v=Array.from(document.querySelectorAll('video')).sort(function(x,y){return (y.currentTime*y.duration||0)-(x.currentTime*x.duration||0)})[0];",
+    "if(a==='next'){var nb=document.querySelector('.ytp-next-button,button[aria-label*=\"Next\" i]');if(nb){nb.click();return 'next';}}",
+    "if(a==='previous'){var pb=document.querySelector('.ytp-prev-button,button[aria-label*=\"Previous\" i]');if(pb){pb.click();return 'previous';}}",
+    "if(!v){return 'no-video';}",
+    "if(a==='pause'){v.pause();return v.paused?'paused':'failed';}",
+    "if(a==='play'){v.play();return 'playing';}",
+    "if(a==='toggle'){if(v.paused){v.play();return 'playing';}v.pause();return 'paused';}",
+    "if(a==='seek-forward'){v.currentTime=Math.min(v.duration||1e9,v.currentTime+n);return 'at '+Math.round(v.currentTime)+'s';}",
+    "if(a==='seek-back'){v.currentTime=Math.max(0,v.currentTime-n);return 'at '+Math.round(v.currentTime)+'s';}",
+    "if(a==='seek-half'){if(!v.duration||!isFinite(v.duration)){return 'no-duration';}v.currentTime=v.duration/2;return 'at '+Math.round(v.currentTime)+'s';}",
+    "if(a==='mute'){v.muted=true;return 'muted';}",
+    "if(a==='unmute'){v.muted=false;return 'unmuted';}",
+    "if(a==='fullscreen'){if(v.requestFullscreen){v.requestFullscreen();}else{var fb=document.querySelector('.ytp-fullscreen-button');if(fb)fb.click();}return 'fullscreen';}",
+    "if(a==='volume-up'){v.volume=Math.min(1,v.volume+0.1);return 'volume '+Math.round(v.volume*100);}",
+    "if(a==='volume-down'){v.volume=Math.max(0,v.volume-0.1);return 'volume '+Math.round(v.volume*100);}",
+    "if(a==='speed-up'){v.playbackRate=Math.min(4,v.playbackRate+0.25);return 'speed '+v.playbackRate;}",
+    "if(a==='speed-down'){v.playbackRate=Math.max(0.25,v.playbackRate-0.25);return 'speed '+v.playbackRate;}",
+    "return 'unknown-action';",
+    "})()",
+  ].join(" ");
+}
+
+/** Reads a calculator expression from "calculate 23*45" or "2+2". */
+function calculatorExpression(raw: string): string | null {
+  let text = raw
+    .trim()
+    .replace(/^(?:calculate|compute|work\s+out|solve|do(?:\s+the\s+math)?|type|enter|what\s+is)\s+/i, "")
+    .replace(/\s+(?:on|in|with)\s+(?:the\s+)?(?:calculator|it)\b[\s.!?]*$/i, "")
+    .replace(/^["“']|[.!?"”']+$/g, "")
+    .trim();
+  if (!text) return null;
+  text = text
+    .replace(/\bplus\b/gi, "+")
+    .replace(/\bminus\b/gi, "-")
+    .replace(/\btimes\b|\bmultiplied\s+by\b|\bmultiply\b/gi, "*")
+    .replace(/\bdivided\s+by\b|\bdivide\b/gi, "/")
+    .replace(/\bto\s+the\s+power\s+of\b|\bpower\b/gi, "^")
+    .replace(/\bpercent\s+of\b/gi, "%")
+    .replace(/[×xX]/g, "*")
+    .replace(/÷/g, "/")
+    .replace(/[−–—]/g, "-")
+    .replace(/\s+/g, "");
+  if (!/\d/.test(text) || !/[+\-*/%^]/.test(text)) return null;
+  if (!/^[0-9+\-*/%^().]+$/.test(text)) return null;
+  return text.slice(0, 120);
+}
+
 /** "type dog on it" types "dog": place words after the text point at the file. */
 function cleanTypedText(raw: string): string {
   let text = raw.trim();
@@ -311,19 +585,62 @@ export function parseLocalDesktop(input: string): DesktopStep[] | null {
   const text = cleanRequest(input);
   if (!text) return null;
 
+  // "pause it", "skip halfway", "mute": media control for the browser tab in front.
+  const onlyMedia = mediaOnly(text);
+  if (onlyMedia) return onlyMedia.map((media) => ({ action: "media", ...media }) as DesktopStep);
+
   // "type ..." alone is not a local command in the chat: the user is typing
   // in Lantas, so the text would land in Lantas itself. It is only valid
   // after an app has been opened (or in the desktop tool).
   const open = /^open\s+(?:up\s+)?(?:(?:the|my)\s+)?(.+?)(?:\s+(?:app|application|folder))?$/i.exec(text);
   if (!open) return null;
   const [head, restRaw] = splitAfterApp(open[1]);
+  // "open calculator app and …": the optional word "app" can land in the rest.
+  const rest = stripFillers(restRaw).replace(/^(?:app|application)\b[\s,;]*(?:and\s+then|then|and)?[\s,;]*/i, "").trim();
+
+  // "open youtube in chrome and pause it": a site in a named browser.
+  const inBrowser = /^(.+?)\s+in\s+(google\s+chrome|chrome|safari|microsoft\s+edge|edge)$/i.exec(head.trim());
+  if (inBrowser) {
+    const url = siteUrl(inBrowser[1]);
+    if (!url) return null;
+    const browser = /chrome/i.test(inBrowser[2])
+      ? "Google Chrome"
+      : /edge/i.test(inBrowser[2])
+        ? "Microsoft Edge"
+        : "Safari";
+    const steps: DesktopStep[] = [
+      { action: "open_url", url, app: browser },
+      { action: "wait", ms: 900 },
+    ];
+    if (rest) {
+      const tail = parseBrowserTail(rest, browser);
+      if (!tail) return null;
+      steps.push(...tail);
+    }
+    return steps;
+  }
+
   const resolved = resolveOpenTarget(head);
+  // "open youtube" or "open github.com": known sites go to the default browser.
+  const site = resolved ? null : siteUrl(head);
+  if (site) {
+    const steps: DesktopStep[] = [
+      { action: "open_url", url: site },
+      { action: "wait", ms: 1100 },
+    ];
+    if (rest) {
+      const tail = parseBrowserTail(rest, "");
+      if (!tail) return null;
+      steps.push(...tail);
+    }
+    return steps;
+  }
   if (!resolved) return null;
-  const rest = stripFillers(restRaw);
 
   const steps: DesktopStep[] = [{ action: "open", text: resolved.target }];
   if (!rest) return steps;
   if (resolved.kind === "folder") return null;
+  const isCalculator = resolved.target === "Calculator";
 
   let pending = rest;
   let guard = 0;
@@ -333,6 +650,48 @@ export function parseLocalDesktop(input: string): DesktopStep[] | null {
       .replace(/^(?:and\s+then|then|and)\b[\s,;]*/i, "")
       .trim();
     if (!pending) break;
+    // Calculator: "calculate 23*45", "do 2+2", "type 12+3".
+    if (isCalculator) {
+      const expression = calculatorExpression(pending);
+      if (expression) {
+        steps.push({ action: "wait", ms: 500 });
+        steps.push({ action: "type", text: expression });
+        steps.push({ action: "press", text: "return" });
+        pending = "";
+        break;
+      }
+    }
+    // "open chrome and go to youtube": navigation inside the opened browser.
+    if (/safari|chrome|edge/i.test(resolved.target)) {
+      const nav = /^(?:go\s+to|navigate\s+to|open|visit|search(?:\s+for)?|google)\s+([\s\S]+)$/i.exec(pending);
+      if (nav) {
+        const isSearch = /^(?:search|google)\b/i.test(pending);
+        const target = nav[1]
+          .replace(/\s+(?:in|on)\s+(?:it|the\s+browser|chrome|safari|edge)\b.*$/i, "")
+          .replace(/[.!?]+$/, "")
+          .trim();
+        const url = isSearch
+          ? `https://www.google.com/search?q=${encodeURIComponent(target)}`
+          : siteUrl(target);
+        if (url) {
+          steps.push({ action: "open_url", url, app: resolved.target });
+          steps.push({ action: "wait", ms: 900 });
+          // The rest of the sentence may still be media control.
+          pending = "";
+          break;
+        }
+      }
+    }
+    // "pause it", "skip 30 seconds": media on the video in the app just opened.
+    const media = parseMediaChain(pending);
+    if (media) {
+      const app = /safari|chrome|edge/i.test(resolved.target) ? resolved.target : undefined;
+      for (const entry of media) {
+        steps.push({ action: "media", ...entry, ...(app ? { app } : {}) });
+      }
+      pending = "";
+      break;
+    }
     // A type/write clause takes the whole rest of the sentence as its text.
     const typed = TYPE_CLAUSE.exec(pending);
     if (typed) {
@@ -369,6 +728,46 @@ export function parseLocalDesktop(input: string): DesktopStep[] | null {
     return null;
   }
   return steps;
+}
+
+/** Media and navigation clauses that follow "open youtube in chrome". */
+function parseBrowserTail(rest: string, app: string): DesktopStep[] | null {
+  const steps: DesktopStep[] = [];
+  let pending = rest;
+  let guard = 0;
+  while (pending && guard++ < 4) {
+    pending = stripFillers(pending)
+      .replace(/^[\s,;.]+/, "")
+      .replace(/^(?:and\s+then|then|and)\b[\s,;]*/i, "")
+      .trim();
+    if (!pending) break;
+    const media = parseMediaChain(pending);
+    if (media) {
+      for (const entry of media) {
+        steps.push({ action: "media", ...entry, ...(app ? { app } : {}) });
+      }
+      pending = "";
+      break;
+    }
+    const nav = /^(?:go\s+to|navigate\s+to|open|visit|search(?:\s+for)?|google)\s+([\s\S]+)$/i.exec(pending);
+    if (nav) {
+      const isSearch = /^(?:search|google)\b/i.test(pending);
+      const target = nav[1]
+        .replace(/\s+(?:in|on)\s+(?:it|the\s+browser|chrome|safari|edge)\b.*$/i, "")
+        .replace(/[.!?]+$/, "")
+        .trim();
+      const url = isSearch
+        ? `https://www.google.com/search?q=${encodeURIComponent(target)}`
+        : siteUrl(target);
+      if (!url) return null;
+      steps.push({ action: "open_url", url, ...(app ? { app } : {}) });
+      steps.push({ action: "wait", ms: 900 });
+      pending = "";
+      break;
+    }
+    return null;
+  }
+  return steps.length ? steps : null;
 }
 
 /** Splits "textedit and make a new file" into the app name and the rest. */
@@ -431,6 +830,39 @@ export function normalizeSteps(raw: unknown): { steps: DesktopStep[] } | { error
       steps.push({ action: "open", text });
       continue;
     }
+    if (action === "open_url" || action === "url" || action === "navigate") {
+      const rawUrl = String(step.url ?? step.text ?? step.href ?? "").trim();
+      if (!rawUrl) {
+        return { error: 'open_url needs url, for example {"action":"open_url","url":"https://www.youtube.com"}.' };
+      }
+      const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl.replace(/^\/+/, "")}`;
+      if (!/^https?:\/\/[^\s]+$/i.test(url) || url.length > 2000) return { error: "open_url needs a valid http or https URL." };
+      const app = step.app === undefined ? undefined : String(step.app).trim();
+      steps.push({ action: "open_url", url, ...(app ? { app } : {}) });
+      continue;
+    }
+    if (action === "media" || action === "player" || action === "video") {
+      const rawName = String(step.name ?? step.text ?? step.do ?? step.command ?? step.control ?? "").trim();
+      const name = normalizeMediaName(rawName);
+      if (!name) {
+        return {
+          error: `Unsupported media action "${rawName}". Use play, pause, toggle, seek-forward, seek-back, seek-half, mute, unmute, fullscreen, next, previous, volume-up, volume-down, speed-up or speed-down.`,
+        };
+      }
+      const rawSeconds = step.seconds === undefined ? undefined : Number(step.seconds);
+      const seconds =
+        rawSeconds !== undefined && Number.isFinite(rawSeconds)
+          ? Math.max(1, Math.min(3600, Math.round(rawSeconds)))
+          : undefined;
+      const app = step.app === undefined ? undefined : String(step.app).trim();
+      steps.push({
+        action: "media",
+        name,
+        ...(seconds !== undefined ? { seconds } : {}),
+        ...(app ? { app } : {}),
+      });
+      continue;
+    }
     if (action === "press") {
       const rawChord = String(step.text ?? step.key ?? step.keys ?? "").trim();
       const chord = cleanChord(rawChord);
@@ -467,7 +899,7 @@ export function normalizeSteps(raw: unknown): { steps: DesktopStep[] } | { error
       steps.push({ action: "move", x: x as number, y: y as number });
       continue;
     }
-    return { error: `Unsupported action "${action}". Use open, press, type, click, double_click, right_click, scroll, move or wait.` };
+    return { error: `Unsupported action "${action}". Use open, open_url, media, press, type, click, double_click, right_click, scroll, move or wait.` };
   }
   return { steps };
 }
@@ -522,6 +954,55 @@ async function pointAt(x: number | undefined, y: number | undefined): Promise<{ 
 export interface DesktopOptions {
   /** Same meaning as the screen tool mode. */
   mode: "control" | "input" | "read" | "files";
+  /**
+   * Co-exist mode: drive the app without taking focus or moving the user's
+   * pointer. Apps open behind the user's window and keys are posted to the
+   * app's own process.
+   */
+  background?: boolean;
+  /** App to drive in background mode when no open step names one. */
+  app?: string;
+}
+
+/** Keys that work on most web players when the page blocks scripts. */
+function mediaFallbackKeys(name: MediaAction, seconds?: number): string[] | null {
+  switch (name) {
+    case "pause":
+    case "play":
+    case "toggle":
+      return ["space"];
+    case "mute":
+    case "unmute":
+      return ["m"];
+    case "fullscreen":
+      return ["f"];
+    case "seek-forward":
+    case "seek-back": {
+      const count = Math.max(1, Math.min(24, Math.round((seconds ?? 10) / 5)));
+      const key = name === "seek-forward" ? "right" : "left";
+      return Array.from({ length: count }, () => key);
+    }
+    case "next":
+      return ["shift+n"];
+    case "previous":
+      return ["shift+p"];
+    case "volume-up":
+      return ["up"];
+    case "volume-down":
+      return ["down"];
+    default:
+      return null;
+  }
+}
+
+/** Shows the agent's own overlay pointer at the user's cursor position. */
+async function markStep(label: string, down = false): Promise<void> {
+  try {
+    const point = await screenPointer();
+    if (point) await showScreenCursor(point, { label, down });
+  } catch {
+    /* The preview pointer is optional; never fail a step for it. */
+  }
 }
 
 /**
@@ -532,7 +1013,8 @@ export async function runDesktopSteps(
   steps: DesktopStep[],
   options: DesktopOptions,
 ): Promise<DesktopResult> {
-  const inputAction = (step: DesktopStep) => step.action !== "open" && step.action !== "wait";
+  const inputAction = (step: DesktopStep) =>
+    step.action !== "open" && step.action !== "wait" && step.action !== "open_url" && step.action !== "media";
   const needsInput = steps.some(inputAction);
   if (needsInput && options.mode !== "control" && options.mode !== "input") {
     return {
@@ -547,16 +1029,34 @@ export async function runDesktopSteps(
   const started = Date.now();
   // After a click the pointer owns the focus; do not pull the opened app back.
   let pointerActive = false;
+  const background = options.background === true;
+  let targetApp = (options.app ?? "").trim();
+  let browserApp = /safari|chrome|edge/i.test(targetApp) ? targetApp : "";
+  const trackApp = (name: string) => {
+    if (!name) return;
+    targetApp = name;
+    if (/safari|chrome|edge/i.test(name)) browserApp = name;
+  };
   for (const step of steps) {
     if (step.action === "open") {
       const resolved = resolveOpenTarget(step.text);
       if (resolved?.kind === "app") {
+        if (background) {
+          // Co-exist mode: launch behind the user's window and keep their focus.
+          await openScreenTargetBackground(resolved.target);
+          rememberScreenApp(resolved.target);
+          trackApp(resolved.target);
+          await delay(900);
+          lines.push(`Opened ${resolved.target} in the background.`);
+          continue;
+        }
         await openScreenTarget("", { app: resolved.target });
         rememberScreenApp(resolved.target);
         await settleOpenedApp(resolved.target);
         // The settle poll reads the front app; keep the opened app as the
         // target so the keys below go there even after a slow launch.
         rememberScreenApp(resolved.target);
+        trackApp(resolved.target);
         lines.push(`Opened ${resolved.target}.`);
         continue;
       }
@@ -577,13 +1077,76 @@ export async function runDesktopSteps(
         await delay(250);
         lines.push(`Opened ${path}.`);
       } else {
+        if (background) {
+          await openScreenTargetBackground(raw);
+          rememberScreenApp(raw);
+          trackApp(raw);
+          await delay(900);
+          lines.push(`Opened ${raw} in the background.`);
+          continue;
+        }
         await openScreenTarget("", { app: raw });
         rememberScreenApp(raw);
         await settleOpenedApp(raw);
         rememberScreenApp(raw);
+        trackApp(raw);
         lines.push(`Opened ${raw}.`);
       }
       pointerActive = false;
+      continue;
+    }
+    if (step.action === "open_url") {
+      const app = (step.app ?? "").trim();
+      let opened: boolean;
+      if (/chrome/i.test(app)) {
+        opened = await openExternal(step.url, "chrome");
+      } else if (app) {
+        // Safari, Edge and other named browsers open through the native opener,
+        // which resolves the app bundle and passes the URL to it.
+        await openScreenTarget(step.url, { app });
+        opened = true;
+      } else {
+        opened = await openExternal(step.url);
+      }
+      if (!opened) throw new Error(`Could not open ${step.url} in a browser.`);
+      if (app) {
+        rememberScreenApp(app);
+        trackApp(app);
+      }
+      pointerActive = false;
+      lines.push(`Opened ${step.url}${app ? ` in ${app}` : ""}.`);
+      continue;
+    }
+    if (step.action === "media") {
+      const app = (step.app ?? browserApp).trim();
+      try {
+        const answer = await browserJs(mediaScript(step.name, step.seconds), app || undefined);
+        if (answer === "no-video") {
+          throw new Error("No video was found in the active browser tab.");
+        }
+        if (answer === "unknown-action" || answer === "failed" || answer === "no-duration") {
+          throw new Error(`The page did not accept media action ${step.name}.`);
+        }
+        lines.push(
+          `Media ${step.name}${step.seconds ? ` ${step.seconds}s` : ""}: ${answer || "done"}.`,
+        );
+      } catch (error) {
+        // Pages that block page scripts still listen to their player keys.
+        const keys = mediaFallbackKeys(step.name, step.seconds);
+        if (!keys) throw error;
+        if (!background) await ensureScreenTargetApp();
+        await markStep(step.name);
+        for (const chord of keys) {
+          const parsed = chordToLantas(chord);
+          if (!parsed) continue;
+          await pressScreenKey(parsed.key, parsed.modifiers);
+          await delay(130);
+        }
+        lines.push(
+          `Media ${step.name}${step.seconds ? ` ${step.seconds}s` : ""}: sent ${keys.length > 3 ? `${keys.length} arrow keys` : keys.join(", ")}.`,
+        );
+      }
+      await delay(160);
       continue;
     }
     if (step.action === "wait") {
@@ -594,14 +1157,30 @@ export async function runDesktopSteps(
     if (step.action === "press") {
       const parsed = chordToLantas(step.text);
       if (!parsed) throw new Error(`Unsupported shortcut "${step.text}".`);
+      if (background) {
+        const target = targetApp || (await readScreenTree()).app;
+        await backgroundKey(target, parsed.key, parsed.modifiers);
+        await delay(110);
+        lines.push(`Pressed ${step.text.replace(/primary/g, "cmd")} in ${target} in the background.`);
+        continue;
+      }
       if (!pointerActive) await ensureScreenTargetApp();
+      await markStep(`Key ${step.text.replace(/primary/g, "cmd")}`);
       await pressScreenKey(parsed.key, parsed.modifiers);
       await delay(140);
       lines.push(`Pressed ${step.text.replace(/primary/g, "cmd")}.`);
       continue;
     }
     if (step.action === "type") {
+      if (background) {
+        const target = targetApp || (await readScreenTree()).app;
+        await backgroundType(target, step.text);
+        await delay(200);
+        lines.push(`Typed ${step.text.length} character${step.text.length === 1 ? "" : "s"} into ${target} in the background: “${step.text.slice(0, 80)}${step.text.length > 80 ? "…" : ""}”.`);
+        continue;
+      }
       if (!pointerActive) await ensureScreenTargetApp();
+      await markStep("Typing");
       await typeScreenText(step.text);
       await delay(220);
       lines.push(`Typed ${step.text.length} character${step.text.length === 1 ? "" : "s"}: “${step.text.slice(0, 80)}${step.text.length > 80 ? "…" : ""}”.`);
@@ -610,9 +1189,19 @@ export async function runDesktopSteps(
     if (step.action === "click" || step.action === "double_click" || step.action === "right_click") {
       pointerActive = true;
       const point = await pointAt(step.x, step.y);
-      await moveScreenPointer(point.x, point.y);
       const button = step.action === "right_click" ? "right" : "left";
       const count = step.action === "double_click" ? 2 : 1;
+      if (background) {
+        const target = targetApp || (await readScreenTree()).app;
+        await showScreenCursor(point, { label: "Click", down: true });
+        await backgroundClick(target, point.x, point.y);
+        await delay(180);
+        lines.push(`Pressed the control at ${Math.round(point.x)},${Math.round(point.y)} in ${target} in the background.`);
+        continue;
+      }
+      // Show Lantas's own pointer where the click lands before it happens.
+      await showScreenCursor(point, { label: "Click", down: true });
+      await moveScreenPointer(point.x, point.y);
       await clickScreen(point.x, point.y, button, count);
       await delay(260);
       lines.push(`${step.action === "double_click" ? "Double-clicked" : step.action === "right_click" ? "Right-clicked" : "Clicked"} at ${Math.round(point.x)},${Math.round(point.y)}.`);
@@ -620,6 +1209,7 @@ export async function runDesktopSteps(
     }
     if (step.action === "scroll") {
       // OpenSky scroll dy is in wheel steps; the Mac driver clamps to ±40.
+      await markStep("Scroll");
       await scrollScreen(0, step.dy / 10);
       await delay(200);
       lines.push(`Scrolled ${step.dy < 0 ? "up" : "down"}.`);
@@ -627,6 +1217,7 @@ export async function runDesktopSteps(
     }
     if (step.action === "move") {
       const point = await pointAt(step.x, step.y);
+      await showScreenCursor(point, { label: "Move" });
       await moveScreenPointer(point.x, point.y);
       lines.push(`Moved the pointer to ${Math.round(point.x)},${Math.round(point.y)}.`);
     }

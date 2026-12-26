@@ -329,7 +329,15 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
               <span className="notch-chat-character" aria-hidden="true">
                 <NotchCharacter
                   settings={settings}
-                  mood={agents.some((agent) => agent.running) ? "working" : "idle"}
+                  mood={
+                    streaming
+                      ? "speaking"
+                      : agents.some((agent) => agent.running)
+                        ? "working"
+                        : messages.at(-1)?.steps?.some((step) => step.state === "error")
+                          ? "error"
+                          : "idle"
+                  }
                   size={50}
                 />
               </span>

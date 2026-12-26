@@ -653,19 +653,42 @@ final class LantasConceal: ObservableObject {
     @Published private(set) var bubble: LantasBubble?
 
     private var timer: Timer?
+    private var observers: [NSObjectProtocol] = []
     /// Windows this class set to alpha 0, so showing restores only those.
     private let hiddenWindows = NSHashTable<NSWindow>.weakObjects()
-    private var lastReveal = Date.distantPast
     private var bubbleHideAt = Date.distantPast
     private var lastBubbleAt: Double = 0
     private var attentionUntil = Date.distantPast
+    /// Identifies the app in front, so a switch resets any top-edge reveal.
+    private var frontKey = ""
+    /// True only while the pointer holds the notch revealed at the top edge
+    /// (or inside the notch area after that reveal).
+    private var topRevealEngaged = false
 
     private init() {}
 
     func start() {
         guard timer == nil else { return }
+        // An app switch must apply the rule at once. The short poll stays as a
+        // safety net for spaces, full-screen changes and new windows, but the
+        // common case is now instant and never lingers on a hidden app.
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [
+            NSWorkspace.didActivateApplicationNotification,
+            NSWorkspace.didLaunchApplicationNotification,
+            NSWorkspace.didTerminateApplicationNotification,
+            NSWorkspace.activeSpaceDidChangeNotification,
+        ] {
+            observers.append(
+                center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.poll()
+                    }
+                }
+            )
+        }
         poll()
-        let timer = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.poll()
             }
@@ -739,8 +762,8 @@ final class LantasConceal: ObservableObject {
         }
         for screen in screens {
             let frame = screen.frame
-            if abs(point.x - frame.midX) <= 320
-                && point.y >= frame.maxY - 6
+            if abs(point.x - frame.midX) <= 300
+                && point.y >= frame.maxY - 4
                 && point.y <= frame.maxY + 2 {
                 return true
             }
@@ -748,13 +771,29 @@ final class LantasConceal: ObservableObject {
         return false
     }
 
-    /// True while the pointer is on or right next to the notch window, so an
-    /// open notch stays visible while the pointer is inside it.
-    private func pointerNearNotch() -> Bool {
+    /// The top-centre area where the notch lives. After a top-edge reveal the
+    /// notch stays visible while the pointer is inside this area, and hides as
+    /// soon as the pointer leaves it. It is never used to keep an unrevealed
+    /// notch on screen, so a pointer resting near the menu bar cannot pin it.
+    private func pointerInRevealZone() -> Bool {
         let point = NSEvent.mouseLocation
-        return notchWindows().contains { window in
-            window.frame.insetBy(dx: -24, dy: -24).contains(point)
+        let screens: [NSScreen]
+        if Defaults[.showOnAllDisplays] {
+            screens = NSScreen.screens
+        } else if let screen = notchWindows().first?.screen ?? NSScreen.main {
+            screens = [screen]
+        } else {
+            screens = []
         }
+        return screens.contains { screen in
+            let frame = screen.frame
+            return abs(point.x - frame.midX) <= 340 && point.y >= frame.maxY - 240
+        }
+    }
+
+    private func appKey(_ app: NSRunningApplication?) -> String {
+        guard let app else { return "" }
+        return "\(app.processIdentifier)|\(app.bundleIdentifier ?? "")|\(app.localizedName ?? "")"
     }
 
     /// Reads a new notice written by Lantas (`~/.lantas/notch/bubble.json`).
@@ -811,27 +850,45 @@ final class LantasConceal: ObservableObject {
         let attentionOn = now < attentionUntil
         let bubbleOn = bubble != nil
 
-        // The notch hides only for a chosen app, and never while a notice or a
-        // confirmation is on screen.
-        var hidden = appFront && !bubbleOn && !attentionOn
+        let identity = appKey(front)
+        let switched = identity != frontKey
+        if switched {
+            frontKey = identity
+        }
+        let edge = appFront && edgeHit()
 
-        let edge = edgeHit()
-        if edge && appFront {
-            // The pointer reached the top edge: reveal the notch.
-            if !revealedAtTop { revealedAtTop = true }
-            lastReveal = now
-            hidden = false
-        } else if revealedAtTop {
-            // Stay revealed while the pointer is on the notch, and for a short
-            // moment after it leaves the top edge.
-            if edge || pointerNearNotch() || now.timeIntervalSince(lastReveal) < 1.2 {
-                hidden = false
-                lastReveal = now
-            } else {
+        if !appFront {
+            // A normal app is in front: the notch behaves as it always does.
+            topRevealEngaged = false
+            if revealedAtTop { revealedAtTop = false }
+        } else {
+            // A hidden app is in front. A switch resets the reveal unless the
+            // pointer is on the top edge right now, so quick window switching
+            // never leaves the notch showing on a hidden app.
+            if switched && !edge {
+                topRevealEngaged = false
+                if revealedAtTop { revealedAtTop = false }
+            }
+            if edge {
+                topRevealEngaged = true
+            } else if topRevealEngaged {
+                // Stay revealed only while the pointer is inside the notch
+                // area. Moving away hides it at once.
+                if !pointerInRevealZone() {
+                    topRevealEngaged = false
+                }
+            }
+            if topRevealEngaged {
+                if !revealedAtTop { revealedAtTop = true }
+            } else if revealedAtTop {
                 revealedAtTop = false
             }
         }
 
+        // The notch hides only for a chosen app, and never while a notice or
+        // a confirmation is on screen. A top-edge reveal turns hiding off
+        // until the pointer leaves the notch area again.
+        let hidden = appFront && !bubbleOn && !attentionOn && !topRevealEngaged
         if concealed != hidden {
             concealed = hidden
         }

@@ -769,46 +769,104 @@ export function mergedPath(av: AvatarSpec, shapeName: string) {
 
 /* ------------------------------------------------------------ turn moods */
 
+/** Words that mean the reply carries a problem or an apology. */
+const TROUBLE_TEXT =
+  /\b(sorry|i can(?:'|no)t|cannot|failed|failure|error|unable|won(?:'|)t|blocked|denied|not allowed|went wrong)\b/i;
+
+/** Maps one running tool to the face that shows what it is doing. */
+function toolMood(tool: string, label = ""): { expression: MascotExpression; label: string } {
+  const byTool: Record<string, { expression: MascotExpression; label: string }> = {
+    read: { expression: "inspect", label: "Reading" },
+    glob: { expression: "inspect", label: "Looking" },
+    grep: { expression: "inspect", label: "Searching" },
+    semantic_search: { expression: "inspect", label: "Searching" },
+    list: { expression: "inspect", label: "Looking" },
+    write: { expression: "waiting-spin", label: "Writing" },
+    edit: { expression: "waiting-spin", label: "Editing" },
+    apply_patch: { expression: "waiting-spin", label: "Editing" },
+    deliver: { expression: "waiting-spin", label: "Building" },
+    pdf: { expression: "waiting-spin", label: "Working on the PDF" },
+    model3d: { expression: "waiting-spin", label: "Building a model" },
+    browser: { expression: "observe", label: "Browsing" },
+    screen: { expression: "observe", label: "Using your screen" },
+    desktop: { expression: "observe", label: "Using your Mac" },
+    app_bridge: { expression: "inspect", label: "Using an app" },
+    mcp: { expression: "waiting-bloom", label: "Asking the server" },
+    integrations: { expression: "waiting-bloom", label: "Asking the app" },
+    composio: { expression: "waiting-bloom", label: "Asking the app" },
+    git: { expression: "ponder", label: "Checking git" },
+    github: { expression: "ponder", label: "Working on GitHub" },
+    terminal: { expression: "waiting-wave", label: "Running" },
+    cli: { expression: "waiting-wave", label: "Running" },
+    skill: { expression: "think", label: "Reading a skill" },
+    ask_user: { expression: "ponder", label: "Waiting for you" },
+    subagent: { expression: "think", label: "Thinking with a helper" },
+    preview: { expression: "observe", label: "Opening the preview" },
+    routine: { expression: "waiting-spin", label: "Running a routine" },
+  };
+  // The step label often says more than the tool name ("Opening Notes",
+  // "Typing into TextEdit"); use it when the tool is alone or generic.
+  if (/search|find|look/i.test(label)) return { expression: "inspect", label };
+  if (/type|press|key/i.test(label)) return { expression: "waiting-wave", label };
+  if (/open|launch/i.test(label)) return { expression: "waiting-spin", label };
+  if (/click|scroll|move/i.test(label)) return { expression: "waiting-spin", label };
+  return byTool[tool] ?? { expression: "waiting-spin", label: "Working" };
+}
+
+/** The face for streamed answer text: calm by default, worried for a problem. */
+function textMood(text: string): { expression: MascotExpression; label: string } {
+  const tail = text.slice(-220);
+  if (TROUBLE_TEXT.test(tail)) return { expression: "wary", label: "Needs care" };
+  if (/\?\s*$/.test(tail)) return { expression: "ponder", label: "Asking you" };
+  return { expression: "speaking", label: "Writing" };
+}
+
 /**
- * What the mascot should be doing while a turn is running. The newest part is
- * the honest signal: reasoning is thinking, a running tool is working, streamed
- * text is speaking.
+ * What the mascot should be doing while a turn is running.
+ *
+ * The newest part is the honest signal, but the newest part is not always a
+ * tool: text can keep streaming after a step starts, and older steps can still
+ * be running. The face follows the latest running step until newer text
+ * arrives, then it speaks; the tone of that text picks worry or a question.
  */
 export function liveMood(message: Message | null | undefined): {
   expression: MascotExpression;
   label: string;
 } {
-  const last = message?.parts.at(-1);
-  if (last?.kind === "reasoning" && last.state === "run") {
-    return { expression: "think", label: "Thinking" };
+  const parts = message?.parts ?? [];
+  let running: { index: number; mood: { expression: MascotExpression; label: string } } | null = null;
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    const part = parts[index];
+    if (part.kind === "reasoning" && part.state === "run") {
+      running = { index, mood: { expression: "think", label: "Thinking" } };
+      break;
+    }
+    if (part.kind === "tool" && part.state === "run") {
+      running = { index, mood: toolMood(part.tool, part.label) };
+      break;
+    }
+    if (part.kind === "shell" && part.state === "run") {
+      running = { index, mood: { expression: "waiting-wave", label: "Running" } };
+      break;
+    }
   }
-  if (last?.kind === "tool" && last.state === "run") {
-    // The face follows the work: reading is a close look, a write is a turn of
-    // the whole body, and a connected app or MCP call is a bloom while it waits.
-    const byTool: Record<string, { expression: MascotExpression; label: string }> = {
-      read: { expression: "inspect", label: "Reading" },
-      glob: { expression: "inspect", label: "Looking" },
-      grep: { expression: "inspect", label: "Searching" },
-      semantic_search: { expression: "inspect", label: "Searching" },
-      write: { expression: "waiting-spin", label: "Writing" },
-      edit: { expression: "waiting-spin", label: "Editing" },
-      deliver: { expression: "waiting-spin", label: "Building" },
-      browser: { expression: "observe", label: "Browsing" },
-      screen: { expression: "observe", label: "Looking at your screen" },
-      mcp: { expression: "waiting-bloom", label: "Asking the server" },
-      integrations: { expression: "waiting-bloom", label: "Asking the app" },
-      git: { expression: "ponder", label: "Checking git" },
-      terminal: { expression: "waiting-wave", label: "Running" },
-      cli: { expression: "waiting-wave", label: "Running" },
-      skill: { expression: "think", label: "Reading a skill" },
-    };
-    return byTool[last.tool] ?? { expression: "waiting-spin", label: "Working" };
+  let lastText = "";
+  let lastTextIndex = -1;
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    const part = parts[index];
+    if (part.kind === "text" && part.text.trim()) {
+      lastText = part.text;
+      lastTextIndex = index;
+      break;
+    }
   }
-  if (last?.kind === "shell" && last.state === "run") {
-    return { expression: "waiting-wave", label: "Running" };
+  if (lastText && lastTextIndex > (running?.index ?? -1)) {
+    return textMood(lastText);
   }
-  if (last?.kind === "text" && last.text.trim()) {
-    return { expression: "speaking", label: "Writing" };
+  if (running) return running.mood;
+  if (lastText) return textMood(lastText);
+  if (parts.some((part) => part.kind === "tool" || part.kind === "shell")) {
+    return { expression: "observe", label: "Checking" };
   }
   return { expression: "think", label: "Thinking" };
 }
@@ -822,10 +880,21 @@ export function settledMood(message: Message | null | undefined): {
   if (message.interrupted) return { expression: "wary", label: "Paused" };
   const failed = message.parts.some(
     (part) =>
-      (part.kind === "tool" && part.state === "error") ||
-      (part.kind === "shell" && part.state === "error"),
+      ((part.kind === "tool" || part.kind === "shell") && part.state === "error") ||
+      (part.kind === "note" && /^(Request failed|Stopped before|Could not|Failed)/i.test(part.text.trim())),
   );
-  if (failed) return { expression: "failure", label: "Needs a look" };
+  const text = message.parts
+    .filter((part): part is Extract<typeof part, { kind: "text" }> => part.kind === "text")
+    .map((part) => part.text)
+    .join(" ")
+    .trim();
+  if (failed || TROUBLE_TEXT.test(text.slice(0, 220))) {
+    return { expression: "failure", label: "Needs a look" };
+  }
+  const usedTool = message.parts.some((part) => part.kind === "tool" || part.kind === "shell");
+  if (!usedTool && /\?\s*$/.test(text)) {
+    return { expression: "ponder", label: "Your call" };
+  }
   return { expression: "success", label: "Done" };
 }
 

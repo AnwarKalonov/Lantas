@@ -2,6 +2,21 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.42.0 — 26 December 2026
+
+### Added
+- **Browser media and site commands run locally.** “open youtube in chrome and pause it”, “… and skip halfway”, “… skip 30 seconds”, “open calculator and calculate 23*45”, “open chrome and go to youtube”, “open github.com”, “pause it”, “mute” and “skip 1 minute back” run with no model call. New desktop steps: `open_url` opens a site in the user's browser and `media` controls the video in the active tab (play, pause, toggle, seek forward/back/halfway, mute, unmute, fullscreen, next, previous, volume up/down, speed up/down) through the page itself, with player keys as a fallback.
+- **Background mode for desktop control.** The `desktop` tool accepts `background: true` and an optional `app`: apps launch behind the user's window, keys and text are sent to that app's process, and clicks use accessibility at the screen point. The user's pointer and front window stay theirs. The overlay pointer shows where Lantas clicks or types, and media steps never move the pointer.
+- **Chat browser preview shows the real page.** The floating preview and chat dock host the real native browser webview instead of an iframe (which YouTube, Google and GitHub block), and a real frame of the page is saved after every browser step as a fallback.
+
+### Changed
+- **Cleaner notch AI tab.** The panel has one stable layout: a small header with mascot and model name, a short welcome state with three suggestions, plain replies with compact step rows, and one rounded composer with a send/stop button. Tab switches no longer glitch or animate the height twice.
+- **Mascot matches the work.** While a turn runs, the face follows the newest running step (reading, browsing, typing, searching, building, running) until newer text arrives, then it speaks; questions and trouble text get their own faces. The settled face reacts to failed steps and questions. The notch chat mascot shows speaking, working, error and idle.
+
+### Fixed
+- **Notch hides reliably in chosen apps.** The Hide in apps switch was written as a number, so the notch helper never received it; it is now written as a boolean. App switches apply the rule at once through workspace notifications plus a 0.08 s poll, and a top-edge reveal ends as soon as the pointer leaves the notch area.
+- **OpenCode free models work.** Free OpenCode rows (`…-free`, `big-pickle`) chosen under the OpenCode provider now run through the local OpenCode server, where they work as they do in OpenCode. OpenCode 2 sessions keep two tools (`read`, `glob`) visible for the free-tier check while every other tool stays denied, and the model is told to answer in plain text.
+
 ## 1.41.0 — 25 December 2026
 
 ### Added

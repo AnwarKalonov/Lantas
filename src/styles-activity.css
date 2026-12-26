@@ -96,6 +96,17 @@
   text-transform: uppercase;
 }
 
+.browser-dock-shot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: top left;
+  background: #ffffff;
+}
+
 .browser-dock-page {
   position: relative;
   display: flex;

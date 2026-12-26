@@ -395,6 +395,7 @@ mod mac {
             ("hideTitleBar", "hideTitleBar"),
             ("showOnLockScreen", "showOnLockScreen"),
             ("hideFromScreenRecording", "hideFromScreenRecording"),
+            ("hideForApps", "lantasHideForApps"),
         ];
         for (react, swift) in bools {
             bool_key(settings, react, swift)?;
@@ -406,7 +407,6 @@ mod mac {
             ("gestureSensitivity", "gestureSensitivity"),
             ("minimumHoverDuration", "minimumHoverDuration"),
             ("waitInterval", "waitInterval"),
-            ("hideForApps", "lantasHideForApps"),
         ] {
             number_key(settings, react, swift)?;
         }

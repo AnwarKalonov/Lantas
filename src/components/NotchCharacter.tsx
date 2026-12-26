@@ -8,7 +8,14 @@ import {
 import type { Settings } from "../lib/types";
 import { cx } from "../lib/util";
 
-export type NotchMood = "idle" | "working" | "success" | "curious";
+export type NotchMood =
+  | "idle"
+  | "working"
+  | "success"
+  | "curious"
+  | "listening"
+  | "speaking"
+  | "error";
 /** One of the small physical answers the character gives to a pointer. */
 export type NotchReaction = "none" | "poke" | "dizzy" | "jump" | "gulp";
 
@@ -50,8 +57,28 @@ export function NotchCharacter({
   const colors = settings?.avatarColors?.[avatarId] ?? av.colors;
   const still = settings?.reduceMotion ?? false;
 
-  const eyes = mood === "success" ? "happy" : mood === "working" ? "wide" : "open";
-  const mouth = mood === "success" ? "grin" : mood === "working" ? "tiny" : "smile";
+  const eyes =
+    mood === "success"
+      ? "happy"
+      : mood === "working"
+        ? "wide"
+        : mood === "error"
+          ? "droop"
+          : mood === "curious"
+            ? "wide"
+            : "open";
+  const mouth =
+    mood === "success"
+      ? "grin"
+      : mood === "working"
+        ? "tiny"
+        : mood === "error"
+          ? "frown"
+          : mood === "curious"
+            ? "tiny"
+            : mood === "listening"
+              ? "tiny"
+              : "smile";
   // The pupils sit a little off centre, as if they looked at the pointer. The
   // offset is in the avatar's own units so it holds at every size.
   const eyeX = Math.max(-1, Math.min(1, eye?.x ?? 0)) * 1.7;
@@ -108,6 +135,7 @@ export function NotchCharacter({
       </svg>
       {mood === "working" && <span className="nn-character-spark" aria-hidden="true" />}
       {mood === "success" && <span className="nn-character-ring" aria-hidden="true" />}
+      {mood === "listening" && <span className="nn-character-spark is-listen" aria-hidden="true" />}
     </span>
   );
 }

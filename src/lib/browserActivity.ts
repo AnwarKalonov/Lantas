@@ -22,6 +22,8 @@ export interface BrowserActivityState {
   status: string;
   url: string;
   title: string;
+  /** Last real frame of the page (a JPEG data URL), for the chat preview. */
+  preview: string;
   steps: BrowserActivityStep[];
   startedAt: number;
   updatedAt: number;
@@ -34,6 +36,7 @@ const EMPTY: BrowserActivityState = {
   status: "",
   url: "",
   title: "",
+  preview: "",
   steps: [],
   startedAt: 0,
   updatedAt: 0,
@@ -60,6 +63,7 @@ export function beginBrowserActivity(prompt = "", action = "Opening the browser"
     status: action,
     url: "",
     title: "",
+    preview: "",
     steps: [{ id: stepId(), text: action, tone: "run", at: now }],
     startedAt: now,
     updatedAt: now,
@@ -71,6 +75,7 @@ export function updateBrowserActivity(patch: {
   status?: string;
   url?: string;
   title?: string;
+  preview?: string;
   done?: boolean;
   error?: boolean;
 }) {
@@ -95,6 +100,7 @@ export function updateBrowserActivity(patch: {
     status: text ?? snapshot.status,
     url: patch.url ?? snapshot.url,
     title: patch.title ?? snapshot.title,
+    preview: patch.preview ?? snapshot.preview,
     steps,
     updatedAt: now,
   });

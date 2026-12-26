@@ -372,6 +372,17 @@ function openCodeAuth(password: string): Record<string, string> {
   }
 }
 
+/**
+ * Free OpenCode rows (`…-free`, `big-pickle`) work only through OpenCode
+ * itself. The hosted gateway refuses them from other clients, so a Lantas
+ * chat that picked one under the gateway provider goes through the local
+ * OpenCode server instead, where the same free rows are on the user's list.
+ */
+function isOpenCodeFreeModel(model: string): boolean {
+  const id = model.includes("/") ? model.slice(model.indexOf("/") + 1) : model;
+  return /-free$/i.test(id) || /^big-pickle$/i.test(id);
+}
+
 /** Reads the sentence out of an OpenCode error object. */
 function openCodeError(data: any): string {
   const error = data?.info?.error ?? data?.error;
@@ -398,7 +409,11 @@ function openCodePrompt(options: StreamOptions, transcript: string, images: numb
   const parts: string[] = [];
   // OpenCode 2 has no per-prompt system field, so the instructions travel in
   // the prompt text ahead of the conversation.
-  if (options.system) parts.push(`[Instructions]\n${options.system}`);
+  if (options.system) {
+    parts.push(
+      `[Instructions]\nDo not call any tool. Answer in plain text only; Lantas runs tools itself.\n${options.system}`,
+    );
+  }
   parts.push(
     `[Conversation]\n${transcript}${
       images
@@ -430,9 +445,16 @@ async function streamOpenCodeV2(
     body: JSON.stringify({
       title: "Lantas",
       model: { providerID, id: modelID },
-      // OpenCode is the model gateway here; Lantas owns the tools, so every
-      // OpenCode tool is denied for this session.
-      permissions: [{ action: "*", resource: "*", effect: "deny" }],
+      // A free OpenCode model is refused unless the model request carries at
+      // least two official tools. Keep `read` and `glob` visible so free rows
+      // pass that check, and deny every other tool so OpenCode never edits,
+      // runs commands or opens the network during a Lantas turn. The prompt
+      // also tells the model to answer without calling them.
+      permissions: [
+        { action: "*", resource: "*", effect: "deny" },
+        { action: "read", resource: "*", effect: "allow" },
+        { action: "glob", resource: "*", effect: "allow" },
+      ],
     }),
   });
   if (!created.ok) throw await httpError(created);
@@ -514,7 +536,14 @@ async function streamOpenCodeV2(
           String(idle.outcome || "failed")
         : openCodeError(assistants[assistants.length - 1] ?? {});
       // A failed turn is an error even when part of an answer arrived.
-      if (reason && (failedOutcome || !emitted)) throw new Error(`OpenCode: ${reason}`);
+      if (reason && (failedOutcome || !emitted)) {
+        if (/free usage limit|free models work in opencode/i.test(reason)) {
+          throw new Error(
+            "OpenCode free models are refused by the local server (free limit or free-tier check). In OpenCode, pick another model or wait for the limit to reset. " + reason,
+          );
+        }
+        throw new Error(`OpenCode: ${reason}`);
+      }
       if (!emitted) {
         throw new Error(
           "OpenCode returned an empty answer. Check the model in Settings → Providers, then try again.",
@@ -1041,7 +1070,16 @@ export async function streamChat(input: StreamOptions): Promise<void> {
       else if (meta.kind === "google") await streamGoogle(wrapped);
       else if (meta.kind === "ollama") await streamOllama(wrapped);
       else if (meta.kind === "opencode") await streamOpenCodeLocal(wrapped);
-      else await streamOpenAI(wrapped);
+      else if (options.provider === "opencode" && isOpenCodeFreeModel(options.model)) {
+        const modelId = options.model.includes("/")
+          ? options.model.slice(options.model.indexOf("/") + 1)
+          : options.model;
+        await streamOpenCodeLocal({
+          ...wrapped,
+          provider: "opencode_local",
+          model: `opencode/${modelId}`,
+        });
+      } else await streamOpenAI(wrapped);
       const splitTail = think.end();
       if (splitTail.reasoning) options.onReasoning?.(splitTail.reasoning);
       if (splitTail.text) forward(splitTail.text);

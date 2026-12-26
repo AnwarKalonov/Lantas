@@ -41,7 +41,6 @@ if (needsX11Relaunch(process.env, process.argv, process.platform))
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { randomUUID } = require("node:crypto");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -54,6 +53,7 @@ const {
   whisperLanguage,
 } = require("./languages");
 const { LocalCommands, folders, programs, validate } = require("./commands");
+const { saveFile } = require("./save-file");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
@@ -117,7 +117,6 @@ const { permissions, requestMicrophone, OldAccess } = require("./permissions");
 const { compact, BarBounds, trim, watchDisplays } = require("./bar-bounds");
 const {
   Visibility,
-  MarkVisibility,
   coverage,
   everywhere,
   letGo,
@@ -126,7 +125,13 @@ const {
   trueFocus,
   watchActiveWindow,
 } = require("./visibility");
-const { Pointer, Unseen, gridPoint, wheelRest } = require("./pointer");
+const {
+  Pointer,
+  Unseen,
+  gridPoint,
+  pictureLag,
+  wheelRest,
+} = require("./pointer");
 const { createBrowser } = require("./browser");
 const {
   browserCommand,
@@ -144,6 +149,7 @@ const {
   LastApp,
   settledWindow,
 } = require("./controls/front");
+const { bringForward } = require("./controls/forward-mac");
 const { Numbers, numberCommand } = require("./controls/numbers");
 const { platformAccess } = require("./controls/platform");
 const { clickPatch, pointTarget } = require("./controls/map");
@@ -154,12 +160,14 @@ const {
   approve,
   patchMatches,
   leftText,
+  smallChange,
   movement,
   reviewing,
   reviewCount,
 } = require("./controls/review");
 const { paste } = require("./paste");
 const { createShare, WorkScreen } = require("./share");
+const { capturesOff } = require("./windows-capture");
 const { Login, LOGIN_FLAG } = require("./login");
 const { trustSystem } = require("./certificates");
 const { followSystemProxy, followProxy } = require("./proxy");
@@ -293,6 +301,20 @@ const status = (text) => {
 };
 // Show how a request ended: “done”, “reply”, “paused”, “missed” or “notice”.
 function end(kind, data) {
+  // On a desktop that Opensky doesn't support, its own dialogs look like the
+  // person taking over. Carrying on would only bring back the same dialog.
+  if (
+    driver.unsupported &&
+    !waylandOnly &&
+    (kind === "paused" || (kind === "notice" && data.right?.act === "carry"))
+  ) {
+    kind = "notice";
+    data = {
+      title: tr("That didn’t work"),
+      text: tr("Use GNOME, Hyprland or an X11 session."),
+      right: { label: tr("OK"), act: "dismiss" },
+    };
+  }
   ui("end", {
     kind,
     ...(kind === "notice" ? { notice: data } : { text: data }),
@@ -414,6 +436,8 @@ async function foregroundWindow() {
     const before = linux ? null : await identifyWindow();
     const focused = await focusedWindow();
     if (!focused?.window || !focused.frame || bar?.isFocused()) return null;
+    // A sheet isn't the window they chose, and closes at any moment.
+    if (focused.sheet) return null;
     const { frame } = focused;
     if (!linux && (!before || before !== (await identifyWindow()))) return null;
     const pid = mac ? Number(before.split(":")[0]) : undefined;
@@ -467,7 +491,6 @@ const shared = () => {
   return display;
 };
 const apiKey = () => readKey(provider(), config, safeStorage, providerEnv);
-const marks = new MarkVisibility(() => overlay);
 const monitorPixels = (display) => {
   // A selected window already has a native frame. It needn't fill a monitor.
   if (windowOnly.active) {
@@ -547,10 +570,12 @@ function topFrame() {
   }
 }
 const guard = new Guard({
-  access: platformAccess((read) => marks.behind(read)),
+  access: platformAccess(),
   scope: windowOnly,
   scrollChanged: scrollCheck(nativeImage),
+  lag: windows ? pictureLag : 0,
   multiple,
+  oneStep: () => provider() === "here",
   area: sharedArea,
   windowFrame,
   windowAt: () => driver.windowAt?.(guard.signal).catch(() => null),
@@ -590,7 +615,7 @@ const guard = new Guard({
   read: () => media("frame"),
   front: frontApp,
   approve: async (proposal) => {
-    let keyboard = false,
+    let pressed = 0,
       clicked = false,
       touched = false;
     const spoken = await canHearAnswer(proposal.signal);
@@ -625,7 +650,7 @@ const guard = new Guard({
           clicked = allow;
         },
         onShortcut: () => {
-          keyboard = true;
+          pressed++;
         },
       });
       // Only a click in the question moves the keyboard. After a timeout the
@@ -641,14 +666,14 @@ const guard = new Guard({
       // Also when the question couldn't be shown.
       front?.stop();
     }
-    if (allowed && keyboard && driver.waitForApprovalRelease)
+    if (allowed && pressed && driver.waitForApprovalRelease)
       await waitKeys(driver.waitForApprovalRelease, {
         signal: proposal.signal,
       });
     // The click on Allow belongs to the review. Subsequent input still pauses.
     if (allowed && driver.gnome && !proposal.signal.aborted)
       await driver.reviewed();
-    return allowed && (clicked ? "click" : keyboard ? "keys" : true);
+    return allowed && { clicks: +clicked, strokes: pressed };
   },
   clicks: () => driver.clicks?.(),
   strokes: () => driver.strokes?.(),
@@ -656,6 +681,7 @@ const guard = new Guard({
   reviewMode,
   patchMatches,
   leftText,
+  smallChange,
   movement,
 });
 function reviewMode() {
@@ -825,22 +851,8 @@ async function checkForUpdates() {
   await updates.check();
 }
 function write(next) {
-  // A full disk must not truncate the previous shortcut, approvals or keys.
-  // Keep the new file private and on the same volume for replacement.
-  const data = JSON.stringify(next);
-  const staged = configPath + "." + randomUUID();
-  const fd = fs.openSync(staged, "wx", 0o600);
-  try {
-    try {
-      fs.writeFileSync(fd, data);
-    } finally {
-      fs.closeSync(fd);
-    }
-    fs.renameSync(staged, configPath);
-  } catch (error) {
-    fs.rmSync(staged, { force: true });
-    throw error;
-  }
+  // A full disk or a power cut must not cost anyone their keys or approvals.
+  saveFile(configPath, JSON.stringify(next));
   config = next;
 }
 // The text of a setting's window never decides more than that setting.
@@ -1218,7 +1230,7 @@ handle("models", async () => {
           config.customBaseUrl,
           readSavedServerKey(config.customBaseUrl),
         )
-      ).models.filter((m) => m.sees !== false),
+      ).models.filter((m) => m.sees !== false && !m.busy),
   }[id];
   return list ? (await list()).map((m) => ({ id: m.id })) : [];
 });
@@ -1305,7 +1317,7 @@ async function testFrame(signal) {
     signal.throwIfAborted();
     return !nativeImage.createFromDataURL(frame).isEmpty();
   } finally {
-    if (token === epoch && !busy && !voice) ui("release");
+    if (token === epoch && !busy && !voice) releaseScreen();
   }
 }
 // Only the bar can request the full report.
@@ -1513,7 +1525,10 @@ function origin() {
 // It opens on the screen in use, unless the person dragged it somewhere.
 async function bringBar() {
   try {
-    const display = (await windowDisplay()) ?? pointerDisplay();
+    // show() has just noted the window. A click on the icon in the taskbar
+    // makes the taskbar the one in front.
+    const display =
+      (await windowDisplay(guard.signal, true)) ?? pointerDisplay();
     const place = layout.open(display.workArea, bar.getBounds());
     if (!place) return;
     bar.setBounds(place);
@@ -1727,12 +1742,22 @@ function clearOverlay() {
   clearTimeout(clearMarks);
   clearTimeout(pointerTimer);
   if (overlay && !overlay.isDestroyed()) {
-    marks.hide();
+    overlay.hide();
     if (pointing) overlay.setContentProtection(false);
     pointing = false;
     overlay.webContents.send("clear");
   }
 }
+const screenSource = (sources) =>
+  workScreen.source(
+    sources,
+    windows
+      ? (display) =>
+          display.id === screen.getPrimaryDisplay().id
+            ? driver.primaryScreen()
+            : driver.screenNumber(monitorPixels(display))
+      : undefined,
+  );
 const sharing = createShare(async () => {
   if (windowOnly.active) return windowOnly.source();
   const selected = driver.gnome && driver.portal.bounds;
@@ -1741,16 +1766,7 @@ const sharing = createShare(async () => {
     types: ["screen"],
     thumbnailSize: { width: 0, height: 0 },
   });
-  if (!driver.gnome)
-    return workScreen.source(
-      sources,
-      windows
-        ? (display) =>
-            display.id === screen.getPrimaryDisplay().id
-              ? driver.primaryScreen()
-              : driver.screenNumber(monitorPixels(display))
-        : undefined,
-    );
+  if (!driver.gnome) return screenSource(sources);
   return selected === driver.portal.bounds
     ? portalSource(sources, screen.getAllDisplays(), selected)
     : null;
@@ -1765,12 +1781,13 @@ const pointerDisplay = () =>
   screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
 const barDisplay = () => screen.getDisplayMatching(bar.getBounds());
 // Undefined without a window, and null if it's unclear which screen it's on.
-async function windowDisplay(signal = guard.signal) {
+async function windowDisplay(signal = guard.signal, noted = false) {
   let frame;
   if (windows) {
-    const window = bar.isFocused()
-      ? previous
-      : await inFront(() => signal.throwIfAborted());
+    const window =
+      noted || bar.isFocused()
+        ? previous
+        : await inFront(() => signal.throwIfAborted());
     frame = window && driver.frameOf?.(window);
     // Only the desktop and the taskbar say nothing about a display.
     if (
@@ -1855,7 +1872,7 @@ function workOn(display) {
   // An open picture, and anything read from it, is about the other screen.
   guard.moved();
   sharing.end();
-  ui("release");
+  releaseScreen();
   clearOverlay();
   return true;
 }
@@ -1941,11 +1958,11 @@ const ranHere = (request) =>
   !!request && (request.number !== undefined || isWorkflow(request.text));
 function finish(message, kind = "done") {
   clearThinkingBar();
-  if (guard.unverified || guard.unverifiedClick) {
+  const here =
+    lesson || request === null || (!request && voice) || ranHere(request);
+  if (guard.doubtful || (here && guard.unverified)) {
     kind = "notice";
     // It held the rest back, because the keys would have gone somewhere else.
-    const here =
-      lesson || request === null || (!request && voice) || ranHere(request);
     if (here) request = null;
     else if (request) request.inspect = true;
     message =
@@ -1984,7 +2001,7 @@ function finish(message, kind = "done") {
   ui("busy", false);
   if (!voice) {
     if (!numbers.active) globalShortcut.unregister("Escape");
-    ui("release");
+    releaseScreen();
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       live?.close();
@@ -2161,30 +2178,63 @@ async function takeMedia(kind, arg) {
   if (kind !== "frame" && kind !== "zoom") throw Error(unsupported);
   return windowOnly.read(() => captureMedia(kind, arg));
 }
+// Windows 11 26H2 can refuse live video of the screen to an app like this one,
+// even if its settings allow it. Until the screen is released, take a new
+// picture each time instead. Never go around somebody's own choice there.
+const refused =
+  "Opensky couldn’t see the screen. Check screen capture in Windows Settings.";
+let stills = false;
+function releaseScreen() {
+  stills = false;
+  ui("release");
+}
+async function still() {
+  const display = shared();
+  const { width, height } = monitorPixels(display);
+  const sources = await desktopCapturer.getSources({
+    types: ["screen"],
+    thumbnailSize: { width, height },
+  });
+  if (shared().id !== display.id) throw Error("Display changed. Ask again.");
+  const img = screenSource(sources)?.thumbnail;
+  if (!img || img.isEmpty()) throw Error(refused);
+  return img;
+}
 async function captureMedia(kind, arg) {
   if (driver.gnome && kind === "record") shared();
-  if (compositor && kind !== "record") {
-    const img = await capture();
-    if (kind === "zoom") return compositorDetail(img, arg);
-    const { width, height } = img.getSize();
-    if (kind === "crop") {
-      const x = Math.floor((width * arg.x) / 1000),
-        y = Math.floor((height * arg.y) / 1000);
-      return img
-        .crop({
-          x,
-          y,
-          width: Math.max(1, Math.floor((width * arg.w) / 1000)),
-          height: Math.max(1, Math.floor((height * arg.h) / 1000)),
-        })
-        .toDataURL();
-    }
-    return jpeg(img);
+  if (kind === "record") return fromStream(kind, arg);
+  if (compositor) return part(await capture(), kind, arg);
+  if (stills) return part(await still(), kind, arg);
+  try {
+    return await fromStream(kind, arg);
+  } catch (error) {
+    if (error.message !== refused || windowOnly.active || capturesOff())
+      throw error;
+    const token = epoch;
+    const img = await still();
+    if (token === epoch) stills = true;
+    return part(img, kind, arg);
   }
+}
+function part(img, kind, arg) {
+  if (kind === "zoom") return compositorDetail(img, arg);
+  if (kind !== "crop") return jpeg(img);
+  const { width, height } = img.getSize();
+  return img
+    .crop({
+      x: Math.floor((width * arg.x) / 1000),
+      y: Math.floor((height * arg.y) / 1000),
+      width: Math.max(1, Math.floor((width * arg.w) / 1000)),
+      height: Math.max(1, Math.floor((height * arg.h) / 1000)),
+    })
+    .toDataURL();
+}
+function fromStream(kind, arg) {
   return new Promise((resolve, reject) => {
     const id = ++requestId;
+    // Don't say that it timed out. That would read like a lost connection.
     const timer = setTimeout(
-      () => requests.get(id)?.(null, "Screen capture timed out."),
+      () => requests.get(id)?.(null, "Opensky couldn’t see the screen."),
       25000,
     );
     requests.set(id, (value, error) => {
@@ -2224,7 +2274,7 @@ function coverScreen() {
 function mark(s, center) {
   if (!overlay || overlay.isDestroyed()) return;
   coverScreen();
-  marks.show();
+  overlay.showInactive();
   if (windows && s.action === "label") {
     const bounds = monitorPixels(shared());
     sendMark(s, center ?? gridPoint(bounds, s), bounds);
@@ -2243,15 +2293,19 @@ async function showPointer({ x, y }, point, bounds) {
   clearTimeout(pointerTimer);
   clearTimeout(clearMarks);
   coverScreen();
+  if (!pointing && overlay.isVisible()) unseen?.leave();
   pointing = true;
   overlay.setContentProtection(true);
-  marks.show();
+  unseen?.show();
+  overlay.showInactive();
   const slow = !!config.slow;
   sendMark({ action: "pointer", x, y, slow }, windows && point, bounds);
   await delay(slow ? 720 : 220);
 }
 function tapPointer() {
-  if (pointing) overlay.webContents.send("mark", { action: "tap" });
+  if (!pointing) return;
+  unseen?.show();
+  overlay.webContents.send("mark", { action: "tap" });
 }
 // It stays between steps and leaves soon after the work ends.
 function restPointer() {
@@ -2801,6 +2855,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       if (a === "move") return guard.hover(s, before);
       const feedback = await guard.after(s, steps[index + 1], {
         arrived,
+        handed: !!before.pressed,
         settle: true,
         hand,
         target: before.target,
@@ -2903,7 +2958,15 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
         visibility.park(windows ? screen.screenToDipPoint(at) : at)
       )
         await delay(35);
-      if (a.includes("click") && !localOnly) await guard.recheck(before, s);
+      if (a.includes("click") && !localOnly) {
+        await guard.recheck(before, s);
+        if (mac) {
+          // Nothing comes forward while they are dragging.
+          await pointer.free(before.verify ?? check);
+          if (await bringForward(at, { signal, delay }))
+            await guard.cameForward(before, s);
+        }
+      }
       const send = (place) => {
         checkCapture?.();
         checkDisplay();
@@ -3008,6 +3071,10 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       if (sendEscape) globalShortcut.unregister("Escape");
       try {
         await driver.press(s.text, signal, target);
+        // A text expander or a keyboard remapper looks at each key first and
+        // passes it on a moment later. Until then, our shortcut would catch it
+        // and end this request.
+        if (sendEscape) await delay(150);
       } finally {
         if (sendEscape && token === epoch && (busy || voice)) watchEscape();
       }
@@ -3299,7 +3366,7 @@ function connect() {
       const end = () =>
         finish(
           tr(message),
-          acted && message.length <= 48 && !/[\n?]/.test(message)
+          acted && message.length <= 48 && !/[\n?]|^Paused\b/.test(message)
             ? "done"
             : "reply",
         );
@@ -4179,12 +4246,12 @@ else
       ...primary().bounds,
     });
     overlay.setIgnoreMouseEvents(true);
-    if (process.platform === "win32") {
-      overlay.setContentProtection(true);
-      const needed = !driver.leftOut(overlay.getNativeWindowHandle());
-      overlay.setContentProtection(false);
-      unseen = new Unseen({ win: overlay, needed, showing: () => pointing });
-    }
+    if (windows)
+      unseen = new Unseen({
+        win: overlay,
+        leftOut: () => driver.leftOut(overlay.getNativeWindowHandle()),
+        showing: () => pointing,
+      });
     bar = windowFor("bar", compact);
     if (windows) trueFocus(bar, () => driver.active());
     toBar = mail(bar.webContents);
@@ -4274,7 +4341,7 @@ else
         refreshSettings();
         presence.refresh();
       });
-    presence = new Presence({ state: presenceState, choose, open: show, tr });
+    presence = new Presence({ state: presenceState, choose, tr });
     applyPresence();
     if (!waylandOnly) updates.schedule(config.automaticUpdates);
     // macOS activates the app on its first launch. That must not reveal a

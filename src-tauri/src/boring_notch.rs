@@ -206,6 +206,30 @@ pub fn notch_take_chat_cancel() -> bool {
     }
 }
 
+/// Takes a Sky voice request written by the notch microphone button
+/// (`~/.lantas/notch/sky-request.json`). Returns "start" or "stop".
+#[tauri::command]
+pub fn notch_take_sky_request() -> Option<String> {
+    let home = std::env::var("HOME").ok()?;
+    let path = std::path::PathBuf::from(home)
+        .join(".lantas")
+        .join("notch")
+        .join("sky-request.json");
+    let text = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    let value = serde_json::from_str::<Value>(&text).ok()?;
+    let action = value
+        .get("action")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
+    if action.eq_ignore_ascii_case("start") || action.eq_ignore_ascii_case("stop") {
+        Some(action.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;

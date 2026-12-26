@@ -249,6 +249,7 @@ struct LantasLiveNotchView: View {
     private var chat: LantasChatState { bridge.chat }
     private var chatMessages: [LantasChatMessage] { chat.messages ?? [] }
     private var chatStreaming: Bool { chat.streaming ?? false }
+    private var chatVoice: Bool { chat.voice ?? false }
     private var chatError: String {
         (chat.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -307,6 +308,20 @@ struct LantasLiveNotchView: View {
                     }
                 )
                 .onSubmit { sendTyped() }
+            Button {
+                LantasBridge.toggleSkyVoice()
+            } label: {
+                Image(systemName: chatVoice ? "waveform.circle.fill" : "mic.fill")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(
+                        Color.white.opacity(chatStreaming && !chatVoice ? 0.35 : 0.82)
+                    )
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Color.white.opacity(chatVoice ? 0.16 : 0.08)))
+            }
+            .buttonStyle(.plain)
+            .disabled(chatStreaming && !chatVoice)
+            .help(chatVoice ? "Stop Gemini Live" : "Talk to Gemini Live (Sky)")
             if chatStreaming {
                 Button {
                     LantasBridge.cancelChat()

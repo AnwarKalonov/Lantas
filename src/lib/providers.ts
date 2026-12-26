@@ -52,6 +52,8 @@ const PRETTY: Record<string, string> = {
   "gemini-3.8-flash": "Gemini 3.8 Flash",
   "gemini-3.6-flash": "Gemini 3.6 Flash",
   "gemini-3.5-flash-lite": "Gemini 3.5 Flash-Lite",
+  "gemini-4-live": "Gemini 4 Live",
+  "gemini-3.8-live": "Gemini 3.8 Live",
   "gemini-2.5-pro": "Gemini 2.5 Pro",
   "gemini-2.5-flash": "Gemini 2.5 Flash",
   "anthropic/claude-opus-4.5": "Claude Opus 4.5",
@@ -397,6 +399,22 @@ function openCodeError(data: any): string {
   }
 }
 
+/**
+ * OpenCode's free-tier refusal arrives as a long gateway wall of text. Turn
+ * it into one short sentence that says what to do instead.
+ */
+function openCodeFriendlyError(reason: string): string {
+  if (/free usage limit|free models work in opencode|free models are refused|free-tier|free limit/i.test(reason)) {
+    return "OpenCode's free limit is reached for this model. Pick a paid OpenCode model in Settings → Providers, or connect another provider such as Google or OpenRouter. The limit resets by itself later.";
+  }
+  return `OpenCode: ${reason}`;
+}
+
+function wrapOpenCodeError(error: unknown): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  return new Error(openCodeFriendlyError(message));
+}
+
 /** `provider/model` from `opencode models`, or the same pairs in v2. */
 function openCodeModel(model: string): { providerID: string; modelID: string } {
   const slash = model.indexOf("/");
@@ -457,7 +475,7 @@ async function streamOpenCodeV2(
       ],
     }),
   });
-  if (!created.ok) throw await httpError(created);
+  if (!created.ok) throw wrapOpenCodeError(await httpError(created));
   const createdData: any = await created.json();
   const id: string | undefined = createdData?.data?.id ?? createdData?.id;
   if (!id) throw new Error("OpenCode did not return a session.");
@@ -470,7 +488,7 @@ async function streamOpenCodeV2(
       headers,
       body: JSON.stringify({ text: promptText }),
     });
-    if (!sent.ok) throw await httpError(sent);
+    if (!sent.ok) throw wrapOpenCodeError(await httpError(sent));
 
     let emitted = "";
     let emittedReasoning = "";
@@ -493,7 +511,7 @@ async function streamOpenCodeV2(
       });
       if (!listed.ok) {
         if (listed.status >= 500) continue;
-        throw await httpError(listed);
+        throw wrapOpenCodeError(await httpError(listed));
       }
       const listedData: any = await listed.json();
       const messages: any[] = Array.isArray(listedData?.data) ? listedData.data : [];
@@ -537,12 +555,7 @@ async function streamOpenCodeV2(
         : openCodeError(assistants[assistants.length - 1] ?? {});
       // A failed turn is an error even when part of an answer arrived.
       if (reason && (failedOutcome || !emitted)) {
-        if (/free usage limit|free models work in opencode/i.test(reason)) {
-          throw new Error(
-            "OpenCode free models are refused by the local server (free limit or free-tier check). In OpenCode, pick another model or wait for the limit to reset. " + reason,
-          );
-        }
-        throw new Error(`OpenCode: ${reason}`);
+        throw new Error(openCodeFriendlyError(reason));
       }
       if (!emitted) {
         throw new Error(
@@ -636,7 +649,7 @@ async function streamOpenCodeLocal(options: StreamOptions): Promise<void> {
     headers: { ...auth, "content-type": "application/json" },
     body: JSON.stringify({ title: "Lantas" }),
   });
-  if (!created.ok) throw await httpError(created);
+  if (!created.ok) throw wrapOpenCodeError(await httpError(created));
   const session = (await created.json()) as { id?: string };
   const id = session.id;
   if (!id) throw new Error("OpenCode did not return a session.");
@@ -662,7 +675,7 @@ async function streamOpenCodeLocal(options: StreamOptions): Promise<void> {
         ],
       }),
     });
-    if (!response.ok) throw await httpError(response);
+    if (!response.ok) throw wrapOpenCodeError(await httpError(response));
     const data: any = await response.json();
     const parts: any[] = Array.isArray(data.parts) ? data.parts : [];
     const reasoning = parts
@@ -688,8 +701,9 @@ async function streamOpenCodeLocal(options: StreamOptions): Promise<void> {
         data.info?.error?.message ??
         data.info?.error?.name;
       throw new Error(
-        reason ||
-          "OpenCode returned an empty answer. Check the model in Settings → Providers, then try again.",
+        reason
+          ? openCodeFriendlyError(String(reason))
+          : "OpenCode returned an empty answer. Check the model in Settings → Providers, then try again.",
       );
     }
   } finally {
@@ -1353,6 +1367,112 @@ function describeError(error: unknown, meta: ProviderMeta): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * Fast, read-only key checks, adapted from OpenSky (vendor/opensky,
+ * `app/connections.js` `checkKey`). Each provider gets one small GET with a
+ * 10 second deadline. No chat turn is sent, so a busy model can never turn a
+ * valid key into a 503 "test failed" after a long wait.
+ */
+const KEY_CHECKS: Partial<
+  Record<
+    ProviderId,
+    {
+      path: (base: string, model: string) => string;
+      headers: (key: string) => Record<string, string>;
+    }
+  >
+> = {
+  openai: {
+    path: (base, model) => `${base}/models/${encodeURIComponent(model)}`,
+    headers: (key) => ({ authorization: `Bearer ${key}` }),
+  },
+  google: {
+    path: (base, model) => `${base}/models/${encodeURIComponent(model)}`,
+    headers: (key) => ({ "x-goog-api-key": key }),
+  },
+  anthropic: {
+    path: (base, model) => `${base}/v1/models/${encodeURIComponent(model)}`,
+    headers: (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" }),
+  },
+  openrouter: {
+    path: (base) => `${base}/key`,
+    headers: (key) => ({ authorization: `Bearer ${key}` }),
+  },
+  deepseek: {
+    path: (base) => `${base}/models`,
+    headers: (key) => ({ authorization: `Bearer ${key}` }),
+  },
+};
+
+async function fastKeyCheck(
+  id: ProviderId,
+  config: ProviderConfig,
+  model: string,
+): Promise<ProviderStatus | null> {
+  const check = KEY_CHECKS[id];
+  const key = apiKeyOf(config);
+  if (!check || !key) return null;
+  const meta = getProvider(id);
+  const base = resolveBase(config, meta);
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 10_000);
+  try {
+    const response = await httpFetch(check.path(base, model), {
+      method: "GET",
+      headers: check.headers(key),
+      signal: controller.signal,
+      redirect: "error",
+    });
+    const status = response.status;
+    // Models and key endpoints answer with small JSON bodies. Read one so the
+    // connection is released at once.
+    try {
+      await response.text();
+    } catch {
+      /* no body is fine */
+    }
+    if (status >= 200 && status < 300) return { ok: true, detail: "Key works" };
+    if (status === 401 || status === 403 || (id === "google" && status === 400)) {
+      return {
+        ok: false,
+        detail: `${meta.name} did not accept this key. Copy the whole key and try again.`,
+      };
+    }
+    if (status === 404) {
+      return {
+        ok: false,
+        detail: `This key cannot use the model "${model}". Choose another model, or check the key.`,
+      };
+    }
+    if (status === 402 || status === 429) {
+      return {
+        ok: false,
+        detail: `${meta.name} accepted the key, but the account is out of credit or over its limit.`,
+      };
+    }
+    if (status >= 500) {
+      return {
+        ok: false,
+        detail: `${meta.name} is temporarily unavailable (${status}). This is not a key error. Try again soon.`,
+      };
+    }
+    return {
+      ok: false,
+      detail: `${meta.name} returned ${status} while checking the key. Try again.`,
+    };
+  } catch (error) {
+    if ((error as { name?: string })?.name === "AbortError") {
+      return {
+        ok: false,
+        detail: `${meta.name} took longer than 10 seconds to answer. Check your connection, then try again.`,
+      };
+    }
+    return { ok: false, detail: describeError(error, meta) };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export async function testProvider(
   id: ProviderId,
   config: ProviderConfig,
@@ -1363,51 +1483,36 @@ export async function testProvider(
     return { ok: false, detail: "Add an API key first" };
   }
 
-  const result = await listModels(id, config);
-  if (!result.ok) return result;
-
-  // A key can be valid for /models but not for chat; send one tiny turn.
-  if (
-    meta.kind === "openai" ||
-    meta.kind === "anthropic" ||
-    meta.kind === "google" ||
-    meta.kind === "opencode"
-  ) {
-    const available = result.models?.length ? result.models : meta.models;
-    if (!available.length) return result;
-    const model = pickTestModel(id, available);
-    const controller = new AbortController();
-    const deadline = window.setTimeout(() => controller.abort(), 60_000);
-    let text = "";
-    try {
-      await streamChat({
-        provider: id,
-        config,
-        model,
-        messages: [{ role: "user", content: "Reply with the word ready." }],
-        signal: controller.signal,
-        onDelta: (chunk) => {
-          text += chunk;
-          if (text.length > 0) controller.abort();
-        },
-      });
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        if (!text) {
-          return {
+  const started = Date.now();
+  let timer = 0;
+  const result = await Promise.race([
+    listModels(id, config),
+    new Promise<ProviderStatus>((resolve) => {
+      timer = window.setTimeout(
+        () =>
+          resolve({
             ok: false,
-            detail: "No answer within 60 seconds. Check the model and the provider sign-in.",
-          };
-        }
-      } else {
-        return { ok: false, detail: describeError(error, meta) };
-      }
-    } finally {
-      window.clearTimeout(deadline);
-    }
-  }
+            detail: `${meta.name} took longer than 12 seconds to answer. Check your connection, then try again.`,
+          }),
+        12_000,
+      );
+    }),
+  ]);
+  window.clearTimeout(timer);
+  if (!result.ok) return result;
+  if (id === "opencode" || id === "opencode_local") return result;
 
-  return result;
+  // One read-only key check on a cheap model. The old test sent a full chat
+  // turn and waited up to 60 seconds; a 503 "high demand" from that turn made
+  // a working key look broken.
+  const available = result.models?.length ? result.models : meta.models;
+  const model = pickTestModel(id, available);
+  if (!model) return result;
+  const checked = await fastKeyCheck(id, config, model);
+  if (!checked) return result;
+  if (!checked.ok) return checked;
+  const seconds = Math.max(0.1, (Date.now() - started) / 1000).toFixed(1);
+  return { ...result, detail: `${result.detail} · Key works (${seconds}s)` };
 }
 
 export function estimateTokens(text: string): number {

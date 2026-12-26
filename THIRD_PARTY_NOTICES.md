@@ -376,14 +376,24 @@ Lantas adapts Opensky's pointing and overlay ideas:
   summaries, quick commands and find-by-name pointing.
 
 OpenSky's runtime source is also vendored in `vendor/opensky` at commit
-`0a6ff97217bc3d23113c0b79122160ae77ee1ee6` (v0.9.16, MIT; see
-`vendor/opensky/VENDOR.md`). Lantas takes the fast app-control path from it:
+`4558e59b4425bababac734de0b1fbc3916da460d` (v0.9.17, MIT; see
+`vendor/opensky/VENDOR.md`). Lantas reuses its computer-control pipeline:
 
+- `src/lib/skyLive.ts`: port of OpenSky's Gemini Live pipeline
+  (`app/gemini-wire.js` `google()`, `app/gemini.js`, `app/commands.js`,
+  `app/realtime.js`), using `gemini-4-live` and `gemini-3.8-live` in Lantas's
+  webview. The notch replaces OpenSky's blue bar, its microphone button starts
+  Sky voice, and desktop commands typed in the notch or the main chat are sent
+  to it. Steps run through Lantas's native driver.
 - `src/lib/desktop.ts`: the local command parser, shortcut chord aliases and
   the `desktop` step schema and validation, adapted from `app/commands.js` and
   `app/shortcuts.js`; the open-wait-press-type flow follows `openLocal` and
-  `act` in `app/main.js`.
-- `src/lib/tools.ts`: the new `desktop` tool runs those steps directly.
+  `act` in `app/main.js`. Lantas adds `drag` and `hold` steps, which OpenSky's
+  cursor did not have.
+- `src/lib/providers.ts` (`fastKeyCheck`): the fast read-only key check from
+  `app/connections.js` `checkKey`.
+- `src/lib/tools.ts`: the `desktop` tool runs those steps directly, and the
+  `computer` tool routes drag and hold to the same native runner.
 - `src/lib/screenControl.ts`: Computer control now allows typing, pressing keys
   and clicking without Screen Recording, and opening an app remembers it as
   the target so the next step lands in that app.

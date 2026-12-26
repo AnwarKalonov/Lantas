@@ -2,6 +2,32 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.44.0 — 26 December 2026
+
+### Added
+- **Project build from chat.** A new project gets a real folder on the Desktop (or a parent you name) and the Build mode with file and terminal access. Clicking a project in the sidebar grants file and terminal access again, so Lantas can write files in an empty folder and run commands there.
+- **GitHub per project.** Each project row in the sidebar has a GitHub button. It opens the GitHub panel for that project, where you can connect a repository, create one, or clone it.
+- **Shared to-do list.** The Context panel has a To-do section that you and the AI share. You can add, check and remove items; items the AI adds carry an AI tag; a progress line shows how many are done.
+- **PDF quick edit.** A PDF opens with a quick editor that changes the font of existing text, replaces words or deletes text, and can read the text back. PDF files can also be read as text by the AI.
+- **Preview Extensions.** Settings now include a Preview Extensions panel that lists 22 built-in viewers (images, PDF, Office files, 3D models, archives, code and more). Each viewer can be switched on or off, or reset to the default list. Every previewable file type has a viewer.
+- **Chat app actions.** The AI can create a project, delete a project, delete one chat, delete all chats, list projects, list chats and change the theme from the chat.
+
+### Changed
+- **Computer control uses the app's own engine.** The `computer` tool now runs through Lantas's native screen control instead of the helper. It moves the real cursor and types with the real keyboard, clicks by on-screen ref or visible text, scrolls and reads the accessibility tree again when a target is missing.
+- **Cleaner cursor bubble.** Only one glass bubble follows your real cursor. The fake AI cursor, the label chip, the ripple and the breathing animation are gone.
+- **Accurate context and token use.** The context meter shows the tokens of the last request (input and output), the total spent in the session, and marks an estimate with ≈ when the provider sent no usage. Gemini usage is counted once per reply instead of once per stream chunk.
+- **Notch transition.** The notch opens and closes with a clean curtain transition instead of a plain cross-fade. The overlay helper draws one ring around the pointer.
+- **Cleaner notch and overlay code.** Extra overlay effects and pixel-theme assets are removed.
+
+### Removed
+- **Pixel theme.** The pixel theme, its stylesheet and its fonts are removed. The theme choices are now Dark, Light and System.
+- **Fake AI cursor and extra pointer effects.** Lantas no longer draws a second pointer, a ripple or labels on the screen.
+
+### Notes
+- **Preview Extensions is a manager of built-in viewers.** It switches viewers on and off; it is not a downloadable store.
+- **PDF restyle covers old text.** Restyling a PDF draws the new text over the old text. Copying or extracting text from an edited page can show the old and new words together. Replace and delete work on the text layer.
+- **Mac-only checks pending.** The macOS build compiles the Swift changes, but real cursor and keyboard permission, the notch transition and the overlay are not tested on a Mac in this release.
+
 ## 1.43.0 — 26 December 2026
 
 ### Added

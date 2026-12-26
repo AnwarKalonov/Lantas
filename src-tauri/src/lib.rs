@@ -1793,6 +1793,7 @@ pub fn run() {
             git::git_remote_branches,
             git::github_cli_token,
             workspace::workspace_create_dir,
+            workspace::project_create,
             workspace::workspace_create_file,
             workspace::workspace_rename,
             workspace::workspace_delete,

@@ -20,7 +20,6 @@
 
 import type { ChatImage } from "./providers";
 import { screenPermission } from "./native";
-import { getPointerPrefs } from "./pointerPrefs";
 import { parseSky, skySignature, skyStepLabel } from "./sky";
 import type { AnnotationKind, AnnotationTarget } from "./live/annotations";
 import {
@@ -441,11 +440,8 @@ export async function openScreenTargetBackground(app: string): Promise<void> {
 }
 
 export async function moveScreenPointer(x: number, y: number): Promise<void> {
-  // AI pointer mode (the default, copied from OpenClicky): the visible pointer
-  // moves on the overlay instead of gliding the real cursor around. Clicks
-  // still land as real clicks at the target. System pointer mode moves the
-  // real cursor the whole time, like Benson's fast control.
-  if (getPointerPrefs().controlPointer === "ai") return;
+  // The real macOS pointer always moves to the target. There is no separate
+  // fake cursor: a small bubble on the overlay follows the real pointer.
   await invoke("screen_move", { x, y });
 }
 
@@ -643,6 +639,8 @@ export async function showScreenCursor(
     h?: number;
     /** Put the overlay pointer on the spot with a short straight hop. */
     instant?: boolean;
+    /** The real cursor is already there; only update the bubble. */
+    hold?: boolean;
   } = {},
 ): Promise<void> {
   latestPoint = point;
@@ -650,12 +648,8 @@ export async function showScreenCursor(
   try {
     const info = await screenInfo();
     if (!info.width || !info.height) return;
-    if (getPointerPrefs().controlPointer === "system") {
-      // The user chose the real pointer. Glide it there instead of drawing an
-      // artificial pointer over the screen.
-      await invoke("screen_move", { x: point.x, y: point.y }).catch(() => {});
-      return;
-    }
+    // Glide the real cursor to the point, then show only a bubble around it.
+    if (!options.hold) await invoke("screen_move", { x: point.x, y: point.y }).catch(() => {});
     const { overlayShow } = await import("./native");
     await overlayShow();
     const { emitTo } = await import("@tauri-apps/api/event");
@@ -2600,6 +2594,20 @@ export async function runScreenAction(
     }
 
     if (action === "click" || action === "double_click" || action === "right_click") {
+      // A ref or visible text needs the accessibility tree. Read it now when no
+      // snapshot has run yet, so the first click by name lands without a retry.
+      const namedRef = String(args.ref ?? "").trim();
+      const namedTarget = String(args.target ?? args.element ?? "").trim().toLowerCase();
+      if (namedRef || namedTarget) {
+        const hasTree = latestElements.length > 0;
+        const refMissing =
+          Boolean(namedRef) &&
+          !latestElements.some((item) => item.ref === namedRef || item.ref === `s${namedRef}`);
+        const targetMissing =
+          Boolean(namedTarget) &&
+          !latestElements.some((item) => `${item.title} ${item.value} ${item.role}`.toLowerCase().includes(namedTarget));
+        if (!hasTree || refMissing || targetMissing) await readScreenTree().catch(() => null);
+      }
       const point = await resolvePoint(args);
       if (options.dryRun) {
         const verdict = await options.dryRun(action.replace("_", " "), {
@@ -2627,13 +2635,11 @@ export async function runScreenAction(
         w: point.element?.w,
         h: point.element?.h,
       };
-      const shown = showScreenCursor(point, cursorOptions);
-      await moveScreenPointer(point.x, point.y);
-      await shown;
-      // The native pointer glides on the same arc first, then the press is
-      // stamped so the ripple shows when the click actually lands.
+      // Moves the real cursor to the point, then shows a bubble around it.
+      await showScreenCursor(point, cursorOptions);
+      // The press is stamped so the ripple shows when the click actually lands.
       await new Promise((resolve) => setTimeout(resolve, 40));
-      await showScreenCursor(point, { ...cursorOptions, down: true });
+      await showScreenCursor(point, { ...cursorOptions, down: true, hold: true });
       let how = "clicked";
       if (button === "left" && count === 1 && point.element) {
         // Press the control itself when macOS exposes it. This lands even if a

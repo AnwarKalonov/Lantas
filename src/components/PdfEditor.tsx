@@ -168,6 +168,9 @@ export function PdfEditor({
   // tool, so the old Live editor / PDF preview tabs are gone.
   const [view, setView] = useState<"edit" | "pdf">("pdf");
   const [addKind, setAddKind] = useState<PdfBlockKind>("paragraph");
+  const [findText, setFindText] = useState("");
+  const [replaceText, setReplaceText] = useState("");
+  const [findNote, setFindNote] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -192,6 +195,36 @@ export function PdfEditor({
   };
 
   const patchTitle = (patch: Partial<PdfDoc>) => onChange({ ...doc, ...patch });
+
+  /** The font the document uses most, for the whole-document font picker. */
+  const documentFont: PdfFontFamily =
+    doc.titleFont ?? doc.blocks.find((block) => block.fontFamily)?.fontFamily ?? "lato";
+
+  const setDocumentFont = (family: PdfFontFamily) => {
+    onChange({
+      ...doc,
+      titleFont: family,
+      blocks: doc.blocks.map((block) => ({ ...block, fontFamily: family })),
+    });
+    setFindNote(`Whole document now uses ${PDF_FONT_FAMILIES.find((font) => font.id === family)?.label ?? family}.`);
+  };
+
+  const replaceAllText = () => {
+    const find = findText;
+    if (!find) return;
+    let total = 0;
+    const swap = (value: string) => {
+      const hits = value.split(find).length - 1;
+      total += hits;
+      return hits ? value.split(find).join(replaceText) : value;
+    };
+    onChange({
+      ...doc,
+      title: swap(doc.title),
+      blocks: doc.blocks.map((block) => (block.text.includes(find) ? { ...block, text: swap(block.text) } : block)),
+    });
+    setFindNote(total ? `Replaced ${total} match${total === 1 ? "" : "es"} of “${find}”.` : `“${find}” was not found in this document.`);
+  };
 
   const addBlock = (kind: PdfBlockKind) => {
     const result = addPdfBlock(doc, kind, selectedBlock?.id);
@@ -223,10 +256,69 @@ export function PdfEditor({
         <span className="pdf-editor-name" title={name}>
           {name}
         </span>
+        <div className="wb-pills pe-pdf-pills" role="tablist" aria-label="PDF view">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "pdf"}
+            className={cx("wb-pill", view === "pdf" && "is-active")}
+            onClick={() => setView("pdf")}
+          >
+            Preview
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "edit"}
+            className={cx("wb-pill", view === "edit" && "is-active")}
+            onClick={() => setView("edit")}
+          >
+            Edit
+          </button>
+        </div>
       </div>
 
       {view === "edit" ? (
         <>
+          <div className="pe-pdf-docbar" role="toolbar" aria-label="Document font and replace">
+            <label className="pe-pdf-field">
+              <span>Whole document font</span>
+              <select
+                className="pdf-select"
+                value={documentFont}
+                onChange={(event) => setDocumentFont(event.target.value as PdfFontFamily)}
+                aria-label="Whole document font"
+              >
+                {PDF_FONT_FAMILIES.map((font) => (
+                  <option key={font.id} value={font.id}>
+                    {font.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span className="pe-pdf-sep" />
+            <input
+              className="pe-pdf-input"
+              value={findText}
+              onChange={(event) => {
+                setFindText(event.target.value);
+                setFindNote(null);
+              }}
+              placeholder="Find text"
+              aria-label="Find text in PDF"
+            />
+            <input
+              className="pe-pdf-input"
+              value={replaceText}
+              onChange={(event) => setReplaceText(event.target.value)}
+              placeholder="Replace with"
+              aria-label="Replace with"
+            />
+            <button type="button" className="wb-btn" onClick={replaceAllText} disabled={!findText}>
+              Replace all
+            </button>
+          </div>
+          {findNote && <div className="pe-pdf-note">{findNote}</div>}
           <div className="pdf-toolbar" role="toolbar" aria-label="Formatting">
             {titleSelected ? (
               <>

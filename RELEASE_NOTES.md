@@ -1,24 +1,30 @@
-Lantas 1.43.0
-Lantas acts on the computer, holds a spoken conversation, finds files, hides the notch fully, and runs multi-model agent teams.
+Lantas 1.44.0
+Lantas builds projects from chat, edits PDFs, previews every file type and shares a to-do list.
 
 Computer control
-- Every message now goes to the model with the computer tool. The local "open ..." shortcut no longer answers in place of the model.
-- With Computer control on, the computer and screen tools work in Chat, Plan and Build, with 10 tool rounds per turn.
-- The system prompt tells the model to do Mac tasks itself: list apps, open the app, read its window and accessibility controls, then click, type, scroll and read again until the task is done. Recommendations come from what the app shows.
-- computer {"action":"files","query":"resume"} finds files and folders anywhere on the Mac with Spotlight, with a folder walk fallback. computer {"action":"apps"} lists installed apps. Both work without the Lantas Live helper and are read-only.
+- The computer tool now uses Lantas's own native screen control. It moves the real cursor, clicks by screen ref or visible text, types with the real keyboard, presses keys and scrolls.
+- A click refreshes the accessibility tree when the target is missing, so clicks work on menus and dialogs that just opened.
+- Only one glass bubble follows your real cursor. The fake AI cursor, label chip, ripple and breathing animation are removed.
 
-Voice chat
-- The Talk button in the chat starts a spoken conversation. A pause in speech sends the words without a click, Lantas speaks the reply, and the microphone opens again for the next turn.
-- The message box becomes a black Nothing OS style glyph sound bar: LED columns move with the microphone while listening, pulse while the model thinks, and wave while Lantas speaks. A close button ends the call.
-- The macOS voice now reports when a reply finishes (speak_end). A reply-length timer is the fallback.
+Projects and GitHub
+- A new project gets a real folder (on the Desktop by default) and opens in Build mode with file and terminal access.
+- Opening a project again grants file and terminal access, so Lantas can write into an empty folder and run commands there.
+- Each project row in the sidebar has a GitHub button that opens the GitHub panel for that project to connect, create or clone a repository.
 
-Notch
-- Hide and reveal now fade over 0.34 s with ease-in-ease-out instead of snapping away. New notch windows that appear while hidden stay hidden.
-- Settings → Notch → Hide in apps has a new switch: "Hide the notch for all apps". The notch stays hidden in every app and appears only when the pointer reaches the top edge of the screen.
+Previews and PDF
+- Every previewable file type has a viewer. Settings has a Preview Extensions panel that switches 22 built-in viewers on or off, or resets them.
+- PDF files open with a quick editor that changes the font of the text, replaces words, deletes text and reads the text back. The AI can read PDF text too.
+- Restyling a PDF draws new text over the old layer, so copied text from an edited page can show old and new words together. On colored pages the cover is white.
 
-Agent teams
-- Settings → Agents now has a Teams section. Build a team from a goal and an ordered chain of steps, each with its own role, model and instruction. Run sends the task through each model in turn, passes each answer forward, and shows live step progress and outputs. Teams are saved on this computer.
+Context, to-do list and chat actions
+- The Context panel has a shared To-do list. You and the AI add, check and remove items; AI items carry an AI tag; a progress line shows the count.
+- The context meter shows the tokens of the last request and the total spent in the session, with ≈ when the number is estimated. Gemini usage is now counted once per reply.
+- The AI can create a project, delete a project, delete one chat, delete all chats, list projects, list chats and change the theme from chat.
+
+Look and feel
+- The pixel theme and its fonts are removed. Themes are Dark, Light and System.
+- The notch opens and closes with a curtain transition instead of a cross-fade. The overlay draws a single ring around the pointer.
 
 Notes
-- The notch helper and voice changes are part of the macOS build; the CI macOS job compiles the Swift and Objective-C code.
-- Runtime on a real Mac needs a check: voice loop with microphone permission, system voice speak_end, notch fade and hide-for-all, and computer actions through the Lantas Live helper.
+- Preview Extensions switches built-in viewers on and off. It is not a downloadable store.
+- The macOS build compiles the Swift changes, but real cursor and keyboard permissions, the notch transition and the overlay still need a check on a real Mac.

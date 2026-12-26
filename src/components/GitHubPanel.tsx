@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   GithubError,
   createRepo,
@@ -101,6 +101,18 @@ export function GitHubPanel() {
     void refreshLinkState(state.workspaceRoot);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.workspaceRoot]);
+
+  const panelRef = useRef<HTMLElement | null>(null);
+  const [focusFlash, setFocusFlash] = useState(false);
+  useEffect(() => {
+    const onFocus = () => {
+      panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setFocusFlash(true);
+      window.setTimeout(() => setFocusFlash(false), 1600);
+    };
+    window.addEventListener("lantas:github-focus", onFocus);
+    return () => window.removeEventListener("lantas:github-focus", onFocus);
+  }, []);
 
   useEffect(() => {
     const onPushed = (event: Event) => {
@@ -289,7 +301,8 @@ export function GitHubPanel() {
   const needsBranch = Boolean(link && branchNow && branchNow === link.base);
 
   return (
-    <section className="gh-panel">
+    <section className={cx("gh-panel", focusFlash && "is-focus")} ref={panelRef}>
+      {focusFlash && <style>{".gh-panel.is-focus{outline:1px solid var(--accent);outline-offset:6px;border-radius:14px}"}</style>}
       <div className="gh-head">
         <div>
           <h2>GitHub</h2>

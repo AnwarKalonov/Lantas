@@ -79,9 +79,10 @@ export async function annotateOnScreen(marks: AnnotationMark[]): Promise<boolean
 }
 
 /**
- * Plays the wake animation copied from OpenClicky's activation feel: the
- * screen gives a soft heartbeat pulse and the pointer becomes a gradient
- * cursor. It runs on the click-through overlay, so it never takes a click.
+ * Wakes the screen cue: one quiet ring floats around the real macOS pointer
+ * (the overlay follows the pointer while the cue is alive). The system cursor
+ * stays visible and no second cursor is drawn. It runs on the click-through
+ * overlay, so it never takes a click.
  */
 export async function playActivationFx(
   options: { kind?: "wake" | "draw"; x?: number; y?: number } = {},
@@ -92,8 +93,8 @@ export async function playActivationFx(
     let x = options.x;
     let y = options.y;
     if (x === undefined || y === undefined) {
-      // Put the gradient cursor on the real pointer so it reads as the user's
-      // own cursor lighting up, not a random mark on the screen.
+      // Put the ring around the real pointer so it reads as the user's own
+      // cursor, not a random mark on the screen.
       try {
         const { invoke } = await import("@tauri-apps/api/core");
         const [pointer, info] = await Promise.all([

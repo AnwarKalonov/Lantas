@@ -21,6 +21,40 @@ fn target(root: &str, relative: &str) -> Result<PathBuf, String> {
     Ok(PathBuf::from(root).join(rel))
 }
 
+/// Makes a new empty project folder under `parent` (default ~/Desktop) and
+/// returns its full path. The name becomes one folder segment.
+#[tauri::command]
+pub fn project_create(name: String, parent: Option<String>) -> Result<String, String> {
+    let clean: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if "/\\:*?\"<>|".contains(c) || c.is_control() {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let clean = clean.trim_matches(|c: char| c == '.' || c == ' ').to_string();
+    if clean.is_empty() {
+        return Err("Give the project a name.".into());
+    }
+    let home = std::env::var("HOME")
+        .map_err(|_| "No home folder is set on this machine.".to_string())?;
+    let base = match parent.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        Some("~") => PathBuf::from(&home),
+        Some(p) if p.starts_with("~/") => PathBuf::from(&home).join(&p[2..]),
+        Some(p) if p.starts_with('/') => PathBuf::from(p),
+        Some(p) => PathBuf::from(&home).join(p),
+        None => PathBuf::from(&home).join("Desktop"),
+    };
+    let root = base.join(&clean);
+    std::fs::create_dir_all(&root)
+        .map_err(|error| format!("Could not create {}: {error}", root.display()))?;
+    Ok(root.display().to_string())
+}
+
 #[tauri::command]
 pub fn workspace_create_dir(root: String, path: String) -> Result<(), String> {
     let target = target(&root, &path)?;

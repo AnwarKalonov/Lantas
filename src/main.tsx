@@ -35,8 +35,8 @@ import "./styles-2026.css";
 import "./openmausbot-theme.css";
 import "./styles-maus.css";
 import "./styles-tools.css";
-// Pixel theme: Nothing-UI tokens and rules, loaded last so it wins.
-import "./styles-pixel.css";
+// Preview extensions panel and viewers.
+import "./styles-preview-ext.css";
 // Voice chat glyph stage and Agent teams, loaded after the themes.
 import "./styles-voice-call.css";
 

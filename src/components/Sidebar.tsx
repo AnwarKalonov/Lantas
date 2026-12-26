@@ -3,6 +3,7 @@ import { useStore } from "../lib/store";
 import { PROVIDERS } from "../lib/data";
 import { isConfigured, prettyModel } from "../lib/providers";
 import type { Session } from "../lib/types";
+import { getLinkedRepo } from "../lib/githubFlow";
 import { cx, timeAgo } from "../lib/util";
 import "../styles-sidebar.css";
 import { Icon, type IconName } from "./Icons";
@@ -221,6 +222,15 @@ export function Sidebar({
     window.dispatchEvent(new CustomEvent("lantas:compare-exit"));
     setView("chats");
     selectSession(id);
+  };
+
+  /** Jump to the GitHub panel with this project open, so it can link or push. */
+  const openProjectGithub = (folder: string) => {
+    onOpenProject(folder);
+    setView("integrations");
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent("lantas:github-focus", { detail: { root: folder } }));
+    }, 80);
   };
 
   const togglePin = (id: string) => {
@@ -480,6 +490,19 @@ export function Sidebar({
                           <Icon name="folder" size={12} className="nav-project-folder" />
                           <span className="project-name">{project.name}</span>
                           <span className="project-count">{project.items.length}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={cx("project-new", "project-github", getLinkedRepo(project.root) && "is-linked")}
+                          title={
+                            getLinkedRepo(project.root)
+                              ? `GitHub: ${getLinkedRepo(project.root)!.repo} · commit and push`
+                              : `Connect ${project.name} to a GitHub repository`
+                          }
+                          aria-label={`GitHub for ${project.name}`}
+                          onClick={() => openProjectGithub(project.root)}
+                        >
+                          <Icon name="branch" size={12} />
                         </button>
                         <button
                           type="button"

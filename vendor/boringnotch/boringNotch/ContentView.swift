@@ -455,8 +455,15 @@ struct ContentView: View {
                     }
                 }
                 .transition(
-                    .opacity
-                        .animation(.easeOut(duration: 0.16))
+                    // The open panel settles down from the notch line instead
+                    // of blinking in with a plain fade.
+                    .asymmetric(
+                        insertion: .opacity
+                            .combined(with: .offset(y: -8))
+                            .combined(with: .scale(scale: 0.985, anchor: .top)),
+                        removal: .opacity
+                    )
+                    .animation(.spring(response: 0.34, dampingFraction: 0.86))
                 )
                 .zIndex(1)
                 .allowsHitTesting(vm.notchState == .open)

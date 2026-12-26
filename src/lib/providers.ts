@@ -832,6 +832,11 @@ async function streamGoogle(options: StreamOptions): Promise<void> {
     throw error;
   }
 
+  // Gemini sends usageMetadata on every chunk, and each one carries the
+  // running totals. Keep the last values and report them once when the
+  // stream ends, so the app does not add the prompt tokens many times.
+  let inputTokens: number | undefined;
+  let outputTokens: number | undefined;
   await readLines(
     response,
     (line) => {
@@ -855,14 +860,19 @@ async function streamGoogle(options: StreamOptions): Promise<void> {
         .join("");
       if (thought) options.onReasoning?.(thought);
       if (event.usageMetadata) {
-        options.onUsage?.({
-          input: event.usageMetadata.promptTokenCount,
-          output: event.usageMetadata.candidatesTokenCount,
-        });
+        if (typeof event.usageMetadata.promptTokenCount === "number") {
+          inputTokens = event.usageMetadata.promptTokenCount;
+        }
+        if (typeof event.usageMetadata.candidatesTokenCount === "number") {
+          outputTokens = event.usageMetadata.candidatesTokenCount;
+        }
       }
     },
     options.signal,
   );
+  if (inputTokens !== undefined || outputTokens !== undefined) {
+    options.onUsage?.({ input: inputTokens, output: outputTokens });
+  }
 }
 
 /* ------------------------------------------------------------------ *

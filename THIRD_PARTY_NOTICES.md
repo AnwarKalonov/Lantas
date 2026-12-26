@@ -18,8 +18,6 @@ Contents:
 - OpenMausBot (Apache-2.0, source vendored in `vendor/openmausbot`)
 - Freebuff (Apache-2.0, source vendored in `vendor/freebuff`)
 - Lato font (SIL OFL 1.1)
-- Doto, Space Grotesk and Space Mono fonts (SIL OFL 1.1)
-- Nothing Design skill (MIT; Pixel theme tokens and rules)
 - Document libraries: pdf-lib, @pdf-lib/fontkit, docx and pptxgenjs (MIT)
 - PDF.js (Apache-2.0)
 - Kokoro and kokoro-js (Apache-2.0); onnxruntime-web (MIT)
@@ -413,32 +411,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-
-## Doto, Space Grotesk and Space Mono fonts
-
-- Projects: Doto — https://github.com/oliverlalan/Doto ; Space Grotesk —
-  https://github.com/floriankarsten/space-grotesk ; Space Mono —
-  https://github.com/googlefonts/spacemono
-- Copyright: The Doto Project Authors; The Space Grotesk Project Authors; The
-  Space Mono Project Authors
-- License: SIL Open Font License, Version 1.1
-
-`public/fonts/Doto.woff2`, `SpaceGrotesk.woff2`, `SpaceMono-Regular.woff2` and
-`SpaceMono-Bold.woff2` are used only by the Pixel theme
-(`src/styles-pixel.css`). The full OFL 1.1 text is in `public/fonts/OFL.txt`.
-
-## Nothing Design skill
-
-- Project: Nothing Design skill — https://github.com/dominikmartn/nothing-design-skill
-- Copyright (c) 2026 Dominik Martin
-- License: MIT
-
-The skill's token and rule documents guided the Pixel theme in
-`src/components/SettingsModal.tsx`, `src/components/TitleBar.tsx`,
-`src/components/CommandPalette.tsx` and `src/styles-pixel.css` (OLED black
-surface, 1px lines, Doto display type, Space Grotesk body, Space Mono ALL CAPS
-labels, one signal red accent, no shadows or gradients). No skill files are
-copied into the repository.
 
 ```text
 MIT License

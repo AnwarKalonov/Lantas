@@ -45,7 +45,28 @@ import { ContextPanelContent } from "./ContextPanel";
 import { Markdown } from "./Transcript";
 import { PdfPreview } from "./PdfPreview";
 import { PdfEditor } from "./PdfEditor";
+import { PdfQuickEdit } from "./PdfQuickEdit";
 import { StlViewer } from "./StlViewer";
+import {
+  AudioPreview,
+  CsvTable,
+  FontPreview,
+  IcsPreview,
+  JsonPreview,
+  NotebookPreview,
+  OfficePreview,
+  PreviewExtensionsPanel,
+  SubtitlesPreview,
+  VideoPreview,
+  ZipPreview,
+} from "./PreviewExtensions";
+import {
+  extensionFor,
+  openPreviewExtensionsPanel,
+  previewExtensionCandidate,
+  setPreviewExtensionEnabled,
+  subscribePreviewExtensions,
+} from "../lib/previewExtensions";
 import { Icon, type IconName } from "./Icons";
 
 /* ─────────────────────────────── tabs ─────────────────────────────── */
@@ -87,32 +108,124 @@ function restoreTabs(): { tabs: Tab[]; activeId: string | null } {
 
 const EXT = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? "";
 
-type FileKind = "text" | "html" | "svg" | "markdown" | "scad" | "gcode" | "stl" | "glb" | "pdf" | "image" | "office" | "zip";
+type FileKind =
+  | "text"
+  | "html"
+  | "svg"
+  | "markdown"
+  | "scad"
+  | "gcode"
+  | "stl"
+  | "glb"
+  | "pdf"
+  | "image"
+  | "zip"
+  | "audio"
+  | "video"
+  | "docx"
+  | "xlsx"
+  | "pptx"
+  | "json"
+  | "csv"
+  | "ipynb"
+  | "subtitles"
+  | "ics"
+  | "font";
 
+/** The preview extension decides how a file opens; unknown files are plain text. */
 function kindOf(name: string): FileKind {
-  const ext = EXT(name);
-  if (["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico"].includes(ext)) return "image";
-  if (["pdf"].includes(ext)) return "pdf";
-  if (["stl"].includes(ext)) return "stl";
-  if (["glb"].includes(ext)) return "glb";
-  if (["html", "htm"].includes(ext)) return "html";
-  if (["svg"].includes(ext)) return "svg";
-  if (["md", "mdx", "markdown"].includes(ext)) return "markdown";
-  if (["scad"].includes(ext)) return "scad";
-  if (["gcode", "gco", "nc"].includes(ext)) return "gcode";
-  if (["docx", "xlsx", "xls", "pptx", "ppt", "doc"].includes(ext)) return "office";
-  if (["zip"].includes(ext)) return "zip";
-  return "text";
+  const entry = extensionFor(name);
+  if (!entry) return "text";
+  switch (entry.renderer) {
+    case "code":
+      return "text";
+    case "stl":
+      return "stl";
+    case "glb":
+      return "glb";
+    case "pdf":
+      return "pdf";
+    case "image":
+      return "image";
+    case "svg":
+      return "svg";
+    case "html":
+      return "html";
+    case "markdown":
+      return "markdown";
+    case "scad":
+      return "scad";
+    case "gcode":
+      return "gcode";
+    case "zip":
+      return "zip";
+    case "audio":
+      return "audio";
+    case "video":
+      return "video";
+    case "docx":
+      return "docx";
+    case "xlsx":
+      return "xlsx";
+    case "pptx":
+      return "pptx";
+    case "json":
+      return "json";
+    case "csv":
+      return "csv";
+    case "ipynb":
+      return "ipynb";
+    case "subtitles":
+      return "subtitles";
+    case "ics":
+      return "ics";
+    case "font":
+      return "font";
+    default:
+      return "text";
+  }
+}
+
+/** Previewers that read the raw bytes instead of the file's text. */
+const BYTE_KINDS: FileKind[] = [
+  "stl",
+  "glb",
+  "pdf",
+  "image",
+  "docx",
+  "xlsx",
+  "pptx",
+  "zip",
+  "audio",
+  "video",
+  "font",
+];
+
+function needsBytes(kind: FileKind): boolean {
+  return BYTE_KINDS.includes(kind);
+}
+
+/** Text-based previews that can switch between a rendered view and the code. */
+function isDocPreviewKind(kind: FileKind): boolean {
+  return kind === "json" || kind === "csv" || kind === "ipynb" || kind === "subtitles" || kind === "ics";
 }
 
 function fileIcon(name: string): IconName {
   const kind = kindOf(name);
-  if (kind === "pdf" || kind === "office" || kind === "markdown") return "doc";
+  if (kind === "pdf" || kind === "docx" || kind === "pptx" || kind === "markdown") return "doc";
   if (kind === "stl" || kind === "glb" || kind === "scad") return "layers";
   if (kind === "image") return "camera";
   if (kind === "zip") return "archive";
   if (kind === "html" || kind === "svg") return "screen";
   if (kind === "gcode") return "cpu";
+  if (kind === "audio") return "music";
+  if (kind === "video") return "play";
+  if (kind === "font") return "book";
+  if (kind === "ics") return "calendar";
+  if (kind === "subtitles") return "message";
+  if (kind === "xlsx" || kind === "json") return "chart";
+  if (kind === "csv") return "grid";
+  if (kind === "ipynb") return "cpu";
   return "file";
 }
 
@@ -147,6 +260,19 @@ async function readWorkspaceBytes(root: string, path: string): Promise<Uint8Arra
     return raw instanceof Uint8Array ? raw : new Uint8Array(raw as unknown as ArrayBuffer);
   } catch {
     return null;
+  }
+}
+
+async function writeWorkspaceBytes(root: string, path: string, bytes: Uint8Array): Promise<boolean> {
+  if (!inTauri() || !root) return false;
+  try {
+    const target = resolveWorkspaceTarget(root, path);
+    if (!target.root) return false;
+    const fs = await import("@tauri-apps/plugin-fs");
+    await fs.writeFile(`${target.root.replace(/\/+$/, "")}/${target.relative}`, bytes);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -337,58 +463,6 @@ function SelectablePreview({
 
 /* ─────────────────────────── previews for docs ─────────────────────────── */
 
-function parseCsvRows(text: string): string[][] {
-  const rows: string[][] = [];
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    const cells: string[] = [];
-    let cell = "";
-    let quoted = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === '"') {
-        if (quoted && line[i + 1] === '"') {
-          cell += '"';
-          i++;
-        } else quoted = !quoted;
-      } else if (ch === "," && !quoted) {
-        cells.push(cell);
-        cell = "";
-      } else cell += ch;
-    }
-    cells.push(cell);
-    rows.push(cells);
-  }
-  return rows;
-}
-
-function CsvTable({ text }: { text: string }) {
-  const rows = parseCsvRows(text);
-  if (rows.length === 0) return <div className="wb-note">No rows yet.</div>;
-  return (
-    <div className="wb-table-wrap">
-      <table className="wb-table">
-        <thead>
-          <tr>
-            {rows[0].map((cell, i) => (
-              <th key={i}>{cell}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.slice(1).map((row, r) => (
-            <tr key={r}>
-              {rows[0].map((_, c) => (
-                <td key={c}>{row[c] ?? ""}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 function SlidePreview({ text }: { text: string }) {
   const slides = text.split(/\n\s*---\s*\n/).filter((slide) => slide.trim());
   if (slides.length === 0) return <div className="wb-note">No slides yet. Separate slides with a line of ---.</div>;
@@ -429,6 +503,29 @@ function DocPreview({
   onSelect?: (text: string, label: string) => void;
   bytes?: Uint8Array | null;
 }) {
+  if (format === "csv" || format === "tsv") {
+    return (
+      <SelectablePreview source={source} label="preview" onSelect={onSelect} className="wb-doc">
+        <CsvTable text={content ?? ""} delimiter={format === "tsv" ? "\t" : ","} />
+      </SelectablePreview>
+    );
+  }
+  if (format === "json" && content !== undefined) {
+    return <JsonPreview text={content} name={source} onSelect={onSelect} />;
+  }
+  if (format === "ipynb" && content !== undefined) {
+    return <NotebookPreview text={content} name={source} onSelect={onSelect} />;
+  }
+  if ((format === "srt" || format === "vtt" || format === "subtitles") && content !== undefined) {
+    return <SubtitlesPreview text={content} name={source} onSelect={onSelect} />;
+  }
+  if (format === "ics" && content !== undefined) {
+    return <IcsPreview text={content} name={source} onSelect={onSelect} />;
+  }
+  if ((format === "docx" || format === "xlsx" || format === "pptx") && content === undefined) {
+    if (bytes) return <OfficePreview kind={format} bytes={bytes} name={source} onSelect={onSelect} />;
+    return <div className="wb-note">Reading {source}…</div>;
+  }
   if (format === "xlsx") {
     return (
       <SelectablePreview source={source} label="preview" onSelect={onSelect} className="wb-doc">
@@ -440,26 +537,6 @@ function DocPreview({
     return (
       <SelectablePreview source={source} label="preview" onSelect={onSelect} className="wb-doc">
         <SlidePreview text={content ?? ""} />
-      </SelectablePreview>
-    );
-  }
-  if (format === "csv") {
-    return (
-      <SelectablePreview source={source} label="preview" onSelect={onSelect} className="wb-doc">
-        <CsvTable text={content ?? ""} />
-      </SelectablePreview>
-    );
-  }
-  if (format === "json" && content) {
-    let pretty = content;
-    try {
-      pretty = JSON.stringify(JSON.parse(content), null, 2);
-    } catch {
-      /* keep the text as written */
-    }
-    return (
-      <SelectablePreview source={source} label="preview" onSelect={onSelect} className="wb-doc">
-        <pre className="wb-pre">{pretty}</pre>
       </SelectablePreview>
     );
   }
@@ -643,7 +720,14 @@ function FileTabView({
   const root = state.workspaceRoot;
   const file: WorkspaceFile | undefined = state.workspace.find((entry) => entry.path === tab.path);
   const name = tab.path.split("/").pop() ?? tab.path;
-  const kind = kindOf(name);
+  const candidate = previewExtensionCandidate(name);
+  const disabledExt = candidate && !candidate.enabled ? candidate : null;
+  const [, setExtVersion] = useState(0);
+  const [plainFallback, setPlainFallback] = useState(false);
+  const kind = disabledExt && !plainFallback ? "text" : kindOf(name);
+
+  // Turning an extension on or off in the panel re-renders the open file.
+  useEffect(() => subscribePreviewExtensions(() => setExtVersion((n) => n + 1)), []);
 
   const [draft, setDraft] = useState(file?.text ?? "");
   const [baseline, setBaseline] = useState(file?.text ?? "");
@@ -653,13 +737,12 @@ function FileTabView({
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [diskChanged, setDiskChanged] = useState(false);
   const [mode, setMode] = useState<"preview" | "code">(
-    kind === "html" || kind === "svg" || kind === "markdown" ? "preview" : "code",
+    kind === "html" || kind === "svg" || kind === "markdown" || isDocPreviewKind(kind) ? "preview" : "code",
   );
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
-  const [loadingBytes, setLoadingBytes] = useState(
-    kind === "stl" || kind === "pdf" || kind === "image" || kind === "office" || kind === "zip",
-  );
+  const [loadingBytes, setLoadingBytes] = useState(needsBytes(kind));
   const [bytesError, setBytesError] = useState<string | null>(null);
+  const [pdfDirty, setPdfDirty] = useState(false);
   const [resolvedText, setResolvedText] = useState<string | null>(null);
 
   // Text files: pick up external edits (VS Code, a tool, the watcher) while clean.
@@ -682,7 +765,7 @@ function FileTabView({
     if (!needsLoad && loaded) return;
     if (!needsLoad) return;
     if (!file && loaded) return;
-    if (kind === "stl" || kind === "pdf" || kind === "image") {
+    if (needsBytes(kind)) {
       setLoadingBytes(true);
       setBytesError(null);
       void readWorkspaceBytes(root, tab.path).then((data) => {
@@ -693,17 +776,6 @@ function FileTabView({
           return;
         }
         setBytes(data);
-      });
-      return () => {
-        cancelled = true;
-      };
-    }
-    if (kind === "office" || kind === "zip") {
-      setLoadingBytes(true);
-      void readWorkspaceBytes(root, tab.path).then((data) => {
-        if (cancelled) return;
-        setLoadingBytes(false);
-        if (data) setBytes(data);
       });
       return () => {
         cancelled = true;
@@ -776,6 +848,18 @@ function FileTabView({
     }
   }, [draft, dirty, name, notify, patchWorkspaceFile, root, saving, tab.path]);
 
+  const savePdf = useCallback(async () => {
+    if (!bytes) return;
+    const ok = await writeWorkspaceBytes(root, tab.path, bytes);
+    if (!ok) {
+      notify(`Could not save ${name}: open the project folder in the desktop app`, "error");
+      return;
+    }
+    setPdfDirty(false);
+    setSavedAt(Date.now());
+    notify(`${name} saved`);
+  }, [bytes, name, notify, root, tab.path]);
+
   const openVsCode = async () => {
     const full = fullWorkspacePath(root, tab.path);
     if (!inTauri()) {
@@ -786,8 +870,59 @@ function FileTabView({
     if (!ok) notify("VS Code was not found", "error");
   };
 
-  if (!loaded && kind !== "stl" && kind !== "pdf" && kind !== "image" && kind !== "office" && kind !== "zip") {
+  if (disabledExt && !plainFallback) {
+    return (
+      <div className="wb-binary pe-disabled">
+        <div className="wb-binary-card">
+          <span className="wb-binary-icon">
+            <Icon name={fileIcon(name)} size={22} />
+          </span>
+          <strong>{name}</strong>
+          <span className="wb-muted">The {disabledExt.name} extension is turned off</span>
+          <p className="wb-fine-print">Turn it on to preview .{EXT(name)} files inside Lantas.</p>
+          <div className="pe-disabled-actions">
+            <button
+              type="button"
+              className="wb-btn is-primary"
+              onClick={() => setPreviewExtensionEnabled(disabledExt.id, true)}
+            >
+              <Icon name="grid" size={12} /> Turn on {disabledExt.name}
+            </button>
+            {file && !file.binary && (
+              <button type="button" className="wb-btn" onClick={() => setPlainFallback(true)}>
+                View as plain text
+              </button>
+            )}
+            <button type="button" className="wb-btn" onClick={openPreviewExtensionsPanel}>
+              Preview extensions
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!loaded && !needsBytes(kind)) {
     return <div className="wb-note">Loading {name}…</div>;
+  }
+
+  if (needsBytes(kind) && loadingBytes && kind !== "stl" && kind !== "pdf" && kind !== "image") {
+    return <div className="wb-note">Reading {name}…</div>;
+  }
+
+  if (needsBytes(kind) && !loadingBytes && bytesError && kind !== "pdf") {
+    return (
+      <div className="wb-binary">
+        <div className="wb-binary-card">
+          <span className="wb-binary-icon">
+            <Icon name={fileIcon(name)} size={22} />
+          </span>
+          <strong>{name}</strong>
+          <span className="wb-muted">{bytesError}</span>
+          <p className="wb-fine-print">The file is still in your folder; Lantas can preview it in the desktop app.</p>
+        </div>
+      </div>
+    );
   }
 
   if (kind === "stl") {
@@ -802,6 +937,28 @@ function FileTabView({
     );
   }
 
+  if (kind === "glb") {
+    return (
+      <div className="wb-binary">
+        <div className="wb-binary-card">
+          <span className="wb-binary-icon">
+            <Icon name="layers" size={22} />
+          </span>
+          <strong>{name}</strong>
+          <span className="wb-muted">{bytes ? `${formatBytes(bytes.length)} · GLB` : "3D model · GLB"}</span>
+          <p className="wb-fine-print">
+            GLB keeps the texture. Ask Lantas for an STL copy to print, or open this file in a 3D app.
+          </p>
+          {bytes && (
+            <button type="button" className="wb-btn is-primary" onClick={() => downloadBytes(bytes, name, "model/gltf-binary")}>
+              <Icon name="download" size={12} /> Download GLB
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (kind === "pdf") {
     return (
       <div className="wb-file-pdf">
@@ -811,10 +968,24 @@ function FileTabView({
         )}
         {bytes && <PdfPreview bytes={bytes} sourceName={name} onSelect={onSelect} />}
         {bytes && (
+          <PdfQuickEdit
+            bytes={bytes}
+            onApply={(next) => {
+              setBytes(next);
+              setPdfDirty(true);
+            }}
+          />
+        )}
+        {bytes && (
           <div className="wb-actions">
             <button type="button" className="wb-btn" onClick={() => downloadBytes(bytes, name, "application/pdf")}>
               <Icon name="download" size={12} /> Download PDF
             </button>
+            {pdfDirty && (
+              <button type="button" className="wb-btn is-primary" onClick={() => void savePdf()}>
+                <Icon name="check" size={12} /> Save PDF to folder
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -834,25 +1005,45 @@ function FileTabView({
     );
   }
 
-  if (kind === "office" || kind === "zip") {
+  if (kind === "audio" || kind === "video" || kind === "font") {
+    if (!bytes) return <div className="wb-note">Reading {name}…</div>;
     return (
-      <div className="wb-binary">
-        <div className="wb-binary-card">
-          <span className="wb-binary-icon">
-            <Icon name={fileIcon(name)} size={22} />
-          </span>
-          <strong>{name}</strong>
-          <span className="wb-muted">{EXT(name).toUpperCase()} file in your workspace</span>
-          {bytes ? (
-            <button type="button" className="wb-btn is-primary" onClick={() => downloadBytes(bytes, name)}>
-              <Icon name="download" size={12} /> Download
-            </button>
-          ) : (
-            <p className="wb-fine-print">
-              Lantas can still read and edit this file as text. Files Lantas creates as PDF, DOCX, XLSX or PPTX open here
-              with a live preview.
-            </p>
-          )}
+      <div className={cx("wb-file-body", "pe-single")}>
+        {kind === "audio" && <AudioPreview bytes={bytes} name={name} />}
+        {kind === "video" && <VideoPreview bytes={bytes} name={name} />}
+        {kind === "font" && <FontPreview bytes={bytes} name={name} onSelect={onSelect} />}
+        <div className="wb-actions">
+          <button type="button" className="wb-btn" onClick={() => downloadBytes(bytes, name)}>
+            <Icon name="download" size={12} /> Download {name}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (kind === "docx" || kind === "xlsx" || kind === "pptx") {
+    if (!bytes) return <div className="wb-note">Reading {name}…</div>;
+    return (
+      <div className="wb-file-body pe-single">
+        <OfficePreview kind={kind} bytes={bytes} name={name} onSelect={onSelect} />
+        <div className="wb-actions pe-actions">
+          <button type="button" className="wb-btn" onClick={() => downloadBytes(bytes, name)}>
+            <Icon name="download" size={12} /> Download {name}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (kind === "zip") {
+    if (!bytes) return <div className="wb-note">Reading {name}…</div>;
+    return (
+      <div className="wb-file-body pe-single">
+        <ZipPreview bytes={bytes} name={name} onSelect={onSelect} />
+        <div className="wb-actions pe-actions">
+          <button type="button" className="wb-btn" onClick={() => downloadBytes(bytes, name, "application/zip")}>
+            <Icon name="download" size={12} /> Download {name}
+          </button>
         </div>
       </div>
     );
@@ -882,7 +1073,8 @@ function FileTabView({
   }
 
   const isHtmlLike = kind === "html" || kind === "svg";
-  const canPreview = isHtmlLike || kind === "markdown";
+  const isDocKind = isDocPreviewKind(kind);
+  const canPreview = isHtmlLike || kind === "markdown" || isDocKind;
   const isCodeFile = !["markdown", "gcode"].includes(kind);
 
   return (
@@ -951,8 +1143,20 @@ function FileTabView({
             <SelectablePreview source={name} label="preview" onSelect={onSelect} className="wb-doc wb-doc-pad">
               <Markdown text={draft} />
             </SelectablePreview>
-          ) : (
+          ) : isHtmlLike ? (
             <LiveFrame html={draft} title={name} onSelect={onSelect} className="wb-frame-full" />
+          ) : kind === "json" ? (
+            <JsonPreview text={draft} name={name} onSelect={onSelect} />
+          ) : kind === "csv" ? (
+            <SelectablePreview source={name} label="preview" onSelect={onSelect} className="wb-doc">
+              <CsvTable text={draft} delimiter={EXT(name) === "tsv" ? "\t" : ","} />
+            </SelectablePreview>
+          ) : kind === "ipynb" ? (
+            <NotebookPreview text={draft} name={name} onSelect={onSelect} />
+          ) : kind === "subtitles" ? (
+            <SubtitlesPreview text={draft} name={name} onSelect={onSelect} />
+          ) : (
+            <IcsPreview text={draft} name={name} onSelect={onSelect} />
           )
         ) : (
           <>
@@ -1487,8 +1691,16 @@ export function Workbench({
   });
   const [fullscreen, setFullscreen] = useState(false);
   const [resizing, setResizing] = useState(false);
+  const [extOpen, setExtOpen] = useState(false);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
+
+  // Any file or empty state can open the Preview extensions panel.
+  useEffect(() => {
+    const onOpen = () => setExtOpen(true);
+    window.addEventListener("lantas:preview-extensions-open", onOpen);
+    return () => window.removeEventListener("lantas:preview-extensions-open", onOpen);
+  }, []);
 
   const clampWidth = useCallback((next: number) => {
     const viewport = typeof window === "undefined" ? 1440 : window.innerWidth;
@@ -1726,6 +1938,15 @@ export function Workbench({
           </button>
           <button
             type="button"
+            className={cx("wb-icon-btn", extOpen && "is-active")}
+            onClick={() => setExtOpen(true)}
+            aria-label="Preview extensions"
+            title="Preview extensions"
+          >
+            <Icon name="grid" size={14} />
+          </button>
+          <button
+            type="button"
             className={cx("wb-icon-btn", fullscreen && "is-active")}
             onClick={() => setFullscreen((open) => !open)}
             aria-label={fullscreen ? "Exit full screen" : "Full screen"}
@@ -1763,6 +1984,16 @@ export function Workbench({
               }}
             >
               <Icon name="compass" size={12} /> Context and usage
+            </button>
+            <button
+              type="button"
+              className="wb-picker-row"
+              onClick={() => {
+                setExtOpen(true);
+                setPickerOpen(false);
+              }}
+            >
+              <Icon name="grid" size={12} /> Preview extensions
             </button>
             {filteredFiles.length === 0 ? (
               <p className="wb-picker-empty">
@@ -1805,7 +2036,8 @@ export function Workbench({
             </span>
             <strong>Nothing open yet</strong>
             <p>
-              Open a file, or let Lantas make something. Documents, code, HTML, PDFs and STL models show here live.
+              Open a file, or let Lantas make something. Documents, code, HTML, PDFs, images, audio, video, spreadsheets,
+              archives and STL models show here live.
             </p>
             {workspaceFiles.length > 0 ? (
               <div className="wb-empty-files">
@@ -1833,6 +2065,9 @@ export function Workbench({
                 <Icon name="compass" size={12} /> Show context
               </button>
             )}
+            <button type="button" className="wb-btn" onClick={openPreviewExtensionsPanel}>
+              <Icon name="grid" size={12} /> Preview extensions
+            </button>
           </div>
         ) : activeTab.kind === "context" ? (
           <div className="wb-context">
@@ -1881,6 +2116,7 @@ export function Workbench({
           </button>
         </div>
       )}
+      {extOpen && <PreviewExtensionsPanel onClose={() => setExtOpen(false)} />}
     </aside>
   );
 }

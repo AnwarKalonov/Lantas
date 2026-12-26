@@ -25,7 +25,7 @@ export type ProviderId =
   | "custom";
 
 export type AgentId = "build" | "plan" | "chat";
-export type ThemeMode = "dark" | "light" | "pixel" | "system";
+export type ThemeMode = "dark" | "light" | "system";
 /** The one ink colour that marks primary actions and the selected row. */
 export type AccentId = "blue" | "violet" | "green" | "amber" | "rose" | "mono";
 /** Chat text size in the thread and the composer. */
@@ -396,6 +396,8 @@ export interface Todo {
   text: string;
   done: boolean;
   active?: boolean;
+  /** Who put the item on the list: the user or the assistant. */
+  by?: "user" | "ai";
 }
 
 export interface FileChange {
@@ -415,8 +417,16 @@ export interface Session {
   messages: Message[];
   todos: Todo[];
   files: FileChange[];
+  /** Total tokens spent in this thread (input + output, all turns). */
   tokens: number;
+  /** Tokens in the most recent request, so the context meter is exact. */
+  contextTokens?: number;
   contextWindow: number;
+  /** Most recent request: prompt tokens and completion tokens from the provider. */
+  lastInputTokens?: number;
+  lastOutputTokens?: number;
+  /** True when the provider sent no usage and the count is an estimate. */
+  usageEstimated?: boolean;
   cost: number;
   agent: AgentId;
   provider: ProviderId;

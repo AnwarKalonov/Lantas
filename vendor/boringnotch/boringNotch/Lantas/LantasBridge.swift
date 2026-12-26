@@ -659,6 +659,9 @@ final class LantasConceal: ObservableObject {
     private let hiddenWindows = NSHashTable<NSWindow>.weakObjects()
     /// The conceal state the windows were last animated to.
     private var appliedConcealed: Bool? = nil
+    /// Bumped on every state change so a delayed cleanup from an older fold
+    /// never hides a notch that is already coming back.
+    private var concealToken: UInt64 = 0
     private var bubbleHideAt = Date.distantPast
     private var lastBubbleAt: Double = 0
     private var attentionUntil = Date.distantPast
@@ -817,9 +820,104 @@ final class LantasConceal: ObservableObject {
         bubbleHideAt = Date().addingTimeInterval(6)
     }
 
-    /// Fades the notch out and in instead of snapping it off the screen. The
-    /// window ignores the pointer as soon as it starts to leave, and takes the
-    /// pointer again as soon as it starts to return.
+    /// The curtain: the notch folds up into the top edge when it leaves and
+    /// drops back down with a soft spring when it returns. The fold is anchored
+    /// at the top centre of the window content, so it reads as the notch
+    /// tucking itself into the menu bar, not a cross-fade between windows.
+    /// Reduce Motion keeps a short plain fade when macOS asks for it.
+    private func animateCurtain(_ windows: [NSWindow], revealing: Bool) {
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        for window in windows {
+            guard let view = window.contentView else { continue }
+            if reduceMotion {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.16
+                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    window.animator().alphaValue = revealing ? 1 : 0
+                }
+                continue
+            }
+            view.wantsLayer = true
+            guard let layer = view.layer else {
+                window.alphaValue = revealing ? 1 : 0
+                continue
+            }
+            // Layers scale around their anchor point. Compute where the top
+            // edge is in the layer's own coordinates (flipped views count down
+            // from zero), then shift the scaled layer so that edge stays put.
+            let height = max(1, view.bounds.height)
+            let topY: CGFloat = view.isFlipped ? 0 : height
+            let anchorY = layer.anchorPoint.y * height
+            let folded: CGFloat = 0.58
+            func fold(_ scale: CGFloat) -> CATransform3D {
+                var t = CATransform3DScale(CATransform3DIdentity, 1, scale, 1)
+                t = CATransform3DTranslate(t, 0, (topY - anchorY) * (1 - scale), 0)
+                return t
+            }
+            layer.removeAnimation(forKey: "lantas.curtain")
+            layer.removeAnimation(forKey: "lantas.curtain.fade")
+            if revealing {
+                window.alphaValue = 1
+                let spring = CASpringAnimation(keyPath: "transform")
+                spring.fromValue = NSValue(caTransform3D: fold(folded))
+                spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+                spring.mass = 1
+                spring.stiffness = 300
+                spring.damping = 24
+                spring.initialVelocity = 0
+                spring.duration = spring.settlingDuration
+                layer.transform = CATransform3DIdentity
+                layer.add(spring, forKey: "lantas.curtain")
+                let rise = CABasicAnimation(keyPath: "opacity")
+                rise.fromValue = 0
+                rise.toValue = 1
+                rise.duration = 0.16
+                rise.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                layer.opacity = 1
+                layer.add(rise, forKey: "lantas.curtain.fade")
+            } else {
+                CATransaction.begin()
+                CATransaction.setCompletionBlock { [weak self, weak window] in
+                    guard let self = self, let window = window, self.concealed else { return }
+                    self.finishConceal(window)
+                }
+                let duck = CABasicAnimation(keyPath: "transform")
+                duck.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+                duck.toValue = NSValue(caTransform3D: fold(folded))
+                duck.duration = 0.24
+                duck.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                duck.fillMode = .forwards
+                duck.isRemovedOnCompletion = false
+                layer.add(duck, forKey: "lantas.curtain")
+                let dim = CABasicAnimation(keyPath: "opacity")
+                dim.fromValue = 1
+                dim.toValue = 0
+                dim.beginTime = CACurrentMediaTime() + 0.06
+                dim.duration = 0.18
+                dim.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                dim.fillMode = .forwards
+                dim.isRemovedOnCompletion = false
+                layer.add(dim, forKey: "lantas.curtain.fade")
+                CATransaction.commit()
+            }
+        }
+    }
+
+    /// Takes a folded window off screen and puts its layer back to rest so the
+    /// next reveal starts from a clean state.
+    private func finishConceal(_ window: NSWindow) {
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        guard let layer = window.contentView?.layer else { return }
+        layer.removeAnimation(forKey: "lantas.curtain")
+        layer.removeAnimation(forKey: "lantas.curtain.fade")
+        layer.transform = CATransform3DIdentity
+        layer.opacity = 1
+    }
+
+    /// Folds or drops the notch with the curtain transition. The window ignores
+    /// the pointer as soon as it starts to leave, and takes the pointer again
+    /// as soon as it starts to return.
     private func applyWindows() {
         let windows = notchWindows()
         if appliedConcealed == concealed {
@@ -834,34 +932,27 @@ final class LantasConceal: ObservableObject {
             return
         }
         appliedConcealed = concealed
+        concealToken &+= 1
+        let token = concealToken
         if concealed {
-            for window in windows { hiddenWindows.add(window) }
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = 0.34
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                for window in windows {
-                    window.ignoresMouseEvents = true
-                    window.animator().alphaValue = 0
+            for window in windows {
+                hiddenWindows.add(window)
+                window.ignoresMouseEvents = true
+            }
+            animateCurtain(windows, revealing: false)
+            // Safety net: if the system cancels the animation (display sleep,
+            // a window swap), the folded window still leaves the screen.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) { [weak self] in
+                guard let self = self, self.concealed, self.concealToken == token else { return }
+                for window in self.hiddenWindows.allObjects {
+                    self.finishConceal(window)
                 }
-            }, completionHandler: { [weak self] in
-                guard let self = self, self.concealed else { return }
-                for window in self.hiddenWindows.allObjects { window.alphaValue = 0 }
-            })
+            }
         } else {
             let restore = hiddenWindows.allObjects
             guard !restore.isEmpty else { return }
             for window in restore { window.ignoresMouseEvents = false }
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = 0.34
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                for window in restore { window.animator().alphaValue = 1 }
-            }, completionHandler: { [weak self] in
-                guard let self = self, !self.concealed else { return }
-                for window in restore {
-                    window.alphaValue = 1
-                    window.ignoresMouseEvents = false
-                }
-            })
+            animateCurtain(restore, revealing: true)
             hiddenWindows.removeAllObjects()
         }
     }

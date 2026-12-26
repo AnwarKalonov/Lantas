@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { AVATARS } from "../lib/mascot";
 import {
   arrowHead,
   callout,
@@ -24,8 +23,9 @@ import {
  *
  * The window itself is created by the native side with no decorations, no
  * focus and cursor events ignored, so everything drawn here floats above other
- * apps without taking a single click. Marks fade on their own; the blue Lantas
- * pointer follows the real pointer while the screen card controls the Mac.
+ * apps without taking a single click. Marks fade on their own; a clean bubble
+ * marks where the agent acts, and one quiet ring floats around the real
+ * macOS pointer when Lantas wakes. No second pointer is ever drawn.
  */
 
 interface Mark {
@@ -48,9 +48,6 @@ interface Cursor {
 }
 
 const LIFETIME = 4200;
-// The pointer is the only sign of what the screen agent is doing. It used to
-// vanish after 3.2s, mid-task, which made a slow step look like a failure.
-const CURSOR_LIFETIME = 12_000;
 
 /* ── annotations ────────────────────────────────────────────────────── */
 
@@ -251,6 +248,9 @@ export function ScreenOverlay() {
     const annotations: OverlayAnnotation[] = [];
     const lassos: Array<{ points: Array<[number, number]>; born: number }> = [];
     let activation: { born: number; x: number; y: number; kind: string } | null = null;
+    let followTimer: number | undefined;
+    let followOn = false;
+    let screenBox: { x: number; y: number; width: number; height: number } | null = null;
     let annotationSeq = 0;
     let cursor: Cursor | null = null;
     let raf = 0;
@@ -273,187 +273,11 @@ export function ScreenOverlay() {
 
     const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 
-    const drawCursor = (now: number, legacy = false) => {
+    // The agent cue is one clean bubble at the target. The real macOS cursor
+    // stays visible, so no second pointer is drawn over it.
+    const drawCursor = (now: number) => {
       if (!cursor) return;
-      if (!legacy) {
-        // Cua-style planned arc, idle float, glow, trail, magnet, ripple and
-        // squish, drawn from a timeline instead of a simple eased line.
-        if (!drawAgentCursor(context, now, width, height)) cursor = null;
-        return;
-      }
-      const age = now - cursor.born;
-      if (age > CURSOR_LIFETIME) {
-        cursor = null;
-        return;
-      }
-      const fadeOut = Math.max(0, (age - (CURSOR_LIFETIME - 520)) / 520);
-      const alpha = 1 - fadeOut;
-      // The pointer flies to where it is going instead of teleporting. This is
-      // the move that makes a step readable: the user sees the spot it left
-      // and the spot it picked, in one motion.
-      const flight = Math.min(1, age / 480);
-      const eased = ease(flight);
-      const targetX = cursor.x * width;
-      const targetY = cursor.y * height;
-      const startX = cursor.fromX * width;
-      const startY = cursor.fromY * height;
-      const x = startX + (targetX - startX) * eased;
-      const y = startY + (targetY - startY) * eased;
-      const avatar = AVATARS.cloud;
-
-      // A soft blue halo so the pointer reads on dark and light windows.
-      const halo = context.createRadialGradient(x, y, 2, x, y, 54);
-      halo.addColorStop(0, `rgba(76, 140, 255, ${0.4 * alpha})`);
-      halo.addColorStop(1, "rgba(76, 140, 255, 0)");
-      context.fillStyle = halo;
-      context.beginPath();
-      context.arc(x, y, 54, 0, Math.PI * 2);
-      context.fill();
-
-      // A thin thread marks the path while it flies, so the move is followed
-      // with the eye rather than discovered at the end.
-      if (flight < 1) {
-        context.beginPath();
-        context.moveTo(startX, startY);
-        context.lineTo(x, y);
-        context.lineWidth = 1.6;
-        context.strokeStyle = `rgba(120, 178, 255, ${0.4 * alpha * (1 - flight)})`;
-        context.stroke();
-      }
-
-      // A slow breathing ring says “still working” without moving the pointer.
-      const breath = 1 + Math.sin(now / 340) * 0.07;
-      context.beginPath();
-      context.arc(x, y, 24 * breath, 0, Math.PI * 2);
-      context.lineWidth = 1.3;
-      context.strokeStyle = `rgba(120, 178, 255, ${0.45 * alpha})`;
-      context.stroke();
-
-      // The lasso. It draws itself around the spot in one sweep after the
-      // pointer lands, the way a hand circles something on a screen. One
-      // clear ring is the difference between "it clicked here" and "look
-      // here".
-      const lasso = Math.min(1, Math.max(0, (age - 380) / 760));
-      if (lasso > 0) {
-        const sweep = Math.PI * 1.85;
-        const settled = lasso >= 1;
-        context.save();
-        context.translate(targetX, targetY);
-        context.rotate(-0.42);
-        context.beginPath();
-        // It draws itself once, then stays as the mark on the target: a full
-        // soft ellipse while the pointer is there.
-        context.ellipse(
-          0,
-          0,
-          31,
-          23,
-          0,
-          -Math.PI / 2,
-          -Math.PI / 2 + (settled ? Math.PI * 2 : sweep * ease(lasso)),
-        );
-        context.lineWidth = settled ? 1.6 : 2.2;
-        context.strokeStyle = `rgba(255, 214, 102, ${(settled ? 0.4 : 0.95) * alpha})`;
-        context.stroke();
-        context.restore();
-      }
-
-      // The pointer is the Lantas avatar: the same cloud mascot as the app.
-      // It bobs while it works, squashes on a click, blinks, and smiles wider
-      // once the step lands on its target.
-      const bob = Math.sin(now / 300) * 2.2;
-      const press = cursor.downAt && now - cursor.downAt < 170 ? 0.92 : 1;
-      const look = Math.sin(flight * Math.PI) * 7;
-      const blink = (now + 400) % 3400 < 150 ? 0.16 : 1;
-      const landed = lasso >= 1;
-      context.save();
-      context.globalAlpha = alpha;
-      context.translate(x, y + bob);
-      context.scale((46 / 272) * press, (46 / 272) * press);
-      context.translate(-249.5, -158);
-      // Soft shadow under the body.
-      context.save();
-      context.translate(13, 5);
-      context.fillStyle = "rgba(6, 10, 20, 0.32)";
-      context.fill(new Path2D(avatar.body));
-      context.restore();
-      // Cloud body in soft Lantas blue, with a crisp outline for any wallpaper.
-      const body = new Path2D(avatar.body);
-      const fill = context.createLinearGradient(100, 80, 140, 220);
-      fill.addColorStop(0, "#f4f8ff");
-      fill.addColorStop(1, "#b7d0ff");
-      context.fillStyle = fill;
-      context.fill(body);
-      context.lineWidth = 8;
-      context.lineJoin = "round";
-      context.strokeStyle = "#4c8cff";
-      context.stroke(body);
-      // Eyes with a small highlight; they squint on a click and look ahead.
-      for (const [ex, ey] of avatar.eyes) {
-        context.fillStyle = "#14223d";
-        context.beginPath();
-        context.ellipse(ex + look, ey + 2, 11, 15 * blink, 0, 0, Math.PI * 2);
-        context.fill();
-        if (blink > 0.5) {
-          context.fillStyle = "rgba(255, 255, 255, 0.9)";
-          context.beginPath();
-          context.arc(ex + look + 3.4, ey - 4, 3.8, 0, Math.PI * 2);
-          context.fill();
-        }
-      }
-      // Mouth: a small smile that opens wider when the click lands.
-      const [mx, my] = avatar.mouth;
-      context.beginPath();
-      if (landed) {
-        context.fillStyle = "#14223d";
-        context.ellipse(mx + look * 0.4, my + 2, 13, 9, 0, 0, Math.PI * 2);
-        context.fill();
-        context.fillStyle = "#ff8fa8";
-        context.beginPath();
-        context.ellipse(mx + look * 0.4, my + 6, 7, 4.5, 0, 0, Math.PI * 2);
-        context.fill();
-      } else {
-        context.arc(mx + look * 0.4, my - 8, 12, 0.18 * Math.PI, 0.82 * Math.PI);
-        context.lineWidth = 7;
-        context.lineCap = "round";
-        context.strokeStyle = "#14223d";
-        context.stroke();
-      }
-      context.restore();
-      context.globalAlpha = 1;
-
-      // A click leaves a short blue ripple where it landed.
-      const clickAge = now - cursor.downAt;
-      if (cursor.downAt && clickAge < 620) {
-        const t = clickAge / 620;
-        context.beginPath();
-        context.arc(x, y, 12 + 34 * ease(t), 0, Math.PI * 2);
-        context.lineWidth = 2.5 * (1 - t);
-        context.strokeStyle = `rgba(92, 160, 255, ${0.85 * (1 - t)})`;
-        context.stroke();
-      }
-
-      const label = [cursor.key, cursor.label].filter(Boolean).join(" ") || "Lantas";
-      context.font = "600 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-      const text = label.slice(0, 48);
-      const textWidth = context.measureText(text).width;
-      const boxW = textWidth + 18;
-      const boxH = 23;
-      const boxX = Math.min(Math.max(8, x + 22), width - boxW - 8);
-      const boxY = y + 30 + boxH > height ? y - 30 - boxH : y + 30;
-      context.fillStyle = `rgba(12, 20, 38, ${0.9 * alpha})`;
-      context.beginPath();
-      if (typeof context.roundRect === "function") {
-        context.roundRect(boxX, boxY, boxW, boxH, 7);
-      } else {
-        context.rect(boxX, boxY, boxW, boxH);
-      }
-      context.fill();
-      context.strokeStyle = `rgba(92, 160, 255, ${0.65 * alpha})`;
-      context.lineWidth = 1;
-      context.stroke();
-      context.fillStyle = `rgba(214, 231, 255, ${alpha})`;
-      context.fillText(text, boxX + 9, boxY + 15);
+      if (!drawAgentCursor(context, now, width, height)) cursor = null;
     };
 
     /**
@@ -676,103 +500,89 @@ export function ScreenOverlay() {
     };
 
     /**
-     * Wake animation: a soft heartbeat across the whole screen and a gradient
-     * pointer at the user's own cursor (the OpenClicky activation feel).
+     * Follows the real macOS pointer while a wake bubble is on screen, so the
+     * bubble stays around the user's own cursor wherever they move it.
+     */
+    const followRealPointer = () => {
+      if (followOn) return;
+      followOn = true;
+      const step = async () => {
+        followTimer = undefined;
+        if (!activation) {
+          followOn = false;
+          return;
+        }
+        try {
+          const { invoke } = await import("@tauri-apps/api/core");
+          if (!screenBox) {
+            screenBox = await invoke<{ x: number; y: number; width: number; height: number }>("screen_info");
+          }
+          const pointer = await invoke<{ x: number; y: number }>("screen_pointer");
+          if (activation && screenBox && screenBox.width > 0 && screenBox.height > 0) {
+            activation.x = Math.min(1, Math.max(0, (pointer.x - screenBox.x) / screenBox.width));
+            activation.y = Math.min(1, Math.max(0, (pointer.y - screenBox.y) / screenBox.height));
+          }
+        } catch {
+          /* browser preview or no permission: keep the start point */
+        }
+        if (activation) followTimer = window.setTimeout(step, 48);
+        else followOn = false;
+      };
+      void step();
+    };
+
+    /**
+     * Wake cue: one quiet glass ring floating around the real macOS cursor.
+     * The system pointer stays visible and no second pointer is drawn. The
+     * ring opens with a short settle, breathes while the cue is alive, then
+     * fades away. Nothing flashes across the rest of the screen.
      */
     const drawActivation = (now: number): boolean => {
       if (!activation) return false;
       const age = now - activation.born;
-      const LIFE = 1_700;
+      const LIFE = 1_800;
       if (age > LIFE) {
         activation = null;
         return false;
       }
-      const t = age / LIFE;
+      const open = ease(age / 260);
+      const close = Math.min(1, Math.max(0, (age - (LIFE - 320)) / 320));
+      const alpha = open * (1 - close);
+      if (alpha <= 0.004) return true;
+      // A small overshoot makes the ring feel physical without bouncing.
+      const overshoot = age < 420 ? Math.sin(Math.min(1, age / 420) * Math.PI) * 0.07 : 0;
+      const breathe = Math.sin(now / 560) * 0.035;
+      const radius = (16 + 12 * open) * (1 + overshoot + breathe);
       const cx = activation.x * width;
       const cy = activation.y * height;
-      const easeOut = (value: number) => 1 - Math.pow(1 - value, 3);
-      const beat = (start: number) => {
-        const local = Math.min(1, Math.max(0, (t - start) / 0.3));
-        return local <= 0 || local >= 1 ? 0 : (1 - local) * Math.exp(-2.2 * local) * 2.4;
-      };
-      const pulse = Math.min(1.5, beat(0.02) + beat(0.24));
       context.save();
-      // Full-screen heartbeat tint plus a glowing gradient frame.
-      context.fillStyle = `rgba(120, 200, 255, ${0.1 * pulse})`;
-      context.fillRect(0, 0, width, height);
-      const edge = context.createLinearGradient(0, 0, width, height);
-      edge.addColorStop(0, `rgba(125,245,207,${0.55 * pulse})`);
-      edge.addColorStop(0.5, `rgba(143,199,255,${0.55 * pulse})`);
-      edge.addColorStop(1, `rgba(201,168,255,${0.55 * pulse})`);
-      context.strokeStyle = edge;
-      context.lineWidth = 9 + 9 * pulse;
-      context.shadowColor = "rgba(143,199,255,0.85)";
-      context.shadowBlur = 34 * pulse;
+      context.globalAlpha = alpha * 0.92;
+
+      const halo = context.createRadialGradient(cx, cy, radius * 0.6, cx, cy, radius * 2.4);
+      halo.addColorStop(0, "rgba(255,255,255,0.12)");
+      halo.addColorStop(0.55, "rgba(190,210,235,0.07)");
+      halo.addColorStop(1, "rgba(190,210,235,0)");
+      context.fillStyle = halo;
       context.beginPath();
-      if (typeof context.roundRect === "function") {
-        context.roundRect(5, 5, Math.max(0, width - 10), Math.max(0, height - 10), 22);
-        context.stroke();
-      } else {
-        context.strokeRect(5, 5, Math.max(0, width - 10), Math.max(0, height - 10));
-      }
-      context.restore();
-      // Expanding rings leave the cursor on each beat.
-      for (const offset of [0.02, 0.22, 0.42]) {
-        const local = (t - offset) / 0.5;
-        if (local <= 0 || local >= 1) continue;
-        const radius = 18 + easeOut(local) * Math.min(width, height) * 0.34;
-        const alpha = (1 - local) * 0.55;
-        const ring = context.createRadialGradient(cx, cy, 0, cx, cy, radius);
-        ring.addColorStop(0, "rgba(143,199,255,0)");
-        ring.addColorStop(0.72, `rgba(143,199,255,${alpha})`);
-        ring.addColorStop(1, "rgba(201,168,255,0)");
-        context.strokeStyle = ring;
-        context.lineWidth = 3;
-        context.beginPath();
-        context.arc(cx, cy, radius, 0, Math.PI * 2);
-        context.stroke();
-      }
-      // The pointer itself becomes a gradient cursor for a moment.
-      const fade = 1 - Math.max(0, (age - (LIFE - 380)) / 380);
-      const press = 1 + 0.12 * Math.sin(Math.min(1, age / 120) * Math.PI);
-      context.save();
-      context.globalAlpha = Math.max(0, Math.min(1, fade));
-      context.translate(cx, cy);
-      context.scale(press, press);
-      context.shadowColor = "rgba(125,245,207,0.9)";
-      context.shadowBlur = 8 + 22 * pulse;
-      if (typeof context.createConicGradient === "function") {
-        const conic = context.createConicGradient(age / 900, 0, 0);
-        conic.addColorStop(0, "#7df5cf");
-        conic.addColorStop(0.35, "#8fc7ff");
-        conic.addColorStop(0.7, "#c9a8ff");
-        conic.addColorStop(1, "#ff9ad5");
-        context.strokeStyle = conic;
-        context.lineWidth = 3.5;
-        context.beginPath();
-        context.arc(0, 0, 23 + 5 * pulse, 0, Math.PI * 2);
-        context.stroke();
-      }
-      const arrow = new Path2D();
-      arrow.moveTo(-2, -2);
-      arrow.lineTo(-2, 26);
-      arrow.lineTo(6, 19);
-      arrow.lineTo(12, 32);
-      arrow.lineTo(17, 29.5);
-      arrow.lineTo(11, 17);
-      arrow.lineTo(21, 17);
-      arrow.closePath();
-      const pointer = context.createLinearGradient(-4, -4, 22, 30);
-      pointer.addColorStop(0, "#7df5cf");
-      pointer.addColorStop(0.5, "#8fc7ff");
-      pointer.addColorStop(1, "#c9a8ff");
-      context.lineJoin = "round";
-      context.lineWidth = 3;
-      context.strokeStyle = "rgba(8,14,24,0.92)";
-      context.stroke(arrow);
-      context.shadowBlur = 0;
-      context.fillStyle = pointer;
-      context.fill(arrow);
+      context.arc(cx, cy, radius * 2.4, 0, Math.PI * 2);
+      context.fill();
+
+      context.beginPath();
+      context.arc(cx, cy, radius, 0, Math.PI * 2);
+      context.fillStyle = "rgba(255,255,255,0.05)";
+      context.fill();
+
+      context.beginPath();
+      context.arc(cx, cy, radius + 0.8, 0, Math.PI * 2);
+      context.lineWidth = 2.6;
+      context.strokeStyle = "rgba(0,0,0,0.26)";
+      context.stroke();
+
+      context.beginPath();
+      context.arc(cx, cy, radius, 0, Math.PI * 2);
+      context.lineWidth = 1.5;
+      context.strokeStyle = "rgba(255,255,255,0.86)";
+      context.stroke();
       context.restore();
       return true;
     };
@@ -999,6 +809,7 @@ export function ScreenOverlay() {
         kind: typeof detail.kind === "string" ? detail.kind : "wake",
         born: performance.now(),
       };
+      followRealPointer();
       start();
     };
 
@@ -1099,6 +910,7 @@ export function ScreenOverlay() {
 
     return () => {
       window.cancelAnimationFrame(raf);
+      if (followTimer !== undefined) window.clearTimeout(followTimer);
       window.removeEventListener("resize", resize);
       window.removeEventListener("lantas:pointer", push);
       window.removeEventListener("lantas:screen-cursor", pushCursor);

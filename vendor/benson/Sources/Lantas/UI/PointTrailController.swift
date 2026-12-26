@@ -1,19 +1,20 @@
 import AppKit
 import QuartzCore
 
-/// Blue pointer highlight for Lantas. While the user holds Control+Space, a
-/// click-through overlay follows the pointer, drawing a soft blue trail and a
-/// lens ring around it so Lantas can see where the user points. It never takes
-/// clicks, keys or focus.
+/// Quiet pointer cue for Lantas. While the user holds the talk shortcut, one
+/// soft glass ring floats around the real macOS pointer so Lantas can see where
+/// the user points. The system pointer stays visible and no second pointer is
+/// drawn. The panel is click-through: it never takes clicks, keys or focus.
 @MainActor
 final class PointTrailController {
     static let shared = PointTrailController()
 
     private(set) var isActive = false
     private var panel: NSPanel?
-    private var trail: PointTrailView?
+    private var bubble: PointerBubbleView?
     private var timer: Timer?
     private var screenFrame: NSRect = .zero
+    private var stopAt: CFTimeInterval?
 
     private init() {}
 
@@ -23,11 +24,19 @@ final class PointTrailController {
         if active {
             start()
         } else {
-            stop()
+            // Let the ring shrink and fade before the window goes away.
+            stopAt = CACurrentMediaTime()
+            bubble?.fade = true
         }
     }
 
     private func start() {
+        stopAt = nil
+        if let bubble {
+            bubble.fade = false
+            bubble.restart()
+            return
+        }
         guard let screen = NSScreen.main ?? NSScreen.screens.first else {
             isActive = false
             return
@@ -47,14 +56,15 @@ final class PointTrailController {
         window.hidesOnDeactivate = false
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         window.isReleasedWhenClosed = false
-        let view = PointTrailView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        let view = PointerBubbleView(frame: NSRect(origin: .zero, size: screen.frame.size))
         view.autoresizingMask = [.width, .height]
+        view.restart()
         window.contentView = view
         window.orderFrontRegardless()
         panel = window
-        trail = view
+        bubble = view
 
-        let next = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+        let next = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.tick()
             }
@@ -63,43 +73,45 @@ final class PointTrailController {
         timer = next
     }
 
-    private func stop() {
+    private func teardown() {
         timer?.invalidate()
         timer = nil
         panel?.orderOut(nil)
         panel = nil
-        trail = nil
+        bubble = nil
+        stopAt = nil
     }
 
     private func tick() {
-        guard isActive else { return }
+        guard let panel, let bubble else {
+            if !isActive { teardown() }
+            return
+        }
+        if !isActive, let stopAt, CACurrentMediaTime() - stopAt > 0.2 {
+            teardown()
+            return
+        }
         let mouse = NSEvent.mouseLocation
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }), screen.frame != screenFrame {
             screenFrame = screen.frame
-            panel?.setFrame(screen.frame, display: true)
-            trail?.frame = NSRect(origin: .zero, size: screen.frame.size)
-            trail?.reset()
+            panel.setFrame(screen.frame, display: true)
+            bubble.frame = NSRect(origin: .zero, size: screen.frame.size)
         }
-        guard let panel, let trail else { return }
         let inWindow = panel.convertPoint(fromScreen: mouse)
-        let local = trail.convert(inWindow, from: nil)
-        trail.addPoint(local)
-        trail.prune()
-        trail.needsDisplay = true
+        let local = bubble.convert(inWindow, from: nil)
+        bubble.pointer = local
+        bubble.fade = !isActive && stopAt != nil
+        bubble.needsDisplay = true
     }
 }
 
-/// The transparent overlay view: fading blue strokes, a lens ring at the
-/// pointer and a small label beside it while Lantas listens.
+/// The transparent overlay view: one soft ring, breathing gently around the
+/// pointer. No trail, no dot, no label chip and no second cursor.
 @MainActor
-final class PointTrailView: NSView {
-    private struct Stroke {
-        let point: CGPoint
-        let born: CFTimeInterval
-    }
-
-    private var strokes: [Stroke] = []
-    private let trailDuration: CFTimeInterval = 0.85
+final class PointerBubbleView: NSView {
+    var pointer: CGPoint = .zero
+    var fade: Bool = false
+    private var openedAt: CFTimeInterval = CACurrentMediaTime()
 
     override var isOpaque: Bool { false }
 
@@ -107,103 +119,50 @@ final class PointTrailView: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
 
-    func reset() {
-        strokes.removeAll()
+    func restart() {
+        openedAt = CACurrentMediaTime()
         needsDisplay = true
-    }
-
-    func addPoint(_ point: CGPoint) {
-        let now = CACurrentMediaTime()
-        if let last = strokes.last, hypot(last.point.x - point.x, last.point.y - point.y) < 2.0 {
-            return
-        }
-        strokes.append(Stroke(point: point, born: now))
-        if strokes.count > 200 {
-            strokes.removeFirst(strokes.count - 200)
-        }
-    }
-
-    func prune() {
-        let cutoff = CACurrentMediaTime() - trailDuration
-        let before = strokes.count
-        strokes.removeAll { $0.born < cutoff }
-        if strokes.count != before {
-            needsDisplay = true
-        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clear(bounds)
         let now = CACurrentMediaTime()
+        let elapsed = max(0, now - openedAt)
+        let open = 1 - pow(1 - min(1, elapsed / 0.24), 3)
+        let shrink: CGFloat = fade ? 0.86 : 1
+        let breathe = 1 + CGFloat(sin((now - openedAt) / 0.62)) * 0.035
+        let radius = (15 + 11 * CGFloat(open)) * shrink * breathe
+        let alpha = CGFloat(open) * (fade ? 0.6 : 1)
 
-        // Blue trail: wide and soft for fresh points, thin and faint for old ones.
-        if strokes.count > 1 {
-            ctx.setLineCap(.round)
-            ctx.setLineJoin(.round)
-            for index in 1..<strokes.count {
-                let a = strokes[index - 1]
-                let b = strokes[index]
-                let age = max(0.0, min(1.0, (now - b.born) / trailDuration))
-                let strength = CGFloat(1.0 - age)
-                ctx.setStrokeColor(CGColor(red: 0.557, green: 0.706, blue: 0.831, alpha: 0.85 * strength))
-                ctx.setLineWidth(3.0 + 5.0 * strength)
-                ctx.move(to: a.point)
-                ctx.addLine(to: b.point)
-                ctx.strokePath()
-            }
+        // A soft neutral halo reads on dark and light apps alike.
+        let haloRadius = radius * 2.3
+        let haloColors = [
+            CGColor(red: 1, green: 1, blue: 1, alpha: 0.11 * alpha),
+            CGColor(red: 0.78, green: 0.84, blue: 0.94, alpha: 0.05 * alpha),
+            CGColor(red: 0.78, green: 0.84, blue: 0.94, alpha: 0),
+        ] as CFArray
+        if let space = CGColorSpace(name: CGColorSpace.sRGB),
+           let halo = CGGradient(colorsSpace: space, colors: haloColors, locations: [CGFloat(0), 0.55, 1]) {
+            ctx.drawRadialGradient(
+                halo,
+                startCenter: pointer,
+                startRadius: radius * 0.55,
+                endCenter: pointer,
+                endRadius: haloRadius,
+                options: []
+            )
         }
 
-        let mouse: CGPoint
-        if let window {
-            mouse = convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
-        } else {
-            mouse = .zero
-        }
-
-        // Lens ring at the pointer.
-        let ring = CGRect(x: mouse.x - 13, y: mouse.y - 13, width: 26, height: 26)
-        ctx.setFillColor(CGColor(red: 0.557, green: 0.706, blue: 0.831, alpha: 0.22))
+        let ring = CGRect(x: pointer.x - radius, y: pointer.y - radius, width: radius * 2, height: radius * 2)
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.05 * alpha))
         ctx.fillEllipse(in: ring)
-        ctx.setStrokeColor(CGColor(red: 0.557, green: 0.706, blue: 0.831, alpha: 0.95))
-        ctx.setLineWidth(2)
+        // A dark hairline outside the ring keeps it readable on light windows.
+        ctx.setStrokeColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.24 * alpha))
+        ctx.setLineWidth(2.4)
+        ctx.strokeEllipse(in: ring.insetBy(dx: -0.8, dy: -0.8))
+        ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.86 * alpha))
+        ctx.setLineWidth(1.5)
         ctx.strokeEllipse(in: ring)
-        ctx.setFillColor(CGColor(gray: 1, alpha: 0.95))
-        ctx.fillEllipse(in: CGRect(x: mouse.x - 2.5, y: mouse.y - 2.5, width: 5, height: 5))
-
-        // Label chip beside the pointer.
-        let label = "Lantas sees your pointer"
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
-            .foregroundColor: NSColor.white,
-        ]
-        let textSize = (label as NSString).size(withAttributes: attrs)
-        var chip = CGRect(
-            x: mouse.x + 18,
-            y: mouse.y + 18,
-            width: textSize.width + 18,
-            height: textSize.height + 9
-        )
-        if chip.maxX > bounds.maxX - 8 { chip.origin.x = bounds.maxX - chip.width - 8 }
-        if chip.maxY > bounds.maxY - 8 { chip.origin.y = bounds.maxY - chip.height - 8 }
-        if chip.minX < 8 { chip.origin.x = 8 }
-        if chip.minY < 8 { chip.origin.y = 8 }
-        let chipPath = CGPath(
-            roundedRect: chip,
-            cornerWidth: chip.height / 2.0,
-            cornerHeight: chip.height / 2.0,
-            transform: nil
-        )
-        ctx.setFillColor(CGColor(red: 0.067, green: 0.094, blue: 0.153, alpha: 0.88))
-        ctx.addPath(chipPath)
-        ctx.fillPath()
-        ctx.setStrokeColor(CGColor(red: 0.557, green: 0.706, blue: 0.831, alpha: 0.55))
-        ctx.setLineWidth(1)
-        ctx.addPath(chipPath)
-        ctx.strokePath()
-        (label as NSString).draw(
-            at: CGPoint(x: chip.minX + 9, y: chip.minY + 4.5),
-            withAttributes: attrs
-        )
     }
 }

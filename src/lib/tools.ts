@@ -13,13 +13,18 @@ import {
 } from "./safety";
 import { compileScadToStl, ScadCompileError } from "./openScad";
 import { imageTo3d } from "./trellis";
-import { describePdfInfo, editPdf, pdfInfo } from "./pdfEdit";
+import { describePdfInfo, editPdf, pdfInfo, pdfReadText } from "./pdfEdit";
+import {
+  listPreviewExtensions,
+  setPreviewExtensionEnabled,
+} from "./previewExtensions";
 import type {
   AgentId,
   DiffLine,
   McpServer,
   ProviderId,
   Skill,
+  Todo,
   WorkspaceFile,
 } from "./types";
 import { callLocalTools, callMcpTool, listMcpTools } from "./mcp";
@@ -112,7 +117,7 @@ import {
   waitForNavigation,
 } from "./browserAgent";
 import { engineHealth, engineTask } from "./browserSidecar";
-import { normalizeScreenAction, runScreenAction, screenInfo } from "./screenControl";
+import { normalizeScreenAction, runScreenAction, screenInfo, screenPointer } from "./screenControl";
 import { normalizeSteps, runDesktopSteps } from "./desktop";
 import type { ChatImage } from "./providers";
 import { openInChrome } from "./chrome";
@@ -196,6 +201,15 @@ export interface ToolContext {
   updateSettings?: (patch: Record<string, unknown>) => void;
   /** Opens a settings panel by name. */
   openSettings?: (tab: string) => void;
+  /** The open thread's checklist, shown in the Context panel. */
+  todos?: Todo[];
+  /** Replaces the checklist after the todo tool changes it. */
+  setTodos?: (todos: Todo[]) => void;
+  /** Project and chat management for the settings tool. */
+  appControl?: (
+    action: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ ok: boolean; summary: string; content: string }> | { ok: boolean; summary: string; content: string };
   /** What the user explicitly allowed in the permission sheet. */
   grants?: {
     files: boolean;
@@ -310,6 +324,7 @@ export const TOOL_NAMES = [
   "subagent",
   "app_bridge",
   "sandbox",
+  "todo",
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];
@@ -345,6 +360,7 @@ export const TOOL_LABELS: Record<string, string> = {
   subagent: "Subagent",
   app_bridge: "Mac app bridge",
   sandbox: "Sandbox",
+  todo: "To-do list",
 };
 
 /** Display names for the apps a step can touch, used by the timeline. */
@@ -1098,10 +1114,33 @@ export async function runTool(
         }
         if (action === "info" || action === "describe" || action === "inspect") {
           const info = await pdfInfo(source);
+          let textBlock = "";
+          try {
+            const read = await pdfReadText(source);
+            const clipped = read.pages
+              .slice(0, 12)
+              .map((page, index) => `--- page ${index + 1} ---\n${page.slice(0, 2_500)}`)
+              .join("\n");
+            if (clipped.trim()) textBlock = `\n\nText in the PDF (use it to edit while keeping the words):\n${clipped.slice(0, 12_000)}`;
+          } catch {
+            /* text extraction is best effort */
+          }
           return {
             ok: true,
             summary: `Read PDF info · ${path}`,
-            content: describePdfInfo(info, path),
+            content: describePdfInfo(info, path) + textBlock,
+            resource: path,
+          };
+        }
+        if (action === "read" || action === "text" || action === "extract_text") {
+          const read = await pdfReadText(source);
+          const body = read.pages
+            .map((page, index) => `--- page ${index + 1} ---\n${page}`)
+            .join("\n\n");
+          return {
+            ok: true,
+            summary: `Read PDF text · ${path}`,
+            content: `Text from ${path} (${read.pages.length} pages):\n${body.slice(0, 40_000) || "(no extractable text)"}`,
             resource: path,
           };
         }
@@ -1112,7 +1151,7 @@ export async function runTool(
               ok: false,
               summary: "No PDF operations",
               content:
-                'Give ops as an array, e.g. [{"op":"watermark","text":"CONFIDENTIAL"}] or [{"op":"delete","pages":"2"},{"op":"rotate","pages":"1","degrees":90}]. Supported: rotate, delete, reorder, insert_blank, extract, merge, add_text, watermark, metadata.',
+                'Give ops as an array, e.g. [{"op":"restyle","font":"lato","size_scale":1.05}] to change the font and keep all the original text, or [{"op":"replace_text","find":"old","text":"new"}], [{"op":"rotate","pages":"1","degrees":90}], [{"op":"watermark","text":"CONFIDENTIAL"}]. Supported: restyle/set_font/change_font/font, replace_text, delete_text, rotate, delete, reorder, insert_blank, extract, merge, add_text, watermark, metadata. Read the PDF with action read first when you need the original words.',
               resource: path,
             };
           }
@@ -1915,7 +1954,10 @@ export async function runTool(
       }
 
       case "settings":
-        return runSettingsTool(call.args, context);
+        return await runSettingsTool(call.args, context);
+
+      case "todo":
+        return runTodoTool(call.args, context);
 
       case "skill": {
         const wanted = String(call.args.name ?? "").replace(/^\//, "").toLowerCase();
@@ -2353,6 +2395,12 @@ export async function runTool(
             },
             { vision: false, mode: context.screen },
           );
+        }
+        // Every acting and looking action runs in Lantas's own native engine:
+        // the real cursor, real CGEvents, and the macOS accessibility tree.
+        // The old external helper stays only for the two web actions.
+        if (!["web_search", "fetch_url"].includes(action)) {
+          return await runNativeComputer(action, wantsSteps ? stepsRaw : undefined, call.args, context);
         }
         let helper = "";
         let helperError = "";
@@ -3149,10 +3197,38 @@ export async function runTool(
  * may be automated this way: a web destination is still the model's decision
  * and runs through the browser tool.
  */
-function runSettingsTool(args: Record<string, unknown>, context: ToolContext): ToolOutcome {
-  const action = String(args.action ?? "get").toLowerCase();
+async function runSettingsTool(
+  args: Record<string, unknown>,
+  context: ToolContext,
+): Promise<ToolOutcome> {
+  const action = String(args.action ?? "get").toLowerCase().replace(/[\s-]+/g, "_");
   const resource = `settings ${action}`;
   const current = context.settings;
+
+  // Projects and chats belong to the app itself: the chat can rename, remove
+  // and create them through the same store methods the UI uses.
+  const appActions: Record<string, string> = {
+    delete_project: "delete_project",
+    remove_project: "delete_project",
+    project_delete: "delete_project",
+    new_project: "new_project",
+    create_project: "new_project",
+    delete_chat: "delete_chat",
+    remove_chat: "delete_chat",
+    delete_all_chats: "delete_all_chats",
+    clear_chats: "delete_all_chats",
+    delete_all_sessions: "delete_all_chats",
+    list_projects: "list_projects",
+    list_chats: "list_chats",
+  };
+  const mapped = appActions[action];
+  if (mapped) {
+    if (!context.appControl) {
+      return { ok: false, summary: "App management unavailable", content: "Projects and chats can only be changed from the desktop chat.", resource };
+    }
+    const outcome = await context.appControl(mapped, args);
+    return { ...outcome, resource };
+  }
 
   if (action === "get") {
     if (!current) {
@@ -3209,11 +3285,11 @@ function runSettingsTool(args: Record<string, unknown>, context: ToolContext): T
 
   if (action === "theme") {
     const value = String(args.value ?? "").toLowerCase();
-    if (!["dark", "light", "pixel", "system"].includes(value)) {
+    if (!["dark", "light", "system"].includes(value)) {
       return {
         ok: false,
         summary: "Unknown theme",
-        content: 'theme value must be "dark", "light", "pixel" or "system".',
+        content: 'theme value must be "dark", "light" or "system".',
         resource,
       };
     }
@@ -3227,19 +3303,34 @@ function runSettingsTool(args: Record<string, unknown>, context: ToolContext): T
   }
 
   if (action === "flag") {
-    const wanted = String(args.flag ?? "").toLowerCase();
+    const wanted = String(args.flag ?? args.setting ?? args.name ?? "").toLowerCase();
     const flags: Record<string, string> = {
       reducemotion: "reduceMotion",
+      "reduce motion": "reduceMotion",
       motion: "reduceMotion",
       notifications: "notifications",
+      notification: "notifications",
       sendonenter: "sendOnEnter",
+      "send on enter": "sendOnEnter",
+      sound: "sound",
+      chimes: "sound",
+      telemetry: "telemetry",
     };
     const key = flags[wanted];
     if (!key) {
+      const value = String(args.value ?? "").toLowerCase();
+      if (["accent", "colour", "color"].includes(wanted) && ["blue", "violet", "green", "amber", "rose", "mono"].includes(value)) {
+        context.updateSettings({ accent: value });
+        return { ok: true, summary: `Accent · ${value}`, content: `The accent colour is now ${value}. It applied immediately.`, resource };
+      }
+      if (["chatsize", "chat size", "text size"].includes(wanted) && ["small", "default", "large"].includes(value)) {
+        context.updateSettings({ chatSize: value });
+        return { ok: true, summary: `Chat text size · ${value}`, content: `Chat text size is now ${value}. It applied immediately.`, resource };
+      }
       return {
         ok: false,
         summary: "Unknown setting",
-        content: "flag must be reduceMotion, notifications or sendOnEnter.",
+        content: "flag must be reduceMotion, notifications, sendOnEnter, sound or telemetry. You can also set accent (blue, violet, green, amber, rose, mono) or chatSize (small, default, large).",
         resource,
       };
     }
@@ -3256,7 +3347,7 @@ function runSettingsTool(args: Record<string, unknown>, context: ToolContext): T
   return {
     ok: false,
     summary: `Unknown settings action ${action}`,
-    content: "Use settings actions get, theme, flag or open.",
+    content: "Use settings actions get, theme, flag, open, delete_project, new_project, delete_chat, delete_all_chats, list_projects or list_chats.",
     resource,
   };
 }
@@ -3664,8 +3755,33 @@ async function runPreviewTool(
     };
   }
 
+  if (action === "extensions" || action === "extension") {
+    const id = String(args.id ?? args.extension ?? "").trim().toLowerCase();
+    if (id && args.enabled !== undefined) {
+      if (!listPreviewExtensions().some((item) => item.id === id)) {
+        return fail(`Unknown preview extension ${id}`, `Known ids: ${listPreviewExtensions().map((item) => item.id).join(", ")}.`);
+      }
+      setPreviewExtensionEnabled(id, args.enabled === true || args.enabled === "true");
+      return {
+        ok: true,
+        summary: `Preview extension ${id} · ${args.enabled ? "on" : "off"}`,
+        content: `Preview extension ${id} is now ${args.enabled ? "on" : "off"}. Open the Workbench Preview extensions panel to see every viewer.`,
+        resource: `preview extensions ${id}`,
+      };
+    }
+    const rows = listPreviewExtensions().map(
+      (item) => `${item.enabled ? "[on]" : "[off]"} ${item.id} — ${item.name}: ${item.extensions.map((ext) => `.${ext}`).join(" ")}`,
+    );
+    return {
+      ok: true,
+      summary: `Preview extensions · ${listPreviewExtensions().filter((item) => item.enabled).length} on`,
+      content: `Preview extensions. Turn one on or off with preview {"action":"extensions","id":"…","enabled":true}.\n${rows.join("\n")}`,
+      resource: "preview extensions",
+    };
+  }
+
   if (action !== "start") {
-    return fail("Unknown preview action", 'Use {"action":"start"} or {"action":"open"}.');
+    return fail("Unknown preview action", 'Use {"action":"start"}, {"action":"open"} or {"action":"extensions"}.');
   }
 
   if (context.agent !== "build") {
@@ -5408,6 +5524,365 @@ async function runGithubTool(
   }
 }
 
+/* ── computer: Lantas's own native pointer and keyboard ──────────────────
+ * Every click, key, scroll and drag goes through the main app process (the
+ * same TCC identity the user already gave Accessibility to), not a separate
+ * helper. The real macOS cursor moves, the keys are real CGEvents, and the
+ * accessibility tree gives controls to click by ref or by visible text.
+ */
+const COMPUTER_KEY_ALIASES: Record<string, string> = {
+  primary: "cmd", meta: "cmd", command: "cmd", cmd: "cmd", "⌘": "cmd",
+  control: "ctrl", ctrl: "ctrl", "⌃": "ctrl",
+  option: "alt", opt: "alt", alt: "alt", "⌥": "alt",
+  shift: "shift", "⇧": "shift",
+  return: "return", enter: "return", esc: "escape",
+};
+
+function computerChord(raw: unknown): { key: string; modifiers: string[] } | null {
+  const parts: string[] = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) parts.push(...String(item).trim().toLowerCase().split("+"));
+  } else if (typeof raw === "string") {
+    parts.push(...raw.trim().toLowerCase().split("+"));
+  }
+  const clean = parts.map((part) => part.trim()).filter(Boolean);
+  if (!clean.length) return null;
+  const modifiers: string[] = [];
+  let key = "";
+  for (const part of clean) {
+    const mapped = COMPUTER_KEY_ALIASES[part] ?? part;
+    if (["cmd", "shift", "alt", "ctrl"].includes(mapped)) modifiers.push(mapped);
+    else key = mapped;
+  }
+  if (!key) key = modifiers.pop() ?? "";
+  if (!key) return null;
+  return { key, modifiers };
+}
+
+async function runNativeComputer(
+  action: string,
+  stepsRaw: unknown,
+  args: Record<string, unknown>,
+  context: ToolContext,
+): Promise<ToolOutcome> {
+  const resource = "computer";
+  const mode = context.screen;
+  const fail = (summary: string, content: string): ToolOutcome => ({ ok: false, summary, content, resource });
+  if (!mode) return fail("Computer control is not available here", "Computer control needs the Lantas desktop app on a Mac.");
+  const wantsSteps = stepsRaw !== undefined;
+  const acting =
+    ["click", "double_click", "right_click", "type", "hotkey", "scroll", "open_app", "open_url", "move", "focus", "drag"].includes(action) ||
+    wantsSteps ||
+    ["act", "steps", "run", "do"].includes(action);
+  const looking = ["screenshot", "context"].includes(action);
+  if (acting && !(mode === "control" || mode === "input")) {
+    return fail("Computer control is off", "Computer control is off in Settings › Permissions. Ask the user to turn Computer control on.");
+  }
+  if (looking && !(mode === "control" || mode === "read")) {
+    return fail("Screen access is off", "Screen access is off in Settings › Permissions, so Lantas cannot look at the screen. Ask the user to turn Screen access on.");
+  }
+  const vision = Boolean(context.vision);
+  const images: ChatImage[] = [];
+  const texts: string[] = [];
+  let ok = true;
+  let ran = 0;
+  const doAction = async (payload: Record<string, unknown>): Promise<boolean> => {
+    ran += 1;
+    try {
+      const result = await runScreenAction(payload, { vision, mode, task: context.task });
+      if (!result.ok) ok = false;
+      const text = String(result.content ?? "").trim();
+      if (text) texts.push(text);
+      if (result.images?.length) images.push(...result.images);
+      return result.ok;
+    } catch (error) {
+      ok = false;
+      texts.push(error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  };
+  const info = await screenInfo().catch(() => ({ x: 0, y: 0, width: 0, height: 0 }));
+  const gridPoint = (rawX: unknown, rawY: unknown): { x: number; y: number } | null => {
+    if (rawX === undefined || rawY === undefined || rawX === null || rawY === null) return null;
+    const nx = Number(rawX);
+    const ny = Number(rawY);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny) || info.width <= 0 || info.height <= 0) return null;
+    const fraction = nx >= 0 && nx <= 1 && ny >= 0 && ny <= 1;
+    const gx = Math.min(1000, Math.max(0, fraction ? nx * 1000 : nx));
+    const gy = Math.min(1000, Math.max(0, fraction ? ny * 1000 : ny));
+    return {
+      x: Math.round(info.x + (gx / 1000) * info.width),
+      y: Math.round(info.y + (gy / 1000) * info.height),
+    };
+  };
+  const pointer = async () => (await screenPointer()) ?? gridPoint(500, 500) ?? { x: 0, y: 0 };
+  const clickAt = async (kind: "click" | "double_click" | "right_click", source: Record<string, unknown>) => {
+    const payload: Record<string, unknown> = { action: kind };
+    const point = gridPoint(source.x ?? source.screenX, source.y ?? source.screenY);
+    if (point) {
+      payload.screenX = point.x;
+      payload.screenY = point.y;
+    } else {
+      const ref = source.ref ?? source.ax_id ?? source.axId ?? source.element;
+      if (ref !== undefined && String(ref).trim()) payload.ref = String(ref).trim();
+      const target = source.text ?? source.label ?? source.target ?? source.title;
+      if (target !== undefined && String(target).trim()) payload.target = String(target).trim();
+      if (!payload.ref && !payload.target) {
+        const here = await pointer();
+        payload.screenX = here.x;
+        payload.screenY = here.y;
+      }
+    }
+    if (source.button !== undefined) payload.button = String(source.button);
+    if (source.count !== undefined) payload.count = source.count;
+    return doAction(payload);
+  };
+  const pressChord = async (raw: unknown) => {
+    const chord = computerChord(raw);
+    if (!chord) {
+      ok = false;
+      texts.push('A key is required, for example {"key":"return"} or {"keys":["cmd","c"]}.');
+      return false;
+    }
+    return doAction({ action: "key", key: chord.key, ...(chord.modifiers.length ? { modifiers: chord.modifiers } : {}) });
+  };
+  const scrollBy = async (dyRaw: number, dxRaw: number) => {
+    if (!Number.isFinite(dyRaw) || !Number.isFinite(dxRaw) || (!dyRaw && !dxRaw)) {
+      ok = false;
+      texts.push('Give dy in pixels, for example {"action":"scroll","dy":-600} to scroll down.');
+      return false;
+    }
+    // One wheel event moves a few lines. Split a long scroll into short steps
+    // so the page actually travels as far as the model asked.
+    const chunks = Math.min(6, Math.max(1, Math.ceil(Math.max(Math.abs(dyRaw), Math.abs(dxRaw)) / 36)));
+    for (let index = 0; index < chunks; index += 1) {
+      const done = await doAction({
+        action: "scroll",
+        dy: Math.round(dyRaw / chunks),
+        ...(dxRaw ? { dx: Math.round(dxRaw / chunks) } : {}),
+      });
+      if (!done) break;
+      if (index < chunks - 1) await new Promise((resolve) => setTimeout(resolve, 90));
+    }
+    return ok;
+  };
+  const openTarget = async (raw: unknown) => {
+    const value = String(raw ?? "").trim();
+    if (!value) {
+      ok = false;
+      texts.push('Give an app name or a URL, for example {"action":"open_app","app":"Notes"}.');
+      return false;
+    }
+    const urlLike =
+      /^(https?:\/\/|www\.)/i.test(value) ||
+      (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(value) && !/\s/.test(value));
+    if (urlLike) {
+      const url = /^https?:\/\//i.test(value) ? value : `https://${value.replace(/^www\./i, "")}`;
+      return doAction({ action: "open", url });
+    }
+    return doAction({ action: "open", app: value });
+  };
+
+  if (wantsSteps || ["act", "steps", "run", "do"].includes(action)) {
+    const normalized = normalizeSteps(stepsRaw);
+    if ("error" in normalized) {
+      return fail(
+        "Computer steps need a fix",
+        `${normalized.error} Steps are: open {text}, wait {ms}, press {text}, type {text}, click / double_click / right_click {x,y} (0–1000 across the screen; leave out to click where the pointer is), scroll {dy}.`,
+      );
+    }
+    for (const step of normalized.steps) {
+      if (step.action === "wait") {
+        await new Promise((resolve) => setTimeout(resolve, Math.min(8000, step.ms ?? 400)));
+        continue;
+      }
+      if (step.action === "open") {
+        await openTarget(step.text);
+        continue;
+      }
+      if (step.action === "open_url") {
+        await doAction({ action: "open", url: step.url, ...(step.app ? { app: step.app } : {}) });
+        continue;
+      }
+      if (step.action === "press") {
+        await pressChord(step.text);
+        continue;
+      }
+      if (step.action === "type") {
+        await doAction({ action: "type", text: step.text });
+        continue;
+      }
+      if (step.action === "click" || step.action === "double_click" || step.action === "right_click") {
+        await clickAt(step.action, { x: step.x, y: step.y });
+        continue;
+      }
+      if (step.action === "scroll") {
+        await scrollBy(step.dy, 0);
+        continue;
+      }
+      if (step.action === "move") {
+        const point = gridPoint(step.x, step.y);
+        if (point) await doAction({ action: "move", screenX: point.x, screenY: point.y });
+        continue;
+      }
+      texts.push(`Skipped ${step.action}: only open, press, type, click, scroll and wait run in steps.`);
+    }
+  } else if (action === "screenshot" || action === "context") {
+    await doAction({ action: "snapshot" });
+  } else if (action === "click" || action === "double_click" || action === "right_click") {
+    if (!["x", "text", "ax_id", "axId", "ref", "target", "label"].some((key) => args[key] !== undefined)) {
+      return fail(
+        "Click needs a target",
+        'Give x and y on a 0–1000 grid across the screen (computer {"action":"click","x":500,"y":420}), a ref from computer context, or visible text such as {"action":"click","text":"Send"}.',
+      );
+    }
+    await clickAt(action, args);
+  } else if (action === "move") {
+    const point = gridPoint(args.x, args.y);
+    if (!point) return fail("Move needs a point", 'Give x and y on a 0–1000 grid, for example {"action":"move","x":500,"y":420}.');
+    await doAction({ action: "move", screenX: point.x, screenY: point.y });
+  } else if (action === "type") {
+    const text = String(args.text ?? args.content ?? "");
+    if (!text) return fail("Type needs text", 'Give text: computer {"action":"type","text":"hello"}.');
+    const ref = args.ref ?? args.ax_id ?? args.axId;
+    await doAction({
+      action: "type",
+      text,
+      ...(ref !== undefined && String(ref).trim() ? { ref: String(ref).trim() } : {}),
+      ...(args.replace === true || args.fill === true ? { fill: true } : {}),
+      ...(args.submit === true || args.enter === true ? { submit: true } : {}),
+    });
+  } else if (action === "hotkey") {
+    const raw = args.key ?? args.keys ?? args.chord;
+    if (raw === undefined) return fail("Hotkey needs a key", 'Give key ("return") or keys (["cmd","c"]).');
+    await pressChord(raw);
+  } else if (action === "scroll") {
+    await scrollBy(Number(args.dy ?? args.deltaY ?? 0), Number(args.dx ?? args.deltaX ?? 0));
+  } else if (action === "open_app" || action === "open_url") {
+    await openTarget(args.app ?? args.name ?? args.text ?? args.url);
+  } else if (action === "focus") {
+    const app = String(args.app ?? args.name ?? args.text ?? "").trim();
+    if (!app) return fail("Focus needs an app", 'Give app: computer {"action":"focus","app":"Notes"}.');
+    await doAction({ action: "focus", app });
+  } else if (action === "drag") {
+    const from = gridPoint(args.fromX ?? args.x, args.fromY ?? args.y);
+    const to = gridPoint(args.toX ?? args.x2, args.toY ?? args.y2);
+    if (!from || !to) return fail("Drag needs two points", 'Give fromX, fromY, toX and toY on a 0–1000 grid.');
+    await doAction({
+      action: "drag",
+      fromX: from.x / Math.max(1, info.width),
+      fromY: from.y / Math.max(1, info.height),
+      toX: to.x / Math.max(1, info.width),
+      toY: to.y / Math.max(1, info.height),
+    });
+  } else {
+    return fail(
+      `Unknown computer action: ${action}`,
+      'Actions: act (steps), screenshot, context, click, double_click, right_click, move, type, hotkey, scroll, drag, open_app, open_url, focus, files, apps.',
+    );
+  }
+
+  if (!ran) return fail("Nothing to do", "No computer step was given.");
+  const content = texts.filter(Boolean).join("\n\n").trim() || (ok ? "Done." : "The action did not complete.");
+  return {
+    ok,
+    summary: `Computer: ${action}${wantsSteps ? ` (${ran} steps)` : ""}`,
+    content,
+    images: images.length ? images.slice(-2) : undefined,
+    resource,
+  };
+}
+
+/* ── todo: the shared checklist ────────────────────────────────────────── */
+function runTodoTool(args: Record<string, unknown>, context: ToolContext): ToolOutcome {
+  const resource = "todo";
+  const fail = (summary: string, content: string): ToolOutcome => ({ ok: false, summary, content, resource });
+  if (!context.setTodos) {
+    return fail("To-do list unavailable", "The checklist can only be changed from a chat thread in the desktop app.");
+  }
+  const current = context.todos ?? [];
+  const action = String(args.action ?? (args.items || args.todos || args.tasks ? "set" : "list"))
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  const newId = () => `todo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const toItem = (raw: unknown): Todo | null => {
+    if (typeof raw === "string") {
+      const text = raw.trim();
+      return text ? { id: newId(), text: text.slice(0, 240), done: false, by: "ai" } : null;
+    }
+    if (raw && typeof raw === "object") {
+      const item = raw as Record<string, unknown>;
+      const text = String(item.text ?? item.title ?? item.task ?? item.step ?? "").trim();
+      if (!text) return null;
+      return {
+        id: typeof item.id === "string" && item.id.trim() ? item.id.trim() : newId(),
+        text: text.slice(0, 240),
+        done: Boolean(item.done ?? item.completed ?? item.checked),
+        by: item.by === "user" ? "user" : "ai",
+      };
+    }
+    return null;
+  };
+  const describe = (list: Todo[]) =>
+    list.length
+      ? list.map((item, index) => `${index + 1}. [${item.done ? "x" : " "}] ${item.text}${item.by === "user" ? " (from the user)" : ""}`).join("\n")
+      : "(the checklist is empty)";
+  const saved = (list: Todo[], summary: string, note: string): ToolOutcome => {
+    context.setTodos!(list);
+    return { ok: true, summary, content: `${note}\n${describe(list)}`, resource };
+  };
+
+  if (action === "list" || action === "get" || action === "show") {
+    const open = current.filter((item) => !item.done).length;
+    return { ok: true, summary: `To-do list · ${open} open`, content: `Checklist (${open} open of ${current.length}):\n${describe(current)}`, resource };
+  }
+  if (action === "set" || action === "replace" || action === "write") {
+    const raw = args.items ?? args.todos ?? args.tasks;
+    if (!Array.isArray(raw)) {
+      return fail("Items needed", 'Pass items as an array: todo {"action":"set","items":[{"text":"Draft the page","done":false}]}.');
+    }
+    const list = raw.map(toItem).filter((item): item is Todo => Boolean(item)).slice(0, 60);
+    return saved(list, `To-do list · ${list.length} items`, `The checklist now has ${list.length} item${list.length === 1 ? "" : "s"}.`);
+  }
+  if (action === "add" || action === "append" || action === "create") {
+    const raw: unknown[] = Array.isArray(args.items ?? args.todos ?? args.tasks)
+      ? ((args.items ?? args.todos ?? args.tasks) as unknown[])
+      : [args.text ?? args.task ?? args.title ?? args.items];
+    const added = raw.map(toItem).filter((item): item is Todo => Boolean(item));
+    if (!added.length) {
+      return fail("A task is needed", 'Give the task text: todo {"action":"add","text":"Check the header links"}.');
+    }
+    const list = [...current, ...added].slice(0, 60);
+    return saved(list, `To-do list · added ${added.length}`, `Added ${added.length} item${added.length === 1 ? "" : "s"}.`);
+  }
+  if (action === "complete" || action === "done" || action === "check" || action === "toggle" || action === "update") {
+    const target = String(args.id ?? args.text ?? args.task ?? "").trim().toLowerCase();
+    if (!target) return fail("A task is needed", 'Name the item to mark done: todo {"action":"complete","text":"Draft the page"}.');
+    const done = args.done === undefined ? true : Boolean(args.done);
+    let changed = 0;
+    const list = current.map((item) => {
+      const hit = item.id.toLowerCase() === target || item.text.toLowerCase().includes(target);
+      if (!hit || item.done === done) return item;
+      changed += 1;
+      return { ...item, done, active: false };
+    });
+    if (!changed) return fail("No matching task", `No open item matches “${target}”. Current list:\n${describe(current)}`);
+    return saved(list, `To-do list · ${done ? "completed" : "reopened"} ${changed}`, `${changed} item${changed === 1 ? "" : "s"} marked ${done ? "done" : "not done"}.`);
+  }
+  if (action === "remove" || action === "delete") {
+    const target = String(args.id ?? args.text ?? args.task ?? "").trim().toLowerCase();
+    if (!target) return fail("A task is needed", 'Name the item to remove: todo {"action":"remove","text":"Old step"}.');
+    const list = current.filter((item) => !(item.id.toLowerCase() === target || item.text.toLowerCase().includes(target)));
+    if (list.length === current.length) return fail("No matching task", `No item matches “${target}”. Current list:\n${describe(current)}`);
+    return saved(list, `To-do list · removed ${current.length - list.length}`, `Removed ${current.length - list.length} item${current.length - list.length === 1 ? "" : "s"}.`);
+  }
+  if (action === "clear" || action === "reset") {
+    return saved([], "To-do list · cleared", "Cleared the checklist.");
+  }
+  return fail("Unknown todo action", "Use todo actions list, set, add, complete, remove or clear.");
+}
+
 /** The part of the tool contract the model reads, before any call. */
 export const TOOL_MANUAL = [
   "You have tools. Use them instead of guessing about files, the browser or connected apps.",
@@ -5422,7 +5897,7 @@ export const TOOL_MANUAL = [
   "- Lantas is a desktop assistant. The chat is the main thread; the side Workbench shows previews: PDFs, HTML pages, images, 3D models and code diffs open there automatically. Do not paste a whole document or page into chat when it opens on the side.",
   "- Coding is a real loop: read before editing, make minimal edits, then run the smallest check (typecheck, build or one focused test) with terminal. Never claim code works without a check. Use deliver for any file the user wants to download, and preview plus browser to show a running web app inside Lantas.",
   "- Browser control uses the browser tool: snapshot first, then click by ref; use click_at only with a fresh screenshot grid, and steps for a known sequence. Use browser task for multi-page jobs and desktop browser only when the user asks for Chrome.",
-  "- For ANYTHING on the user's Mac, use the computer tool. It is Benson's Lantas Live engine (the vendored InputInjector, AccessibilityEngine and SafetyGate) with the real cursor and keyboard, and it runs OpenSky's act steps: computer {\"steps\":[{\"action\":\"open\",\"text\":\"Calculator\"},{\"action\":\"wait\",\"ms\":400},{\"action\":\"type\",\"text\":\"23*45\"},{\"action\":\"press\",\"text\":\"enter\"}]}. Steps (1-8, in one call): open {text: app name or URL}, wait {ms}, press {text: one key or chord like primary+n, return, cmd+space}, type {text}, click / double_click / right_click {x,y} (0-1000 across the whole screen; leave x,y out to click where the pointer is), scroll {dy}. A URL in open goes to the browser; an app name opens that app. To see the screen use computer {\"action\":\"screenshot\"} (a real picture of the front window) and computer {\"action\":\"context\"} (the front app and window, its accessibility controls with ax_id refs, the visible text and the cursor position); context is how you read an app fast and click a control by ax_id or by its visible text. Take a context or screenshot whenever you do not know where a control is, then act, then look again. computer {\"action\":\"apps\"} lists the installed apps, and computer {\"action\":\"files\",\"query\":\"resume\"} finds any file or folder anywhere on the Mac by name with Spotlight. When the user names an app or a task you do not know, list apps, open it, read its context, then click, type, scroll and read until the job is done. For recommendations, read what the app actually shows and answer from it. Single actions: computer {\"action\":\"click\",\"x\":500,\"y\":420} (or \"text\":\"Send\" to click a visible label), {\"action\":\"double_click\"...}, {\"action\":\"right_click\"...}, {\"action\":\"type\",\"text\":\"...\"}, {\"action\":\"hotkey\",\"key\":\"return\"} or {\"action\":\"hotkey\",\"keys\":[\"cmd\",\"c\"]}, {\"action\":\"scroll\",\"dy\":-600}, {\"action\":\"open_app\",\"app\":\"Safari\"}, {\"action\":\"open_url\",\"url\":\"https://...\"}. It can do any task on the Mac this way: open apps, move between windows, click, type, press keys, scroll, play or pause a video. Do not stop after opening an app; continue until the task is done. Use screenshot to check the result. If computer reports that the Lantas Live engine is missing, use desktop or screen instead. desktop follows the same step schema with Lantas's native input driver when you need a quick app-open and keys without a screenshot; screen has refs, highlight/point and file actions.",
+  "- For ANYTHING on the user's Mac, use the computer tool. It drives the Mac with Lantas's own native pointer and keyboard: the real cursor moves, keys are real macOS key events, and controls come from the accessibility tree. It runs steps: computer {\"steps\":[{\"action\":\"open\",\"text\":\"Calculator\"},{\"action\":\"wait\",\"ms\":400},{\"action\":\"type\",\"text\":\"23*45\"},{\"action\":\"press\",\"text\":\"enter\"}]}. Steps (1-8, in one call): open {text: app name or URL}, wait {ms}, press {text: one key or chord like primary+n, return, cmd+space}, type {text}, click / double_click / right_click {x,y} (0-1000 across the whole screen; leave x,y out to click where the pointer is), scroll {dy}. A URL in open goes to the browser; an app name opens that app. To see the screen use computer {\"action\":\"screenshot\"} (a real picture of the front window) and computer {\"action\":\"context\"} (the front app and window, its accessibility controls with ax_id refs, the visible text and the cursor position); context is how you read an app fast and click a control by ax_id or by its visible text. Take a screenshot or context before acting on an app you do not know, then act, then look again to check the result. Refs from context (for example ref 12 or 3.2) and visible text work as click targets: computer {\"action\":\"click\",\"ref\":\"12\"} or {\"action\":\"click\",\"text\":\"Send\"}. computer {\"action\":\"apps\"} lists the installed apps, and computer {\"action\":\"files\",\"query\":\"resume\"} finds any file or folder anywhere on the Mac by name with Spotlight. When the user names an app or a task you do not know, list apps, open it, read its context, then click, type, scroll and read until the job is done. For recommendations, read what the app actually shows and answer from it. Single actions: computer {\"action\":\"click\",\"x\":500,\"y\":420} (or \"text\":\"Send\" to click a visible label), {\"action\":\"double_click\"...}, {\"action\":\"right_click\"...}, {\"action\":\"type\",\"text\":\"...\"}, {\"action\":\"hotkey\",\"key\":\"return\"} or {\"action\":\"hotkey\",\"keys\":[\"cmd\",\"c\"]}, {\"action\":\"scroll\",\"dy\":-600}, {\"action\":\"open_app\",\"app\":\"Safari\"}, {\"action\":\"open_url\",\"url\":\"https://...\"}. It can do any task on the Mac this way: open apps, move between windows, click, type, press keys, scroll, play or pause a video. Do not stop after opening an app; continue until the task is done. Use screenshot to check the result. The bubble follows the real cursor. If computer says Accessibility permission is off, tell the user to turn Lantas on in System Settings › Privacy & Security › Accessibility. The screen and desktop tools use the same native engine.",
   "- Computer control is CUA-style and accessibility-first for speed: call screen snapshot or app_bridge see to get fresh refs, press controls by ref (AXPress) before falling back to x/y clicks, and use screen sky to batch several steps in one call. Prefer highlight/point to show a spot without clicking. If you are unsure where a target is, call screen {\"action\":\"lasso\"} and let the user circle it instead of guessing coordinates.",
   "- Other desktop apps use app_bridge: tools, see {\"app?\",\"window?\"}, click {\"ref\"|\"title\"|\"x\",\"y\"}, type {\"ref\",\"text\"}, set_value, press {\"key\",\"modifiers?\"}, action {\"ref\",\"actionName?\"}, window {\"app\",\"window?\"}; macOS adds shortcut and applescript, Windows uses UI Automation. Every acting call returns a receipt (confirmed, sent or unverifiable); re-read with see after acting.",
   "- Routines, skills, GitHub, apps, clipboard and safety live in one Tools sheet, opened from the composer Tools button, the /tools command, or just by asking. When the user asks to schedule recurring work, use the routine tool directly; when they ask what is connected or how to set something up, do it for them with tools or open the right sheet with settings.",
@@ -5436,10 +5911,11 @@ export const TOOL_MANUAL = [
   '- edit {"path","oldString","newString","replaceAll?"} — exact replacement; oldString must be unique. Batch several replacements in one call with {"replacements":[{"oldString","newString","replaceAll?"}]}; they apply in order. Aliases old_string/new_string/allowMultiple work too.',
   '- apply_patch {"input":"*** Begin Patch\\n*** Update File: src/app.ts\\n@@\\n-old line\\n+new line\\n*** End Patch"} — Codex-style patch for one or many files: *** Add File: path (lines start with +), *** Update File: path (unified @@ hunks with space context, - removed and + added lines), *** Delete File: path. Or pass {"operation":{"type":"create_file|update_file|delete_file","path":"…","diff":"…"}}. Use it for multi-hunk or multi-file changes.',
   '- skill {"name"} — load the full instructions of an enabled skill when the task matches it.',
-  '- settings {"action","value"?,"flag"?,"panel"?} — the app itself: get, theme {"value":"light|dark|pixel|system"}, flag {"flag":"reduceMotion|notifications|sendOnEnter","value":true|false}, open {"panel":"appearance|providers|models|agents|permissions|general"}. Use it when the user asks for a change in how Lantas looks or behaves; it applies at once, so confirm in one line instead of telling them to open Settings.',
+  '- settings {"action","value"?,"flag"?,"panel"?,"name"?} — the app itself: get, theme {"value":"light|dark|system"}, flag {"flag":"reduceMotion|notifications|sendOnEnter|sound|telemetry","value":true|false}, accent {"flag":"accent","value":"blue|violet|green|amber|rose|mono"}, chatSize {"flag":"chatSize","value":"small|default|large"}, open {"panel":"appearance|providers|models|agents|permissions|general"}, delete_project {"name"}, new_project {"name","parent"?}, delete_chat {"name"|"id"}, delete_all_chats {}, list_projects {}, list_chats {}. Use it when the user asks for a change in how Lantas looks or behaves, or asks to delete a project or chats; it applies at once, so confirm in one line instead of telling them to open Settings.',
+  '- todo {"action","items?","text?","id?","done?"} — the shared checklist in the Context panel that both the user and the assistant follow. Actions: list, set {"items":[{"text":"…","done":false}]}, add {"text":"…"} or {"items":[…]}, complete {"text"|"id","done"?}, remove {"text"|"id"}, clear. When the user asks for a plan, checklist or to-do list, or gives you several steps, write them with todo add or todo set (concise, one action per item). Mark an item complete as soon as it is done and split a new step out when you discover one. The user sees this list live and can tick or add items themselves; check todo list when the user says something is missing.',
   '- terminal {"command","timeoutMs?"} — run a command in the open workspace and return its real stdout and stderr. Use this for tests, builds and shell commands. Never claim a command ran without a terminal result.',
   '- git {"action","message?","path?","branch?","name?","url?","create?","staged?","all?","limit?"} — real git in the open repository: status, diff, log, show, branch/branches, add, commit {"message"}, pull (fast-forward only), push, checkout {"name","create?"}, init, remote {"url"}. In the desktop app git commands run through Lantas git and push/pull use the connected GitHub token without putting it in the URL. Every call returns real git output. Commit, pull and push change the repository, so they ask first unless the user is on Auto. Never force push, never reset, and never claim a push landed without a successful result.',
-  '- preview {"action":"start|open","command?","url?","port?"} — run the project (default `npm run dev`), wait for the port, and open it in Lantas\' own browser panel so the user sees the app inside the app. Use this after building a web app: start it, then check the page with the browser tool at the same URL.',
+  '- preview {"action":"start|open|extensions","command?","url?","port?","id?","enabled?"} — run the project (default `npm run dev`), wait for the port, and open it in Lantas\' own browser panel so the user sees the app inside the app. Use this after building a web app: start it, then check the page with the browser tool at the same URL. extensions lists the Preview extensions (HTML, PDF, DOCX, XLSX, PPTX, audio, video, images, SVG, GLB, ZIP, notebooks and more); pass id and enabled to turn one on or off. Opening any file from the workspace (index.html, a PDF, an image, a video, a notebook) in the Workbench needs no server; for a static multi-file HTML site use preview start with a simple command such as `python3 -m http.server 5173`.',
   '- browser {"action",...} — actions: snapshot, extract/text, read_all (the ENTIRE page as text: it walks the page so lazy content loads, collects everything, then puts the scroll position back — use it instead of scrolling and screenshotting section by section), screenshot {"grid?"}, find {"query"}, wait {"text","timeoutMs?","gone?"}, click {"target"|"ref"}, click_at {"x","y"}, type_at {"cell"|"x","y","text","submit?"}, hover {"target"}, type/fill {"text","selector?","submit?"}, select {"target","value"}, check {"target","checked?"}, execute {"code","timeoutMs?","screenshot?"}, evaluate {"code"}, press {"key"}, scroll {"dy","to?"|"ref?"} ("to":"bottom"/"top" jumps once; "ref" jumps straight to that control), steps {"steps":[...]}, tabs, switch_tab {"id"|"index"}, new_tab {"url"}, close_tab {"id"|"index"}, navigate {"url"}, task {"task","maxSteps?"}, open_in_chrome {"url"} (only when the user asks for Chrome), back, forward, reload.',
   "- browser execute is the unbounded browser step: write async JavaScript for the live page (`await`, loops, `fetch`, `return` a compact value) and get the value plus console logs back. The page session stays alive, so a later execute sees the same tab, cookies and DOM. Use it instead of many single actions when the work is mechanical, and add \"screenshot\":true when you also need to see the result.",
   "- browser screenshot returns the page as an image you can see. Take one for layout, canvas or overlay questions, or when the DOM says something happened but the page looks wrong. Add {\"grid\":true} for a labelled 16×10 grid when a control has no usable ref (canvas, shadow DOM, an image map): read the cell, then use click_at or type_at with that cell. Never invent coordinates without a fresh grid picture.",
@@ -5461,7 +5937,7 @@ export const TOOL_MANUAL = [
   '- Finding mail from one person: call search_email with just their name or address, limit 100. The app builds from:/to: itself. If that returns nothing, call inbox with {"query":"in:anywhere <their name>","limit":200} before saying there is no mail; search only the inbox and you will miss archived threads, which is the most common false negative.',
   '- deliver {"name","format?","content?","base64?","files?"} — build ANY file the user asks for, show a preview on the side and offer a download. Built-in formats: txt, md, csv, json, html, svg, pdf, zip (pass files: [{"name","content"}] for a zip), docx, xlsx, pptx, png, jpeg, stl, glb. Any other extension (.py, .js, .ts, .css, .sql, .xml, .yaml, .toml, .sh, .gcode, .obj, .scad, .tex, .ics, .srt, .vtt, .bin …) is kept exactly as written and delivered as UTF-8 text; pass "base64" for a binary file. The format is inferred from the name when omitted. When the user asks for ANY kind of file, call deliver directly with that exact file name and extension. Do not open a browser or search the web for a file request. pdf and docx take rich Markdown: a leading # is the document title, ## and ### are headings, **bold** and *italic* and `code` are inline, - and 1. are ordered/bullet lists, > is a quote, ``` fenced blocks are code panels, | pipe | tables | become real tables, --- is a rule. pdf embeds a modern font, sets a cover header with the date, and adds page numbers. xlsx takes CSV, one row per line (the first row becomes a styled header with filters and frozen panes). pptx takes slides separated by a line of ---, each starting with # Title and following lines as bullets; the first slide becomes a title slide. png and jpeg take SVG markup as content and are rasterised at the SVG\'s own size. Use it for any "make me a …", "export", "write a report" or "bundle these files" request instead of pasting the whole thing into chat. To change an existing PDF, use the pdf tool with action edit instead.',
   '- model3d {"action","code?","path?","name?","save?","image?","outputDir?","seed?"} — build a real 3D model the user can preview and print. action "openscad": compile real OpenSCAD source (in "code", or read from a .scad file in "path") to a binary STL inside the app. It returns an STL artifact card that opens in the side Workbench with a 3D viewer. Pass "save": true to also write <name>.stl and <name>.scad into the open workspace, or "save":"path/model.stl" for a specific folder. action "trellis": image-to-3D from a local image path through a local CUDA TRELLIS install (returns GLB + STL). If TRELLIS is not set up it returns setup steps; fall back to model3d openscad for procedural shapes. Use openscad for printable parts, brackets, boxes, toys and parametric models. Write valid OpenSCAD (cube, cylinder, sphere, difference(), union(), linear_extrude()) and use $fn sparingly. Never paste STL/SCAD/G-code text into chat when the model is saved or attached.',
-  '- pdf {"action","path","ops?","out?"} — inspect or edit an existing PDF. info {"path"} returns page count, page sizes and metadata. edit applies ops in order: rotate {"op":"rotate","pages":"all|1|1-3","degrees":90}; delete {"op":"delete","pages":"2"}; reorder {"op":"reorder","order":[3,1,2]}; insert_blank {"op":"insert_blank","after":1,"count":1,"size?":"letter|a4|[w,h]"}; extract {"op":"extract","pages":"1-2"} (keeps only those pages); merge {"op":"merge","paths":["appendix.pdf"]}; add_text {"op":"add_text","text":"Paid","page":1,"x":420,"y":40,"size":14,"color":"#3f6fd1","position?":"top-left|top-center|top-right|bottom-left|bottom-center|bottom-right|center","width?":200}; watermark {"op":"watermark","text":"DRAFT","opacity":0.12,"position?":"center|tile","angle?":45}; metadata {"op":"metadata","title?","author?","subject?","keywords?"}. x/y are points from the page\'s top-left corner unless from:"bottom". Every edit attaches the new PDF as a download card; add "out":"path.pdf" to also write it to the workspace (or an absolute path). Read an existing PDF with pdf info before editing it.',
+  '- pdf {"action","path","ops?","out?"} — inspect or edit an existing PDF. info {"path"} returns page count, page sizes and metadata. read/text {"path"} returns the real text of the PDF page by page. edit applies ops in order: restyle/set_font {"op":"restyle","font":"lato|helvetica|times|courier","bold?":true,"italic?":true,"size_scale?":1.1,"color?":"#111111","background?":"#ffffff","pages?":"all"} (changes the font of every text run and keeps all the original words at their places — this is how you change the font of a PDF while keeping its text); replace_text {"op":"replace_text","find":"old","text":"new","font?":"…"} and delete_text {"op":"delete_text","find":"…"} (cover the old words and draw the new ones in the same place, so use a background that matches the page); rotate {"op":"rotate","pages":"all|1|1-3","degrees":90}; delete {"op":"delete","pages":"2"}; reorder {"op":"reorder","order":[3,1,2]}; insert_blank {"op":"insert_blank","after":1,"count":1,"size?":"letter|a4|[w,h]"}; extract {"op":"extract","pages":"1-2"} (keeps only those pages); merge {"op":"merge","paths":["appendix.pdf"]}; add_text {"op":"add_text","text":"Paid","page":1,"x":420,"y":40,"size":14,"color":"#3f6fd1","position?":"top-left|top-center|top-right|bottom-left|bottom-center|bottom-right|center","width?":200}; watermark {"op":"watermark","text":"DRAFT","opacity":0.12,"position?":"center|tile","angle?":45}; metadata {"op":"metadata","title?","author?","subject?","keywords?"}. x/y are points from the page\'s top-left corner unless from:"bottom". Every edit attaches the new PDF as a download card; add "out":"path.pdf" to also write it to the workspace (or an absolute path). Read an existing PDF with pdf info or pdf read before editing it. To change the font of a PDF you made while keeping its text, call pdf {"action":"edit","path":"…","ops":[{"op":"restyle","font":"lato","size_scale":1.05}]}; never rebuild the whole PDF from memory when the user only wants a style change.',
   "",
   "Rules:",
   "- Paths are relative to the workspace root. An absolute path reads or creates a file anywhere else on the machine, which the user has allowed; writes still require approval unless auto mode is on.",

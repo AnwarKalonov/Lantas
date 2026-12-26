@@ -605,7 +605,7 @@ export function SettingsModal({
       for (const [key, value] of Object.entries(incoming)) {
         if (allowed.has(key) && value !== undefined) next[key] = value;
       }
-      if (next.theme && !["dark", "light", "pixel", "system"].includes(String(next.theme))) {
+      if (next.theme && !["dark", "light", "system"].includes(String(next.theme))) {
         delete next.theme;
       }
       // A settings file must not grant access or erase keys: permissions and
@@ -1807,7 +1807,6 @@ export function SettingsModal({
                   {(
                     [
                       { id: "dark", label: "Dark", icon: "moon" },
-                      { id: "pixel", label: "Pixel", icon: "grid" },
                       { id: "light", label: "Light", icon: "sun" },
                       { id: "system", label: "System", icon: "monitor" },
                     ] as Array<{ id: ThemeMode; label: string; icon: IconName }>
@@ -1826,7 +1825,6 @@ export function SettingsModal({
                 </div>
               </div>
 
-              {settings.theme !== "pixel" && (
               <div className="settings-field">
                 <span className="field-label">Accent colour</span>
                 <p className="settings-lede compact">
@@ -1850,7 +1848,6 @@ export function SettingsModal({
                   ))}
                 </div>
               </div>
-              )}
 
               <div className="settings-field">
                 <span className="field-label">Chat text size</span>

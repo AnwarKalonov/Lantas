@@ -7,6 +7,8 @@ import {
   rgb,
   type RGB,
 } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
+import pdfWorkerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { sanitizeWinAnsi } from "./pdfLayout";
 
 /**
@@ -274,16 +276,64 @@ export async function pdfInfo(bytes: Uint8Array): Promise<PdfInfo> {
   return readInfo(doc);
 }
 
-type FontKind = "helvetica" | "times" | "courier";
+type FontKind = "helvetica" | "times" | "courier" | "lato";
 
 interface FontCache {
   regular: PDFFont;
   bold: PDFFont;
   italic: PDFFont;
   boldItalic: PDFFont;
+  /** Set when a requested typeface was replaced by a built-in one. */
+  substituted?: string;
+}
+
+const fontFileCache = new Map<string, Uint8Array | null>();
+
+/** Loads one of the bundled Lato font files from `public/fonts`. */
+async function loadFontFile(name: string): Promise<Uint8Array | null> {
+  if (fontFileCache.has(name)) return fontFileCache.get(name) ?? null;
+  let result: Uint8Array | null = null;
+  if (typeof fetch === "function") {
+    for (const path of [`/fonts/${name}`, `fonts/${name}`]) {
+      try {
+        const response = await fetch(path);
+        if (!response.ok) continue;
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (bytes.length > 1000) {
+          result = bytes;
+          break;
+        }
+      } catch {
+        /* try the next path, then fall back to Helvetica */
+      }
+    }
+  }
+  fontFileCache.set(name, result);
+  return result;
 }
 
 async function embedFonts(doc: PDFDocument, kind: FontKind): Promise<FontCache> {
+  if (kind === "lato") {
+    const [regularBytes, boldBytes, italicBytes, boldItalicBytes] = await Promise.all([
+      loadFontFile("Lato-Regular.ttf"),
+      loadFontFile("Lato-Bold.ttf"),
+      loadFontFile("Lato-Italic.ttf"),
+      loadFontFile("Lato-BoldItalic.ttf"),
+    ]);
+    if (!regularBytes) {
+      return { ...(await embedFonts(doc, "helvetica")), substituted: "Helvetica" };
+    }
+    doc.registerFontkit(fontkit);
+    const embed = (bytes: Uint8Array | null) =>
+      doc.embedFont(bytes ?? regularBytes, { subset: true });
+    const [regular, bold, italic, boldItalic] = await Promise.all([
+      embed(regularBytes),
+      embed(boldBytes),
+      embed(italicBytes),
+      embed(boldItalicBytes ?? boldBytes),
+    ]);
+    return { regular, bold, italic, boldItalic };
+  }
   if (kind === "times") {
     const [regular, bold, italic, boldItalic] = await Promise.all([
       doc.embedFont(StandardFonts.TimesRoman),
@@ -312,7 +362,8 @@ async function embedFonts(doc: PDFDocument, kind: FontKind): Promise<FontCache> 
 }
 
 function fontKind(value: unknown): FontKind {
-  const raw = String(value ?? "helvetica").toLowerCase();
+  const raw = String(value ?? "helvetica").trim().toLowerCase();
+  if (raw === "lato" || raw.includes("lato")) return "lato";
   if (raw === "times" || raw.includes("serif") && !raw.includes("sans")) return "times";
   if (raw === "courier" || raw === "mono" || raw === "monospace") return "courier";
   return "helvetica";
@@ -511,6 +562,392 @@ function drawWatermark(
   });
 }
 
+/* ── reading and restyling the text already inside a PDF ─────────────── */
+
+type PdfJsModule = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
+let pdfjsPromise: Promise<PdfJsModule> | null = null;
+
+/** Loads pdf.js once with the bundled worker for text extraction. */
+function loadPdfJs(): Promise<PdfJsModule> {
+  if (!pdfjsPromise) {
+    pdfjsPromise = import("pdfjs-dist/legacy/build/pdf.mjs").then((mod) => {
+      mod.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+      return mod;
+    });
+  }
+  return pdfjsPromise;
+}
+
+/** One positioned run of text on a PDF page, in PDF points. */
+export interface PdfTextRun {
+  /** Zero-based page index. */
+  page: number;
+  text: string;
+  /** Left edge, in points from the left of the page. */
+  x: number;
+  /** Baseline, in points from the bottom of the page. */
+  y: number;
+  /** Width of the run in points. */
+  width: number;
+  /** Font size in points. */
+  size: number;
+}
+
+export interface PdfTextContent {
+  /** Plain text of each page, in reading order. */
+  pages: string[];
+  /** All pages joined with a page header. */
+  text: string;
+}
+
+interface ExtractedRuns {
+  runs: PdfTextRun[];
+  skippedPages: number[];
+  pageTexts: string[];
+}
+
+async function extractTextRuns(bytes: Uint8Array): Promise<ExtractedRuns> {
+  const pdfjs = await loadPdfJs();
+  const task = pdfjs.getDocument({ data: new Uint8Array(bytes), enableXfa: false });
+  const doc = await task.promise;
+  const runs: PdfTextRun[] = [];
+  const skippedPages: number[] = [];
+  const pageTexts: string[] = [];
+  try {
+    for (let index = 0; index < doc.numPages; index += 1) {
+      const page = await doc.getPage(index + 1);
+      const rotation = ((Number(page.rotate) % 360) + 360) % 360;
+      const viewport = page.getViewport({ scale: 1 });
+      const content = await page.getTextContent();
+      const lines: string[] = [];
+      let line = "";
+      for (const raw of content.items) {
+        if (!raw || typeof raw !== "object" || !("str" in raw)) continue;
+        const item = raw as {
+          str?: string;
+          transform?: number[];
+          width?: number;
+          height?: number;
+          hasEOL?: boolean;
+        };
+        const str = item.str ?? "";
+        line += str;
+        if (item.hasEOL) {
+          lines.push(line);
+          line = "";
+        }
+        if (rotation !== 0) continue;
+        if (!str.trim()) continue;
+        const transform = item.transform;
+        if (!Array.isArray(transform) || transform.length < 6) continue;
+        const [a, b, c, d, e, f] = transform;
+        if (![a, b, c, d, e, f].every((value) => Number.isFinite(value))) continue;
+        const height = Number(item.height);
+        const width = Number(item.width);
+        const size = Math.max(
+          5,
+          Number.isFinite(height) && height > 0 ? height : Math.hypot(c, d) || Math.hypot(a, b) || 12,
+        );
+        runs.push({
+          page: index,
+          text: str,
+          x: e,
+          y: viewport.height - f,
+          width: Number.isFinite(width) && width > 0 ? width : 0,
+          size,
+        });
+      }
+      if (line.trim()) lines.push(line);
+      pageTexts.push(
+        lines
+          .map((entry) => entry.replace(/\s+$/g, ""))
+          .join("\n")
+          .replace(/[ \t]+\n/g, "\n")
+          .trim(),
+      );
+      if (rotation !== 0) skippedPages.push(index);
+    }
+  } finally {
+    await task.destroy().catch(() => undefined);
+  }
+  return { runs, skippedPages, pageTexts };
+}
+
+/** Reads the text already inside a PDF, page by page. */
+export async function pdfReadText(bytes: Uint8Array): Promise<PdfTextContent> {
+  const extracted = await extractTextRuns(bytes);
+  return {
+    pages: extracted.pageTexts,
+    text: extracted.pageTexts
+      .map((page, index) => `--- Page ${index + 1} ---\n${page}`)
+      .join("\n\n"),
+  };
+}
+
+/** Positioned text runs of a PDF, for callers that need exact geometry. */
+export async function pdfTextRuns(bytes: Uint8Array): Promise<PdfTextRun[]> {
+  return (await extractTextRuns(bytes)).runs;
+}
+
+const FONT_LABELS: Record<FontKind, string> = {
+  lato: "Lato",
+  helvetica: "Helvetica",
+  times: "Times",
+  courier: "Courier",
+};
+
+function cleanRunText(text: string): string {
+  // A run sits on one baseline: line breaks become spaces and control bytes go.
+  return text.replace(/\r?\n/g, " ").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+}
+
+/** Width of the text in the font, or null when the font cannot encode it. */
+function runWidth(font: PDFFont, text: string, size: number): number | null {
+  if (!text) return 0;
+  try {
+    const width = font.widthOfTextAtSize(text, size);
+    return Number.isFinite(width) ? width : null;
+  } catch {
+    return null;
+  }
+}
+
+function readCoverArgs(args: Record<string, unknown>): { cover: boolean; color: RGB } {
+  const raw = args.background ?? args.cover ?? args.bg ?? "#ffffff";
+  const cover = !(raw === "none" || raw === false || raw === null || raw === "transparent");
+  return { cover, color: parseColor(raw, rgb(1, 1, 1)) };
+}
+
+/** Draws one text run in a new font, covering the old glyphs first. */
+function redrawRun(
+  page: PDFPage,
+  run: PdfTextRun,
+  text: string,
+  font: PDFFont,
+  size: number,
+  width: number,
+  color: RGB,
+  cover: boolean,
+  coverColor: RGB,
+): boolean {
+  if (cover && run.width > 0) {
+    const pad = Math.max(0.4, run.size * 0.04);
+    page.drawRectangle({
+      x: Math.max(0, run.x - pad),
+      y: run.y - run.size * 0.24,
+      width: run.width + pad * 2 + run.size * 0.04,
+      height: run.size * 1.1,
+      color: coverColor,
+    });
+  }
+  const fitted = size;
+  if (width < 0) return false;
+  page.drawText(text, { x: run.x, y: run.y, size: fitted, font, color });
+  return true;
+}
+
+/**
+ * Changes the typeface of text already in the PDF without rewriting the words.
+ * Every run is measured with pdf.js, covered with a background rectangle and
+ * drawn again in the chosen font at its original baseline.
+ */
+async function restyleText(
+  doc: PDFDocument,
+  currentBytes: Uint8Array,
+  args: Record<string, unknown>,
+  getFonts: (kind: FontKind) => Promise<FontCache>,
+  notes: string[],
+): Promise<void> {
+  const count = doc.getPageCount();
+  const indices = parsePageSpec(args.pages ?? args.page ?? "all", count, "pages");
+  const wanted = new Set(indices);
+  const kind = fontKind(args.font ?? args.family ?? args.font_family ?? "lato");
+  const scaleRaw = Number(args.size_scale ?? args.scale ?? args.sizeScale ?? 1);
+  const scale = Number.isFinite(scaleRaw) ? Math.max(0.5, Math.min(2, scaleRaw)) : 1;
+  const bold = args.bold === true || args.bold === "true";
+  const italic = args.italic === true || args.italic === "true";
+  const color = parseColor(args.color, rgb(0.1, 0.11, 0.13));
+  const { cover, color: coverColor } = readCoverArgs(args);
+  const fonts = await getFonts(kind);
+  const fallbackFonts = kind === "lato" ? await getFonts("helvetica") : null;
+  const { runs, skippedPages } = await extractTextRuns(currentBytes);
+
+  let changed = 0;
+  let failed = 0;
+  let shrunk = 0;
+  for (const run of runs) {
+    if (!wanted.has(run.page)) continue;
+    const page = doc.getPage(run.page);
+    if (page.getRotation().angle % 360 !== 0) continue;
+    let font = pickFont(fonts, bold, italic);
+    let text = cleanRunText(run.text);
+    let drawSize = Math.max(4, run.size * scale);
+    let width = runWidth(font, text, drawSize);
+    if (width === null && fallbackFonts) {
+      font = pickFont(fallbackFonts, bold, italic);
+      text = sanitizeWinAnsi(cleanRunText(run.text));
+      width = runWidth(font, text, drawSize);
+    }
+    if (width === null || !text.trim()) {
+      failed += 1;
+      continue;
+    }
+    if (run.width > 0 && width > run.width * 1.06) {
+      const factor = (run.width * 1.06) / width;
+      const fitted = Math.max(4, drawSize * factor);
+      if (fitted < drawSize - 0.01) shrunk += 1;
+      drawSize = fitted;
+      const nextWidth = runWidth(font, text, drawSize);
+      if (nextWidth === null) {
+        failed += 1;
+        continue;
+      }
+      width = nextWidth;
+    }
+    try {
+      if (!redrawRun(page, run, text, font, drawSize, width, color, cover, coverColor)) {
+        failed += 1;
+        continue;
+      }
+      changed += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+
+  const label = FONT_LABELS[kind] + (fonts.substituted ? ` (${fonts.substituted} was used instead; Lato files were not found)` : "");
+  if (changed === 0) {
+    notes.push(`No text was restyled on pages ${formatPageList(indices)}${failed ? ` (${failed} run(s) could not be redrawn)` : ""}`);
+  } else {
+    notes.push(
+      `Restyled ${changed} text run${changed === 1 ? "" : "s"} on pages ${formatPageList(indices)} in ${label}` +
+        (Math.abs(scale - 1) > 0.001 ? ` at ${Math.round(scale * 100)}% size` : ""),
+    );
+  }
+  if (shrunk) notes.push(`${shrunk} run(s) were set a little smaller so the new font keeps the original line width`);
+  if (!cover && changed) notes.push("The old text was not covered; pass a background colour such as #ffffff to hide it");
+  if (failed) notes.push(`${failed} text run(s) could not be drawn in the new font and were left unchanged`);
+  if (skippedPages.length) notes.push(`Skipped rotated page(s) ${formatPageList(skippedPages)}`);
+}
+
+function countOccurrences(haystack: string, needle: string, insensitive: boolean): number {
+  if (!needle) return 0;
+  const hay = insensitive ? haystack.toLowerCase() : haystack;
+  const pin = insensitive ? needle.toLowerCase() : needle;
+  let total = 0;
+  let from = 0;
+  while (from <= hay.length) {
+    const at = hay.indexOf(pin, from);
+    if (at < 0) break;
+    total += 1;
+    from = at + pin.length;
+  }
+  return total;
+}
+
+function replaceOccurrences(text: string, find: string, replacement: string, insensitive: boolean): string {
+  if (!find) return text;
+  if (!insensitive) return text.split(find).join(replacement);
+  const lower = text.toLowerCase();
+  const pin = find.toLowerCase();
+  let out = "";
+  let from = 0;
+  while (from <= text.length) {
+    const at = lower.indexOf(pin, from);
+    if (at < 0) {
+      out += text.slice(from);
+      break;
+    }
+    out += text.slice(from, at) + replacement;
+    from = at + pin.length;
+  }
+  return out;
+}
+
+/** Replaces words already in the PDF, keeping each run in its original place. */
+async function replacePdfText(
+  doc: PDFDocument,
+  currentBytes: Uint8Array,
+  args: Record<string, unknown>,
+  getFonts: (kind: FontKind) => Promise<FontCache>,
+  notes: string[],
+): Promise<void> {
+  const find = String(args.find ?? args.search ?? args.old ?? args.from ?? "");
+  if (!find) {
+    throw new Error('replace_text needs find, e.g. {"op":"replace_text","find":"old text","text":"new text"}.');
+  }
+  const replacement = cleanRunText(String(args.text ?? args.replace ?? args.to ?? args.with ?? args.new ?? ""));
+  const insensitive = args.case_insensitive === true || args.ignore_case === true || args.ignoreCase === true;
+  const count = doc.getPageCount();
+  const indices = parsePageSpec(args.pages ?? args.page ?? "all", count, "pages");
+  const wanted = new Set(indices);
+  const kind = fontKind(args.font ?? args.family ?? "helvetica");
+  const bold = args.bold === true || args.bold === "true";
+  const italic = args.italic === true || args.italic === "true";
+  const color = parseColor(args.color, rgb(0.1, 0.11, 0.13));
+  const { cover, color: coverColor } = readCoverArgs(args);
+  const fonts = await getFonts(kind);
+  const fallbackFonts = await getFonts("helvetica");
+  const { runs, skippedPages } = await extractTextRuns(currentBytes);
+
+  let replaced = 0;
+  let runsChanged = 0;
+  let failed = 0;
+  let missed = 0;
+  for (const run of runs) {
+    if (!wanted.has(run.page)) continue;
+    const page = doc.getPage(run.page);
+    if (page.getRotation().angle % 360 !== 0) continue;
+    const hits = countOccurrences(run.text, find, insensitive);
+    if (!hits) {
+      if (run.text.toLowerCase().includes(find.toLowerCase())) missed += 1;
+      continue;
+    }
+    const nextText = replaceOccurrences(run.text, find, replacement, insensitive);
+    if (nextText === run.text) continue;
+    const singleLine = cleanRunText(nextText);
+    let font = pickFont(fonts, bold, italic);
+    let text = singleLine;
+    let drawSize = Math.max(4, run.size);
+    let width = runWidth(font, text, drawSize);
+    if (width === null) {
+      font = pickFont(fallbackFonts, bold, italic);
+      text = sanitizeWinAnsi(singleLine);
+      width = runWidth(font, text, drawSize);
+    }
+    if (width === null) {
+      failed += 1;
+      continue;
+    }
+    if (run.width > 0 && width > run.width * 1.06) {
+      drawSize = Math.max(4, drawSize * ((run.width * 1.06) / width));
+      const nextWidth = runWidth(font, text, drawSize);
+      if (nextWidth === null) {
+        failed += 1;
+        continue;
+      }
+      width = nextWidth;
+    }
+    try {
+      redrawRun(page, run, text, font, drawSize, width, color, cover, coverColor);
+      replaced += hits;
+      runsChanged += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+
+  if (runsChanged) {
+    notes.push(
+      `Replaced ${replaced} match${replaced === 1 ? "" : "es"} of “${find.slice(0, 40)}”${replacement ? ` with “${replacement.slice(0, 40)}”` : ""} in ${runsChanged} text run${runsChanged === 1 ? "" : "s"} on pages ${formatPageList(indices)}`,
+    );
+  } else {
+    notes.push(`No text “${find.slice(0, 40)}” was found on pages ${formatPageList(indices)}`);
+  }
+  if (failed) notes.push(`${failed} matching run(s) could not be redrawn and were left unchanged`);
+  if (skippedPages.length) notes.push(`Skipped rotated page(s) ${formatPageList(skippedPages)}`);
+}
+
 function normalizeOp(raw: unknown): { op: string; args: Record<string, unknown> } {
   if (!raw || typeof raw !== "object") {
     throw new Error("Each PDF operation must be an object, e.g. {\"op\":\"rotate\",\"pages\":\"all\",\"degrees\":90}.");
@@ -526,7 +963,8 @@ function normalizeOp(raw: unknown): { op: string; args: Record<string, unknown> 
 /**
  * Applies page and content operations in order and returns new PDF bytes.
  * Operations: rotate, delete, reorder, insert_blank, extract/split, merge,
- * add_text, watermark, metadata.
+ * add_text, watermark, metadata, restyle (change the font of existing text in
+ * place) and replace_text / delete_text (change or remove existing words).
  */
 export async function editPdf(
   input: Uint8Array,
@@ -769,9 +1207,30 @@ export async function editPdf(
         break;
       }
 
+      case "restyle":
+      case "set_font":
+      case "change_font":
+      case "font": {
+        const currentBytes = await doc.save({ useObjectStreams: false });
+        await restyleText(doc, currentBytes, args, getFonts, notes);
+        break;
+      }
+
+      case "replace_text":
+      case "replace":
+      case "find_replace":
+      case "delete_text":
+      case "erase_text": {
+        const currentBytes = await doc.save({ useObjectStreams: false });
+        const nextArgs =
+          op === "delete_text" || op === "erase_text" ? { ...args, text: "" } : args;
+        await replacePdfText(doc, currentBytes, nextArgs, getFonts, notes);
+        break;
+      }
+
       default:
         throw new Error(
-          `Unknown PDF operation "${op || "(missing)"}". Use rotate, delete, reorder, insert_blank, extract, merge, add_text, watermark or metadata.`,
+          `Unknown PDF operation "${op || "(missing)"}". Use rotate, delete, reorder, insert_blank, extract, merge, add_text, watermark, metadata, restyle or replace_text.`,
         );
     }
   }

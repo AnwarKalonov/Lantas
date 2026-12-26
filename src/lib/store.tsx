@@ -305,8 +305,8 @@ function normalizeSettings(raw: any): Settings {
     },
     live: normalizeLive(raw?.live),
   } as Settings;
-  // The Liquid Glass theme was removed; stored state falls back to dark.
-  if ((merged.theme as string) === "glass") merged.theme = "dark";
+  // Removed themes (Liquid Glass, Pixel) fall back to dark.
+  if (["glass", "pixel"].includes(String(merged.theme))) merged.theme = "dark";
   merged.onboardingDone = raw?.onboardingDone === true;
   return merged;
 }
@@ -332,6 +332,19 @@ function stateFromStored(parsed: Partial<AppState> | null, fallback: AppState): 
   const sessions = (parsed.sessions as Session[])
     .map(normalizeSession)
     .filter((session) => !DEMO_THREADS.has(session.id));
+  // One-time migration: project threads made before this version started as
+  // Chat, which refused write, terminal and preview tools. Start them in Build;
+  // the user can still pick Chat again for any thread.
+  try {
+    if (typeof localStorage !== "undefined" && !localStorage.getItem("lantas.migration.projectBuild")) {
+      for (const session of sessions) {
+        if (session.project && session.agent === "chat") session.agent = "build";
+      }
+      localStorage.setItem("lantas.migration.projectBuild", "1");
+    }
+  } catch {
+    /* storage can be missing in tests */
+  }
   const activeId =
     typeof parsed.activeId === "string" && sessions.some((session) => session.id === parsed.activeId)
       ? parsed.activeId
@@ -714,7 +727,9 @@ export function LantasProvider({ children }: { children: ReactNode }) {
         tokens: 0,
         contextWindow: local ? 32_000 : 200_000,
         cost: 0,
-        agent: agent ?? prev.settings.defaultAgent,
+        // A project thread starts in Build so it can write files and run
+        // commands right away, even when its folder is still empty.
+        agent: agent ?? (options?.project ? "build" : prev.settings.defaultAgent),
         provider: nextProvider,
         model: nextModel,
         surface,

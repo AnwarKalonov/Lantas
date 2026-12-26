@@ -25,9 +25,8 @@ export function TitleBar({
   onOpenCli,
 }: TitleBarProps) {
   const { state, toggleSidebar, togglePanel, setSettings } = useStore();
-  const nextTheme: "dark" | "pixel" | "light" =
-    state.settings.theme === "dark" ? "pixel" : state.settings.theme === "pixel" ? "light" : "dark";
-  const themeIcon = state.settings.theme === "light" ? "moon" : state.settings.theme === "pixel" ? "grid" : "sun";
+  const nextTheme: "dark" | "light" = state.settings.theme === "dark" ? "light" : "dark";
+  const themeIcon = state.settings.theme === "light" ? "moon" : "sun";
   const last = state.sessions.find((session) => session.id === state.activeId)?.messages.at(-1);
   const mood = last?.streaming ? liveMood(last) : null;
 

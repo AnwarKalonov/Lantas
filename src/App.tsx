@@ -82,7 +82,9 @@ import {
   addWorkspaceFolder,
   clearExtraWorkspaceFolders,
   deleteWorkspacePath,
+  createProjectFolder,
   openWorkspaceFolder,
+  readWorkspaceAt,
   readWorkspacePath,
   readWorkspaceWithExtras,
   watchWorkspaceTree,
@@ -92,10 +94,12 @@ import { looksLikePath } from "./lib/paths";
 import { playChime } from "./lib/chime";
 import { gitStatus } from "./lib/git";
 import { getLinkedRepo, publishLinkedRepo } from "./lib/githubFlow";
+import { previewExtensionCandidate } from "./lib/previewExtensions";
 import { recordAudit } from "./lib/audit";
 import { askUser } from "./lib/userAsk";
 import type { ChromeEvent } from "./lib/chrome";
 import type {
+  Todo,
   AgentId,
   Attachment,
   CompareSide,
@@ -150,7 +154,7 @@ import { TitleBar } from "./components/TitleBar";
 import { MiniBrowser, type MiniPreview } from "./components/MiniBrowser";
 import { PROVIDERS, SLASH_COMMANDS } from "./lib/data";
 
-const THEME_ORDER = ["dark", "pixel", "light", "system"] as const;
+const THEME_ORDER = ["dark", "light", "system"] as const;
 
 /** Only configured providers are offered to the Chrome panel; the rest are shown as disconnected. */
 function chromeCatalog(settings: Settings): ChromeCatalogProvider[] {
@@ -194,7 +198,9 @@ export function App() {
     activeSession,
     createSession,
     selectSession,
+    deleteSession,
     addProject,
+    removeProject,
     addMessage,
     patchMessage,
     updateSession,
@@ -1019,14 +1025,17 @@ export function App() {
       if (!next) return;
       clearExtraWorkspaceFolders();
       setWorkspace(next.name, next.files, next.root);
-      setSettings({ fileAccess: true });
+      // A project is a build target: files and commands work from the first
+      // message, even when the folder starts empty.
+      setSettings({ fileAccess: true, terminalAccess: true });
       const root = next.root || next.name;
       addProject(next.name, root);
-      createSession(undefined, undefined, undefined, { project: root, surface: "chat" });
+      createSession("build", undefined, undefined, { project: root, surface: "chat" });
       window.dispatchEvent(new CustomEvent("lantas:compare-exit"));
       setView("chats");
       setMode("chat");
-      notify(`New project ${next.name} — ${next.files.filter((file) => !file.dir).length} files`);
+      const count = next.files.filter((file) => !file.dir).length;
+      notify(`New project ${next.name} — ${count ? `${count} files` : "empty folder, ready for files"}`);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not open that folder", "error");
     }
@@ -1035,12 +1044,18 @@ export function App() {
   /** Opening a project makes its folder the active build target again. */
   const openProjectRoot = useCallback(
     async (root: string) => {
-      if (!root || !inTauri() || root === state.workspaceRoot) return;
+      if (!root || !inTauri()) return;
+      if (root === state.workspaceRoot) {
+        // Already open (for example after a relaunch): still grant the project
+        // its file and terminal access so older project threads work at once.
+        setSettings({ fileAccess: true, terminalAccess: true });
+        return;
+      }
       try {
         const next = await readWorkspaceWithExtras(root);
         if (!next) return;
         setWorkspace(next.name, next.files, root);
-        setSettings({ fileAccess: true });
+        setSettings({ fileAccess: true, terminalAccess: true });
       } catch (error) {
         notify(
           `Could not open ${root}: ${error instanceof Error ? error.message : String(error)}`,
@@ -1056,7 +1071,7 @@ export function App() {
   // the build target so read/write/terminal act inside the project.
   useEffect(() => {
     const root = activeSession?.project;
-    if (!root || !inTauri() || root === state.workspaceRoot) return;
+    if (!root || !inTauri()) return;
     void openProjectRoot(root);
     // openProjectRoot is stable for a given root and workspace; re-running on
     // its own state update would ask the filesystem twice for nothing.
@@ -1491,9 +1506,9 @@ export function App() {
           if (!next) return;
           clearExtraWorkspaceFolders();
           setWorkspace(next.name, next.files, root);
-          setSettings({ fileAccess: true });
+          setSettings({ fileAccess: true, terminalAccess: true });
           addProject(next.name, root);
-          createSession(undefined, undefined, undefined, { project: root, surface: "chat" });
+          createSession("build", undefined, undefined, { project: root, surface: "chat" });
           setView("chats");
           setMode("chat");
           notify(`${detail?.repo ?? next.name} opened from GitHub (${detail?.branch ?? "default branch"})`);
@@ -2018,6 +2033,9 @@ export function App() {
           let streamed = "";
           let inputTokens = 0;
           let outputTokens = 0;
+          let spentInput = 0;
+          let spentOutput = 0;
+          let usageSeen = false;
           let editedFiles = 0;
           let actedTools = 0;
           const toolNames = new Map<string, string>();
@@ -2178,7 +2196,7 @@ export function App() {
                   state.workspace,
                   gitContext,
                   runningSummary,
-                  Boolean(state.workspaceRoot),
+                  Boolean(state.workspaceRoot || snapshot.project),
                 )
               : buildSystemPrompt(
                   { cwd: "~/dev/lantas", branch: "main", agent } as Session,
@@ -2186,7 +2204,7 @@ export function App() {
                   state.workspace,
                   gitContext,
                   "",
-                  Boolean(state.workspaceRoot),
+                  Boolean(state.workspaceRoot || existing?.project),
                 );
           if (!seesImages) {
             system += [
@@ -2217,8 +2235,13 @@ export function App() {
           const toolFiles: WorkspaceFile[] = [...state.workspace];
           // The open project can change mid-turn when the model clones a GitHub
           // repository: active.root follows it, and toolCtx.root is updated too.
-          const active = { root: state.workspaceRoot };
+          // A project thread works in its own folder even during the one render
+          // before the folder switch finishes.
+          const active = { root: snapshot?.project || state.workspaceRoot };
           const shellPart = { current: null as string | null };
+          // The checklist is shared live with the panel and the model: keep a
+          // local copy so back-to-back todo calls in one turn see each other.
+          let todosLive: Todo[] = snapshot?.todos ?? [];
           const toolCtx: ToolContext = {
             files: toolFiles,
             root: active.root,
@@ -2260,10 +2283,126 @@ export function App() {
             },
             updateSettings: (patch) => setSettings(patch as never),
             openSettings: (tab) => openSettings(tab as never),
+            get todos() {
+              const current = stateRef.current.sessions.find((item) => item.id === sessionId);
+              return current ? current.todos : todosLive;
+            },
+            setTodos: (todos) => {
+              todosLive = todos;
+              updateSession(sessionId, (current) => ({ ...current, todos }));
+            },
+            appControl: async (action, params) => {
+              const live = stateRef.current;
+              const asked = String(params.name ?? params.title ?? params.project ?? params.chat ?? params.id ?? params.query ?? params.root ?? "").trim();
+              const lower = asked.toLowerCase();
+              const nameOf = (root: string) => root.replace(/\/+$/, "").split("/").pop() || root;
+              const projectRoots = Array.from(
+                new Set([
+                  ...live.projects.map((project) => project.root),
+                  ...live.sessions.map((session) => session.project).filter((root): root is string => Boolean(root)),
+                ]),
+              );
+              const findProject = (query: string) => {
+                const q = query.toLowerCase().replace(/^~?\//, "");
+                return (
+                  projectRoots.find((root) => root.toLowerCase() === query.toLowerCase()) ??
+                  projectRoots.find((root) => nameOf(root).toLowerCase() === q) ??
+                  projectRoots.find((root) => nameOf(root).toLowerCase().includes(q) || root.toLowerCase().includes(q)) ??
+                  null
+                );
+              };
+              if (action === "list_projects") {
+                return {
+                  ok: true,
+                  summary: `Projects · ${projectRoots.length}`,
+                  content: projectRoots.length
+                    ? projectRoots.map((root) => `${nameOf(root)} — ${root}`).join("\n")
+                    : "No projects yet. Use settings {\"action\":\"new_project\",\"name\":\"My app\"} to make one.",
+                };
+              }
+              if (action === "list_chats") {
+                const rows = live.sessions.slice(0, 40).map((session) => `${session.title}${session.id === sessionId ? " (this chat)" : ""}${session.project ? ` · project ${nameOf(session.project)}` : ""}`);
+                return { ok: true, summary: `Chats · ${live.sessions.length}`, content: rows.join("\n") || "No chats yet." };
+              }
+              if (action === "delete_project") {
+                if (!asked) return { ok: false, summary: "Project name needed", content: 'Give the project name: settings {"action":"delete_project","name":"Bob"}.' };
+                const root = findProject(asked);
+                if (!root) {
+                  return {
+                    ok: false,
+                    summary: "Project not found",
+                    content: `No project matches “${asked}”. Projects: ${projectRoots.map(nameOf).join(", ") || "none"}. Nothing was removed.`,
+                  };
+                }
+                removeProject(root);
+                return {
+                  ok: true,
+                  summary: `Removed project ${nameOf(root)}`,
+                  content: `Removed the project “${nameOf(root)}” from Lantas. Its conversations moved back to Chats, and the folder ${root} is still on disk.`,
+                };
+              }
+              if (action === "new_project") {
+                if (!asked) return { ok: false, summary: "Project name needed", content: 'Give the project a name: settings {"action":"new_project","name":"Bob"}.' };
+                try {
+                  const parent = String(params.parent ?? params.in ?? params.folder ?? "").trim() || undefined;
+                  const root = await createProjectFolder(asked, parent);
+                  const project = addProject(nameOf(root), root);
+                  const next = await readWorkspaceAt(root).catch(() => null);
+                  const files = next?.files ?? [];
+                  setWorkspace(project.name, files, root);
+                  // The rest of this turn must already work in the new folder.
+                  active.root = root;
+                  toolCtx.root = root;
+                  toolFiles.splice(0, toolFiles.length, ...files);
+                  updateSession(sessionId, (session) => ({ ...session, project: root }));
+                  setSettings({ fileAccess: true, terminalAccess: true });
+                  return {
+                    ok: true,
+                    summary: `New project ${project.name}`,
+                    content: `Created the project folder ${root} and opened it as the workspace. It starts empty; write files into it with write (for example index.html) and they are saved there.`,
+                  };
+                } catch (error) {
+                  return { ok: false, summary: "Could not create the project", content: `${error instanceof Error ? error.message : String(error)}. Nothing was changed.` };
+                }
+              }
+              if (action === "delete_chat") {
+                if (!asked) return { ok: false, summary: "Chat name needed", content: 'Give the chat title or id: settings {"action":"delete_chat","name":"…"}.' };
+                const hit =
+                  live.sessions.find((session) => session.id === asked) ??
+                  live.sessions.find((session) => session.title.toLowerCase() === lower) ??
+                  live.sessions.find((session) => session.title.toLowerCase().includes(lower));
+                if (!hit) return { ok: false, summary: "Chat not found", content: `No chat matches “${asked}”. Chats: ${live.sessions.slice(0, 20).map((session) => session.title).join(", ")}.` };
+                if (hit.id === sessionId) {
+                  return { ok: false, summary: "That is this chat", content: "This chat is running the turn, so it cannot delete itself. Delete it from the sidebar after the turn, or delete the other chats." };
+                }
+                deleteSession(hit.id);
+                return { ok: true, summary: `Deleted chat ${hit.title}`, content: `Deleted the chat “${hit.title}”.` };
+              }
+              if (action === "delete_all_chats") {
+                const others = live.sessions.filter((session) => session.id !== sessionId);
+                if (!others.length) return { ok: true, summary: "No other chats", content: "There are no other chats to delete. This chat is kept because it is running the turn." };
+                others.forEach((session) => deleteSession(session.id));
+                return {
+                  ok: true,
+                  summary: `Deleted ${others.length} chats`,
+                  content: `Deleted ${others.length} chat${others.length === 1 ? "" : "s"}. This chat is kept because it is running the turn; delete it from the sidebar when you want it gone too.`,
+                };
+              }
+              return { ok: false, summary: `Unknown app action ${action}`, content: "Use delete_project, new_project, delete_chat, delete_all_chats, list_projects or list_chats." };
+            },
+            // Getters read the live settings: a setting changed mid-turn (for
+            // example file and terminal access granted when a project opens)
+            // applies to the very next tool call.
             grants: {
-              files: state.settings.fileAccess,
-              terminal: state.settings.terminalAccess,
-              control: state.settings.computerControl,
+              get files() {
+                return stateRef.current.settings.fileAccess;
+              },
+              get terminal() {
+                return stateRef.current.settings.terminalAccess;
+              },
+              get control() {
+                return stateRef.current.settings.computerControl;
+              },
             },
             mcpServers: liveMcp,
             readFile: async (path) => readWorkspacePath(active.root, path),
@@ -2707,22 +2846,24 @@ export function App() {
               ) {
                 actedTools += 1;
               }
-              // An HTML file written or edited in the workspace opens in the
-              // side Workbench by itself, the same way a PDF or STL does.
+              // Anything previewable that was written or edited in the
+              // workspace opens in the side Workbench by itself: HTML, SVG,
+              // PDF, images, Markdown, CSV, Office files, audio, video, 3D.
               if (outcome.ok && editedTool) {
                 const candidates = [
                   ...(outcome.changed?.path ? [outcome.changed.path] : []),
                   ...(outcome.paths ?? []),
                 ];
-                const htmlPath = candidates.find(
-                  (candidate) =>
-                    /\.html?$/i.test(candidate) &&
-                    !candidate.startsWith("/") &&
-                    !candidate.startsWith("~/") &&
-                    !/^[A-Za-z]:\//.test(candidate),
-                );
-                if (htmlPath) {
-                  window.setTimeout(() => openWorkbenchFile(htmlPath), 0);
+                const previewPath = candidates.find((candidate) => {
+                  if (candidate.startsWith("/") || candidate.startsWith("~/") || /^[A-Za-z]:\//.test(candidate)) return false;
+                  const entry = previewExtensionCandidate(candidate);
+                  return Boolean(entry && entry.enabled && entry.renderer !== "code");
+                });
+                if (previewPath) {
+                  window.setTimeout(() => {
+                    setPanelOpen(true);
+                    openWorkbenchFile(previewPath);
+                  }, 0);
                 }
               }
               if (shellPart.current === `${id}:shell`) shellPart.current = null;
@@ -2819,8 +2960,16 @@ export function App() {
                 parts: [...message.parts, { id: uid("part"), kind: "note", text: note }],
               })),
             onUsage: (usage) => {
-              inputTokens = usage.input ?? inputTokens;
-              outputTokens = usage.output ?? outputTokens;
+              if (usage.input !== undefined) {
+                inputTokens = usage.input;
+                spentInput += usage.input;
+                usageSeen = true;
+              }
+              if (usage.output !== undefined) {
+                outputTokens = usage.output;
+                spentOutput += usage.output;
+                usageSeen = true;
+              }
             },
             onLimit: options.routine
               ? async () => {
@@ -2948,9 +3097,16 @@ export function App() {
             }
           }
 
-          const tokens =
-            inputTokens + outputTokens ||
-            Math.max(1, Math.round(text.length / 3.6) + Math.round(200 / 3.6));
+          // Real usage from the provider: every model round in the tool loop
+          // adds its prompt and completion tokens to the total spent, and the
+          // last round's input + output is what the context window holds now.
+          const estimatedPrompt = Math.max(1, Math.round((system.length + text.length) / 4) + 200);
+          const estimatedOutput = Math.max(1, Math.round(streamed.length / 4) + 20);
+          const tokens = usageSeen && spentInput + spentOutput > 0 ? spentInput + spentOutput : estimatedPrompt + estimatedOutput;
+          const contextTokens =
+            usageSeen && inputTokens + outputTokens > 0
+              ? inputTokens + outputTokens
+              : estimatedPrompt + estimatedOutput;
 
           patch((message) => ({
             ...message,
@@ -2961,6 +3117,10 @@ export function App() {
           updateSession(sessionId, (session) => ({
             ...session,
             tokens: session.tokens + tokens,
+            contextTokens,
+            lastInputTokens: usageSeen ? inputTokens : undefined,
+            lastOutputTokens: usageSeen ? outputTokens : undefined,
+            usageEstimated: !usageSeen,
             updated: Date.now(),
           }));
           if (state.settings.sound) playChime(state.settings.chimeDone, "done");

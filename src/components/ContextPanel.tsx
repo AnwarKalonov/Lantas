@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Session } from "../lib/types";
 import { AGENTS, MCP_TEMPLATES } from "../lib/data";
 import { getProvider, isConfigured, prettyModel } from "../lib/providers";
@@ -18,8 +19,13 @@ export function ContextPanelContent({
   const settings = state.settings;
   const agent = session ? AGENTS.find((item) => item.id === session.agent) : null;
   const provider = session ? getProvider(session.provider) : null;
+  const [todoDraft, setTodoDraft] = useState("");
+  // The meter shows what the context window holds right now: the last
+  // request's real prompt + completion tokens. Older builds divided the
+  // thread's lifetime token total by the window, which was always wrong.
+  const usedTokens = session ? (session.contextTokens ?? session.tokens) : 0;
   const percent = session
-    ? Math.min(100, Math.round((session.tokens / session.contextWindow) * 100))
+    ? Math.min(100, Math.round((usedTokens / Math.max(1, session.contextWindow)) * 100))
     : 0;
   const skillsOn = state.skills.filter((skill) => skill.enabled).length;
   const workspaceFiles = state.workspace.filter((file) => !file.dir);
@@ -31,6 +37,32 @@ export function ContextPanelContent({
       todos: current.todos.map((todo) =>
         todo.id === todoId ? { ...todo, done: !todo.done, active: false } : todo,
       ),
+    }));
+  };
+
+  const addTodo = () => {
+    const text = todoDraft.trim();
+    if (!session || !text) return;
+    updateSession(session.id, (current) => ({
+      ...current,
+      todos: [
+        ...current.todos,
+        {
+          id: `todo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          text: text.slice(0, 240),
+          done: false,
+          by: "user" as const,
+        },
+      ],
+    }));
+    setTodoDraft("");
+  };
+
+  const removeTodo = (todoId: string) => {
+    if (!session) return;
+    updateSession(session.id, (current) => ({
+      ...current,
+      todos: current.todos.filter((todo) => todo.id !== todoId),
     }));
   };
 
@@ -163,31 +195,68 @@ export function ContextPanelContent({
               </button>
             </section>
 
-            {session.todos.length > 0 && (
-              <section className="panel-section">
-                <h3>
-                  Todos
-                  <span className="section-count">
-                    {session.todos.filter((todo) => todo.done).length}/{session.todos.length}
-                  </span>
-                </h3>
+            <section className="panel-section">
+              <h3>
+                Todos
+                <span className="section-count">
+                  {session.todos.filter((todo) => todo.done).length}/{session.todos.length}
+                </span>
+              </h3>
+              {session.todos.length > 0 && (
                 <div className="todo-list">
                   {session.todos.map((todo) => (
-                    <button
-                      key={todo.id}
-                      type="button"
-                      className={cx("todo-row", todo.done && "is-done", todo.active && "is-active")}
-                      onClick={() => toggleTodo(todo.id)}
-                    >
-                      <span className="todo-box">
-                        {todo.done ? <Icon name="check" size={11} /> : null}
-                      </span>
-                      <span className="todo-text">{todo.text}</span>
-                    </button>
+                    <div className="todo-item" key={todo.id}>
+                      <button
+                        type="button"
+                        className={cx("todo-row", todo.done && "is-done", todo.active && "is-active")}
+                        onClick={() => toggleTodo(todo.id)}
+                        aria-pressed={todo.done}
+                      >
+                        <span className="todo-box">
+                          {todo.done ? <Icon name="check" size={11} /> : null}
+                        </span>
+                        <span className="todo-text">
+                          {todo.text}
+                          {todo.by === "ai" ? <span className="todo-by">AI</span> : null}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="todo-remove"
+                        onClick={() => removeTodo(todo.id)}
+                        aria-label={`Remove ${todo.text}`}
+                        title="Remove task"
+                      >
+                        <Icon name="close" size={10} />
+                      </button>
+                    </div>
                   ))}
                 </div>
-              </section>
-            )}
+              )}
+              <form
+                className="todo-add"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  addTodo();
+                }}
+              >
+                <input
+                  value={todoDraft}
+                  onChange={(event) => setTodoDraft(event.target.value)}
+                  placeholder="Add a task for you or Lantas"
+                  aria-label="Add a task"
+                  maxLength={240}
+                />
+                <button type="submit" disabled={!todoDraft.trim()} aria-label="Add task" title="Add task">
+                  <Icon name="plus" size={12} />
+                </button>
+              </form>
+              {session.todos.length === 0 && (
+                <p className="panel-empty-meta">
+                  Ask Lantas for a checklist, or add a task here. Both of you see the same list.
+                </p>
+              )}
+            </section>
 
             {session.files.length > 0 && (
               <section className="panel-section">
@@ -319,9 +388,16 @@ export function ContextPanelContent({
         <div className="context-meter">
           <div className="context-meter-top">
             <span>Context</span>
-            <span className="mono">
+            <span
+              className="mono"
+              title={
+                session
+                  ? `This context: ${formatTokens(usedTokens)}${session.usageEstimated ? " (estimated: the provider sent no usage)" : ""}${session.lastInputTokens !== undefined ? ` · input ${formatTokens(session.lastInputTokens)} · output ${formatTokens(session.lastOutputTokens ?? 0)}` : ""}`
+                  : undefined
+              }
+            >
               {session
-                ? `${formatTokens(session.tokens)} / ${formatTokens(session.contextWindow)}`
+                ? `${formatTokens(usedTokens)} / ${formatTokens(session.contextWindow)}${session.usageEstimated ? " ≈" : ""}`
                 : "—"}
             </span>
           </div>
@@ -330,7 +406,11 @@ export function ContextPanelContent({
           </div>
         </div>
         <div className="panel-foot-meta">
-          <span>{session ? `${percent}% used` : "idle"}</span>
+          <span>
+            {session
+              ? `${percent}% of context · ${formatTokens(session.tokens)} spent in this chat`
+              : "idle"}
+          </span>
           <button type="button" className="section-link" onClick={onOpenSettings}>
             {session ? formatCost(session.cost) : "Providers"}
           </button>

@@ -55,7 +55,7 @@ const SKIP = new Set([
   "Pods",
 ]);
 
-const TEXT_EXTENSIONS = /\.(txt|md|mdx|markdown|ts|tsx|js|jsx|mjs|cjs|json|jsonc|css|scss|sass|less|html|htm|svg|xml|yml|yaml|toml|ini|conf|env|sh|bash|zsh|fish|py|rb|go|rs|java|kt|kts|swift|c|h|cc|cpp|hpp|cs|php|sql|graphql|gql|prisma|vue|svelte|astro|lua|ex|exs|erl|hs|clj|scala|dart|r|jl|pl|proto|lock|gitignore|dockerfile|makefile)$/i;
+const TEXT_EXTENSIONS = /\.(txt|md|mdx|markdown|ts|tsx|mts|cts|js|jsx|mjs|cjs|json|jsonc|jsonl|ndjson|geojson|webmanifest|csv|tsv|css|scss|sass|less|html|htm|xhtml|svg|xml|yml|yaml|toml|ini|cfg|conf|env|sh|bash|zsh|fish|ps1|bat|cmd|py|pyw|rb|go|rs|java|kt|kts|swift|c|h|cc|cpp|hpp|cs|php|sql|graphql|gql|prisma|vue|svelte|astro|lua|ex|exs|erl|hs|clj|scala|dart|r|jl|pl|proto|lock|gitignore|dockerfile|makefile|log|tex|bib|rst|diff|patch|srt|vtt|ics|ipynb)$/i;
 
 export function isTextFile(name: string) {
   return TEXT_EXTENSIONS.test(name) || !name.includes(".");
@@ -431,6 +431,13 @@ export async function readWorkspaceAt(root: string): Promise<OpenedWorkspace | n
     root,
     files,
   };
+}
+
+/** Creates a new empty project folder on the Mac and returns its full path. */
+export async function createProjectFolder(name: string, parent?: string): Promise<string> {
+  if (!isTauri()) throw new Error("Creating a project folder needs the desktop app.");
+  const { invoke } = await import("@tauri-apps/api/core");
+  return await invoke<string>("project_create", { name, parent: parent || null });
 }
 
 /** Creates a folder (and its parents) inside the open desktop workspace. */

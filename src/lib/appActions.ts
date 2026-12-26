@@ -29,7 +29,7 @@ export interface AppAction {
   immediate?: boolean;
 }
 
-const THEMES: ThemeMode[] = ["dark", "light", "pixel", "system"];
+const THEMES: ThemeMode[] = ["dark", "light", "system"];
 
 /**
  * A small, deterministic layer that lets a sentence change the app, without

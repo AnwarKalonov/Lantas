@@ -47,25 +47,17 @@ export function CommandPalette({
         id: "theme",
         group: "Actions",
         title: `Switch theme (now ${state.settings.theme})`,
-        hint: "Dark → Pixel → Light",
-        icon: state.settings.theme === "pixel" ? "grid" : state.settings.theme === "light" ? "moon" : "sun",
+        hint: "Dark → Light",
+        icon: state.settings.theme === "light" ? "moon" : "sun",
         run: () =>
           setSettings({
             theme:
               state.settings.theme === "dark"
-                ? "pixel"
-                : state.settings.theme === "pixel"
-                  ? "light"
-                  : "dark",
+                ? "light"
+                : state.settings.theme === "light"
+                  ? "dark"
+                  : "light",
           }),
-      },
-      {
-        id: "theme-pixel",
-        group: "Actions",
-        title: "Use Pixel theme",
-        hint: "Nothing UI style",
-        icon: "grid",
-        run: () => setSettings({ theme: "pixel" }),
       },
       {
         id: "providers",

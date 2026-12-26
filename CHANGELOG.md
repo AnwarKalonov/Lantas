@@ -2,6 +2,11 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## next version (unreleased)
+
+### Fixed
+- **Versions page shows the newest build.** The Versions page read only tagged releases, so it showed 1.3.0 as the latest while the download page offered 1.44.0. It now shows the newest development build (1.44.0) first, with that build's real downloads and date.
+
 ## 1.44.0 — 26 December 2026
 
 ### Added

@@ -24,6 +24,7 @@ static SFSpeechRecognizer *g_recognizer = nil;
 static SFSpeechAudioBufferRecognitionRequest *g_request = nil;
 static SFSpeechRecognitionTask *g_task = nil;
 static AVSpeechSynthesizer *g_voice = nil;
+static id g_voice_delegate = nil;
 static BOOL g_stopping = NO;
 static BOOL g_active = NO;
 static double g_lastLevelAt = 0;
@@ -279,6 +280,25 @@ void lantas_speech_cancel(void) {
  * tune rate and pitch.
  *\* ------------------------------------------------------------------ */
 
+/** Reports the end of a spoken reply so a voice chat can reopen the mic. */
+@interface LantasSpeechDelegate : NSObject <AVSpeechSynthesizerDelegate>
+@end
+
+@implementation LantasSpeechDelegate
+- (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer
+ didFinishSpeechUtterance:(AVSpeechUtterance *)utterance {
+    (void)synthesizer;
+    (void)utterance;
+    speech_emit(@"speak_end", nil, nil);
+}
+- (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer
+ didCancelSpeechUtterance:(AVSpeechUtterance *)utterance {
+    (void)synthesizer;
+    (void)utterance;
+    speech_emit(@"speak_end", nil, nil);
+}
+@end
+
 /** 0 default, 1 enhanced, 2 premium (macOS 13+). */
 static NSInteger lantas_voice_quality_rank(AVSpeechSynthesisVoice *voice) {
     if (voice == nil) return 0;
@@ -428,7 +448,11 @@ void lantas_speech_say(const char *text, const char *voice_id, float rate, float
     if (tone < 0.5f) tone = 0.5f;
     if (tone > 2.0f) tone = 2.0f;
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (g_voice == nil) g_voice = [[AVSpeechSynthesizer alloc] init];
+        if (g_voice == nil) {
+            g_voice = [[AVSpeechSynthesizer alloc] init];
+            g_voice_delegate = [[LantasSpeechDelegate alloc] init];
+            g_voice.delegate = (id<AVSpeechSynthesizerDelegate>)g_voice_delegate;
+        }
         if (g_voice.isSpeaking) {
             [g_voice stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
         }

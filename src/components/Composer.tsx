@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { useStore } from "../lib/store";
 import { AGENTS, PROVIDERS, SLASH_COMMANDS } from "../lib/data";
 import { isConfigured, isFreeModel, prettyModel } from "../lib/providers";
 import { fileKind } from "../lib/workspace";
 import { COMPOSER_CONTEXT_EVENT, type SelectionContext } from "../lib/workbenchBus";
+import { isVoiceSupported } from "../lib/voice";
 import {
-  cancelListening,
-  isVoiceSupported,
-  onVoiceEvent,
-  startListening,
-  stopListening,
-  stopSpeaking,
-} from "../lib/voice";
+  dismissVoiceCallError,
+  getVoiceCall,
+  registerVoiceSender,
+  startVoiceCall,
+  stopVoiceCall,
+  subscribeVoiceCall,
+} from "../lib/voiceCall";
 import type { AgentId, Attachment, ProviderId } from "../lib/types";
 import { cx, uid } from "../lib/util";
 import { CompareSetup, type CompareSetupProps } from "./CompareSetup";
@@ -35,7 +36,7 @@ interface ComposerProps {
   onSend: (
     text: string,
     attachments: Attachment[],
-    options?: { spoken?: boolean },
+    options?: { spoken?: boolean; voiceCall?: boolean },
   ) => void;
   onStop?: () => void;
   onAgentChange: (agent: AgentId) => void;
@@ -72,20 +73,10 @@ export function Composer({
   const [modelQuery, setModelQuery] = useState("");
   const [slashIndex, setSlashIndex] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
-  const [listening, setListening] = useState(false);
+  const call = useSyncExternalStore(subscribeVoiceCall, getVoiceCall, getVoiceCall);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const listeningRef = useRef(false);
-  // Dictation adds words to the draft. This keeps what was typed before the
-  // microphone started, so dictating twice in a row appends instead of replacing.
-  const dictationBase = useRef("");
-  const voiceLive = useRef({ onTyping, settings: state.settings.voice });
-  voiceLive.current = { onTyping, settings: state.settings.voice };
-  const setListeningState = (next: boolean) => {
-    listeningRef.current = next;
-    setListening(next);
-  };
 
   // A highlight from the side Workbench lands in the draft as quoted context,
   // so the next request knows which file, page or element it refers to.
@@ -188,74 +179,32 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [text]);
 
-  // Microphone as pure dictation: speech goes into the message box as text,
-  // live, and stopping hands the caret straight back. Nothing is sent and no
-  // reply is spoken. Click again to add more words.
+  // The microphone starts a spoken conversation, not dictation. A pause sends
+  // the words by itself, the reply is spoken out loud, then the mic opens
+  // again. The loop runs in voiceCall so it survives the Home -> thread swap.
   useEffect(() => {
-    const join = (base: string, words: string) => {
-      const head = base.trimEnd();
-      if (!words) return head;
-      return head ? `${head} ${words}` : words;
-    };
-    const off = onVoiceEvent((event) => {
-      const live = voiceLive.current;
-      switch (event.type) {
-        case "starting":
-        case "ready":
-          setListeningState(true);
-          break;
-        case "partial":
-          if (event.text) {
-            setText(join(dictationBase.current, event.text));
-            live.onTyping?.(true);
-          }
-          break;
-        case "final": {
-          setListeningState(false);
-          const words = (event.text ?? "").trim();
-          const next = join(dictationBase.current, words);
-          dictationBase.current = next;
-          setText(next);
-          live.onTyping?.(Boolean(next.trim()));
-          textareaRef.current?.focus();
-          break;
-        }
-        case "stopping":
-        case "canceled":
-          setListeningState(false);
-          textareaRef.current?.focus();
-          break;
-        case "error":
-          setListeningState(false);
-          notify(event.message || "Dictation did not work. Try again.", "error");
-          break;
-        default:
-          break;
-      }
+    registerVoiceSender((words) => {
+      onSend(words, [], { spoken: true, voiceCall: true });
     });
-    return () => {
-      off();
-      if (listeningRef.current) void cancelListening();
-    };
-  }, [notify]);
+  }, [onSend]);
 
-  const toggleMic = async () => {
-    if (listeningRef.current) {
-      // Stop now: the last words land in the box as soon as they arrive.
-      void stopListening();
+  useEffect(() => {
+    if (!call.error) return;
+    notify(call.error, "error");
+    dismissVoiceCallError();
+  }, [call.error, notify]);
+
+  const toggleMic = () => {
+    if (call.active) {
+      stopVoiceCall();
       return;
     }
     if (!isVoiceSupported()) {
-      notify("Dictation works in the Lantas desktop app", "error");
+      notify("Voice chat works in the Lantas desktop app", "error");
       return;
     }
-    void stopSpeaking();
     setMenu(null);
-    dictationBase.current = text;
-    textareaRef.current?.focus();
-    setListeningState(true);
-    const started = await startListening(state.settings.voice.language || "en-US");
-    if (!started) setListeningState(false);
+    startVoiceCall(state.settings.voice.language || "en-US");
   };
 
   // Closing the compare box hands the caret back to the draft.
@@ -333,6 +282,27 @@ export function Composer({
     textareaRef.current?.focus();
   };
 
+  const voiceStatus =
+    call.phase === "listening"
+      ? "Listening"
+      : call.phase === "thinking"
+        ? "Thinking"
+        : call.phase === "speaking"
+          ? "Speaking"
+          : "";
+  const voiceCaption =
+    call.phase === "listening"
+      ? call.heard || "Say something. I answer when you stop talking."
+      : call.phase === "thinking"
+        ? call.heard
+          ? `“${call.heard}”`
+          : "Working on it…"
+        : call.phase === "speaking"
+          ? call.heard
+            ? `“${call.heard}”`
+            : "Answering out loud…"
+          : "";
+
   // While Compare is armed the text box is the compare box: no floating card,
   // no second input, no lost draft. Closing it brings the draft back.
   if (compare) {
@@ -347,7 +317,39 @@ export function Composer({
 
   return (
     <div className={cx("composer-wrap", `composer-${variant}`)}>
-      <div className={cx("composer", streaming && "is-streaming", listening && "is-listening")}>
+      <div className={cx("composer", streaming && "is-streaming", call.active && "is-voice")}>
+        {call.active && (
+          <div className={cx("voice-stage", `is-${call.phase}`)} role="status" aria-live="polite">
+            <div className="voice-stage-top">
+              <span className="voice-live-dot" />
+              <span className="voice-status">{voiceStatus}</span>
+              <span className="voice-model">{prettyModel(model)}</span>
+              <button
+                type="button"
+                className="voice-end"
+                onClick={() => stopVoiceCall()}
+                aria-label="End voice chat"
+                title="End voice chat"
+              >
+                <Icon name="close" size={12} />
+              </button>
+            </div>
+            <div
+              className="voice-glyph"
+              style={{ "--rms": Math.max(0.08, Math.min(1, call.rms * 7)) } as CSSProperties}
+              aria-hidden="true"
+            >
+              {Array.from({ length: 29 }, (_, index) => (
+                <span
+                  key={index}
+                  className="voice-glyph-bar"
+                  style={{ "--i": index } as CSSProperties}
+                />
+              ))}
+            </div>
+            <div className="voice-caption">{voiceCaption}</div>
+          </div>
+        )}
         {queued && (
           <div className="queued-row" role="status">
             <span className="queued-label">Next:</span>
@@ -398,11 +400,7 @@ export function Composer({
           autoComplete="off"
           aria-label="Message Lantas"
           placeholder={
-            listening
-              ? "Listening — your words go here…"
-              : variant === "home"
-                ? "Ask anything, or describe a task"
-                : "Follow up…"
+            variant === "home" ? "Ask anything, or describe a task" : "Follow up…"
           }
           value={text}
           onChange={(event) => {
@@ -448,10 +446,6 @@ export function Composer({
               }
               if (event.key === "Escape") {
                 event.preventDefault();
-                if (listeningRef.current) {
-                  void cancelListening();
-                  setListeningState(false);
-                }
                 setText("");
               }
             } else if (mentionOpen) {
@@ -554,18 +548,18 @@ export function Composer({
 
             <button
               type="button"
-              className={cx("bar-pill bar-voice", listening && "is-live")}
-              aria-pressed={listening}
-              onClick={() => void toggleMic()}
+              className={cx("bar-pill bar-voice", call.active && "is-live")}
+              aria-pressed={call.active}
+              onClick={toggleMic}
               title={
-                listening
-                  ? "Stop dictation"
-                  : "Dictate: your words go into the message box, nothing is sent"
+                call.active
+                  ? "End voice chat"
+                  : "Start a voice chat: talk, and Lantas answers out loud"
               }
             >
-              <span className={cx("bar-voice-dot", listening && "is-live")} />
+              <span className={cx("bar-voice-dot", call.active && "is-live")} />
               <Icon name="mic" size={13} />
-              {listening ? "Listening…" : "Dictate"}
+              {call.active ? "In call" : "Talk"}
             </button>
 
           </div>

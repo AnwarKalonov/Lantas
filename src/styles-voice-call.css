@@ -1,0 +1,615 @@
+/* ==========================================================================
+   Voice chat (Nothing OS style glyph bar) + Agent teams
+   Loaded last so the voice stage stays a black glyph island in every theme.
+   ========================================================================== */
+
+.composer.is-voice {
+  padding: 0;
+  overflow: hidden;
+}
+
+/* The voice stage replaces the message box and its toolbar. */
+.composer.is-voice > *:not(.voice-stage) {
+  display: none !important;
+}
+
+.voice-stage {
+  --vc-red: #ff3b30;
+  --vc-ink: #f5f5f2;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at 50% 130%, rgba(255, 59, 48, 0.14), transparent 62%),
+    #0a0a0b;
+  color: var(--vc-ink);
+  font-family: var(--font-ui, ui-sans-serif, system-ui, sans-serif);
+  overflow: hidden;
+}
+
+.voice-stage-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.voice-live-dot {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--vc-red);
+  box-shadow: 0 0 0 3px rgba(255, 59, 48, 0.2);
+  animation: voice-live 1.2s ease-in-out infinite;
+}
+
+.voice-stage.is-thinking .voice-live-dot {
+  background: var(--vc-ink);
+  box-shadow: 0 0 0 3px rgba(245, 245, 242, 0.14);
+  animation-duration: 0.7s;
+}
+
+@keyframes voice-live {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.82);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+.voice-status {
+  font-weight: 600;
+  color: var(--vc-ink);
+  letter-spacing: 0.16em;
+}
+
+.voice-model {
+  margin-left: auto;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: rgba(245, 245, 242, 0.48);
+}
+
+.voice-end {
+  flex: 0 0 24px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(245, 245, 242, 0.72);
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    transform 120ms ease;
+}
+
+.voice-end:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.voice-end:active {
+  transform: scale(0.92);
+}
+
+/* The Glyph-style sound bar: a row of LED columns that react to the mic and
+   to the state of the conversation. */
+.voice-glyph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 62px;
+  padding: 0 4px;
+}
+
+.voice-glyph-bar {
+  flex: 0 0 4px;
+  width: 4px;
+  height: 52px;
+  border-radius: 2px;
+  background: var(--vc-ink);
+  transform-origin: center;
+  transform: scaleY(0.16);
+  opacity: 0.7;
+  -webkit-mask-image: repeating-linear-gradient(to top, #000 0 3px, transparent 3px 5px);
+  mask-image: repeating-linear-gradient(to top, #000 0 3px, transparent 3px 5px);
+  animation: voice-bar-listen 1.05s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -68ms);
+}
+
+.voice-stage.is-listening .voice-glyph-bar {
+  animation-name: voice-bar-listen;
+}
+
+.voice-stage.is-thinking .voice-glyph-bar {
+  background: rgba(245, 245, 242, 0.86);
+  animation: voice-bar-think 1.15s linear infinite;
+  animation-delay: calc(var(--i) * -52ms);
+}
+
+.voice-stage.is-speaking .voice-glyph-bar {
+  background: var(--vc-ink);
+  animation: voice-bar-speak 0.82s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -90ms);
+}
+
+@keyframes voice-bar-listen {
+  0%,
+  100% {
+    transform: scaleY(calc(0.14 + var(--rms, 0.1) * 0.24));
+    opacity: 0.5;
+  }
+  50% {
+    transform: scaleY(calc(0.3 + var(--rms, 0.1) * 0.7));
+    opacity: 1;
+  }
+}
+
+@keyframes voice-bar-think {
+  0%,
+  100% {
+    transform: scaleY(0.16);
+    opacity: 0.32;
+  }
+  50% {
+    transform: scaleY(0.72);
+    opacity: 0.95;
+  }
+}
+
+@keyframes voice-bar-speak {
+  0%,
+  100% {
+    transform: scaleY(0.2);
+    opacity: 0.55;
+  }
+  35% {
+    transform: scaleY(0.95);
+    opacity: 1;
+  }
+  65% {
+    transform: scaleY(0.46);
+    opacity: 0.85;
+  }
+}
+
+.voice-caption {
+  min-height: 18px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: rgba(245, 245, 242, 0.72);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reduce-motion .voice-glyph-bar {
+  animation: none;
+  transform: scaleY(0.34);
+  opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-glyph-bar {
+    animation: none;
+    transform: scaleY(0.34);
+    opacity: 0.8;
+  }
+}
+
+/* ── Settings → Agents → Teams ─────────────────────────────────────────── */
+
+.agent-teams {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.agent-teams-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.agent-teams-head h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.agent-teams-head .settings-lede {
+  margin: 0;
+  max-width: 520px;
+}
+
+.agent-teams .button-primary,
+.agent-teams .button-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.agent-teams-empty {
+  padding: 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.agent-teams-empty strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.agent-teams-empty p {
+  margin: 0;
+}
+
+.team-form,
+.team-card,
+.team-run {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+}
+
+.team-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.team-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.team-field input,
+.team-field textarea,
+.team-role,
+.team-instruction,
+.team-model {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.team-field textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.team-field input:focus,
+.team-field textarea:focus,
+.team-role:focus,
+.team-instruction:focus,
+.team-model:focus {
+  border-color: color-mix(in srgb, var(--brand) 50%, var(--line-strong));
+}
+
+.team-steps-head {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  font-size: 10.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.team-steps {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.team-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+}
+
+.team-step-no {
+  flex: 0 0 20px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.team-step-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.team-step-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.team-role {
+  flex: 0 0 148px;
+}
+
+.team-model {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.team-remove {
+  flex: 0 0 26px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--text-4);
+}
+
+.team-remove:hover:not(:disabled) {
+  background: var(--sel);
+  color: var(--text);
+}
+
+.team-remove:disabled {
+  opacity: 0.4;
+}
+
+.team-warning,
+.team-error {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #dfa249;
+}
+
+.team-error {
+  color: #df6a6a;
+}
+
+.team-form-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.team-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.team-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.team-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.team-card-text {
+  min-width: 0;
+}
+
+.team-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.team-goal {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-3);
+  white-space: pre-wrap;
+}
+
+.team-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.team-chain {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.team-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.team-chip-link {
+  color: var(--text-4);
+}
+
+.team-chip-role {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.team-chip-model {
+  color: var(--text-3);
+}
+
+.team-last summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.team-output {
+  margin: 8px 0 0;
+  padding: 10px;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.team-run {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-color: color-mix(in srgb, var(--brand) 35%, var(--line));
+}
+
+.team-run-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.team-run-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.team-run-sub {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.team-run-step {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.team-run-step:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.team-run-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.team-run-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.team-run-step.is-run .team-run-dot {
+  background: var(--brand);
+  animation: voice-live 1s ease-in-out infinite;
+}
+
+.team-run-step.is-done .team-run-dot {
+  background: #3fa25a;
+}
+
+.team-run-step.is-error .team-run-dot {
+  background: #d05a5a;
+}
+
+.team-run-role {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.team-run-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-4);
+}
+
+.team-run-state {
+  margin-left: auto;
+  color: var(--text-4);
+}
+
+.bn-row-help {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}

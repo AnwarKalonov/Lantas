@@ -81,6 +81,7 @@ export const BORING_DEFAULTS: BoringNotchSettings = {
   minimumHoverDuration: 0.3,
   // Lantas: hide the notch while chosen apps are in front (off by default).
   hideForApps: false,
+  hideForAllApps: false,
   hiddenApps: [],
   // Appearance
   settingsIconInNotch: true,
@@ -209,6 +210,7 @@ export function normalizeBoringNotch(raw: any): BoringNotchSettings {
     rememberLastTab: bool(source.rememberLastTab, d.rememberLastTab),
     minimumHoverDuration: Math.round(num(source.minimumHoverDuration, d.minimumHoverDuration, 0, 1) * 10) / 10,
     hideForApps: bool(source.hideForApps, d.hideForApps),
+    hideForAllApps: bool(source.hideForAllApps, d.hideForAllApps),
     hiddenApps,
     settingsIconInNotch: bool(source.settingsIconInNotch, d.settingsIconInNotch),
     coloredSpectrogram: bool(source.coloredSpectrogram, d.coloredSpectrogram),

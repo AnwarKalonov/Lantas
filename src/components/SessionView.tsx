@@ -20,7 +20,7 @@ interface SessionViewProps {
   onSend: (
     text: string,
     attachments?: Attachment[],
-    options?: { spoken?: boolean },
+    options?: { spoken?: boolean; voiceCall?: boolean },
   ) => void;
   onStop: () => void;
   onAgentChange: (agent: AgentId) => void;
@@ -122,7 +122,7 @@ export function SessionView({
   const sendFromComposer = (
     text: string,
     attachments?: Attachment[],
-    options?: { spoken?: boolean },
+    options?: { spoken?: boolean; voiceCall?: boolean },
   ) => {
     stick.current = true;
     setShowJump(false);

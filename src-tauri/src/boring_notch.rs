@@ -396,6 +396,7 @@ mod mac {
             ("showOnLockScreen", "showOnLockScreen"),
             ("hideFromScreenRecording", "hideFromScreenRecording"),
             ("hideForApps", "lantasHideForApps"),
+            ("hideForAllApps", "lantasHideForAllApps"),
         ];
         for (react, swift) in bools {
             bool_key(settings, react, swift)?;

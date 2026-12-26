@@ -179,6 +179,8 @@ export interface BoringNotchSettings {
   minimumHoverDuration: number;
   // Lantas: the notch gets out of the way while these apps are in front.
   hideForApps: boolean;
+  /** Hide the notch for every app; it shows only at the top edge. */
+  hideForAllApps: boolean;
   hiddenApps: string[];
   // Appearance
   settingsIconInNotch: boolean;

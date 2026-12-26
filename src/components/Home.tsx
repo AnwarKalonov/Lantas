@@ -25,7 +25,7 @@ interface HomeProps {
   onSend: (
     text: string,
     attachments?: Attachment[],
-    options?: { spoken?: boolean },
+    options?: { spoken?: boolean; voiceCall?: boolean },
   ) => void;
   onOpenSettings: () => void;
   compare?: CompareSetupProps | null;

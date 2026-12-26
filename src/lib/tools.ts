@@ -575,6 +575,31 @@ export function toolResource(call: ToolCall): string {
     return `${action} ${String(target)}`.trim();
   }
   if (call.name === "screen") return String(call.args.action ?? "snapshot");
+  if (call.name === "computer") {
+    let action = String(call.args.action ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (!action) {
+      action = Array.isArray(call.args.steps ?? call.args.actions ?? call.args.plan) ? "act" : "screenshot";
+    }
+    const aliases: Record<string, string> = {
+      look: "screenshot",
+      see: "screenshot",
+      snapshot: "screenshot",
+      screen: "screenshot",
+      desktop_context: "context",
+      tree: "context",
+      ax: "context",
+      find: "files",
+      find_files: "files",
+      search_files: "files",
+      search: "files",
+      list_apps: "apps",
+      installed_apps: "apps",
+    };
+    action = aliases[action] ?? action;
+    const target = call.args.query ?? call.args.app ?? call.args.text ?? call.args.url ?? "";
+    return `${action} ${String(target)}`.trim().slice(0, 180);
+  }
+  if (call.name === "desktop") return "desktop";
   if (call.name === "sandbox") {
     return `sandbox ${String(call.args.action ?? "list").trim().toLowerCase()}`;
   }
@@ -2264,6 +2289,14 @@ export async function runTool(
           launch_app: "open_app",
           url: "open_url",
           fetch: "fetch_url",
+          files: "files",
+          find: "files",
+          find_files: "files",
+          search_files: "files",
+          search: "files",
+          apps: "apps",
+          list_apps: "apps",
+          installed_apps: "apps",
         };
         action = aliases[action] ?? action;
         const looking = ["screenshot", "context"].includes(action);
@@ -2295,6 +2328,31 @@ export async function runTool(
               "The user paused the agent and took over. Do not click, press keys or type until they hand control back.",
             resource: "computer",
           };
+        }
+        // File search and the app list use the app's own macOS bridge, so
+        // they work even if the Lantas Live helper is not running.
+        if (action === "files" || action === "apps") {
+          if (action === "apps") {
+            return await runScreenAction({ action: "apps" }, { vision: false, mode: context.screen });
+          }
+          const query = String(call.args.query ?? call.args.name ?? call.args.text ?? call.args.target ?? "").trim();
+          if (!query) {
+            return {
+              ok: false,
+              summary: "File search needs a name",
+              content: 'Give what to look for: computer {"action":"files","query":"resume"}. Add "root":"~/Documents" to search one folder.',
+              resource: "computer",
+            };
+          }
+          return await runScreenAction(
+            {
+              action: "files",
+              query,
+              ...(typeof call.args.root === "string" && call.args.root.trim() ? { root: call.args.root } : {}),
+              ...(call.args.limit !== undefined ? { limit: call.args.limit } : {}),
+            },
+            { vision: false, mode: context.screen },
+          );
         }
         let helper = "";
         let helperError = "";
@@ -2508,7 +2566,7 @@ export async function runTool(
           return {
             ok: false,
             summary: `Unknown computer action: ${action}`,
-            content: 'Actions: act (OpenSky-style steps), screenshot, context, click, double_click, right_click, type, hotkey, scroll, open_app, open_url.',
+            content: 'Actions: act (OpenSky-style steps), screenshot, context, files, apps, click, double_click, right_click, type, hotkey, scroll, open_app, open_url, web_search, fetch_url.',
             resource: "computer",
           };
         }
@@ -5364,7 +5422,7 @@ export const TOOL_MANUAL = [
   "- Lantas is a desktop assistant. The chat is the main thread; the side Workbench shows previews: PDFs, HTML pages, images, 3D models and code diffs open there automatically. Do not paste a whole document or page into chat when it opens on the side.",
   "- Coding is a real loop: read before editing, make minimal edits, then run the smallest check (typecheck, build or one focused test) with terminal. Never claim code works without a check. Use deliver for any file the user wants to download, and preview plus browser to show a running web app inside Lantas.",
   "- Browser control uses the browser tool: snapshot first, then click by ref; use click_at only with a fresh screenshot grid, and steps for a known sequence. Use browser task for multi-page jobs and desktop browser only when the user asks for Chrome.",
-  "- For ANYTHING on the user's Mac, use the computer tool. It is Benson's Lantas Live engine (the vendored InputInjector, AccessibilityEngine and SafetyGate) with the real cursor and keyboard, and it runs OpenSky's act steps: computer {\"steps\":[{\"action\":\"open\",\"text\":\"Calculator\"},{\"action\":\"wait\",\"ms\":400},{\"action\":\"type\",\"text\":\"23*45\"},{\"action\":\"press\",\"text\":\"enter\"}]}. Steps (1-8, in one call): open {text: app name or URL}, wait {ms}, press {text: one key or chord like primary+n, return, cmd+space}, type {text}, click / double_click / right_click {x,y} (0-1000 across the whole screen; leave x,y out to click where the pointer is), scroll {dy}. A URL in open goes to the browser; an app name opens that app. To see the screen use computer {\"action\":\"screenshot\"} (a real picture of the front window) and computer {\"action\":\"context\"} (the front window's controls, refs and cursor position); take one whenever you do not know where a control is, then act, then look again. Single actions: computer {\"action\":\"click\",\"x\":500,\"y\":420} (or \"text\":\"Send\" to click a visible label), {\"action\":\"double_click\"...}, {\"action\":\"right_click\"...}, {\"action\":\"type\",\"text\":\"...\"}, {\"action\":\"hotkey\",\"key\":\"return\"} or {\"action\":\"hotkey\",\"keys\":[\"cmd\",\"c\"]}, {\"action\":\"scroll\",\"dy\":-600}, {\"action\":\"open_app\",\"app\":\"Safari\"}, {\"action\":\"open_url\",\"url\":\"https://...\"}. It can do any task on the Mac this way: open apps, move between windows, click, type, press keys, scroll, play or pause a video. Do not stop after opening an app; continue until the task is done. Use screenshot to check the result. If computer reports that the Lantas Live engine is missing, use desktop or screen instead. desktop follows the same step schema with Lantas's native input driver when you need a quick app-open and keys without a screenshot; screen has refs, highlight/point and file actions.",
+  "- For ANYTHING on the user's Mac, use the computer tool. It is Benson's Lantas Live engine (the vendored InputInjector, AccessibilityEngine and SafetyGate) with the real cursor and keyboard, and it runs OpenSky's act steps: computer {\"steps\":[{\"action\":\"open\",\"text\":\"Calculator\"},{\"action\":\"wait\",\"ms\":400},{\"action\":\"type\",\"text\":\"23*45\"},{\"action\":\"press\",\"text\":\"enter\"}]}. Steps (1-8, in one call): open {text: app name or URL}, wait {ms}, press {text: one key or chord like primary+n, return, cmd+space}, type {text}, click / double_click / right_click {x,y} (0-1000 across the whole screen; leave x,y out to click where the pointer is), scroll {dy}. A URL in open goes to the browser; an app name opens that app. To see the screen use computer {\"action\":\"screenshot\"} (a real picture of the front window) and computer {\"action\":\"context\"} (the front app and window, its accessibility controls with ax_id refs, the visible text and the cursor position); context is how you read an app fast and click a control by ax_id or by its visible text. Take a context or screenshot whenever you do not know where a control is, then act, then look again. computer {\"action\":\"apps\"} lists the installed apps, and computer {\"action\":\"files\",\"query\":\"resume\"} finds any file or folder anywhere on the Mac by name with Spotlight. When the user names an app or a task you do not know, list apps, open it, read its context, then click, type, scroll and read until the job is done. For recommendations, read what the app actually shows and answer from it. Single actions: computer {\"action\":\"click\",\"x\":500,\"y\":420} (or \"text\":\"Send\" to click a visible label), {\"action\":\"double_click\"...}, {\"action\":\"right_click\"...}, {\"action\":\"type\",\"text\":\"...\"}, {\"action\":\"hotkey\",\"key\":\"return\"} or {\"action\":\"hotkey\",\"keys\":[\"cmd\",\"c\"]}, {\"action\":\"scroll\",\"dy\":-600}, {\"action\":\"open_app\",\"app\":\"Safari\"}, {\"action\":\"open_url\",\"url\":\"https://...\"}. It can do any task on the Mac this way: open apps, move between windows, click, type, press keys, scroll, play or pause a video. Do not stop after opening an app; continue until the task is done. Use screenshot to check the result. If computer reports that the Lantas Live engine is missing, use desktop or screen instead. desktop follows the same step schema with Lantas's native input driver when you need a quick app-open and keys without a screenshot; screen has refs, highlight/point and file actions.",
   "- Computer control is CUA-style and accessibility-first for speed: call screen snapshot or app_bridge see to get fresh refs, press controls by ref (AXPress) before falling back to x/y clicks, and use screen sky to batch several steps in one call. Prefer highlight/point to show a spot without clicking. If you are unsure where a target is, call screen {\"action\":\"lasso\"} and let the user circle it instead of guessing coordinates.",
   "- Other desktop apps use app_bridge: tools, see {\"app?\",\"window?\"}, click {\"ref\"|\"title\"|\"x\",\"y\"}, type {\"ref\",\"text\"}, set_value, press {\"key\",\"modifiers?\"}, action {\"ref\",\"actionName?\"}, window {\"app\",\"window?\"}; macOS adds shortcut and applescript, Windows uses UI Automation. Every acting call returns a receipt (confirmed, sent or unverifiable); re-read with see after acting.",
   "- Routines, skills, GitHub, apps, clipboard and safety live in one Tools sheet, opened from the composer Tools button, the /tools command, or just by asking. When the user asks to schedule recurring work, use the routine tool directly; when they ask what is connected or how to set something up, do it for them with tools or open the right sheet with settings.",
@@ -5421,6 +5479,7 @@ export const TOOL_MANUAL = [
   '- You can create ANY file: when the user asks for a document, spreadsheet, slide deck, image, code file, archive, data file or any name with an extension, call deliver with that exact name and extension. It shows a side preview and a download card. Never reply that you cannot make files or downloads, and never open a browser for a file request. To change a PDF that already exists, call pdf with action edit (and action info first when unsure). To create project files use write, deliver or model3d; use screen create/list/rename/copy/move only for files in Mac apps or folders such as ~/Desktop/notes.md. For G-code or any other text file in the workspace, call write directly with the full file content.',
   "- Never paste a page's whole contents into the chat as a code block. Code the user asked for belongs on disk: call write to create it, then edit to change it, and tell them which file you wrote. A wall of code in the reply is not a saved change.",
   "- If there is no workspace folder open, you can still read or create an absolute path the user names. Otherwise say in one line that a folder is needed; do not dump a file into the chat as a substitute.",
+  "- To find a file anywhere on the computer, call screen {\"action\":\"files\",\"query\":\"…\"} or computer {\"action\":\"files\",\"query\":\"…\"}. glob and grep only search the open folder; never say a file is not on the Mac until a file search ran.",
   "- For a 3D model or STL request, call model3d with action openscad (write real OpenSCAD code and compile it). Local OpenSCAD is allowed in every agent and needs no approval. Never reply that you cannot create files or paste the STL in chat. Only if a rule truly blocks it, name the blocked action; do not fall back to pasting the file.",
   "- Finish with a short answer that states what you changed and what you verified. If you could not verify something, say so.",
 ].join("\n");

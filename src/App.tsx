@@ -27,8 +27,8 @@ import { chooseHybridRoute, loadHybrid, pickScreenLasso, recordHybridResult } fr
 import { drawLassoOnScreen, playActivationFx } from "./lib/live/overlay";
 import { setPointerPrefs } from "./lib/pointerPrefs";
 import { instantAnswer } from "./lib/instant";
-import { parseLocalDesktop, runDesktopSteps } from "./lib/desktop";
 import { speakFromSettings, stopSpeaking as stopVoiceSpeaking } from "./lib/voice";
+import { backToListening as voiceBackToListening, speakVoiceReply } from "./lib/voiceCall";
 import { resolveAvatar } from "./lib/mascot";
 import {
   NOTCH_BUS,
@@ -1677,17 +1677,18 @@ export function App() {
     (
       text: string,
       attachments?: Attachment[],
-      options?: { agent?: AgentId; base?: Session; spoken?: boolean; routine?: boolean },
+      options?: { agent?: AgentId; base?: Session; spoken?: boolean; routine?: boolean; voiceCall?: boolean },
     ) => Promise<void>
   >(async () => {});
   const handleSend = useCallback(
     async (
       raw: string,
       attachments: Attachment[] = [],
-      options: { agent?: AgentId; base?: Session; spoken?: boolean; routine?: boolean } = {},
+      options: { agent?: AgentId; base?: Session; spoken?: boolean; routine?: boolean; voiceCall?: boolean } = {},
     ) => {
       let text = raw.trim();
       if (!text && attachments.length === 0) return;
+      const voiceMode = Boolean(options.voiceCall);
       // A new message cuts off a reply that is still being read aloud.
       void stopVoiceSpeaking();
 
@@ -1782,60 +1783,6 @@ export function App() {
             })
           : null;
 
-      // OpenSky-style fast path: short desktop commands such as "open TextEdit"
-      // or "open TextEdit and make a new file and type hello" run locally,
-      // with no model call and no screenshot. Unknown phrases go to the model.
-      const localSteps =
-        !routineTurn &&
-        !attachments.length &&
-        !action &&
-        inTauri()
-          ? parseLocalDesktop(text)
-          : null;
-      if (localSteps) {
-        const localSession = existing ? existing.id : createSession();
-        const freshLocal = !existing || existing.messages.length === 0;
-        addMessage(localSession, {
-          id: uid("msg"),
-          role: "user",
-          parts: [{ id: uid("part"), kind: "text", text }],
-          created: Date.now(),
-        });
-        let result: { ok: boolean; summary: string; content: string };
-        try {
-          result = await runDesktopSteps(localSteps, {
-            mode: state.settings.computerControl
-              ? state.settings.screenAccess
-                ? "control"
-                : "input"
-              : state.settings.screenAccess
-                ? "read"
-                : "files",
-          });
-        } catch (error) {
-          result = {
-            ok: false,
-            summary: "Desktop command failed",
-            content: `Could not run the desktop command: ${error instanceof Error ? error.message : String(error)}`,
-          };
-        }
-        addMessage(localSession, {
-          id: uid("msg"),
-          role: "assistant",
-          parts: [{ id: uid("part"), kind: "text", text: result.content }],
-          created: Date.now(),
-          durationMs: 1,
-          tokens: 0,
-        });
-        updateSession(localSession, (session) => ({
-          ...session,
-          updated: Date.now(),
-          title: freshLocal ? titleFrom(text) : session.title,
-        }));
-        if (result.ok && state.settings.sound) playChime(state.settings.chimeDone, "done");
-        return;
-      }
-
       // Clock, date and day questions are answered here in under a millisecond.
       // No provider call, no tool loop, no waiting.
       const instant = !routineTurn && !attachments.length ? instantAnswer(text) : null;
@@ -1861,7 +1808,9 @@ export function App() {
           updated: Date.now(),
           title: fresh ? titleFrom(text) : session.title,
         }));
-        if (options.spoken && state.settings.voice.speakReplies) {
+        if (voiceMode) {
+          void speakVoiceReply(instant, state.settings.voice);
+        } else if (options.spoken && state.settings.voice.speakReplies) {
           void speakFromSettings(instant, state.settings.voice);
         }
         if (state.settings.sound) playChime(state.settings.chimeDone, "done");
@@ -1893,6 +1842,7 @@ export function App() {
             created: Date.now(),
           });
           notify(action.message);
+          if (voiceMode) voiceBackToListening();
           return;
         }
         addMessage(sessionId, {
@@ -1908,6 +1858,7 @@ export function App() {
           created: Date.now(),
         });
         setPendingAction({ message: action.message, apply: action.apply, sessionId });
+        if (voiceMode) voiceBackToListening();
         return;
       }
 
@@ -2622,11 +2573,16 @@ export function App() {
                 ]
               : [
                   ...defaultRules(state.settings.permissionMode, agent === "build"),
-                  // Computer control is the grant for browser actions. Once it
-                  // is on, asking again for every click is a second consent for
-                  // the same permission; the saved rules can still deny one.
+                  // Computer control is the grant for acting on the Mac. Once
+                  // it is on, Chat and Plan can use the computer tool too, not
+                  // only Build; asking again for every click is a second consent
+                  // for the same permission. Saved rules can still deny one.
                   ...(state.settings.computerControl
-                    ? [{ tool: "browser", pattern: "*", effect: "allow" as const }]
+                    ? [
+                        { tool: "browser", pattern: "*", effect: "allow" as const },
+                        { tool: "computer", pattern: "*", effect: "allow" as const },
+                        { tool: "screen", pattern: "*", effect: "allow" as const },
+                      ]
                     : []),
                   ...(state.settings.allowedRules ?? []),
                   // OpenSCAD builds a local STL and nothing else. A stale saved
@@ -2637,7 +2593,7 @@ export function App() {
                   { tool: "model3d", pattern: "compile*", effect: "allow" as const },
                 ],
             only: browserMode ? ["browser", "ask_user"] : undefined,
-            maxSteps: browserMode ? 10 : 6,
+            maxSteps: 10,
             signal: controller.signal,
             approve: (call, resource) => {
               // A routine runs in the background, where no approval card can be
@@ -3008,9 +2964,13 @@ export function App() {
             updated: Date.now(),
           }));
           if (state.settings.sound) playChime(state.settings.chimeDone, "done");
-          // A spoken turn (started from the microphone) reads its answer back
-          // with the chosen voice. Typed turns stay quiet.
-          if (options.spoken && state.settings.voice.speakReplies) {
+          // A voice chat always reads its answer back and reopens the mic.
+          // Spoken dictation follows the Speak replies switch. Typed turns
+          // stay quiet.
+          if (voiceMode) {
+            if (streamed.trim()) void speakVoiceReply(streamed, state.settings.voice);
+            else voiceBackToListening();
+          } else if (options.spoken && state.settings.voice.speakReplies) {
             void speakFromSettings(streamed, state.settings.voice);
           }
         } else {
@@ -3029,6 +2989,7 @@ export function App() {
               },
             ],
           }));
+          if (voiceMode) voiceBackToListening();
         }
 
         if (state.settings.notifications) {
@@ -3071,6 +3032,7 @@ export function App() {
                 ],
               },
         );
+        if (voiceMode) voiceBackToListening();
       } finally {
         if (runs.current[sessionId] === controller) delete runs.current[sessionId];
       }

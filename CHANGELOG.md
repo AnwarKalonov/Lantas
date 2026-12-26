@@ -2,6 +2,19 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.43.0 — 26 December 2026
+
+### Added
+- **Voice chat, not dictation.** The Talk button starts a spoken conversation. A pause in speech sends the words by itself; the reply is spoken out loud; then the microphone opens again for the next turn. The message box becomes a black Nothing OS style glyph sound bar: LED columns move with the microphone while listening, pulse while the model thinks, and wave while Lantas speaks. It shows the live status, the model and a close button. The macOS voice now sends `speak_end` when a spoken reply finishes, and a reply-length timer is the fallback.
+- **Agent teams.** Settings → Agents has a Teams section. A team is a goal plus an ordered chain of steps, where each step has a role, its own connected provider and model, and an instruction. Run sends the goal through every step in order, passes each answer to the next step, and shows live per-step progress and outputs. Teams are saved locally.
+- **Hide the notch for all apps.** Settings → Notch → Hide in apps has a new switch, “Hide the notch for all apps”. When it is on, the notch stays hidden in every app and appears only when the pointer reaches the top edge of the screen; it hides again when the pointer leaves the notch area.
+
+### Changed
+- **The AI controls the computer in every chat.** The local command fast path no longer intercepts “open …” and similar messages; every request goes to the model with the computer tool. When Computer control is on, the computer and screen tools are allowed in Chat, Plan and Build, the step budget is 10 rounds, and the system prompt tells the model to act on the Mac itself, read the app's window and accessibility context, and answer from what the app shows instead of giving instructions.
+- **File search from chat.** `computer {"action":"files","query":"…"}` and its aliases search the whole Mac with Spotlight, with a folder walk fallback, and return paths. `computer {"action":"apps"}` lists installed apps. Both use the app's macOS bridge, work without the Lantas Live helper, and are allowed as read-only actions. Planned requests for these actions resolve their permission resource by action and target, so `files*`, `apps*` and `context*` rules match.
+- **Smoother notch hide.** Hiding and revealing the notch now fades the windows over 0.34 s with ease-in-ease-out instead of snapping alpha to zero. New notch windows that appear while hidden stay hidden.
+- **Computer tool guide.** The tool manual and notch shortcuts now name the files, apps and context actions and say to keep going until the task is done.
+
 ## 1.42.1 — 26 December 2026
 
 ### Added

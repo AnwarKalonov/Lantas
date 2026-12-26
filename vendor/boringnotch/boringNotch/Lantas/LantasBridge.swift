@@ -10,6 +10,7 @@ import Combine
 import Darwin
 import Defaults
 import Foundation
+import QuartzCore
 
 struct LantasAvatar: Codable, Equatable {
     let id: String?
@@ -656,6 +657,8 @@ final class LantasConceal: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     /// Windows this class set to alpha 0, so showing restores only those.
     private let hiddenWindows = NSHashTable<NSWindow>.weakObjects()
+    /// The conceal state the windows were last animated to.
+    private var appliedConcealed: Bool? = nil
     private var bubbleHideAt = Date.distantPast
     private var lastBubbleAt: Double = 0
     private var attentionUntil = Date.distantPast
@@ -697,9 +700,14 @@ final class LantasConceal: ObservableObject {
         self.timer = timer
     }
 
+    /// True when the notch hides for every app and shows only at the top edge.
+    private func hideForEveryApp() -> Bool {
+        Defaults[.lantasHideForAllApps]
+    }
+
     /// The apps the user chose, from the defaults Lantas writes.
     private func hiddenApps() -> [String] {
-        guard Defaults[.lantasHideForApps] else { return [] }
+        guard Defaults[.lantasHideForApps] || hideForEveryApp() else { return [] }
         let raw = Defaults[.lantasHiddenApps]
         guard let data = raw.data(using: .utf8),
               let list = try? JSONDecoder().decode([String].self, from: data) else {
@@ -809,23 +817,53 @@ final class LantasConceal: ObservableObject {
         bubbleHideAt = Date().addingTimeInterval(6)
     }
 
+    /// Fades the notch out and in instead of snapping it off the screen. The
+    /// window ignores the pointer as soon as it starts to leave, and takes the
+    /// pointer again as soon as it starts to return.
     private func applyWindows() {
         let windows = notchWindows()
-        if concealed {
-            for window in windows {
-                if window.alphaValue != 0 { window.alphaValue = 0 }
-                if !window.ignoresMouseEvents { window.ignoresMouseEvents = true }
-                hiddenWindows.add(window)
+        if appliedConcealed == concealed {
+            // A new notch window can appear while hidden; keep it hidden too.
+            if concealed {
+                for window in windows where !hiddenWindows.contains(window) {
+                    window.alphaValue = 0
+                    window.ignoresMouseEvents = true
+                    hiddenWindows.add(window)
+                }
             }
             return
         }
-        let restore = hiddenWindows.allObjects
-        guard !restore.isEmpty else { return }
-        for window in restore {
-            window.alphaValue = 1
-            window.ignoresMouseEvents = false
+        appliedConcealed = concealed
+        if concealed {
+            for window in windows { hiddenWindows.add(window) }
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.34
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                for window in windows {
+                    window.ignoresMouseEvents = true
+                    window.animator().alphaValue = 0
+                }
+            }, completionHandler: { [weak self] in
+                guard let self = self, self.concealed else { return }
+                for window in self.hiddenWindows.allObjects { window.alphaValue = 0 }
+            })
+        } else {
+            let restore = hiddenWindows.allObjects
+            guard !restore.isEmpty else { return }
+            for window in restore { window.ignoresMouseEvents = false }
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.34
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                for window in restore { window.animator().alphaValue = 1 }
+            }, completionHandler: { [weak self] in
+                guard let self = self, !self.concealed else { return }
+                for window in restore {
+                    window.alphaValue = 1
+                    window.ignoresMouseEvents = false
+                }
+            })
+            hiddenWindows.removeAllObjects()
         }
-        hiddenWindows.removeAllObjects()
     }
 
     private func poll() {
@@ -838,7 +876,11 @@ final class LantasConceal: ObservableObject {
         let wanted = hiddenApps()
         let front = NSWorkspace.shared.frontmostApplication
         let appFront: Bool
-        if let front, !wanted.isEmpty {
+        if hideForEveryApp() {
+            // Every app counts as hidden: the notch stays away and returns only
+            // when the pointer reaches the top edge of the screen.
+            appFront = true
+        } else if let front, !wanted.isEmpty {
             appFront = wanted.contains { matches(front, $0) }
         } else {
             appFront = false

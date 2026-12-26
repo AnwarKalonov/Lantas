@@ -38,6 +38,7 @@ import { VoicePanel } from "./VoicePanel";
 import { LiveSettingsPanel } from "./LiveSettingsPanel";
 import { LocalModelsPanel } from "./LocalModelsPanel";
 import { MacPermissions } from "./MacPermissions";
+import { AgentTeams } from "./AgentTeams";
 import { clearEverything } from "../lib/wipe";
 import "../styles-settings.css";
 import "../styles-live.css";
@@ -1497,7 +1498,9 @@ export function SettingsModal({
           {tab === "agents" && (
             <section className="settings-section">
               <h2>Agents</h2>
-              <p className="settings-lede">What a run is allowed to do by default.</p>
+              <p className="settings-lede">
+                What a run is allowed to do by default, and teams of models that work together.
+              </p>
 
               <div className="agent-list">
                 {AGENTS.map((agent) => (
@@ -1522,9 +1525,12 @@ export function SettingsModal({
               </div>
 
               <p className="page-note">
-                Plan and Chat never write. Build may propose edits and commands, and follows the
-                approval mode set in Permissions.
+                Plan and Chat never write files. Build may propose edits and commands, and follows
+                the approval mode set in Permissions. Computer control follows its own switch in
+                Permissions in every agent.
               </p>
+
+              <AgentTeams />
             </section>
           )}
 

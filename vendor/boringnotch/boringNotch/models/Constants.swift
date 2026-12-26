@@ -204,5 +204,7 @@ extension Defaults.Keys {
     // Hide the notch while one of the chosen apps is in front (set from
     // Lantas Settings → Notch). The apps are stored as a JSON array string.
     static let lantasHideForApps = Key<Bool>("lantasHideForApps", default: false)
+    // Hide the notch for every app; it returns only at the top screen edge.
+    static let lantasHideForAllApps = Key<Bool>("lantasHideForAllApps", default: false)
     static let lantasHiddenApps = Key<String>("lantasHiddenApps", default: "[]")
 }

@@ -1,6 +1,6 @@
 [package]
 name = "lantas"
-version = "1.42.1"
+version = "1.43.0"
 description = "Lantas desktop"
 authors = ["Lantas"]
 edition = "2021"

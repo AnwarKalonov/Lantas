@@ -778,7 +778,7 @@ export function NotchBoringSettings({
 
             <Group
               title="Hide in apps"
-              footer="The notch is gone while one of these apps is in front. Move the pointer to the top edge of the screen to bring it back. Approvals, questions and finished turns still show a bubble."
+              footer="While the notch is hidden it fades away softly instead of vanishing. Move the pointer to the very top edge of the screen to bring it back; it fades out again when the pointer leaves the notch area. Approvals, questions and finished turns still show a bubble."
             >
               <Toggle
                 label="Hide the notch in chosen apps"
@@ -790,6 +790,17 @@ export function NotchBoringSettings({
                   value={boring.hiddenApps}
                   onChange={(apps) => patch({ hiddenApps: apps })}
                 />
+              )}
+              <Toggle
+                label="Hide the notch for all apps"
+                on={boring.hideForAllApps}
+                onClick={() => patch({ hideForAllApps: !boring.hideForAllApps })}
+              />
+              {boring.hideForAllApps && (
+                <p className="bn-row-help">
+                  The notch stays out of the way in every app. Go all the way to the top edge of
+                  the screen and the notch fades back in; move away and it fades out.
+                </p>
               )}
             </Group>
 

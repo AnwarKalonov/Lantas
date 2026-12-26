@@ -2,7 +2,7 @@
   "version": "1.45.0",
   "label": "Lantas 1.45.0 development build",
   "dev": true,
-  "builtAt": "2026-12-26T21:37:42Z",
+  "builtAt": "2026-12-26T21:39:23Z",
   "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.45.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
@@ -12,8 +12,8 @@
       "format": "dmg",
       "file": "Lantas-1.45.0-arm64.dmg",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.45.0-arm64.dmg",
-      "size": null,
-      "sha256": null
+      "size": 140134161,
+      "sha256": "91aa69f50272af8636c41fd57cdd4c7807fb2bd80da82ba3daf7a03393b94930"
     },
     "macos-x64": {
       "label": "macOS (Intel)",
@@ -21,8 +21,8 @@
       "format": "dmg",
       "file": "Lantas-1.45.0-x64.dmg",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.45.0-x64.dmg",
-      "size": null,
-      "sha256": null
+      "size": 140621745,
+      "sha256": "9bb62b21ba37ef6c5d68248f013daa01966b8961d2ccf54ff85e72b388a59bae"
     },
     "windows": {
       "label": "Windows",
@@ -30,8 +30,8 @@
       "format": "exe",
       "file": "Lantas-1.45.0-x64-setup.exe",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.45.0-x64-setup.exe",
-      "size": null,
-      "sha256": null
+      "size": 94319203,
+      "sha256": "7be38d08e4733ee2652ca49f56093383cfce8485f0afd62b88949b1cb4304193"
     },
     "linux": {
       "label": "Linux",
@@ -39,8 +39,8 @@
       "format": "AppImage",
       "file": "Lantas-1.45.0-amd64.AppImage",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.45.0-amd64.AppImage",
-      "size": null,
-      "sha256": null
+      "size": 174365176,
+      "sha256": "68b4c6858df2bcfed8beb84ecd12e844328671cb1bf543be97d1b22f4107e2ec"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
@@ -48,8 +48,8 @@
       "format": "deb",
       "file": "Lantas-1.45.0-amd64.deb",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.45.0-amd64.deb",
-      "size": null,
-      "sha256": null
+      "size": 96546894,
+      "sha256": "f8cf2b79c3260f4cd53cc5d0b78112aca2fba46c565ae3d72880c4579d992f39"
     }
   },
   "sections": [
@@ -93,6 +93,6 @@
       ]
     }
   ],
-  "size": null,
-  "sha256": null
+  "size": 140134161,
+  "sha256": "91aa69f50272af8636c41fd57cdd4c7807fb2bd80da82ba3daf7a03393b94930"
 }

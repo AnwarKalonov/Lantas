@@ -8,7 +8,7 @@
 const REPO = "AnwarKalonov/Lantas";
 const API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
 const RELEASES = `https://github.com/${REPO}/releases`;
-const CACHE_KEY = "lantas:releases:v2";
+const CACHE_KEY = "lantas:releases:v3";
 const CACHE_MS = 10 * 60 * 1000;
 
 const pick = (sel, root = document) => root.querySelector(sel);
@@ -57,10 +57,23 @@ function noteLines(body) {
   return lines.slice(0, 5);
 }
 
+/* The newest upload for a matching asset. The dev-latest tag keeps every old
+   build, so name order is not age order: pick by upload time. */
+function newestAsset(assets, test) {
+  return (
+    assets
+      .filter((asset) => test(String(asset.name || "").toLowerCase()))
+      .sort((a, b) =>
+        String(a.created_at || "").localeCompare(String(b.created_at || ""))
+      )
+      .pop() || null
+  );
+}
+
 /* Every build the release carries, in the order a person picks one. */
 function buildsOf(release) {
   const assets = Array.isArray(release.assets) ? release.assets : [];
-  const find = (test) => assets.find((asset) => test(String(asset.name || "").toLowerCase()));
+  const find = (test) => newestAsset(assets, test);
   const pick = (asset, label, kind) =>
     asset && {
       label,
@@ -87,12 +100,34 @@ function buildsOf(release) {
   ].filter(Boolean);
 }
 
+/* The newest build's version, read from its file name: a shared tag such as
+   dev-latest says nothing about which build it holds. */
+function newestVersion(release, assets) {
+  const dmg = newestAsset(
+    assets,
+    (name) => name.endsWith(".dmg") && (name.includes("arm64") || name.includes("aarch64"))
+  );
+  const fromFile = /lantas-(\d+(?:\.\d+)*)-/.exec(String(dmg?.name || "").toLowerCase());
+  if (fromFile) return fromFile[1];
+  return clean(release.tag_name || release.name);
+}
+
+function newestUpload(release, assets) {
+  let newest = Number(new Date(release.published_at || 0).getTime()) || 0;
+  assets.forEach((asset) => {
+    const time = Number(new Date(asset.created_at || 0).getTime()) || 0;
+    if (time > newest) newest = time;
+  });
+  return newest ? new Date(newest).toISOString() : release.published_at;
+}
+
 function normalise(release) {
-  const version = clean(release.tag_name || release.name);
+  const assets = Array.isArray(release.assets) ? release.assets : [];
+  const version = newestVersion(release, assets);
   const builds = buildsOf(release);
   return {
     version,
-    date: dateLabel(release.published_at),
+    date: dateLabel(newestUpload(release, assets)),
     summary: (release.name || "").replace(/^v?[\d.]+\s*[—:-]?\s*/, "").trim(),
     notes: noteLines(release.body),
     url: release.html_url || `${RELEASES}/tag/v${version}`,
@@ -233,9 +268,9 @@ async function load() {
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
     const raw = await response.json();
     const releases = (Array.isArray(raw) ? raw : [])
-      .filter((release) => !release.draft && !release.prerelease)
+      .filter((release) => !release.draft)
       .map(normalise)
-      .filter((release) => release.version);
+      .filter((release) => release.version && release.builds.length);
     writeCache(releases);
     paint(releases);
   } catch (error) {

@@ -1776,6 +1776,7 @@ pub fn run() {
             permissions::permissions_test,
             boring_notch::notch_take_settings_request,
             boring_notch::notch_take_control_request,
+            boring_notch::notch_take_sky_request,
             boring_notch::notch_take_model_request,
             open_target,
             git::git_status,

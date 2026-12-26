@@ -133,6 +133,7 @@ struct LantasChatMessage: Codable, Identifiable, Equatable {
 struct LantasChatState: Codable, Equatable {
     var messages: [LantasChatMessage]?
     var streaming: Bool?
+    var voice: Bool?
     var error: String?
     var model: String?
     var provider: String?
@@ -355,6 +356,42 @@ final class LantasBridge: ObservableObject {
                     configuration: configuration,
                     completionHandler: nil
                 )
+            }
+        }
+    }
+
+    /// Starts or stops Sky voice control (OpenSky's Gemini Live pipeline) in
+    /// Lantas. Listening shows in the thread as a live turn, so a running
+    /// thread means "stop" and an idle one means "start".
+    static func toggleSkyVoice() {
+        let voice = Thread.isMainThread ? (shared.chat.voice ?? false) : false
+        let streaming = Thread.isMainThread ? (shared.chat.streaming ?? false) : false
+        // A normal notch answer is streaming: the microphone waits until it ends.
+        if streaming && !voice { return }
+        let action = voice ? "stop" : "start"
+        writeJSON(
+            ["action": action, "at": Date().timeIntervalSince1970],
+            to: folder.appendingPathComponent("sky-request.json")
+        )
+        if action == "start" {
+            // Start Lantas in the background when it is closed, so the request
+            // is picked up while the app in front keeps focus.
+            let running = NSWorkspace.shared.runningApplications.contains {
+                $0.bundleIdentifier == "app.lantas.desktop"
+            }
+            if !running {
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.activates = false
+                configuration.createsNewApplicationInstance = false
+                if let appURL = lantasAppURL()
+                    ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "app.lantas.desktop")
+                {
+                    NSWorkspace.shared.openApplication(
+                        at: appURL,
+                        configuration: configuration,
+                        completionHandler: nil
+                    )
+                }
             }
         }
     }
@@ -820,15 +857,13 @@ final class LantasConceal: ObservableObject {
         bubbleHideAt = Date().addingTimeInterval(6)
     }
 
-    /// The curtain: the notch folds up into the top edge when it leaves and
-    /// drops back down with a soft spring when it returns. The fold is anchored
-    /// at the top centre of the window content, so it reads as the notch
-    /// tucking itself into the menu bar, not a cross-fade between windows.
-    /// Reduce Motion keeps a short plain fade when macOS asks for it.
+    /// The curtain: the notch slides straight down from above the top edge
+    /// when it shows, and slides straight back up past the top edge when it
+    /// hides. The window is only moved on the vertical axis; nothing scales or
+    /// folds. Reduce Motion keeps a short plain fade when macOS asks for it.
     private func animateCurtain(_ windows: [NSWindow], revealing: Bool) {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         for window in windows {
-            guard let view = window.contentView else { continue }
             if reduceMotion {
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = 0.16
@@ -837,82 +872,51 @@ final class LantasConceal: ObservableObject {
                 }
                 continue
             }
-            view.wantsLayer = true
-            guard let layer = view.layer else {
-                window.alphaValue = revealing ? 1 : 0
-                continue
-            }
-            // Layers scale around their anchor point. Compute where the top
-            // edge is in the layer's own coordinates (flipped views count down
-            // from zero), then shift the scaled layer so that edge stays put.
-            let height = max(1, view.bounds.height)
-            let topY: CGFloat = view.isFlipped ? 0 : height
-            let anchorY = layer.anchorPoint.y * height
-            let folded: CGFloat = 0.58
-            func fold(_ scale: CGFloat) -> CATransform3D {
-                var t = CATransform3DScale(CATransform3DIdentity, 1, scale, 1)
-                t = CATransform3DTranslate(t, 0, (topY - anchorY) * (1 - scale), 0)
-                return t
-            }
-            layer.removeAnimation(forKey: "lantas.curtain")
-            layer.removeAnimation(forKey: "lantas.curtain.fade")
+            // A little extra travel puts the whole notch past the screen edge.
+            let travel = max(1, window.frame.height) + 12
             if revealing {
+                let target = window.frame
+                // Start above the top edge, then drop into place. A smooth
+                // ease-out lands it without an overshoot or a rise.
+                let start = target.offsetBy(dx: 0, dy: travel)
+                window.setFrame(start, display: false)
                 window.alphaValue = 1
-                let spring = CASpringAnimation(keyPath: "transform")
-                spring.fromValue = NSValue(caTransform3D: fold(folded))
-                spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-                spring.mass = 1
-                spring.stiffness = 300
-                spring.damping = 24
-                spring.initialVelocity = 0
-                spring.duration = spring.settlingDuration
-                layer.transform = CATransform3DIdentity
-                layer.add(spring, forKey: "lantas.curtain")
-                let rise = CABasicAnimation(keyPath: "opacity")
-                rise.fromValue = 0
-                rise.toValue = 1
-                rise.duration = 0.16
-                rise.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                layer.opacity = 1
-                layer.add(rise, forKey: "lantas.curtain.fade")
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.30
+                    context.timingFunction = CAMediaTimingFunction(
+                        controlPoints: 0.18, 0.86, 0.28, 1
+                    )
+                    window.animator().setFrame(target, display: true)
+                }
             } else {
-                CATransaction.begin()
-                CATransaction.setCompletionBlock { [weak self, weak window] in
+                let target = window.frame
+                let off = target.offsetBy(dx: 0, dy: travel)
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.24
+                    context.timingFunction = CAMediaTimingFunction(
+                        controlPoints: 0.5, 0, 0.9, 0.55
+                    )
+                    window.animator().setFrame(off, display: true)
+                } completionHandler: { [weak self, weak window] in
                     guard let self = self, let window = window, self.concealed else { return }
+                    window.setFrame(target, display: false)
                     self.finishConceal(window)
                 }
-                let duck = CABasicAnimation(keyPath: "transform")
-                duck.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
-                duck.toValue = NSValue(caTransform3D: fold(folded))
-                duck.duration = 0.24
-                duck.timingFunction = CAMediaTimingFunction(name: .easeIn)
-                duck.fillMode = .forwards
-                duck.isRemovedOnCompletion = false
-                layer.add(duck, forKey: "lantas.curtain")
-                let dim = CABasicAnimation(keyPath: "opacity")
-                dim.fromValue = 1
-                dim.toValue = 0
-                dim.beginTime = CACurrentMediaTime() + 0.06
-                dim.duration = 0.18
-                dim.timingFunction = CAMediaTimingFunction(name: .easeIn)
-                dim.fillMode = .forwards
-                dim.isRemovedOnCompletion = false
-                layer.add(dim, forKey: "lantas.curtain.fade")
-                CATransaction.commit()
             }
         }
     }
 
-    /// Takes a folded window off screen and puts its layer back to rest so the
-    /// next reveal starts from a clean state.
+    /// Takes a window off screen and puts it back to rest at its real frame so
+    /// the next reveal starts from a clean state.
     private func finishConceal(_ window: NSWindow) {
         window.alphaValue = 0
         window.ignoresMouseEvents = true
-        guard let layer = window.contentView?.layer else { return }
-        layer.removeAnimation(forKey: "lantas.curtain")
-        layer.removeAnimation(forKey: "lantas.curtain.fade")
-        layer.transform = CATransform3DIdentity
-        layer.opacity = 1
+        if let layer = window.contentView?.layer {
+            layer.removeAnimation(forKey: "lantas.curtain")
+            layer.removeAnimation(forKey: "lantas.curtain.fade")
+            layer.transform = CATransform3DIdentity
+            layer.opacity = 1
+        }
     }
 
     /// Folds or drops the notch with the curtain transition. The window ignores

@@ -5,7 +5,11 @@ const {
   local,
   modelTool,
   modelSteps,
+  planAgain,
+  InvalidPlan,
   oneAtATime,
+  maxRounds,
+  longPause,
 } = require("./commands");
 const { matchLabel, readWords } = require("./pointing");
 const { isLoud } = require("./speech");
@@ -490,7 +494,9 @@ class Gemini {
       turn.controller.abort();
       this.turn = null;
       clearTimeout(this.timer);
-      if (!lost) this.done(finalReply(turn).trim() || "Done");
+      const reply = finalReply(turn).trim();
+      // Silence after a plan that didn't run doesn't mean that it's done.
+      if (!lost && (reply || !turn.corrected)) this.done(reply || "Done");
       else if (turn.rounds) this.done("Paused. Ask to continue.");
       // Without any words it was only a noise.
       else this.missed(!turn.asked);
@@ -532,7 +538,7 @@ class Gemini {
     if (single && turn.pending) return;
     // It can also send the next call while the first one still runs. The result
     // of the first one brings the new picture.
-    if (turn.pending && this.bind && turn.rounds + calls.length <= 20) {
+    if (turn.pending && this.bind && turn.rounds + calls.length <= maxRounds) {
       const early = calls.filter(({ id }) => id && !this.seen.has(id));
       turn.rounds += early.length;
       for (const { id } of early) this.seen.add(id);
@@ -545,9 +551,10 @@ class Gemini {
         this.send(message);
       return;
     }
-    if (turn.pending || turn.rounds + calls.length > 20)
-      throw Error("Paused. Ask to continue.");
+    if (turn.pending) throw Error("Paused. Ask to continue.");
+    if (turn.rounds + calls.length > maxRounds) throw Error(longPause);
     const ids = new Set();
+    let wrong;
     const batches = calls.map((c) => {
       if (
         c.name !== "desktop" ||
@@ -558,7 +565,14 @@ class Gemini {
       )
         throw Error("Invalid Gemini Live tool call.");
       ids.add(c.id);
-      return modelSteps(c.args?.steps, this, single ? null : turn.invoke);
+      try {
+        return modelSteps(c.args?.steps, this, single ? null : turn.invoke);
+      } catch (e) {
+        // Nothing ran yet, so it can hear why and plan again, not twice in a row.
+        if (single || turn.corrected || !(e instanceof InvalidPlan)) throw e;
+        wrong ??= e;
+        return [];
+      }
     });
     if (!this.screen.previous)
       throw Error("Waiting for a screen image. Retry your request.");
@@ -586,6 +600,7 @@ class Gemini {
       (steps) => turn.invoke?.forComparison?.(steps) ?? steps,
     );
     const repeat =
+      !wrong &&
       batches.flat().some((s) => s.action !== "wait") &&
       isDeepStrictEqual(turn.previous, comparison);
     if (repeat && turn.skipped) {
@@ -595,8 +610,11 @@ class Gemini {
       this.renewIfIdle();
       return;
     }
-    turn.previous = comparison;
-    turn.skipped = repeat;
+    turn.corrected = !!wrong;
+    if (!wrong) {
+      turn.previous = comparison;
+      turn.skipped = repeat;
+    }
     turn.pending = ids;
     turn.toolTurn = this.direct;
     turn.rounds += calls.length;
@@ -614,7 +632,7 @@ class Gemini {
       }
       for (const [i, steps] of batches.entries()) {
         const later = !repeat && !single && this.bind && i > 0;
-        const skip = repeat || later || (i > 0 && single);
+        const skip = wrong || repeat || later || (i > 0 && single);
         let input = steps;
         if (!skip && turn.target && turn.reading) {
           const point = await turn.reading;
@@ -627,13 +645,15 @@ class Gemini {
         const already = turn.partly
           ? "The first part of this already ran, so nothing was sent now. Send only the rest."
           : "This action already ran. The duplicate was skipped. Stop and wait for a new request.";
-        const output = later
-          ? oneAtATime
-          : skip
-            ? already
-            : await (this.bind ? turn.invoke(input) : this.act(input));
+        const output = wrong
+          ? planAgain(wrong)
+          : later
+            ? oneAtATime
+            : skip
+              ? already
+              : await (this.bind ? turn.invoke(input) : this.act(input));
         if (this.turn !== turn) return;
-        if (turn.invoke?.unsent?.()) {
+        if (!wrong && turn.invoke?.unsent?.()) {
           // Nothing ran, so it isn't done, and the same call isn't a repeat.
           if (single) throw Error("Paused · The target changed. Ask again.");
           turn.previous = null;
@@ -645,9 +665,10 @@ class Gemini {
         });
       }
       // It can send the same again because it heard that the rest is missing.
-      turn.partly = results.some(({ response }) =>
-        /\bnot sent\b/i.test(response.output),
-      );
+      if (!wrong)
+        turn.partly = results.some(({ response }) =>
+          /\bnot sent\b/i.test(response.output),
+        );
       // The app already knows when an exact one-step request is complete.
       // Acknowledge it without asking the model to act or narrate again.
       if (single) {

@@ -132,9 +132,10 @@ function normalizeShortcut(value) {
 }
 
 // Workflows also accept these prefixes but their values are case-sensitive.
+// Whisper can write the greeting as a sentence, such as “Hey Opensky. Scroll down.”
 function withoutCommandPrefix(input) {
   return input
-    .replace(/^(?:hey,?\s+)?open\s*sky,?\s+/i, "")
+    .replace(/^(?:hey,?\s+)?open\s*sky[,.!]?\s+/i, "")
     .replace(/^(?:please,?\s+)?(?:can|could)\s+you\s+/i, "")
     .replace(/^please,?\s+/i, "");
 }
@@ -209,7 +210,10 @@ function local(input, language, platform = process.platform) {
     if (!chord) continue;
     // Speech often omits the plus signs. Only split leading modifiers,
     // leaving names like "page down" and the model's grammar intact.
-    let press = normalizeShortcut(chord[1]);
+    // A hyphen between words joins them, as in "Ctrl-C" or "Page-Down".
+    let press = normalizeShortcut(
+      chord[1].replace(/([a-z])-(?=[a-z0-9])/gi, "$1 "),
+    );
     if (!press.includes("+") && press.includes(" ")) {
       const words = press.split(" ");
       const modifiers = [];
@@ -270,6 +274,9 @@ class LocalCommands {
           )))
     )
       return { action: "scroll", dy: previous.direction * 200 };
+    // A person who says "Press Next" means a button. These names for Page Down
+    // and Page Up are only for a model's shortcuts and saved workflow steps.
+    if (/^press (?:next|prior)$/.test(spoken(input))) return;
     return local(input, language);
   }
   completed(step) {
@@ -296,6 +303,11 @@ const actions = [
 const { effects } = require("./controls/cost");
 const number = { type: "number", minimum: 0, maximum: 1000 };
 const maxSteps = 8;
+// An AI that never finishes would click and cost money forever. Each request
+// gets this many rounds. Then the person decides if it should go on.
+const maxRounds = 20;
+const longPause =
+  "Paused · This is taking a while. Check the screen, then carry on if it’s going well.";
 const tool = {
   type: "function",
   name: "desktop",
@@ -337,8 +349,12 @@ const tool = {
             effect: {
               type: "string",
               enum: effects,
+              // Small models picked “pay” for a pause button and “agree” for a
+              // tab until none came first, with examples of its own. Larger ones
+              // then missed a “Yes, continue” until they were told to go by the
+              // request. Measure both before changing this.
               description:
-                "What this step itself causes. pay: buys, books or orders. delete: removes anything. send: sends, posts, publishes or shares. move: moves or renames files. run: runs a command. agree: accepts terms, installs or grants access. Otherwise none. Opensky asks the person first.",
+                "What this step itself causes. Go by what the user asked for and what the screen says, not only by the name of the button. none: nothing from this list, such as opening, playing, choosing or typing. pay: spends money, such as buying, booking, ordering or subscribing. delete: removes anything. send: sends, posts, publishes or shares. move: moves or renames files. run: runs a command or a script. agree: accepts terms, installs something or gives access. Opensky asks the person first, except for none.",
             },
           },
         },
@@ -346,9 +362,10 @@ const tool = {
     },
   },
 };
-// Only these validation errors may request a new plan before dispatch. The hint
-// tells the model what to change. A reference to a control, a view boundary or a
-// driver failure must never request another click.
+// Only these errors may request a new plan before dispatch: a plan that can't
+// run, or a reply that isn't a whole call or answer. The hint tells the model what
+// to change. A reference to a control, a view boundary or a driver failure must
+// never request another click.
 class InvalidPlan extends Error {
   constructor(message, hint) {
     super(message);
@@ -373,7 +390,22 @@ class InvalidEffect extends InvalidPlan {
   }
 }
 class UnsupportedCommand extends InvalidPlan {}
+// A close-up only reads the screen, so asking again is safe.
+class InvalidCloseup extends InvalidPlan {
+  constructor(hint) {
+    super("Invalid region", hint);
+  }
+}
 
+// The answer to a call that can't run, for an AI in a live conversation.
+const planAgain = ({ message, hint }) =>
+  [
+    `Nothing ran. ${message.replace(/\.$/, "")}.`,
+    hint,
+    "Do not repeat earlier actions. Send a corrected plan in a new desktop call, or answer if no action is needed.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 // Each call needs its own picture. If several come at once, the first one runs,
 // and the AI hears this about the others.
 const oneAtATime =
@@ -545,6 +577,7 @@ module.exports = {
   InvalidStepCount,
   InvalidEffect,
   UnsupportedCommand,
+  InvalidCloseup,
   oneAtATime,
   openHint,
   shortcutHint,
@@ -553,9 +586,12 @@ module.exports = {
   repeats,
   referenceStep,
   modelSteps,
+  planAgain,
   modelTool,
   validate,
   validateModel,
   tool,
   maxSteps,
+  maxRounds,
+  longPause,
 };

@@ -61,7 +61,10 @@ function region(frame, step, marker, area) {
 }
 // A text box is small, so it gets what a click's patch gets.
 const few = 78;
-function patchMatches(old, current, step, area) {
+// About a button and what lights up around it.
+const beside = { width: 360, height: 108 };
+// With `except`, whether everything but what's around that click is the same.
+function patchMatches(old, current, step, area, except) {
   if (!old || !current) return false;
   if (old === current) return !nativeImage.createFromDataURL(old).isEmpty();
   const a = region(old, step, null, area),
@@ -78,8 +81,19 @@ function patchMatches(old, current, step, area) {
     320,
     Math.max(area ? few : 0, Math.ceil((first.length / 4) * 0.003)),
   );
+  const own = except && around(size, except, beside);
+  const known = (i) => {
+    const x = (i % size.width) - own.x,
+      y = Math.floor(i / size.width) - own.y;
+    return x >= 0 && y >= 0 && x < own.width && y < own.height;
+  };
   for (let i = 0; i < first.length; i += 4)
-    if (differs(first, second, i) && ++different > limit) return false;
+    if (
+      differs(first, second, i) &&
+      !(own && known(i / 4)) &&
+      ++different > limit
+    )
+      return false;
   return true;
 }
 const apart = (a, b, i) =>
@@ -229,6 +243,37 @@ function leftText(old, current, area, text) {
     }
   return false;
 }
+// Whether anything there changed that patchMatches lets through, such as one
+// digit in the display of a calculator. A blinking cursor doesn't count. It's
+// tall and thin. With `except`, nor does what's around that click, where a
+// button can light up under the mouse.
+function smallChange(old, current, area, except) {
+  if (!old || !current || old === current) return false;
+  const step = { action: "wait" };
+  const a = region(old, step, null, area),
+    b = region(current, step, null, area);
+  const { width, height } = a.getSize(),
+    other = b.getSize();
+  if (width !== other.width || height !== other.height) return false;
+  const full = nativeImage.createFromDataURL(old).getSize();
+  const place = placeOf(full, step, area) ?? { x: 0, y: 0 };
+  const own = except && around(full, except, beside);
+  const spared = (x, y) =>
+    x >= own.x && y >= own.y && x < own.x + own.width && y < own.y + own.height;
+  const first = a.toBitmap(),
+    second = b.toBitmap();
+  const columns = new Set(),
+    rows = new Set();
+  for (let i = 0; i < first.length; i += 4) {
+    if (!differs(first, second, i)) continue;
+    const x = (i / 4) % width,
+      y = Math.floor(i / 4 / width);
+    if (own && spared(place.x + x, place.y + y)) continue;
+    columns.add(x);
+    rows.add(y);
+  }
+  return columns.size > 3 && rows.size > 1 && columns.size * 4 >= rows.size;
+}
 
 let pending,
   counter = 0;
@@ -288,10 +333,8 @@ function approve(
   const { step, frame, signal } = proposal;
   if (signal.aborted || pending) return Promise.resolve(false);
   const mac = process.platform === "darwin";
-  const words = question(proposal, tr, {
-    voice: !!listen,
-    keys: globalKeys ? (mac ? "⌘ ⇧ Return" : "Ctrl + Shift + Enter") : "",
-  });
+  const keys = globalKeys ? (mac ? "⌘ ⇧ Return" : "Ctrl + Shift + Enter") : "";
+  const words = question(proposal, tr, { voice: !!listen, keys });
   const { picture, marker } = pictureOf(step, frame, proposal.item);
   return new Promise((resolve) => {
     const { workArea } = display || screen.getPrimaryDisplay();
@@ -325,6 +368,7 @@ function approve(
     let registered = false,
       ready = 0,
       read = false,
+      turned,
       voice;
     const trusted = (event) =>
       !panel.isDestroyed() &&
@@ -361,9 +405,15 @@ function approve(
       registered =
         globalKeys &&
         globalShortcut.register(shortcut, () => {
-          if (pending !== panel || signal.aborted || !read) return;
+          if (pending !== panel || signal.aborted) return;
           onShortcut?.();
-          finish(true, "allow");
+          // In a long text the keys turn the page first. Keys that are held
+          // down repeat, and that never allows what nobody has read.
+          const now = performance.now();
+          const repeats = now - turned < 1000;
+          if (!read || repeats) turned = now;
+          if (!read) panel.webContents.send("page");
+          else if (!repeats) finish(true, "allow");
         });
       // Start after the question is on screen. Only a whole “Allow” counts,
       // and paying, deleting and running commands can’t be allowed this way.
@@ -423,7 +473,9 @@ function approve(
           platform: process.platform,
           waiting: tr("Waiting for you"),
           stop: tr("Stop"),
-          scroll: tr("Scroll to the end first"),
+          scroll: keys
+            ? tr("Scroll to the end first, or press {keys}", { keys })
+            : tr("Scroll to the end first"),
         });
       })
       .catch(cancel);
@@ -433,6 +485,7 @@ module.exports = {
   approve,
   patchMatches,
   leftText,
+  smallChange,
   movement,
   reviewing: () => !!pending,
   reviewCount: () => counter,

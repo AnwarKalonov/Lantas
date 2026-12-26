@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { enter, timing, useStill } from "./lib/motion";
 import { runAppAction } from "./lib/appActions";
+import { createAppControl } from "./lib/appControl";
 import { aiDriving } from "./lib/el";
 import { getComposio, listConnections } from "./lib/composio";
 import { runToolLoop, taskWantsArtifact } from "./lib/agentRuntime";
@@ -18,11 +19,20 @@ import {
   notchBoringApply,
   notchBridgePush,
   notchBubble,
+  notchOpen,
   notchSetEnabled,
   notchSetShortcut,
 } from "./lib/native";
 import { liveRoutes, openComputer, syncLiveConfig } from "./lib/liveSync";
 import { resolveTaskModel } from "./lib/taskModels";
+import {
+  SKY_MODELS,
+  looksLikeDesktopCommand,
+  runSkyCommand,
+  skyConfigured,
+  skyStartVoice,
+  skyStopVoice,
+} from "./lib/skyLive";
 import { chooseHybridRoute, loadHybrid, pickScreenLasso, recordHybridResult } from "./lib/safety";
 import { drawLassoOnScreen, playActivationFx } from "./lib/live/overlay";
 import { setPointerPrefs } from "./lib/pointerPrefs";
@@ -199,8 +209,12 @@ export function App() {
     createSession,
     selectSession,
     deleteSession,
+    renameSession,
     addProject,
     removeProject,
+    addMcp,
+    updateMcp,
+    deleteMcp,
     addMessage,
     patchMessage,
     updateSession,
@@ -341,6 +355,75 @@ export function App() {
     setSettingsTab(tab);
     setSettingsOpen(true);
   }, []);
+
+  // Shared app control: the assistant can manage chats, projects, permissions,
+  // settings and MCP servers from the main chat and from the notch.
+  const appControl = useMemo(
+    () =>
+      createAppControl({
+        state: () => {
+          const live = stateRef.current;
+          return {
+            sessions: live.sessions,
+            projects: live.projects,
+            settings: live.settings,
+            mcpServers: live.mcpServers,
+            activeId: live.activeId,
+          };
+        },
+        deleteSession,
+        renameSession,
+        selectSession,
+        removeProject,
+        addProject,
+        updateSession,
+        setSettings,
+        addMcp,
+        updateMcp,
+        deleteMcp,
+        newChat: (title) => {
+          const live = stateRef.current;
+          return createSession(
+            live.settings.defaultAgent,
+            live.settings.defaultProvider,
+            live.settings.defaultModel,
+            title ? { title } : undefined,
+          );
+        },
+        createProjectFolder: (name, parent) => createProjectFolder(name, parent),
+        projectOpened: async (root, name) => {
+          const next = await readWorkspaceAt(root).catch(() => null);
+          setWorkspace(name, next?.files ?? [], root);
+          const live = stateRef.current;
+          if (live.activeId) {
+            updateSession(live.activeId, (session) => ({ ...session, project: root }));
+          }
+          setSettings({ fileAccess: true, terminalAccess: true });
+        },
+        openSettings: (tab) => openSettings(tab as never),
+      }),
+    [
+      deleteSession,
+      renameSession,
+      selectSession,
+      removeProject,
+      addProject,
+      updateSession,
+      setSettings,
+      addMcp,
+      updateMcp,
+      deleteMcp,
+      createSession,
+      setWorkspace,
+      openSettings,
+    ],
+  );
+  const appControlRef = useRef(appControl);
+  appControlRef.current = appControl;
+  // The notch thread lives here as well as on disk, so the main chat can hand
+  // a computer command to the notch (Sky) and stream the same exchange in both
+  // places, and Sky voice can update the notch thread directly.
+  const notchSnapshotRef = useRef<NotchChatSnapshot | null>(null);
 
   // The first run shows the onboarding pages, which grant and test the macOS
   // permissions. The older consent sheet only appears after that, and never
@@ -636,6 +719,117 @@ export function App() {
     if (!isMacDesktop()) return;
     let stopped = false;
     let timer = 0;
+    // Sky voice (OpenSky's Gemini Live pipeline in the notch). The notch mic
+    // button writes sky-request.json; transcripts, steps and replies stream
+    // into the notch thread while the session runs.
+    const startVoice = (settings: typeof stateRef.current.settings) => {
+      const base = notchSnapshotRef.current ?? readLocalNotchChat();
+      const userId = newNotchId("u");
+      const assistantId = newNotchId("a");
+      const publish = (next: NotchChatSnapshot) => {
+        notchSnapshotRef.current = next;
+        void pushNotchChat(next);
+      };
+      let current: NotchChatSnapshot = {
+        ...base,
+        messages: [
+          ...base.messages,
+          { id: userId, role: "user" as const, text: "" },
+          { id: assistantId, role: "assistant" as const, text: "", steps: [] },
+        ].slice(-40),
+        streaming: true,
+        voice: true,
+        error: "",
+        model: SKY_MODELS[0],
+        provider: "google",
+        updatedAt: Date.now(),
+      };
+      publish(current);
+      const patchSky = (
+        change: (message: NotchChatMessage) => NotchChatMessage,
+        streaming = true,
+        error = "",
+        voice = true,
+      ) => {
+        current = {
+          ...current,
+          messages: current.messages.map((message) =>
+            message.id === assistantId ? change(message) : message,
+          ),
+          streaming,
+          voice,
+          error,
+          updatedAt: Date.now(),
+        };
+        publish(current);
+      };
+      void skyStartVoice(settings, {
+        onHeard: (text) => {
+          current = {
+            ...current,
+            messages: current.messages.map((message) =>
+              message.id === userId ? { ...message, text } : message,
+            ),
+            updatedAt: Date.now(),
+          };
+          publish(current);
+        },
+        onReply: (delta) => patchSky((message) => ({ ...message, text: message.text + delta })),
+        onStepStart: (id, label) =>
+          patchSky((message) => ({
+            ...message,
+            steps: [...(message.steps ?? []), { id, label, state: "run" as const }].slice(-12),
+          })),
+        onStepDone: (id, _label, ok) =>
+          patchSky((message) => ({
+            ...message,
+            steps: (message.steps ?? []).map((step) =>
+              step.id === id ? { ...step, state: ok ? ("done" as const) : ("error" as const) } : step,
+            ),
+          })),
+        onTurnDone: () =>
+          patchSky((message) => ({
+            ...message,
+            steps: (message.steps ?? []).map((step) =>
+              step.state === "run" ? { ...step, state: "done" as const } : step,
+            ),
+          })),
+        onError: (message) =>
+          patchSky(
+            (entry) => ({
+              ...entry,
+              steps: (entry.steps ?? []).map((step) =>
+                step.state === "run" ? { ...step, state: "error" as const } : step,
+              ),
+            }),
+            false,
+            message,
+            false,
+          ),
+        onPhase: (phase) => {
+          if (phase === "off") {
+            patchSky(
+              (entry) => ({
+                ...entry,
+                steps: (entry.steps ?? []).map((step) =>
+                  step.state === "run" ? { ...step, state: "done" as const } : step,
+                ),
+              }),
+              false,
+              "",
+              false,
+            );
+          }
+        },
+      }).catch((error) => {
+        patchSky(
+          (entry) => entry,
+          false,
+          error instanceof Error ? error.message : String(error),
+          false,
+        );
+      });
+    };
     const tick = async () => {
       try {
         const { invoke } = await import("@tauri-apps/api/core");
@@ -650,6 +844,14 @@ export function App() {
               : { defaultModel: modelRequest.model },
           );
           notify(`Model: ${modelRequest.model}`);
+        }
+        const skyRequest = await invoke<string | null>("notch_take_sky_request");
+        if (!stopped && skyRequest) {
+          if (skyRequest === "start") {
+            startVoice(stateRef.current.settings);
+          } else {
+            skyStopVoice();
+          }
         }
         const requested = await invoke<boolean | null>("notch_take_control_request");
         if (stopped || requested === null || requested === undefined) return;
@@ -681,10 +883,12 @@ export function App() {
     let stopped = false;
     let running = false;
     let controller: AbortController | null = null;
-    let snapshot: NotchChatSnapshot = readLocalNotchChat();
+    let snapshot: NotchChatSnapshot = notchSnapshotRef.current ?? readLocalNotchChat();
+    notchSnapshotRef.current = snapshot;
     const pending: string[] = [];
     const publish = (next: NotchChatSnapshot) => {
       snapshot = next;
+      notchSnapshotRef.current = next;
       void pushNotchChat(next);
     };
 
@@ -755,30 +959,74 @@ export function App() {
       };
       let result = { reply: "", error: "" };
       try {
-        result = await runNotchTurn(settings, history, text, activeController.signal, {
-          onText: (delta) => {
-            buffer += delta;
-            if (!flushTimer) flushTimer = window.setTimeout(flush, 110);
+        if (skyConfigured(settings) && looksLikeDesktopCommand(text)) {
+          // OpenSky's Gemini Live pipeline (Sky) runs typed desktop commands.
+          result = await runSkyCommand(
+            settings,
+            text,
+            {
+              onReply: (delta) => {
+                buffer += delta;
+                if (!flushTimer) flushTimer = window.setTimeout(flush, 110);
+              },
+              onStepStart: (id, label) => {
+                flush();
+                patch((message) => ({
+                  ...message,
+                  steps: [...(message.steps ?? []), { id, label, state: "run" as const }].slice(-12),
+                }));
+              },
+              onStepDone: (id, _label, ok) => {
+                flush();
+                patch((message) => ({
+                  ...message,
+                  steps: (message.steps ?? []).map((step) =>
+                    step.id === id
+                      ? { ...step, state: ok ? ("done" as const) : ("error" as const) }
+                      : step,
+                  ),
+                }));
+              },
+            },
+            activeController.signal,
+          );
+        } else {
+          result = await runNotchTurn(settings, history, text, activeController.signal, {
+            onText: (delta) => {
+              buffer += delta;
+              if (!flushTimer) flushTimer = window.setTimeout(flush, 110);
+            },
+            onToolStart: (id, label) => {
+              flush();
+              patch((message) => ({
+                ...message,
+                steps: [...(message.steps ?? []), { id, label, state: "run" as const }],
+              }));
+            },
+            onToolDone: (id, _outcome, state) => {
+              flush();
+              patch((message) => ({
+                ...message,
+                steps: (message.steps ?? []).map((step) =>
+                  step.id === id ? { ...step, state } : step,
+                ),
+              }));
+            },
+            onNote: () => undefined,
+            onSavedToDownloads: (label) => notify(label),
           },
-          onToolStart: (id, label) => {
-            flush();
-            patch((message) => ({
-              ...message,
-              steps: [...(message.steps ?? []), { id, label, state: "run" as const }],
-            }));
+          "",
+          {
+            appControl: (action, params) => appControlRef.current(action, params, null),
+            updateSettings: (patch) => setSettings(patch as never),
+            openSettings: (tab) => openSettings(tab as never),
+            mcpServers: effectiveMcpServers(
+              stateRef.current.mcpServers,
+              stateRef.current.workspace,
+            ),
           },
-          onToolDone: (id, _outcome, state) => {
-            flush();
-            patch((message) => ({
-              ...message,
-              steps: (message.steps ?? []).map((step) =>
-                step.id === id ? { ...step, state } : step,
-              ),
-            }));
-          },
-          onNote: () => undefined,
-          onSavedToDownloads: (label) => notify(label),
-        });
+        );
+        }
       } catch (error) {
         result = { reply: "", error: error instanceof Error ? error.message : String(error) };
       }
@@ -1877,6 +2125,213 @@ export function App() {
         return;
       }
 
+      // Computer commands typed in the main chat are handed straight to the
+      // notch, where OpenSky's Gemini Live pipeline (Sky) runs them with its
+      // desktop tool and cursor. The exchange is mirrored in the notch thread.
+      if (
+        !routineTurn &&
+        !voiceMode &&
+        !options.spoken &&
+        !attachments.length &&
+        !skill &&
+        !custom &&
+        !expansion &&
+        skyConfigured(state.settings) &&
+        looksLikeDesktopCommand(text)
+      ) {
+        const skySession = existing
+          ? existing.id
+          : createSession(
+              state.settings.defaultAgent,
+              state.settings.defaultProvider,
+              state.settings.defaultModel,
+            );
+        addMessage(skySession, {
+          id: uid("msg"),
+          role: "user",
+          parts: [{ id: uid("part"), kind: "text", text }],
+          created: Date.now(),
+        });
+        const skyAssistantId = uid("msg");
+        addMessage(skySession, {
+          id: skyAssistantId,
+          role: "assistant",
+          parts: [],
+          created: Date.now(),
+          streaming: true,
+        });
+        updateSession(skySession, (session) => ({
+          ...session,
+          updated: Date.now(),
+          title: !existing || existing.messages.length === 0 ? titleFrom(text) : session.title,
+        }));
+        const baseNotch = notchSnapshotRef.current ?? readLocalNotchChat();
+        const skyUserId = newNotchId("u");
+        const skyNotchId = newNotchId("a");
+        let notchSnap: NotchChatSnapshot = {
+          ...baseNotch,
+          messages: [
+            ...baseNotch.messages,
+            { id: skyUserId, role: "user" as const, text },
+            { id: skyNotchId, role: "assistant" as const, text: "", steps: [] },
+          ].slice(-40),
+          streaming: true,
+          error: "",
+          model: SKY_MODELS[0],
+          provider: "google",
+          updatedAt: Date.now(),
+        };
+        const publishSnap = (next: NotchChatSnapshot) => {
+          notchSnap = next;
+          notchSnapshotRef.current = next;
+          void pushNotchChat(next);
+        };
+        publishSnap(notchSnap);
+        try {
+          await notchOpen("notch");
+        } catch {
+          /* the notch helper is optional */
+        }
+        const patchNotch = (
+          change: (message: NotchChatMessage) => NotchChatMessage,
+        ) => {
+          publishSnap({
+            ...notchSnap,
+            messages: notchSnap.messages.map((message) =>
+              message.id === skyNotchId ? change(message) : message,
+            ),
+            updatedAt: Date.now(),
+          });
+        };
+        const patchSkyMessage = (updater: (message: Message) => Message) =>
+          patchMessage(skySession, skyAssistantId, updater);
+        let textPartId: string | null = null;
+        const toolParts = new Map<string, string>();
+        const started = Date.now();
+        const skyController = new AbortController();
+        runs.current[skySession] = skyController;
+        const result = await runSkyCommand(state.settings, text, {
+          onReply: (delta) => {
+            patchNotch((message) => ({ ...message, text: message.text + delta }));
+            patchSkyMessage((message) => {
+              if (!textPartId) {
+                textPartId = uid("part");
+                return {
+                  ...message,
+                  parts: [
+                    ...message.parts,
+                    { id: textPartId, kind: "text" as const, text: delta },
+                  ],
+                };
+              }
+              const partId = textPartId;
+              return {
+                ...message,
+                parts: message.parts.map((part) =>
+                  part.id === partId && part.kind === "text"
+                    ? { ...part, text: part.text + delta }
+                    : part,
+                ),
+              };
+            });
+          },
+          onStepStart: (id, label) => {
+            patchNotch((message) => ({
+              ...message,
+              steps: [...(message.steps ?? []), { id, label, state: "run" as const }].slice(-12),
+            }));
+            const toolId = uid("part");
+            toolParts.set(id, toolId);
+            patchSkyMessage((message) => ({
+              ...message,
+              parts: [
+                ...message.parts,
+                {
+                  id: toolId,
+                  kind: "tool" as const,
+                  tool: "preview" as const,
+                  name: "sky",
+                  label,
+                  state: "run" as const,
+                },
+              ],
+            }));
+          },
+          onStepDone: (id, _label, ok) => {
+            patchNotch((message) => ({
+              ...message,
+              steps: (message.steps ?? []).map((step) =>
+                step.id === id
+                  ? { ...step, state: ok ? ("done" as const) : ("error" as const) }
+                  : step,
+              ),
+            }));
+            const toolId = toolParts.get(id);
+            if (!toolId) return;
+            patchSkyMessage((message) => ({
+              ...message,
+              parts: message.parts.map((part) =>
+                part.id === toolId && part.kind === "tool"
+                  ? { ...part, state: ok ? ("done" as const) : ("error" as const) }
+                  : part,
+              ),
+            }));
+          },
+        }, skyController.signal);
+        if (runs.current[skySession] === skyController) delete runs.current[skySession];
+        const skyReply = result.reply.trim();
+        if (skyReply && !textPartId) {
+          patchSkyMessage((message) => ({
+            ...message,
+            parts: [
+              ...message.parts,
+              { id: uid("part"), kind: "text" as const, text: skyReply },
+            ],
+          }));
+        }
+        patchSkyMessage((message) => ({
+          ...message,
+          streaming: false,
+          durationMs: Date.now() - started,
+          tokens: 0,
+          parts:
+            result.error && !skyReply
+              ? [
+                  ...message.parts,
+                  {
+                    id: uid("part"),
+                    kind: "note" as const,
+                    text:
+                      result.error === "Stopped."
+                        ? "Stopped."
+                        : `Request failed. ${result.error}`,
+                  },
+                ]
+              : message.parts,
+        }));
+        publishSnap({
+          ...notchSnap,
+          messages: notchSnap.messages.map((message) =>
+            message.id === skyNotchId
+              ? {
+                  ...message,
+                  text: message.text.trim() || skyReply || result.error || "Done",
+                  steps: (message.steps ?? []).map((step) =>
+                    step.state === "run"
+                      ? { ...step, state: result.error ? ("error" as const) : ("done" as const) }
+                      : step,
+                  ),
+                }
+              : message,
+          ),
+          streaming: false,
+          error: result.error,
+          updatedAt: Date.now(),
+        });
+        if (state.settings.sound) playChime(state.settings.chimeDone, "done");
+        return;
+      }
+
       if (skill) {
         text = `${skill.instructions}\n\n${args ? `Task: ${args}` : "Apply this skill to the current workspace."}`;
       } else if (custom) {
@@ -2292,103 +2747,19 @@ export function App() {
               updateSession(sessionId, (current) => ({ ...current, todos }));
             },
             appControl: async (action, params) => {
-              const live = stateRef.current;
-              const asked = String(params.name ?? params.title ?? params.project ?? params.chat ?? params.id ?? params.query ?? params.root ?? "").trim();
-              const lower = asked.toLowerCase();
-              const nameOf = (root: string) => root.replace(/\/+$/, "").split("/").pop() || root;
-              const projectRoots = Array.from(
-                new Set([
-                  ...live.projects.map((project) => project.root),
-                  ...live.sessions.map((session) => session.project).filter((root): root is string => Boolean(root)),
-                ]),
-              );
-              const findProject = (query: string) => {
-                const q = query.toLowerCase().replace(/^~?\//, "");
-                return (
-                  projectRoots.find((root) => root.toLowerCase() === query.toLowerCase()) ??
-                  projectRoots.find((root) => nameOf(root).toLowerCase() === q) ??
-                  projectRoots.find((root) => nameOf(root).toLowerCase().includes(q) || root.toLowerCase().includes(q)) ??
-                  null
-                );
-              };
-              if (action === "list_projects") {
-                return {
-                  ok: true,
-                  summary: `Projects · ${projectRoots.length}`,
-                  content: projectRoots.length
-                    ? projectRoots.map((root) => `${nameOf(root)} — ${root}`).join("\n")
-                    : "No projects yet. Use settings {\"action\":\"new_project\",\"name\":\"My app\"} to make one.",
-                };
-              }
-              if (action === "list_chats") {
-                const rows = live.sessions.slice(0, 40).map((session) => `${session.title}${session.id === sessionId ? " (this chat)" : ""}${session.project ? ` · project ${nameOf(session.project)}` : ""}`);
-                return { ok: true, summary: `Chats · ${live.sessions.length}`, content: rows.join("\n") || "No chats yet." };
-              }
-              if (action === "delete_project") {
-                if (!asked) return { ok: false, summary: "Project name needed", content: 'Give the project name: settings {"action":"delete_project","name":"Bob"}.' };
-                const root = findProject(asked);
-                if (!root) {
-                  return {
-                    ok: false,
-                    summary: "Project not found",
-                    content: `No project matches “${asked}”. Projects: ${projectRoots.map(nameOf).join(", ") || "none"}. Nothing was removed.`,
-                  };
-                }
-                removeProject(root);
-                return {
-                  ok: true,
-                  summary: `Removed project ${nameOf(root)}`,
-                  content: `Removed the project “${nameOf(root)}” from Lantas. Its conversations moved back to Chats, and the folder ${root} is still on disk.`,
-                };
-              }
-              if (action === "new_project") {
-                if (!asked) return { ok: false, summary: "Project name needed", content: 'Give the project a name: settings {"action":"new_project","name":"Bob"}.' };
-                try {
-                  const parent = String(params.parent ?? params.in ?? params.folder ?? "").trim() || undefined;
-                  const root = await createProjectFolder(asked, parent);
-                  const project = addProject(nameOf(root), root);
-                  const next = await readWorkspaceAt(root).catch(() => null);
-                  const files = next?.files ?? [];
-                  setWorkspace(project.name, files, root);
-                  // The rest of this turn must already work in the new folder.
-                  active.root = root;
-                  toolCtx.root = root;
-                  toolFiles.splice(0, toolFiles.length, ...files);
-                  updateSession(sessionId, (session) => ({ ...session, project: root }));
-                  setSettings({ fileAccess: true, terminalAccess: true });
-                  return {
-                    ok: true,
-                    summary: `New project ${project.name}`,
-                    content: `Created the project folder ${root} and opened it as the workspace. It starts empty; write files into it with write (for example index.html) and they are saved there.`,
-                  };
-                } catch (error) {
-                  return { ok: false, summary: "Could not create the project", content: `${error instanceof Error ? error.message : String(error)}. Nothing was changed.` };
+              const outcome = await appControlRef.current(action, params, sessionId);
+              // A project created or opened this way becomes the turn's
+              // workspace right away, so a file written in the same turn
+              // lands in the new folder.
+              if (outcome.ok && outcome.projectRoot && outcome.projectRoot !== active.root) {
+                const next = await readWorkspaceAt(outcome.projectRoot).catch(() => null);
+                if (next) {
+                  active.root = outcome.projectRoot;
+                  toolCtx.root = outcome.projectRoot;
+                  toolFiles.splice(0, toolFiles.length, ...next.files);
                 }
               }
-              if (action === "delete_chat") {
-                if (!asked) return { ok: false, summary: "Chat name needed", content: 'Give the chat title or id: settings {"action":"delete_chat","name":"…"}.' };
-                const hit =
-                  live.sessions.find((session) => session.id === asked) ??
-                  live.sessions.find((session) => session.title.toLowerCase() === lower) ??
-                  live.sessions.find((session) => session.title.toLowerCase().includes(lower));
-                if (!hit) return { ok: false, summary: "Chat not found", content: `No chat matches “${asked}”. Chats: ${live.sessions.slice(0, 20).map((session) => session.title).join(", ")}.` };
-                if (hit.id === sessionId) {
-                  return { ok: false, summary: "That is this chat", content: "This chat is running the turn, so it cannot delete itself. Delete it from the sidebar after the turn, or delete the other chats." };
-                }
-                deleteSession(hit.id);
-                return { ok: true, summary: `Deleted chat ${hit.title}`, content: `Deleted the chat “${hit.title}”.` };
-              }
-              if (action === "delete_all_chats") {
-                const others = live.sessions.filter((session) => session.id !== sessionId);
-                if (!others.length) return { ok: true, summary: "No other chats", content: "There are no other chats to delete. This chat is kept because it is running the turn." };
-                others.forEach((session) => deleteSession(session.id));
-                return {
-                  ok: true,
-                  summary: `Deleted ${others.length} chats`,
-                  content: `Deleted ${others.length} chat${others.length === 1 ? "" : "s"}. This chat is kept because it is running the turn; delete it from the sidebar when you want it gone too.`,
-                };
-              }
-              return { ok: false, summary: `Unknown app action ${action}`, content: "Use delete_project, new_project, delete_chat, delete_all_chats, list_projects or list_chats." };
+              return outcome;
             },
             // Getters read the live settings: a setting changed mid-turn (for
             // example file and terminal access granted when a project opens)

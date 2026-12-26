@@ -11,6 +11,7 @@ const { watchMovement } = require("../input-guard");
 const { needsReview } = require("../controls/guard");
 const { supported } = require("./runner");
 const { bindTarget, keyboard } = require("./target");
+const { safeToType } = require("./remote");
 const { terminalApprover, printable } = require("./approve");
 
 // Detected in this order. `env` both selects a provider and must be set to use
@@ -178,6 +179,7 @@ function createSession({
   createScreen = require("./capture").createScreen,
   createRunner = require("./runner").createRunner,
   approve = terminalApprover(),
+  remote = safeToType,
   interval = 100,
   patience = 15000,
 }) {
@@ -325,6 +327,7 @@ function createSession({
       await target.ready({
         patience,
         interval,
+        remote: (window) => remote(window, screen),
         onWait: () =>
           callbacks.status(
             "Allowed. Waiting until the target is visible and focused again…",
@@ -349,15 +352,13 @@ function createSession({
     // Match before trimming so the built-in type command keeps its payload.
     const step = shortcuts.match(input, language);
     const text = input.trimEnd();
-    // Preserve exact launch shortcuts such as "Browser öffnen", but keep
-    // incomplete browser requests out of an existing conversation too.
-    const launch = step?.action === "open" && step.text === "browser";
     if (desktopCommand(text))
       return settle(request, {
         ok: false,
         message: "Type computer commands in the bar.",
       });
-    if (!launch && browserCommand(text))
+    // Also keeps an incomplete one out of an existing conversation.
+    if (browserCommand(text))
       return settle(request, {
         ok: false,
         message: "Type browser commands in the bar.",

@@ -11,12 +11,14 @@
 import {
   clickScreen,
   ensureScreenTargetApp,
+  holdScreenMouse,
   moveScreenPointer,
   newPath,
   openScreenTarget,
   openScreenTargetBackground,
   pressScreenKey,
   readScreenTree,
+  releaseScreenMouse,
   rememberScreenApp,
   screenInfo,
   screenPointer,
@@ -57,6 +59,8 @@ export type DesktopStep =
   | { action: "press"; text: string }
   | { action: "type"; text: string }
   | { action: "click" | "double_click" | "right_click"; x?: number; y?: number }
+  | { action: "drag"; x?: number; y?: number; toX: number; toY: number; ms?: number; button?: "left" | "right" }
+  | { action: "hold"; x?: number; y?: number; ms?: number; button?: "left" | "right" }
   | { action: "scroll"; dy: number }
   | { action: "move"; x: number; y: number };
 
@@ -812,6 +816,8 @@ export function normalizeSteps(raw: unknown): { steps: DesktopStep[] } | { error
     if (action === "type_text" || action === "write") action = "type";
     if (action === "doubleclick") action = "double_click";
     if (action === "rightclick") action = "right_click";
+    if (action === "drag_drop" || action === "drag_to" || action === "drag_and_drop") action = "drag";
+    if (action === "press_hold" || action === "long_press" || action === "click_hold" || action === "mouse_hold") action = "hold";
     const x = step.x === undefined ? undefined : Number(step.x);
     const y = step.y === undefined ? undefined : Number(step.y);
     const positionOk = (a?: number, b?: number) =>
@@ -888,6 +894,41 @@ export function normalizeSteps(raw: unknown): { steps: DesktopStep[] } | { error
       } else steps.push({ action });
       continue;
     }
+    if (action === "drag") {
+      // End point: toX/toY, or to: {x, y}, or to: [x, y]. Start: x/y, or the
+      // current pointer position when x and y are left out.
+      const dest = step.to && typeof step.to === "object" ? (step.to as Record<string, unknown>) : {};
+      const pair = Array.isArray(step.to) ? (step.to as unknown[]) : [];
+      const toX = Number(step.toX ?? step.to_x ?? step.endX ?? step.end_x ?? dest.x ?? pair[0]);
+      const toY = Number(step.toY ?? step.to_y ?? step.endY ?? step.end_y ?? dest.y ?? pair[1]);
+      if (!Number.isFinite(toX) || !Number.isFinite(toY) || toX < 0 || toX > 1000 || toY < 0 || toY > 1000) {
+        return { error: "drag needs toX and toY from 0 to 1000 (or to: {x, y}), with optional x and y for the start." };
+      }
+      if ((x === undefined) !== (y === undefined)) return { error: "drag start x and y must both be given, or both left out." };
+      if (x !== undefined && !positionOk(x, y)) return { error: "x and y must both be 0–1000." };
+      const rawMs = step.ms === undefined && step.duration === undefined ? 600 : Number(step.ms ?? step.duration);
+      const ms = Number.isFinite(rawMs) ? Math.max(80, Math.min(10_000, Math.round(rawMs))) : 600;
+      const button = String(step.button ?? "left").toLowerCase() === "right" ? "right" as const : "left" as const;
+      steps.push({
+        action: "drag",
+        ...(x !== undefined ? { x: x as number, y: y as number } : {}),
+        toX, toY, ms, button,
+      });
+      continue;
+    }
+    if (action === "hold") {
+      if ((x === undefined) !== (y === undefined)) return { error: "hold x and y must both be given, or both left out." };
+      if (x !== undefined && !positionOk(x, y)) return { error: "x and y must both be 0–1000." };
+      const rawMs = step.ms === undefined && step.duration === undefined ? 800 : Number(step.ms ?? step.duration);
+      const ms = Number.isFinite(rawMs) ? Math.max(50, Math.min(8000, Math.round(rawMs))) : 800;
+      const button = String(step.button ?? "left").toLowerCase() === "right" ? "right" as const : "left" as const;
+      steps.push({
+        action: "hold",
+        ...(x !== undefined ? { x: x as number, y: y as number } : {}),
+        ms, button,
+      });
+      continue;
+    }
     if (action === "scroll") {
       const dy = Number(step.dy ?? step.amount ?? 0);
       if (!Number.isFinite(dy) || Math.abs(dy) > 3000) return { error: "scroll takes dy from -3000 to 3000." };
@@ -899,7 +940,7 @@ export function normalizeSteps(raw: unknown): { steps: DesktopStep[] } | { error
       steps.push({ action: "move", x: x as number, y: y as number });
       continue;
     }
-    return { error: `Unsupported action "${action}". Use open, open_url, media, press, type, click, double_click, right_click, scroll, move or wait.` };
+    return { error: `Unsupported action "${action}". Use open, open_url, media, press, type, click, double_click, right_click, drag, hold, scroll, move or wait.` };
   }
   return { steps };
 }
@@ -1213,6 +1254,62 @@ export async function runDesktopSteps(
       await scrollScreen(0, step.dy / 10);
       await delay(200);
       lines.push(`Scrolled ${step.dy < 0 ? "up" : "down"}.`);
+      continue;
+    }
+    if (step.action === "drag") {
+      pointerActive = true;
+      if (background) throw new Error("drag needs the real pointer. Run it without background mode.");
+      const from = await pointAt(step.x, step.y);
+      const to = await pointAt(step.toX, step.toY);
+      const button = step.button ?? "left";
+      const ms = Math.max(80, Math.min(10_000, step.ms ?? 600));
+      await moveScreenPointer(from.x, from.y);
+      await showScreenCursor(from, { label: "Drag", down: true });
+      await delay(90);
+      await holdScreenMouse(button);
+      try {
+        // Press, then move smoothly to the drop point so the drag can be seen
+        // and slow enough for the target app to accept it.
+        const frames = Math.max(8, Math.min(90, Math.round(ms / 16)));
+        const startedAt = Date.now();
+        for (let frame = 1; frame <= frames; frame += 1) {
+          const t = frame / frames;
+          const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+          const px = from.x + (to.x - from.x) * eased;
+          const py = from.y + (to.y - from.y) * eased;
+          await moveScreenPointer(px, py);
+          if (frame % 3 === 0 || frame === frames) {
+            await showScreenCursor({ x: px, y: py }, { label: "Drag", down: true });
+          }
+          const wait = startedAt + (ms * frame) / frames - Date.now();
+          if (wait > 0) await delay(wait);
+        }
+        await showScreenCursor(to, { label: "Drop", down: true });
+      } finally {
+        // Always let go, even when the move failed, so the mouse is never stuck down.
+        await releaseScreenMouse().catch(() => undefined);
+      }
+      await delay(180);
+      lines.push(`Dragged the ${button} mouse button from ${Math.round(from.x)},${Math.round(from.y)} to ${Math.round(to.x)},${Math.round(to.y)} over ${ms} ms.`);
+      continue;
+    }
+    if (step.action === "hold") {
+      pointerActive = true;
+      if (background) throw new Error("hold needs the real pointer. Run it without background mode.");
+      const point = await pointAt(step.x, step.y);
+      const button = step.button ?? "left";
+      const ms = Math.max(50, Math.min(8000, step.ms ?? 800));
+      await moveScreenPointer(point.x, point.y);
+      await showScreenCursor(point, { label: "Hold", down: true });
+      await holdScreenMouse(button);
+      try {
+        await delay(ms);
+        await showScreenCursor(point, { label: "Release", down: false });
+      } finally {
+        await releaseScreenMouse().catch(() => undefined);
+      }
+      await delay(120);
+      lines.push(`Held the ${button} mouse button at ${Math.round(point.x)},${Math.round(point.y)} for ${ms} ms.`);
       continue;
     }
     if (step.action === "move") {

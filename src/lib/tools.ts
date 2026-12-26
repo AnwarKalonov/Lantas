@@ -280,6 +280,8 @@ export interface ToolOutcome {
   changed?: { path: string; text: string };
   /** Every file this call changed, for multi-file patches. */
   paths?: string[];
+  /** New project root from settings new_project, so the turn can switch to it. */
+  projectRoot?: string;
   /** A command the assistant ran, with the output the user should see. */
   shell?: { command: string; output: string[]; state: "done" | "error" };
   /** A finished file the transcript offers as a download. */
@@ -2467,9 +2469,35 @@ export async function runTool(
             return {
               ok: false,
               summary: "Computer steps need a fix",
-              content: `${normalized.error} Steps are OpenSky-style actions: open, wait, press, type, click, double_click, right_click, scroll. click x/y use a 0–1000 grid across the whole screen; leave them out to click where the pointer is.`,
+              content: `${normalized.error} Steps are OpenSky-style actions: open, wait, press, type, click, double_click, right_click, drag, hold, scroll. click x/y use a 0–1000 grid across the whole screen; leave them out to click where the pointer is. drag takes x,y (start, optional) and toX,toY with optional ms; hold takes optional x,y and ms.`,
               resource: "computer",
             };
+          }
+          // Drag and hold need the real pointer and a held mouse button, which
+          // the desktop runner has. Run the batch there instead of the live
+          // helper's click-only queue.
+          if (normalized.steps.some((step) => step.action === "drag" || step.action === "hold")) {
+            if (!context.screen || context.screen === "read" || context.screen === "files") {
+              return {
+                ok: false,
+                summary: "Computer control is off",
+                content:
+                  "Drag and hold need Computer control on in Settings › Permissions.",
+                resource: "computer",
+              };
+            }
+            const outcome = await runDesktopSteps(normalized.steps, {
+              mode: context.screen === "input" ? "input" : "control",
+              background: call.args.background === true || call.args.background === "true",
+            });
+            if (outcome.ok) {
+              void noteWorkflowStep(
+                "action",
+                `Computer: ${normalized.steps.map((step) => step.action).join(" → ")}`,
+                outcome.summary,
+              );
+            }
+            return { ...outcome, resource: "computer" };
           }
           let frame = { x: 0, y: 0, width: 0, height: 0 };
           if (normalized.steps.some((step) => ["click", "double_click", "right_click", "move"].includes(step.action) && "x" in step && step.x !== undefined)) {
@@ -3216,15 +3244,53 @@ async function runSettingsTool(
     delete_chat: "delete_chat",
     remove_chat: "delete_chat",
     delete_all_chats: "delete_all_chats",
-    clear_chats: "delete_all_chats",
     delete_all_sessions: "delete_all_chats",
+    clear_chats: "delete_all_chats",
+    rename_chat: "rename_chat",
+    rename_session: "rename_chat",
+    retitle_chat: "rename_chat",
+    open_chat: "open_chat",
+    select_chat: "open_chat",
+    switch_chat: "open_chat",
+    new_chat: "new_chat",
+    new_session: "new_chat",
+    create_chat: "new_chat",
     list_projects: "list_projects",
     list_chats: "list_chats",
+    list_sessions: "list_chats",
+    list_mcp: "list_mcp",
+    list_mcp_servers: "list_mcp",
+    mcp_servers: "list_mcp",
+    add_mcp: "add_mcp",
+    connect_mcp: "add_mcp",
+    add_mcp_server: "add_mcp",
+    create_mcp: "add_mcp",
+    remove_mcp: "remove_mcp",
+    delete_mcp: "remove_mcp",
+    remove_mcp_server: "remove_mcp",
+    delete_mcp_server: "remove_mcp",
+    disconnect_mcp: "remove_mcp",
+    toggle_mcp: "toggle_mcp",
+    enable_mcp: "enable_mcp",
+    disable_mcp: "disable_mcp",
+    update_mcp: "update_mcp",
+    permission: "permission",
+    set_permission: "permission",
+    grant: "permission",
+    access: "permission",
+    allow: "permission",
+    open: "open",
   };
   const mapped = appActions[action];
   if (mapped) {
     if (!context.appControl) {
-      return { ok: false, summary: "App management unavailable", content: "Projects and chats can only be changed from the desktop chat.", resource };
+      return {
+        ok: false,
+        summary: "App management unavailable",
+        content:
+          "App changes can only be made from the Lantas desktop app, not from this window.",
+        resource,
+      };
     }
     const outcome = await context.appControl(mapped, args);
     return { ...outcome, resource };
@@ -3250,26 +3316,6 @@ async function runSettingsTool(
         `defaultAgent=${current.defaultAgent}`,
         `model=${current.provider}/${current.model}`,
       ].join("\n"),
-      resource,
-    };
-  }
-
-  if (action === "open") {
-    const panel = String(args.panel ?? args.value ?? "general").toLowerCase();
-    const allowed = ["general", "providers", "models", "agents", "permissions", "appearance"];
-    if (!allowed.includes(panel)) {
-      return {
-        ok: false,
-        summary: "Unknown settings panel",
-        content: `panel must be one of ${allowed.join(", ")}.`,
-        resource,
-      };
-    }
-    context.openSettings?.(panel);
-    return {
-      ok: true,
-      summary: `Opened ${panel} settings`,
-      content: `The ${panel} settings panel is open. Do not describe settings as changed.`,
       resource,
     };
   }
@@ -3347,7 +3393,8 @@ async function runSettingsTool(
   return {
     ok: false,
     summary: `Unknown settings action ${action}`,
-    content: "Use settings actions get, theme, flag, open, delete_project, new_project, delete_chat, delete_all_chats, list_projects or list_chats.",
+    content:
+      "Use settings actions get, theme, flag, open, delete_chat, rename_chat, open_chat, new_chat, delete_all_chats, list_chats, delete_project, new_project, list_projects, permission, list_mcp, add_mcp, remove_mcp, toggle_mcp or update_mcp.",
     resource,
   };
 }
@@ -5911,7 +5958,7 @@ export const TOOL_MANUAL = [
   '- edit {"path","oldString","newString","replaceAll?"} — exact replacement; oldString must be unique. Batch several replacements in one call with {"replacements":[{"oldString","newString","replaceAll?"}]}; they apply in order. Aliases old_string/new_string/allowMultiple work too.',
   '- apply_patch {"input":"*** Begin Patch\\n*** Update File: src/app.ts\\n@@\\n-old line\\n+new line\\n*** End Patch"} — Codex-style patch for one or many files: *** Add File: path (lines start with +), *** Update File: path (unified @@ hunks with space context, - removed and + added lines), *** Delete File: path. Or pass {"operation":{"type":"create_file|update_file|delete_file","path":"…","diff":"…"}}. Use it for multi-hunk or multi-file changes.',
   '- skill {"name"} — load the full instructions of an enabled skill when the task matches it.',
-  '- settings {"action","value"?,"flag"?,"panel"?,"name"?} — the app itself: get, theme {"value":"light|dark|system"}, flag {"flag":"reduceMotion|notifications|sendOnEnter|sound|telemetry","value":true|false}, accent {"flag":"accent","value":"blue|violet|green|amber|rose|mono"}, chatSize {"flag":"chatSize","value":"small|default|large"}, open {"panel":"appearance|providers|models|agents|permissions|general"}, delete_project {"name"}, new_project {"name","parent"?}, delete_chat {"name"|"id"}, delete_all_chats {}, list_projects {}, list_chats {}. Use it when the user asks for a change in how Lantas looks or behaves, or asks to delete a project or chats; it applies at once, so confirm in one line instead of telling them to open Settings.',
+  '- settings {"action","value"?,"flag"?,"panel"?,"name"?} — the app itself: get, theme {"value":"light|dark|system"}, flag {"flag":"reduceMotion|notifications|sendOnEnter|sound|telemetry","value":true|false}, accent {"flag":"accent","value":"blue|violet|green|amber|rose|mono"}, chatSize {"flag":"chatSize","value":"small|default|large"}, open {"panel":"appearance|providers|models|agents|permissions|general|notch|live|voice|local|skills|commands|integrations|studio"}, permission {"permission":"files|terminal|screen|control","value":true|false}, list_chats {}, delete_chat {"name"|"id"}, delete_all_chats {}, rename_chat {"name","to"}, open_chat {"name"}, new_chat {"title"?}, list_projects {}, delete_project {"name"}, new_project {"name","parent"?}, list_mcp {}, add_mcp {"name","url"|"command","headers"?,"env"?}, remove_mcp {"name"}, toggle_mcp {"name","value":true|false}, update_mcp {"name","url"|"command"?}. Use it when the user asks for any change inside Lantas: look, behaviour, permissions, projects, chats (delete, rename, open, start) or MCP servers; it applies at once, so confirm in one line instead of telling them to open Settings.',
   '- todo {"action","items?","text?","id?","done?"} — the shared checklist in the Context panel that both the user and the assistant follow. Actions: list, set {"items":[{"text":"…","done":false}]}, add {"text":"…"} or {"items":[…]}, complete {"text"|"id","done"?}, remove {"text"|"id"}, clear. When the user asks for a plan, checklist or to-do list, or gives you several steps, write them with todo add or todo set (concise, one action per item). Mark an item complete as soon as it is done and split a new step out when you discover one. The user sees this list live and can tick or add items themselves; check todo list when the user says something is missing.',
   '- terminal {"command","timeoutMs?"} — run a command in the open workspace and return its real stdout and stderr. Use this for tests, builds and shell commands. Never claim a command ran without a terminal result.',
   '- git {"action","message?","path?","branch?","name?","url?","create?","staged?","all?","limit?"} — real git in the open repository: status, diff, log, show, branch/branches, add, commit {"message"}, pull (fast-forward only), push, checkout {"name","create?"}, init, remote {"url"}. In the desktop app git commands run through Lantas git and push/pull use the connected GitHub token without putting it in the URL. Every call returns real git output. Commit, pull and push change the repository, so they ask first unless the user is on Auto. Never force push, never reset, and never claim a push landed without a successful result.',

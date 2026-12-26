@@ -1,96 +1,100 @@
 {
-  "version": "1.43.0",
-  "label": "Lantas 1.43.0 development build",
+  "version": "1.44.0",
+  "label": "Lantas 1.44.0 development build",
   "dev": true,
-  "builtAt": "2026-12-26T04:12:50Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.43.0-arm64.dmg",
+  "builtAt": "2026-12-26T15:26:37Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.44.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.43.0-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.43.0-arm64.dmg",
-      "size": 140279489,
-      "sha256": "ee3503da1d9f92f04988c953db6b5fcb3a871d6dbbadf5096c64e34329ebe5ff"
+      "file": "Lantas-1.44.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.44.0-arm64.dmg",
+      "size": 140226801,
+      "sha256": "2a950528e6c13162afb0fbe2c582ce2c5a2804b0eb2686c96eb1f4e02d010d67"
     },
     "macos-x64": {
       "label": "macOS (Intel)",
       "arch": "Intel",
       "format": "dmg",
-      "file": "Lantas-1.43.0-x64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.43.0-x64.dmg",
-      "size": 140792499,
-      "sha256": "dc034596c14710254c56357246d8fa189f7f3392fc50d044c6cd107564b21660"
+      "file": "Lantas-1.44.0-x64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.44.0-x64.dmg",
+      "size": 140777217,
+      "sha256": "59131575bc0f4d7cf47754057066ba46d410c115df4bb1c11ac109829f37081e"
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.43.0-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.43.0-x64-setup.exe",
-      "size": 94346941,
-      "sha256": "2f6a8f79cf93fbc4595b6ee5d9680a4f57267ec95a59109958ab25f84a0f67f7"
+      "file": "Lantas-1.44.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.44.0-x64-setup.exe",
+      "size": 94297511,
+      "sha256": "bad5c77e4b0f032a9011c28e1f689582571d76bc83d8c37fb179734f8108f1e2"
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.43.0-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.43.0-amd64.AppImage",
-      "size": 174369272,
-      "sha256": "dee4a1c9cbf0a376192909999e50e69611f924374ad2ae522f550ba868179dd2"
+      "file": "Lantas-1.44.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.44.0-amd64.AppImage",
+      "size": 174352888,
+      "sha256": "d761bbfdfb394fb8609d0a291e7a5441be94e0ffbae5a06b2028891b35eb7fc2"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.43.0-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.43.0-amd64.deb",
-      "size": 96556248,
-      "sha256": "ab40425a167954f765633f38d9d8665b80c31e2c37d869534659e0c55f54e065"
+      "file": "Lantas-1.44.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.44.0-amd64.deb",
+      "size": 96535888,
+      "sha256": "d77a37e466a26fa20b1b8580d972963a7996d9f9f0083eaf55260b5dca6c7ba2"
     }
   },
   "sections": [
     {
-      "title": "The notch and the main chat act by asking",
+      "title": "Computer control",
       "items": [
-        "The notch chat runs the full tool loop with the same tools as the main chat: open apps, see and control the screen and apps, read and write files, make and edit PDFs, make slide decks, documents, spreadsheets, images and 3D models, run sandbox commands, use the browser and the terminal.",
-        "Bare tool actions without a wrapper, such as an action object for see, open, list, write, edit, a PDF edit, a terminal command or a sandbox run, now run instead of printing as JSON.",
-        "Delivered files from the notch are saved in ~/Downloads.",
-        "Slideshow requests build and deliver a real .pptx file, and the post-task nudge no longer repeats a deliver step or the final answer."
+        "The computer tool now runs on Lantas's own native screen control: it moves the real cursor, clicks by screen ref or visible text, types with the real keyboard, presses keys and scrolls.",
+        "A click refreshes the accessibility tree when the target is missing, so newly opened menus and dialogs work.",
+        "One glass bubble follows your real cursor. The fake AI cursor, label chip, ripple and breathing animation are removed."
       ]
     },
     {
-      "title": "NVIDIA NIM and other text-only models",
+      "title": "Projects, GitHub and previews",
       "items": [
-        "Images are dropped before the request when the model cannot see them, including NVIDIA NIM without multimodal processing.",
-        "A cloud provider that still rejects an image gets one clean retry without images."
+        "A new project gets a real folder and opens in Build mode with file and terminal access; opening a project again grants both.",
+        "Each project row in the sidebar has a GitHub button that opens the GitHub panel for that project to connect, create or clone a repository.",
+        "Every previewable file type has a viewer. Settings has a Preview Extensions panel that switches 22 built-in viewers on or off."
       ]
     },
     {
-      "title": "Routines",
+      "title": "PDF, to-do list and chat actions",
       "items": [
-        "The startup tick no longer aborts a due routine when the app mounts twice. A scheduled routine now runs and updates its next run time.",
-        "Background routines act only with permissions you already granted and extend their own step limit twice, so no approval card blocks them."
+        "PDF files open with a quick editor that changes the font of the text, replaces words, deletes text and reads the text back.",
+        "The Context panel has a shared To-do list with AI tags and a progress line.",
+        "The context meter shows the last request's tokens and the session total, with an estimate mark when the provider sends no usage. Gemini usage counts once per reply.",
+        "The AI can create and delete projects, delete chats, list projects and chats, and change the theme."
       ]
     },
     {
-      "title": "One voice in Lantas Live",
+      "title": "Look and feel",
       "items": [
-        "Old Benson helpers and Lantas Live copies at another path are stopped when Lantas or Lantas Live starts.",
-        "The helper no longer speaks a sentence again in the system voice after Lantas already took it. A 180 s playback window replaces the old 45 s cutoff."
+        "The pixel theme and its fonts are removed. Themes are Dark, Light and System.",
+        "The notch opens and closes with a curtain transition instead of a cross-fade."
       ]
     },
     {
       "title": "Notes",
       "items": [
+        "Restyling a PDF draws new text over the old text layer, so copied text can show old and new words together.",
+        "Preview Extensions switches built-in viewers on and off. It is not a download store.",
         "macOS has Apple silicon (arm64) and Intel (x64) downloads; Windows x64 and Linux x64 (AppImage and .deb) are also built.",
         "Builds are not notarized yet: macOS asks once in System Settings > Privacy & Security, Windows asks under More info > Run anyway."
       ]
     }
   ],
-  "size": 140279489,
-  "sha256": "ee3503da1d9f92f04988c953db6b5fcb3a871d6dbbadf5096c64e34329ebe5ff"
+  "size": 140226801,
+  "sha256": "2a950528e6c13162afb0fbe2c582ce2c5a2804b0eb2686c96eb1f4e02d010d67"
 }

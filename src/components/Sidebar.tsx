@@ -4,9 +4,11 @@ import { PROVIDERS } from "../lib/data";
 import { isConfigured, prettyModel } from "../lib/providers";
 import type { Session } from "../lib/types";
 import { getLinkedRepo } from "../lib/githubFlow";
+import { clearExtraWorkspaceFolders } from "../lib/workspace";
 import { cx, timeAgo } from "../lib/util";
 import "../styles-sidebar.css";
 import { Icon, type IconName } from "./Icons";
+import { NewProjectDialog, type ConnectedProject } from "./NewProjectDialog";
 
 interface RowMenu {
   sessionId: string;
@@ -46,12 +48,16 @@ export function Sidebar({
     deleteSession,
     renameSession,
     updateSession,
+    addProject,
+    setWorkspace,
+    setSettings,
     setView,
     setMode,
     notify,
     toggleSidebar,
   } = useStore();
   const [menu, setMenu] = useState<RowMenu | null>(null);
+  const [projectDialogOpen, setProjectDialogOpen] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
@@ -222,6 +228,29 @@ export function Sidebar({
     window.dispatchEvent(new CustomEvent("lantas:compare-exit"));
     setView("chats");
     selectSession(id);
+  };
+
+  /** A repository cloned from the New project dialog becomes the open project. */
+  const connectGitHubProject = (project: ConnectedProject) => {
+    const { repo, root, files, reused } = project;
+    setProjectDialogOpen(false);
+    const name = repo.name || repo.full_name.split("/")[1] || projectName(root);
+    clearExtraWorkspaceFolders();
+    setWorkspace(name, files, root);
+    // A project is a build target: files and commands work from the first
+    // message, even when the folder starts empty.
+    setSettings({ fileAccess: true, terminalAccess: true });
+    addProject(name, root);
+    createSession("build", undefined, undefined, { project: root, surface: "chat" });
+    window.dispatchEvent(new CustomEvent("lantas:compare-exit"));
+    setView("chats");
+    setMode("chat");
+    const count = files.filter((file) => !file.dir).length;
+    notify(
+      reused
+        ? `Opened ${repo.full_name} — already cloned`
+        : `Connected ${repo.full_name}${count ? ` — ${count} files` : ""}`,
+    );
   };
 
   /** Jump to the GitHub panel with this project open, so it can link or push. */
@@ -451,8 +480,8 @@ export function Sidebar({
               <button
                 type="button"
                 className="nav-project-add"
-                onClick={onNewProject}
-                title="New project — choose its folder"
+                onClick={() => setProjectDialogOpen(true)}
+                title="New project — choose a folder or connect GitHub"
                 aria-label="New project"
               >
                 <Icon name="plus" size={13} />
@@ -527,7 +556,11 @@ export function Sidebar({
                 {projects.length === 0 && (
                   <div className="nav-projects-empty">
                     <p>Each project is a folder you build in.</p>
-                    <button type="button" className="text-button" onClick={onNewProject}>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => setProjectDialogOpen(true)}
+                    >
                       New project
                     </button>
                   </div>
@@ -619,6 +652,15 @@ export function Sidebar({
             <Icon name="trash" size={14} /> Delete
           </button>
         </div>
+      )}
+
+      {projectDialogOpen && (
+        <NewProjectDialog
+          onClose={() => setProjectDialogOpen(false)}
+          onChooseFolder={onNewProject}
+          onOpenSettings={onOpenSettings}
+          onConnected={connectGitHubProject}
+        />
       )}
     </aside>
   );

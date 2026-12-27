@@ -8,7 +8,8 @@ import { getComposio, listConnections } from "./lib/composio";
 import { runToolLoop, taskWantsArtifact } from "./lib/agentRuntime";
 import { effectiveMcpServers, projectMcpDetails } from "./lib/mcp";
 import { defaultRules, describeAction } from "./lib/permissions";
-import type { ToolCall, ToolContext } from "./lib/tools";
+import { toolResource, type ToolCall, type ToolContext } from "./lib/tools";
+import { applyBubbleEdits, composioBubble, notchStepInfo } from "./lib/notchApproval";
 import { brandForTool } from "./lib/brands";
 import { getElContext, readPage, setElContext } from "./lib/el";
 import { consumeGoogleHash, getGoogleToken } from "./lib/google";
@@ -19,9 +20,13 @@ import {
   notchBoringApply,
   notchBridgePush,
   notchBubble,
+  notchClearApproval,
   notchOpen,
+  notchSetDone,
   notchSetEnabled,
   notchSetShortcut,
+  notchTakeApprovalResponse,
+  notchWriteApproval,
 } from "./lib/native";
 import { liveRoutes, openComputer, syncLiveConfig } from "./lib/liveSync";
 import { resolveTaskModel } from "./lib/taskModels";
@@ -50,6 +55,45 @@ function skyApprovalCall(request: SkyApprovalRequest): ToolCall {
     },
   };
 }
+/**
+ * Runs one Lantas task for Sky (a GitHub download, a connected app, a terminal
+ * command, showing files) with the same tools and model as the notch chat.
+ */
+async function runSkyLantasTask(
+  settings: Settings,
+  task: string,
+  hooks: {
+    onStepStart?: (id: string, label: string) => void;
+    onStepDone?: (id: string, ok: boolean) => void;
+    onShowcase?: (showcase: Showcase) => void;
+  },
+  approve: (call: ToolCall) => Promise<boolean>,
+): Promise<string> {
+  const controller = new AbortController();
+  const result = await runNotchTurn(
+    settings,
+    [],
+    task,
+    controller.signal,
+    {
+      onText: () => undefined,
+      onToolStart: (id, label, call) => {
+        const info = call ? notchStepInfo(call.name, call.args) : null;
+        hooks.onStepStart?.(id, info ? `${info.verb} ${info.target}`.trim() : label);
+      },
+      onToolDone: (id, outcome, state) => {
+        hooks.onStepDone?.(id, state === "done");
+        if (outcome.ok && outcome.showcase) hooks.onShowcase?.(outcome.showcase);
+      },
+      onNote: () => undefined,
+    },
+    "",
+    { approve },
+  );
+  if (result.error) return `Failed: ${result.error}`;
+  return result.reply.trim() || "Done.";
+}
+
 import { chooseHybridRoute, loadHybrid, pickScreenLasso, recordHybridResult } from "./lib/safety";
 import { drawLassoOnScreen, playActivationFx } from "./lib/live/overlay";
 import { setPointerPrefs } from "./lib/pointerPrefs";
@@ -69,6 +113,7 @@ import {
   readDiskNotchChat,
   readLocalNotchChat,
   runNotchTurn,
+  showcaseForNotch,
   takeNotchChatCancel,
   takeNotchChatRequest,
   type NotchChatMessage,
@@ -136,6 +181,7 @@ import type {
   ProviderId,
   Session,
   Settings,
+  Showcase,
   ViewId,
   WorkspaceFile,
 } from "./lib/types";
@@ -761,6 +807,8 @@ export function App() {
         ].slice(-40),
         streaming: true,
         voice: true,
+        done: null,
+        showcase: null,
         error: "",
         model: liveModel,
         provider: "google",
@@ -790,6 +838,35 @@ export function App() {
           requestApprovalRef.current
             ? requestApprovalRef.current(skyApprovalCall(request), request.resource)
             : Promise.resolve(false),
+        onTask: (task) =>
+          runSkyLantasTask(
+            settings,
+            task,
+            {
+              onStepStart: (id, label) =>
+                patchSky((message) => ({
+                  ...message,
+                  steps: [...(message.steps ?? []), { id, label, state: "run" as const }].slice(-12),
+                })),
+              onStepDone: (id, ok) =>
+                patchSky((message) => ({
+                  ...message,
+                  steps: (message.steps ?? []).map((step) =>
+                    step.id === id ? { ...step, state: ok ? ("done" as const) : ("error" as const) } : step,
+                  ),
+                })),
+              onShowcase: (raw) => {
+                const showcase = showcaseForNotch(raw);
+                if (!showcase) return;
+                current = { ...current, showcase, updatedAt: Date.now() };
+                publish(current);
+              },
+            },
+            (call) =>
+              requestApprovalRef.current
+                ? requestApprovalRef.current(call, toolResource(call))
+                : Promise.resolve(false),
+          ),
         onHeard: (text) => {
           current = {
             ...current,
@@ -948,6 +1025,8 @@ export function App() {
           { id: assistantId, role: "assistant" as const, text: "", steps: [] },
         ].slice(-40),
         streaming: true,
+        done: null,
+        showcase: null,
         error: "",
         model: choice.model,
         provider: choice.provider,
@@ -971,6 +1050,14 @@ export function App() {
           provider: choice.provider,
           updatedAt: Date.now(),
         });
+      };
+      const attachShowcase = (raw: Showcase) => {
+        const showcase = showcaseForNotch(raw);
+        if (!showcase) return;
+        snapshot = { ...snapshot, showcase, updatedAt: Date.now() };
+        notchSnapshotRef.current = snapshot;
+        void pushNotchChat(snapshot);
+        patch((message) => ({ ...message, showcase }));
       };
       let buffer = "";
       let flushTimer = 0;
@@ -997,6 +1084,34 @@ export function App() {
                 requestApprovalRef.current
                   ? requestApprovalRef.current(skyApprovalCall(request), request.resource)
                   : Promise.resolve(false),
+              onTask: (task) =>
+                runSkyLantasTask(
+                  settings,
+                  task,
+                  {
+                    onStepStart: (id, label) => {
+                      flush();
+                      patch((message) => ({
+                        ...message,
+                        steps: [...(message.steps ?? []), { id, label, state: "run" as const }].slice(-12),
+                      }));
+                    },
+                    onStepDone: (id, ok) => {
+                      flush();
+                      patch((message) => ({
+                        ...message,
+                        steps: (message.steps ?? []).map((step) =>
+                          step.id === id ? { ...step, state: ok ? ("done" as const) : ("error" as const) } : step,
+                        ),
+                      }));
+                    },
+                    onShowcase: (raw) => attachShowcase(raw),
+                  },
+                  (call) =>
+                    requestApprovalRef.current
+                      ? requestApprovalRef.current(call, toolResource(call))
+                      : Promise.resolve(false),
+                ),
               onReply: (delta) => {
                 buffer += delta;
                 if (!flushTimer) flushTimer = window.setTimeout(flush, 110);
@@ -1029,21 +1144,37 @@ export function App() {
               buffer += delta;
               if (!flushTimer) flushTimer = window.setTimeout(flush, 110);
             },
-            onToolStart: (id, label) => {
+            onToolStart: (id, label, call) => {
               flush();
+              const info = call ? notchStepInfo(call.name, call.args) : null;
               patch((message) => ({
                 ...message,
-                steps: [...(message.steps ?? []), { id, label, state: "run" as const }],
+                steps: [
+                  ...(message.steps ?? []),
+                  {
+                    id,
+                    label,
+                    state: "run" as const,
+                    ...(info?.verb ? { verb: info.verb } : {}),
+                    ...(info?.target ? { target: info.target } : {}),
+                    ...(info?.app ? { app: info.app } : {}),
+                    ...(info?.symbol ? { symbol: info.symbol } : {}),
+                  },
+                ].slice(-12),
               }));
             },
-            onToolDone: (id, _outcome, state) => {
+            onToolDone: (id, outcome, state) => {
               flush();
               patch((message) => ({
                 ...message,
                 steps: (message.steps ?? []).map((step) =>
                   step.id === id ? { ...step, state } : step,
                 ),
+                ...(outcome.showcase
+                  ? { showcase: showcaseForNotch(outcome.showcase) ?? message.showcase }
+                  : {}),
               }));
+              if (outcome.ok && outcome.showcase) attachShowcase(outcome.showcase);
             },
             onNote: () => undefined,
             onSavedToDownloads: (label) => notify(label),
@@ -1057,6 +1188,10 @@ export function App() {
               stateRef.current.mcpServers,
               stateRef.current.workspace,
             ),
+            approve: (call) =>
+              requestApprovalRef.current
+                ? requestApprovalRef.current(call, toolResource(call))
+                : Promise.resolve(false),
           },
         );
         }
@@ -1084,6 +1219,12 @@ export function App() {
         false,
         failed,
       );
+      if (!failed && !aborted) {
+        // The collapsed notch says “Done” in place of a separate notification.
+        snapshot = { ...snapshot, done: { text: "Done", at: Date.now() }, updatedAt: Date.now() };
+        notchSnapshotRef.current = snapshot;
+        void pushNotchChat(snapshot);
+      }
       controller = null;
       running = false;
       const next = pending.shift();
@@ -1386,8 +1527,13 @@ export function App() {
    * containing `*` never becomes a wildcard.
    */
   const settleApproval = useCallback(
-    (allowed: boolean, remember = false) => {
+    (allowed: boolean, remember = false, editedFields?: Record<string, string>) => {
       const current = approvalRef.current;
+      // An edit in the approval bubble (chat card or notch) changes the call's
+      // own arguments before the connected app runs it.
+      if (allowed && current && editedFields && Object.keys(editedFields).length) {
+        applyBubbleEdits(current.call, editedFields);
+      }
       if (allowed && remember && current) {
         const action = String(current.call.args.action ?? "").toLowerCase();
         // A browser target changes on every click, so a literal rule would ask
@@ -1430,6 +1576,7 @@ export function App() {
         approvalIdRef.current = null;
         publishNotchDecision({ id, allowed, remember, at: Date.now() });
         clearNotchApproval(id);
+        void notchClearApproval();
       }
       approvalResolve.current?.(allowed);
       approvalResolve.current = null;
@@ -1496,9 +1643,43 @@ export function App() {
         const id = uid("approval");
         approvalIdRef.current = id;
         publishNotchApproval({ id, call, resource, label, at: Date.now() });
-        // A bubble under the notch makes the request visible even when the
-        // notch is hidden for the app in front.
-        void notchBubble("Lantas needs approval", label);
+        const bubble = composioBubble(call, label);
+        if (bubble) {
+          // A connected app action gets the Gmail-style bubble in the notch
+          // (app icon, fields, Send / Edit / X). Its answer arrives in
+          // approval.response.json with any edited fields.
+          bubble.id = id;
+          bubble.at = Date.now();
+          void notchWriteApproval(bubble);
+          const poll = window.setInterval(() => {
+            if (approvalIdRef.current !== id) {
+              window.clearInterval(poll);
+              return;
+            }
+            void notchTakeApprovalResponse().then((answer) => {
+              if (!answer || approvalIdRef.current !== id) return;
+              if (answer.id && answer.id !== id) return;
+              window.clearInterval(poll);
+              const approvedNow = answer.approved === true;
+              const fields =
+                approvedNow && answer.fields && typeof answer.fields === "object"
+                  ? answer.fields
+                  : undefined;
+              const pending = approvalRef.current;
+              if (approvedNow && pending && fields) applyBubbleEdits(pending.call, fields);
+              approvalIdRef.current = null;
+              void notchClearApproval();
+              publishNotchDecision({ id, allowed: approvedNow, remember: false, at: Date.now() });
+              approvalResolve.current?.(approvedNow);
+              approvalResolve.current = null;
+              setApproval(null);
+            });
+          }, 450);
+        } else {
+          // A bubble under the notch makes the request visible even when the
+          // notch is hidden for the app in front.
+          void notchBubble("Lantas needs approval", label);
+        }
         setApproval({ call, resource, label });
       });
     },
@@ -2252,6 +2433,67 @@ export function App() {
         runs.current[skySession] = skyController;
         const result = await runSkyCommand(state.settings, text, {
           onApprove: (request) => requestApproval(skyApprovalCall(request), request.resource),
+          onTask: (task) =>
+            runSkyLantasTask(
+              state.settings,
+              task,
+              {
+                onStepStart: (id, label) => {
+                  patchNotch((message) => ({
+                    ...message,
+                    steps: [...(message.steps ?? []), { id, label, state: "run" as const }].slice(-12),
+                  }));
+                  const toolId = uid("part");
+                  toolParts.set(id, toolId);
+                  patchSkyMessage((message) => ({
+                    ...message,
+                    parts: [
+                      ...message.parts,
+                      {
+                        id: toolId,
+                        kind: "tool" as const,
+                        tool: "preview" as const,
+                        name: "lantas",
+                        label,
+                        state: "run" as const,
+                      },
+                    ],
+                  }));
+                },
+                onStepDone: (id, ok) => {
+                  patchNotch((message) => ({
+                    ...message,
+                    steps: (message.steps ?? []).map((step) =>
+                      step.id === id
+                        ? { ...step, state: ok ? ("done" as const) : ("error" as const) }
+                        : step,
+                    ),
+                  }));
+                  const toolId = toolParts.get(id);
+                  if (!toolId) return;
+                  patchSkyMessage((message) => ({
+                    ...message,
+                    parts: message.parts.map((part) =>
+                      part.id === toolId && part.kind === "tool"
+                        ? { ...part, state: ok ? ("done" as const) : ("error" as const) }
+                        : part,
+                    ),
+                  }));
+                },
+                onShowcase: (raw) => {
+                  const showcase = showcaseForNotch(raw);
+                  if (!showcase) return;
+                  publishSnap({ ...notchSnap, showcase, updatedAt: Date.now() });
+                  const partId = uid("part");
+                  patchSkyMessage((message) => ({
+                    ...message,
+                    parts: [...message.parts, { id: partId, kind: "showcase" as const, showcase }],
+                  }));
+                },
+              },
+              (call) =>
+                requestApproval(call, toolResource(call)),
+            ),
           onReply: (delta) => {
             patchNotch((message) => ({ ...message, text: message.text + delta }));
             patchSkyMessage((message) => {
@@ -2367,6 +2609,7 @@ export function App() {
           ),
           streaming: false,
           error: result.error,
+          ...(result.error ? {} : { done: { text: "Done", at: Date.now() } }),
           updatedAt: Date.now(),
         });
         if (state.settings.sound) playChime(state.settings.chimeDone, "done");
@@ -3046,7 +3289,7 @@ export function App() {
             if (name === "edit" || name === "write" || name === "apply_patch") return "edit";
             if (name === "terminal") return "terminal";
             if (name === "git") return "git";
-            if (name === "preview") return "preview";
+            if (name === "preview" || name === "show") return "preview";
             if (name === "browser" || name === "integrations") return "web";
             return "plan";
           };
@@ -3329,6 +3572,15 @@ export function App() {
                       lines: outcome.diff.lines,
                     });
                   }
+                  if (outcome.ok && outcome.showcase) {
+                    // Files found, an image or a chart: the same card in the
+                    // chat and in the notch, with clickable rows.
+                    additions.push({
+                      id: uid("part"),
+                      kind: "showcase",
+                      showcase: outcome.showcase,
+                    });
+                  }
                   if (outcome.artifact) {
                     additions.push({
                       id: uid("part"),
@@ -3565,12 +3817,9 @@ export function App() {
         }
 
         if (state.settings.notifications) {
-          void notchBubble("Lantas", "The turn finished.");
-          if (!document.hasFocus() && "Notification" in window) {
-            if (Notification.permission === "granted") {
-              new Notification("Lantas", { body: "The turn finished." });
-            }
-          }
+          // The finished notice lives in the notch now: it comes back with a
+          // small “Done” line while collapsed, not a separate popup.
+          void notchSetDone("Done");
         }
       } catch (error) {
         closeReasoning();

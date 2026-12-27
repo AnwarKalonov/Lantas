@@ -13,47 +13,6 @@ import KeyboardShortcuts
 import SwiftUI
 import SwiftUIIntrospect
 
-/// The card that drops under the closed notch for an approval, a question or a
-/// finished turn, also while the notch is hidden for the app in front.
-@MainActor
-private struct LantasBubbleCard: View {
-    let bubble: LantasBubble
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if !bubble.title.isEmpty {
-                Text(bubble.title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-            }
-            if !bubble.body.isEmpty {
-                Text(bubble.body)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.white.opacity(0.72))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .frame(maxWidth: 340, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.black.opacity(0.95))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.white.opacity(0.12), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .onTapGesture {
-            LantasBridge.openLantasApp()
-        }
-    }
-}
-
 @MainActor
 struct ContentView: View {
     @EnvironmentObject var vm: BoringViewModel
@@ -79,20 +38,6 @@ struct ContentView: View {
     @Default(.showNotHumanFace) var showNotHumanFace
     @ObservedObject private var lantasBridge = LantasBridge.shared
     @ObservedObject private var lantasConceal = LantasConceal.shared
-
-    /// True only while Lantas has something to show in the collapsed notch:
-    /// listening, thinking, working, waiting for approval or an error. At idle
-    /// the notch stays plain black with nothing in it.
-    private var lantasLiveActive: Bool {
-        guard let live = lantasBridge.state.live else { return false }
-        if live.streaming == true { return true }
-        let phase = (live.phase ?? "").lowercased()
-        if ["listening", "thinking", "acting", "confirming", "error"].contains(phase) { return true }
-        if !(live.confirmSummary ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
-        if !(live.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
-        if (live.steps ?? []).contains(where: { $0.state == "run" }) { return true }
-        return false
-    }
 
     // Shared interactive spring for movement/resizing to avoid conflicting animations
     private let animationSpring = Animation.interactiveSpring(response: 0.38, dampingFraction: 0.8, blendDuration: 0)
@@ -129,10 +74,10 @@ struct ContentView: View {
             chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + 20)
         } else if !coordinator.expandingView.show && vm.notchState == .closed
             && (!musicManager.isPlaying && musicManager.isPlayerIdle)
-            && (Defaults[.showNotHumanFace] || lantasLiveActive)
+            && Defaults[.showNotHumanFace]
             && !vm.hideOnClosed
         {
-            chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + (lantasLiveActive ? 34 : 20))
+            chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + 20)
         }
 
         return chinWidth
@@ -229,6 +174,22 @@ struct ContentView: View {
                             }
                         }
                     }
+                    .onChange(of: lantasBridge.approval?.id) { _, newId in
+                        // A new approval bubble takes the Lantas tab when the
+                        // deck is already open.
+                        if newId != nil, vm.notchState == .open {
+                            coordinator.currentView = .coucou
+                        }
+                        resizeNotchWindows()
+                        DispatchQueue.main.async {
+                            resizeNotchWindows()
+                        }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: .lantasNotchCollapseRequested)) { _ in
+                        if vm.notchState == .open {
+                            vm.close()
+                        }
+                    }
                     .onReceive(coordinator.$currentView.dropFirst()) { _ in
                         // Switching between the Lantas tab (taller, with chat)
                         // and the other tabs changes the notch height. Set the
@@ -278,13 +239,15 @@ struct ContentView: View {
                         .frame(width: computedChinWidth, height: vm.chinHeight)
                 }
             }
-            if vm.notchState == .closed, let bubble = lantasConceal.bubble {
-                LantasBubbleCard(bubble: bubble)
-                    .padding(.top, max(14, vm.effectiveClosedNotchHeight) + 10)
+            if vm.notchState == .closed {
+                // The collapsed Lantas bar: orb with the mascot, a text box or
+                // the current step, and the "Done" line. A Composio approval
+                // bubble takes its place while it waits.
+                LantasClosedLayer()
+                    .padding(.top, max(6, vm.effectiveClosedNotchHeight + 4))
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             }
         }
-        .animation(.smooth(duration: 0.25), value: lantasConceal.bubble)
         .padding(.bottom, 8)
         .frame(maxWidth: windowSize.width, maxHeight: windowSize.height, alignment: .top)
         .compositingGroup()
@@ -386,9 +349,6 @@ struct ContentView: View {
                       } else if (!coordinator.expandingView.show || coordinator.expandingView.type == .music) && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle) && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed {
                           MusicLiveActivity()
                               .frame(alignment: .center)
-                      } else if !coordinator.expandingView.show && vm.notchState == .closed && (!musicManager.isPlaying && musicManager.isPlayerIdle) && lantasLiveActive && !vm.hideOnClosed {
-                          LantasClosedLiveActivity()
-                              .frame(width: vm.closedNotchSize.width - 20, height: vm.effectiveClosedNotchHeight, alignment: .center)
                       } else if !coordinator.expandingView.show && vm.notchState == .closed && (!musicManager.isPlaying && musicManager.isPlayerIdle) && Defaults[.showNotHumanFace] && !vm.hideOnClosed  {
                           BoringFaceAnimation()
                        } else if vm.notchState == .open {
@@ -622,7 +582,10 @@ struct ContentView: View {
     /// the notch. The top edge stays where the screen put it.
     private func resizeNotchWindows() {
         let tall = vm.notchState == .open && coordinator.currentView == .coucou
-        let height = (tall ? lantasNotchSize.height : openNotchSize.height) + shadowPadding
+        // A Composio approval bubble in the closed notch needs the tall frame
+        // so its fields and buttons are never clipped.
+        let approvalTall = vm.notchState == .closed && lantasBridge.approval != nil
+        let height = ((tall || approvalTall) ? lantasNotchSize.height : openNotchSize.height) + shadowPadding
         for window in NSApp.windows
         where window is BoringNotchSkyLightWindow || window is BoringNotchWindow {
             let frame = window.frame

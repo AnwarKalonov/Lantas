@@ -331,8 +331,46 @@ export interface DiffLine {
   text: string;
 }
 
+/** One file listed in a found-files card. */
+export interface ShowcaseFile {
+  /** Absolute path on this Mac. */
+  path: string;
+  name: string;
+  /** Parent folder, shown under the name. */
+  dir?: string;
+  /** "file", "folder" or "app". */
+  kind?: string;
+  /** Bytes, when known. */
+  size?: number;
+}
+
+/** Data for a small bar or line chart. */
+export interface ShowcaseChart {
+  title: string;
+  unit?: string;
+  data: Array<{ label: string; value: number }>;
+}
+
+/**
+ * Something the assistant shows the user: files it found (click opens the item
+ * where it lives), an image, or a chart. The same shape is written to the
+ * notch chat snapshot and drawn by the notch helper.
+ */
+export interface Showcase {
+  kind: "files" | "image" | "chart";
+  title: string;
+  /** Where it came from, such as "Finder" or "Downloads". */
+  source?: string;
+  files?: ShowcaseFile[];
+  /** An absolute image path or a data URL. */
+  src?: string;
+  caption?: string;
+  chart?: ShowcaseChart;
+}
+
 export type Part =
   | { id: string; kind: "text"; text: string }
+  | { id: string; kind: "showcase"; showcase: Showcase }
   | {
       id: string;
       kind: "reasoning";
@@ -606,6 +644,8 @@ export interface Settings {
   fileAccess: boolean;
   /** The user allowed commands to run in that folder. */
   terminalAccess: boolean;
+  /** Set after the one-time default that turned terminal access on. */
+  terminalOn?: boolean;
   screenAccess: boolean;
   computerControl: boolean;
   /**

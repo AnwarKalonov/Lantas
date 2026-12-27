@@ -250,6 +250,11 @@ function normalizeSettings(raw: any): Settings {
       ? (raw?.chatSize as Settings["chatSize"])
       : DEFAULT_SETTINGS.chatSize,
     controlPointer: raw?.controlPointer === "system" ? "system" : "ai",
+    // Terminal access is on by default now. Existing installs that saved
+    // terminalAccess:false before this default existed get the new default
+    // once; after that, turning it off in Settings sticks.
+    terminalAccess: raw?.terminalOn === true ? Boolean(raw?.terminalAccess) : DEFAULT_SETTINGS.terminalAccess,
+    terminalOn: true,
     activationFx: raw?.activationFx ?? DEFAULT_SETTINGS.activationFx,
     voice: {
       speakReplies: raw?.voice?.speakReplies ?? DEFAULT_SETTINGS.voice.speakReplies,

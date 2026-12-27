@@ -7,8 +7,8 @@ import { defaultRules } from "./permissions";
 import { canSeeImages, getProvider, isConfigured, streamChat } from "./providers";
 import type { ChatImage, ChatTurn } from "./providers";
 import { resolveTaskModel } from "./taskModels";
-import { TOOL_MANUAL, type ToolContext, type ToolOutcome } from "./tools";
-import type { Settings, WorkspaceFile } from "./types";
+import { TOOL_MANUAL, type ToolCall, type ToolContext, type ToolOutcome } from "./tools";
+import type { Settings, Showcase, WorkspaceFile } from "./types";
 import { uid } from "./util";
 
 /**
@@ -26,6 +26,14 @@ export interface NotchChatStep {
   id: string;
   label: string;
   state: "run" | "done" | "error";
+  /** Short action phrase shown in the notch: "Opening", "Searching in". */
+  verb?: string;
+  /** What the step acts on: "Finder", "report.pdf". */
+  target?: string;
+  /** App id used to draw the real app icon: finder, terminal, github… */
+  app?: string;
+  /** SF Symbol fallback. */
+  symbol?: string;
 }
 
 export interface NotchChatMessage {
@@ -33,6 +41,7 @@ export interface NotchChatMessage {
   role: "user" | "assistant";
   text: string;
   steps?: NotchChatStep[];
+  showcase?: Showcase | null;
 }
 
 export interface NotchChatSnapshot {
@@ -44,12 +53,29 @@ export interface NotchChatSnapshot {
   model: string;
   provider: string;
   updatedAt: number;
+  /** Fresh "Done" line shown in the collapsed notch (`at` is epoch ms). */
+  done?: { text: string; at: number } | null;
+  /** The latest thing to show in the notch: files, an image or a chart. */
+  showcase?: Showcase | null;
+}
+
+/**
+ * Prefers the real file path for an image showcase over a base64 data URL, so
+ * `chat.json` stays small and the notch helper can load it straight from disk.
+ */
+export function showcaseForNotch(showcase: Showcase | null | undefined): Showcase | null {
+  if (!showcase || typeof showcase !== "object") return null;
+  if (showcase.kind === "image" && typeof showcase.src === "string" && /^data:/i.test(showcase.src)) {
+    const file = showcase.files?.[0]?.path;
+    if (file) return { ...showcase, src: file };
+  }
+  return showcase;
 }
 
 const COMPACT_TOOL_GUIDE = TOOL_MANUAL.split("\n")
   .filter(
     (line) =>
-      /^- (read|list|glob|grep|write|edit|terminal|cli|screen|deliver|model3d|pdf|app_bridge|sandbox|browser|github|routine|skill|settings|mcp|todo) /.test(
+      /^- (read|list|glob|grep|write|edit|terminal|cli|show|computer|screen|deliver|model3d|pdf|app_bridge|sandbox|browser|github|routine|skill|settings|mcp|todo) /.test(
         line,
       ) ||
       /^- (For a 3D model|You can create ANY file) /.test(line),
@@ -104,6 +130,10 @@ export function readLocalNotchChat(): NotchChatSnapshot {
                       step.state === "run" || step.state === "error"
                         ? step.state
                         : ("done" as const),
+                    ...(typeof step.verb === "string" ? { verb: step.verb } : {}),
+                    ...(typeof step.target === "string" ? { target: step.target } : {}),
+                    ...(typeof step.app === "string" ? { app: step.app } : {}),
+                    ...(typeof step.symbol === "string" ? { symbol: step.symbol } : {}),
                   }))
               : undefined,
           }))
@@ -360,7 +390,7 @@ export function buildNotchToolContext(
 
 export interface NotchTurnHooks {
   onText: (delta: string) => void;
-  onToolStart: (id: string, label: string) => void;
+  onToolStart: (id: string, label: string, call?: ToolCall) => void;
   onToolDone: (id: string, outcome: ToolOutcome, state: "done" | "error") => void;
   onNote: (text: string) => void;
   onSavedToDownloads?: (label: string) => void;
@@ -396,6 +426,8 @@ export interface NotchTurnOptions {
   updateSettings?: (patch: Record<string, unknown>) => void;
   openSettings?: (tab: string) => void;
   mcpServers?: ToolContext["mcpServers"];
+  /** Asks the user before a connected-app action runs (the Composio bubble). */
+  approve?: (call: ToolCall) => Promise<boolean>;
 }
 
 export async function runNotchTurn(
@@ -472,6 +504,9 @@ export async function runNotchTurn(
     '- Look at the screen: screen {"action":"snapshot"}. Look at an app: app_bridge {"action":"see","app":"TextEdit"}.',
     '- Manage Lantas itself: settings {"action":"delete_chat","name":"…"}, rename_chat, open_chat, new_chat, delete_all_chats, list_chats, delete_project, new_project, permission, add_mcp, remove_mcp, toggle_mcp, theme, flag.',
     '- Find any file on the Mac: computer {"action":"files","query":"resume"}. List installed apps: computer {"action":"apps"}.',
+    '- See what the pointer is on: computer {"action":"pointed"} shows the app, window and control under the cursor plus a picture. Use it when the user asks what they are pointing at or says “see this”.',
+    '- Download a GitHub file: github {"action":"download","repo":"owner/name","path":"path/in/repo"} or pass a blob link as "url". It saves to ~/Downloads (or "to") and shows a file card.',
+    '- Show the user files, an image or a chart: show {"kind":"files","paths":["~/Downloads/a.pdf"]}, show {"kind":"image","path":"~/Downloads/shot.png"} or show {"kind":"chart","title":"Sales","data":[{"label":"Mon","value":3}]}. File search results already show a card.',
     '- Control the Mac with the real mouse and keyboard (Benson engine): computer {"steps":[{"action":"open","text":"Calculator"},{"action":"wait","ms":400},{"action":"type","text":"23*45"},{"action":"press","text":"enter"}]}. Look with computer {"action":"screenshot"} or read the front app and its controls with computer {"action":"context"}; click, type, hotkey and scroll with the same tool. Keep going until the task is done.',
     '- Open apps and files with ~/... paths. Use absolute paths (like "~/Desktop/notes.txt") for files outside a project.',
     '- Make a document, PDF, spreadsheet or slide deck: deliver {"name":"dogs","format":"pptx","content":"# Title\\n- point\\n\\n# Next slide\\n- point"}. A slideshow is pptx.',
@@ -504,13 +539,18 @@ export async function runNotchTurn(
         return true;
       },
       approve: async (call) => {
-        if (["read", "list", "glob", "grep", "semantic_search", "skill", "routine", "deliver", "settings", "mcp", "todo"].includes(call.name)) {
+        if (["read", "list", "glob", "grep", "semantic_search", "skill", "routine", "deliver", "settings", "mcp", "todo", "show"].includes(call.name)) {
           return true;
         }
         if (call.name === "ask_user") return true;
+        if (call.name === "integrations") {
+          const action = String(call.args.action ?? "").toLowerCase();
+          if (action === "run") return options.approve ? options.approve(call) : true;
+          return true;
+        }
         if (call.name === "github") {
           const action = String(call.args.action ?? "").toLowerCase();
-          if (["whoami", "repos", "branches", "tree", "read", "status", "diff", "log", "issues", "issue", "search"].includes(action)) {
+          if (["whoami", "repos", "branches", "tree", "read", "status", "diff", "log", "issues", "issue", "search", "download"].includes(action)) {
             return true;
           }
           return settings.fileAccess && settings.terminalAccess;
@@ -522,7 +562,7 @@ export async function runNotchTurn(
           if (call.name === "browser" && ["snapshot", "extract", "find", "screenshot", "wait", "tabs"].includes(action)) {
             return true;
           }
-          if (call.name === "computer" && ["screenshot", "look", "see", "snapshot", "context", "desktop_context", "tree"].includes(action)) {
+          if (call.name === "computer" && ["screenshot", "look", "see", "snapshot", "context", "desktop_context", "tree", "pointed", "pointer"].includes(action)) {
             return settings.screenAccess;
           }
           if (call.name === "computer" && ["files", "find", "find_files", "search_files", "apps", "list_apps", "installed_apps"].includes(action)) {
@@ -536,7 +576,7 @@ export async function runNotchTurn(
         reply += delta;
         hooks.onText(delta);
       },
-      onToolStart: (id, _call, label) => hooks.onToolStart(id, label),
+      onToolStart: (id, call, label) => hooks.onToolStart(id, label, call),
       onToolDone: (id, outcome, state) => {
         hooks.onToolDone(id, outcome, state);
         const info = outcome.artifact;

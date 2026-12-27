@@ -1,23 +1,24 @@
-Lantas 1.46.0
-Fixes for the notch, Sky computer control, Gemini Live models and the shared to-do list. The full OpenSky source is now vendored.
-
-Sky and computer control
-- Sky asks before any desktop step that costs something: pay, delete, send, move, run or agree. Every step declares its effect; the control under a click, the app in front and the key decide too (OpenSky 0.9.18 cost.js).
-- A Sky batch stops before a click that follows a change (nextLook). The rest is reported as not sent.
-- A typed Sky request no longer ends before its steps run or before the answer arrives, and a lost answer is sent again on a new screen.
-- Drag takes the time it says.
-- vendor/opensky holds the whole OpenSky repository at 0.9.18 plus fixes.
-
-Models
-- Gemini 4 Live and Gemini 3.8 Live are selectable in the composer, Settings, task pickers and the notch model picker. A chat on a live model runs through Sky.
+Lantas 1.47.0
+Notch fixes, a new notch AI orb bar, pointer context, showcase cards, GitHub downloads, connected-app approval bubbles and an Integrations settings section.
 
 Notch
-- The notch no longer stays hidden after an interrupted hide animation. Reveals and hides end at the stored resting spot.
-- A stuck first-run Hello no longer blocks hover-to-open, and a hidden notch no longer flashes on screen.
+- The notch shows again: screen fallback, forced front, a re-assert after launch and a watchdog that restarts the helper. Logs go to ~/.lantas/notch/helper.log.
+- The leftover closed activity strip and the extra chin under the notch are removed.
+- Click the active Lantas tab to collapse into an orb bar under the notch: animated orb with the mascot, text box, and click the orb for the microphone.
+- A finished turn shows "Done" in the collapsed notch instead of a separate notification.
+- Steps show phrases like "Opening TextEdit" or "Searching in Finder" with the real app icon.
+- Files found, images and charts show as cards in the notch and in the chat; click a file to reveal it in Finder, click an image to open it.
 
-To-do list
-- The shared To-do list shows in the Context panel again for older saved chats.
+AI
+- Pointer context: computer pointed reads the cursor, app, window and control under the pointer plus a picture.
+- GitHub download: github download saves a repo file or blob link to Downloads (or a folder you name).
+- Terminal access is on by default and can still be turned off in Settings.
+- Sky voice can hand GitHub downloads, connected-app actions and commands to Lantas.
+- New project: Connect to GitHub, pick a repository, and Lantas clones it as a project.
+
+Integrations
+- Connected-app actions ask in a Gmail-style bubble (Send / Edit / X) in the notch and the chat; edits change what runs.
+- Settings → Integrations now holds MCP servers (custom command, arguments, environment variables) and Composio apps.
 
 Notes
-- Sky needs a Google AI Studio key and Computer control on.
-- Risky Sky steps ask in Lantas's permission card in the main window.
+- The Swift notch helper is built by the macOS CI; check it on a real Mac.

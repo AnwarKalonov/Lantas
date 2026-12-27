@@ -34,6 +34,7 @@ import { NotchSettings } from "./NotchSettings";
 import type { NotchSectionId } from "./NotchBoringSettings";
 import { shortcutLabel } from "../lib/notch";
 import { McpManager } from "./McpManager";
+import { ComposioPanel } from "./ComposioPanel";
 import { VoicePanel } from "./VoicePanel";
 import { LiveSettingsPanel } from "./LiveSettingsPanel";
 import { LocalModelsPanel } from "./LocalModelsPanel";
@@ -1785,12 +1786,36 @@ export function SettingsModal({
           )}
 
           {tab === "integrations" && (
-            <section className="settings-section">
+            <section className="settings-section settings-integrations">
               <h2>Integrations</h2>
               <p className="settings-lede">
-                MCP servers add tools. HTTP servers can be tested with a real handshake.
+                Connect tools and apps once. Every chat can use them while Lantas is open on this
+                Mac. MCP servers add tools; Composio connects your own accounts.
               </p>
-              <McpManager compact />
+
+              <div className="settings-subsection">
+                <div className="settings-subhead">
+                  <h3>MCP servers</h3>
+                  <p>
+                    Add a custom MCP by hand, or test a server you already run. Local servers run
+                    on this computer; remote servers connect over HTTP.
+                  </p>
+                </div>
+                <McpManager compact />
+              </div>
+
+              <div className="settings-subsection">
+                <div className="settings-subhead">
+                  <h3>Composio apps</h3>
+                  <p>
+                    Connect Gmail, Slack, Notion and more with one Composio key. Sending, posting
+                    or deleting always asks you first in a card you can edit.
+                  </p>
+                </div>
+                <div className="settings-embed">
+                  <ComposioPanel embedded />
+                </div>
+              </div>
             </section>
           )}
 

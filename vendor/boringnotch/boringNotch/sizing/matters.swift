@@ -28,10 +28,10 @@ enum MusicPlayerImageSizes {
 }
 
 @MainActor func getScreenFrame(_ screenUUID: String? = nil) -> CGRect? {
-    var selectedScreen = NSScreen.main
+    var selectedScreen = LantasScreen.primary()
 
     if let uuid = screenUUID {
-        selectedScreen = NSScreen.screen(withUUID: uuid)
+        selectedScreen = NSScreen.screen(withUUID: uuid) ?? LantasScreen.primary()
     }
     
     if let screen = selectedScreen {
@@ -46,10 +46,10 @@ enum MusicPlayerImageSizes {
     var notchHeight: CGFloat = Defaults[.nonNotchHeight]
     var notchWidth: CGFloat = 185
 
-    var selectedScreen = NSScreen.main
+    var selectedScreen = LantasScreen.primary()
 
     if let uuid = screenUUID {
-        selectedScreen = NSScreen.screen(withUUID: uuid)
+        selectedScreen = NSScreen.screen(withUUID: uuid) ?? LantasScreen.primary()
     }
 
     // Check if the screen is available

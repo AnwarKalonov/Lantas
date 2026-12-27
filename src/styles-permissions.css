@@ -680,3 +680,267 @@
   line-height: 1.5;
   color: var(--text-4);
 }
+
+/* ── connected-app approval bubble (Composio) ─────────────────────────── */
+
+.composio-overlay {
+  z-index: 121;
+}
+
+.composio-bubble {
+  width: min(560px, calc(100vw - 40px));
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+  padding: 18px 20px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 22px;
+  background:
+    radial-gradient(120% 90% at 12% 0%, rgba(111, 106, 214, 0.16), transparent 60%),
+    linear-gradient(180deg, rgba(33, 33, 37, 0.98), rgba(16, 16, 18, 0.99));
+  box-shadow:
+    0 32px 90px -30px rgba(0, 0, 0, 0.82),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  color: #fff;
+  animation: dialog-in 160ms var(--quick) both;
+}
+
+.composio-bubble-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.composio-bubble-app {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.composio-bubble-mark {
+  display: grid;
+  flex: 0 0 44px;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.composio-bubble-mark.has-brand {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.06));
+}
+
+.composio-bubble-appname {
+  overflow: hidden;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composio-bubble-close {
+  display: grid;
+  flex: 0 0 30px;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.11);
+  color: rgba(255, 255, 255, 0.78);
+  cursor: pointer;
+  transition: background 120ms var(--quick), color 120ms var(--quick);
+}
+
+.composio-bubble-close:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.composio-bubble-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  margin-top: 6px;
+}
+
+.composio-bubble-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.composio-bubble-title {
+  margin: 6px 0 12px;
+  color: #fff;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.018em;
+  line-height: 1.25;
+}
+
+.composio-bubble-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+}
+
+.composio-bubble-field {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.composio-bubble-label {
+  flex: 0 0 auto;
+  color: rgba(255, 255, 255, 0.56);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.composio-bubble-value {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 13.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.composio-bubble-value.is-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.composio-bubble-empty {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.composio-bubble-form {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.composio-bubble-field.is-edit {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.composio-bubble-field.is-edit .composio-bubble-label {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.52);
+}
+
+.composio-bubble-field input,
+.composio-bubble-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.34);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  outline: none;
+  resize: vertical;
+  transition: border-color 120ms var(--quick), background 120ms var(--quick);
+}
+
+.composio-bubble-field input:focus,
+.composio-bubble-field textarea:focus {
+  border-color: rgba(105, 150, 255, 0.85);
+  background: rgba(0, 0, 0, 0.46);
+}
+
+.composio-bubble-actions {
+  display: flex;
+  flex: 0 0 116px;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 34px;
+}
+
+.composio-bubble-primary,
+.composio-bubble-secondary {
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  cursor: pointer;
+  transition: filter 120ms var(--quick), background 120ms var(--quick), transform 120ms var(--quick);
+}
+
+.composio-bubble-primary {
+  background: linear-gradient(180deg, #6b97ff 0%, #2f6bff 100%);
+  color: #fff;
+  box-shadow:
+    0 10px 24px -12px rgba(47, 107, 255, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.composio-bubble-primary:hover {
+  filter: brightness(1.08);
+}
+
+.composio-bubble-primary:active {
+  transform: translateY(1px);
+}
+
+.composio-bubble-secondary {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.composio-bubble-secondary:hover {
+  background: rgba(255, 255, 255, 0.17);
+}
+
+.composio-bubble-primary:focus-visible,
+.composio-bubble-secondary:focus-visible,
+.composio-bubble-close:focus-visible {
+  outline: 2px solid rgba(120, 160, 255, 0.9);
+  outline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+  .composio-bubble-main {
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .composio-bubble-actions {
+    flex: 0 0 auto;
+    flex-direction: row;
+    width: 100%;
+    padding-top: 0;
+  }
+
+  .composio-bubble-primary,
+  .composio-bubble-secondary {
+    flex: 1;
+  }
+}

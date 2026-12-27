@@ -23,6 +23,7 @@ import type {
   DiffLine,
   McpServer,
   ProviderId,
+  Showcase,
   Skill,
   Todo,
   WorkspaceFile,
@@ -37,6 +38,7 @@ import {
   getIssue,
   getRepo,
   getTree,
+  gh,
   listBranches,
   listIssues,
   listRepos,
@@ -286,6 +288,8 @@ export interface ToolOutcome {
   shell?: { command: string; output: string[]; state: "done" | "error" };
   /** A finished file the transcript offers as a download. */
   artifact?: { id: string; name: string; format: string; bytes: number };
+  /** Files, an image or a chart the user sees in chat and in the notch. */
+  showcase?: Showcase;
   /**
    * Pixels the model should see with this result, such as a page screenshot.
    * The loop attaches them to the tool-result turn; only the newest frames are
@@ -314,6 +318,7 @@ export const TOOL_NAMES = [
   "ask_user",
   "integrations",
   "deliver",
+  "show",
   "model3d",
   "pdf",
   "cli",
@@ -350,6 +355,7 @@ export const TOOL_LABELS: Record<string, string> = {
   ask_user: "Ask you",
   integrations: "Connected apps",
   deliver: "Deliver file",
+  show: "Show",
   model3d: "3D model",
   pdf: "PDF tools",
   cli: "CLI-Anything",
@@ -543,6 +549,19 @@ export function toolLabel(call: ToolCall): string {
       return (`Opening in Finder${target ? ` · ${target}` : ""}`).slice(0, 100);
     }
     return (`Screen · ${action}${target ? ` · ${target}` : ""}`).slice(0, 100);
+  }
+  if (call.name === "show") {
+    const kind = String(call.args.kind ?? call.args.type ?? "files").toLowerCase();
+    const title = String(call.args.title ?? call.args.query ?? "").trim();
+    return `Showing ${kind}${title ? ` · ${title}` : ""}`.slice(0, 100);
+  }
+  if (call.name === "computer") {
+    const action = String(call.args.action ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (action === "pointed" || action === "pointer" || action === "what_is_this") return "Looking at your pointer";
+    if (action === "files" || action === "find_files" || action === "search_files") {
+      const target = String(call.args.query ?? call.args.name ?? "").trim();
+      return `Searching in Finder${target ? ` · ${target}` : ""}`.slice(0, 100);
+    }
   }
   const base = TOOL_LABELS[call.name] ?? call.name;
   const target =
@@ -2343,7 +2362,7 @@ export async function runTool(
           installed_apps: "apps",
         };
         action = aliases[action] ?? action;
-        const looking = ["screenshot", "context"].includes(action);
+        const looking = ["screenshot", "context", "pointed"].includes(action);
         const acting =
           ["click", "double_click", "right_click", "type", "hotkey", "scroll", "open_app", "open_url", "web_search", "fetch_url", "act"].includes(action) ||
           wantsSteps;
@@ -3180,6 +3199,8 @@ export async function runTool(
         };
       }
 
+      case "show":
+        return await runShowTool(call.args, context);
       case "integrations":
         return await runIntegrationTool(call.args);
 
@@ -5365,7 +5386,122 @@ async function runGithubTool(
         resource: `create_repo ${created.full_name}`,
       };
     }
-    if (!repo) return fail("repo is required", `Say which repository, e.g. owner/name. Actions: repos, whoami, branches, tree, read, issues, issue, search, create_branch, write, create_repo, clone, push, pr.`);
+    if (action === "download" || action === "download_file" || action === "save_file") {
+      let targetRepo = repo;
+      let targetPath = String(args.path ?? args.file ?? "").trim().replace(/^\/+/, "");
+      let branch = String(args.branch ?? "").trim();
+      const rawUrl = String(args.url ?? "").trim();
+      if (rawUrl) {
+        const blob = rawUrl.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/]+)\/(.+)$/i);
+        const raw = rawUrl.match(/^https?:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/i);
+        if (blob) {
+          targetRepo = `${blob[1]}/${blob[2]}`;
+          branch = branch || decodeURIComponent(blob[3]);
+          targetPath = decodeURIComponent(blob[4].split(/[?#]/)[0]);
+        } else if (raw) {
+          targetRepo = `${raw[1]}/${raw[2]}`;
+          branch = branch || decodeURIComponent(raw[3]);
+          targetPath = decodeURIComponent(raw[4].split(/[?#]/)[0]);
+        } else if (!targetRepo) {
+          return fail(
+            "Use a GitHub file link",
+            'Pass a github.com/owner/repo/blob/... link, or repo and path, e.g. {"action":"download","repo":"owner/name","path":"assets/logo.png"}.',
+          );
+        }
+      }
+      if (!targetRepo) {
+        return fail(
+          "repo is required",
+          'Say which repository and file to download, e.g. {"action":"download","repo":"owner/name","path":"src/app.ts"}.',
+        );
+      }
+      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(targetRepo)) {
+        return fail("invalid repository", `Use the form owner/name, e.g. acme/demo. Got “${targetRepo}”.`);
+      }
+      if (!targetPath) {
+        return fail("path is required", 'Say which file to download, e.g. {"action":"download","repo":"owner/name","path":"README.md"}.');
+      }
+      if (targetPath.startsWith("/") || /(^|\/)\.\.(\/|$)/.test(targetPath)) {
+        return fail("invalid path", "Use a path relative to the repository root, without `..`.");
+      }
+      const ref = branch || (await getRepo(targetRepo)).default_branch;
+      const meta = await gh<{
+        type?: string;
+        name?: string;
+        content?: string;
+        encoding?: string;
+        download_url?: string | null;
+      }>(`/repos/${targetRepo}/contents/${targetPath.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(ref)}`);
+      if (Array.isArray(meta) || meta?.type === "dir") {
+        return fail(
+          "That path is a folder",
+          `Pick one file inside it. github {"action":"tree","repo":"${targetRepo}","branch":"${ref}"} lists the files.`,
+        );
+      }
+      let bytes: Uint8Array;
+      if (typeof meta.content === "string" && meta.encoding === "base64" && meta.content.replace(/\s/g, "").length) {
+        const binary = atob(meta.content.replace(/\s/g, ""));
+        bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+      } else if (meta.download_url) {
+        const response = await fetch(meta.download_url);
+        if (!response.ok) throw new Error(`GitHub returned ${response.status} for ${meta.download_url}`);
+        bytes = new Uint8Array(await response.arrayBuffer());
+      } else {
+        return fail(
+          "GitHub sent no file data",
+          "The file may be too large for the GitHub API, or the path is wrong. Try github read, or open the blob page in the browser.",
+        );
+      }
+      const name = meta.name || targetPath.split("/").filter(Boolean).pop() || "download";
+      const rawTo = String(args.to ?? args.dest ?? args.folder ?? "").trim();
+      let dest = rawTo;
+      if (!dest) {
+        let downloads = "~/Downloads";
+        try {
+          const { homeDir } = await import("@tauri-apps/api/path");
+          downloads = `${(await homeDir()).replace(/\/$/, "")}/Downloads`;
+        } catch {
+          downloads = "~/Downloads";
+        }
+        dest = `${downloads}/${name}`;
+      } else if (dest.endsWith("/") || !/\.[^/]+$/.test(dest.split("/").filter(Boolean).pop() ?? "")) {
+        dest = `${dest.replace(/\/+$/, "")}/${name}`;
+      }
+      let savedPath = dest;
+      if (dest.startsWith("~/")) {
+        try {
+          const { homeDir } = await import("@tauri-apps/api/path");
+          savedPath = `${(await homeDir()).replace(/\/$/, "")}/${dest.slice(2)}`;
+        } catch {
+          savedPath = dest;
+        }
+      }
+      const writeFileBytes = context?.writeBytes;
+      if (!writeFileBytes) {
+        return fail("Cannot save files here", "Downloading a file needs the Lantas desktop app.");
+      }
+      const wrote = await writeFileBytes(savedPath, bytes).catch(() => false);
+      if (!wrote) {
+        return fail("Could not save the download", `GitHub sent ${name}, but writing to ${savedPath} failed. Check that the folder exists and is writable.`);
+      }
+      const parts = savedPath.split("/").filter(Boolean);
+      const savedName = parts.pop() ?? name;
+      const dir = parts.length ? `/${parts.join("/")}` : "/";
+      return {
+        ok: true,
+        summary: `GitHub · downloaded ${name}`,
+        content: `Downloaded ${targetRepo}/${targetPath} (${ref}) to ${savedPath} (${bytes.length} bytes). The user now sees a file card; clicking it opens the file.`,
+        resource: `download ${targetRepo}`,
+        showcase: {
+          kind: "files",
+          title: `Downloaded from ${targetRepo}`,
+          source: targetRepo,
+          files: [{ path: savedPath, name: savedName, dir, kind: "file" }],
+        },
+      };
+    }
+    if (!repo) return fail("repo is required", `Say which repository, e.g. owner/name. Actions: repos, whoami, branches, tree, read, issues, issue, search, download, create_branch, write, create_repo, clone, push, pr.`);
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || repo.split("/").some((part) => part === "." || part === "..")) {
       return fail("invalid repository", `Use the form owner/name, e.g. acme/demo. Got "${repo}".`);
     }
@@ -5606,6 +5742,170 @@ function computerChord(raw: unknown): { key: string; modifiers: string[] } | nul
   return { key, modifiers };
 }
 
+/* ── show: files, an image or a chart right in the chat and the notch ──── */
+async function runShowTool(args: Record<string, unknown>, context?: ToolContext): Promise<ToolOutcome> {
+  const resource = "show";
+  const fail = (summary: string, content: string): ToolOutcome => ({ ok: false, summary, content, resource });
+  const title = String(args.title ?? args.caption ?? args.query ?? "").trim();
+  let kind = String(args.kind ?? args.type ?? "").trim().toLowerCase();
+  if (!kind) {
+    if (Array.isArray(args.data) || Array.isArray(args.values) || Array.isArray(args.points) || (args.data && typeof args.data === "object")) kind = "chart";
+    else if (Array.isArray(args.paths) || Array.isArray(args.files)) kind = "files";
+    else if (args.src || args.url || args.image || /\.(png|jpe?g|gif|webp|svg|bmp|tiff?)$/i.test(String(args.path ?? args.file ?? ""))) kind = "image";
+    else kind = "files";
+  }
+  const splitPath = (value: string) => {
+    const cleaned = value.replace(/\\/g, "/").replace(/\/+$/, "");
+    const parts = cleaned.split("/").filter(Boolean);
+    const name = parts.pop() ?? cleaned;
+    return { name, dir: parts.length ? (cleaned.startsWith("/") ? `/${parts.join("/")}` : parts.join("/")) : "" };
+  };
+  if (kind === "files" || kind === "file" || kind === "list" || kind === "folder") {
+    const paths: string[] = [];
+    for (const list of [args.paths, args.files, args.items]) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        const value =
+          typeof item === "string"
+            ? item
+            : item && typeof item === "object"
+              ? String((item as Record<string, unknown>).path ?? (item as Record<string, unknown>).file ?? "")
+              : "";
+        if (value.trim()) paths.push(value.trim());
+      }
+    }
+    for (const key of ["path", "file", "folder", "dir", "src"]) {
+      const value = args[key];
+      if (typeof value === "string" && value.trim()) paths.push(value.trim());
+    }
+    const unique = Array.from(new Set(paths)).slice(0, 12);
+    if (!unique.length) return fail("No files to show", 'Pass paths: show {"kind":"files","paths":["~/Downloads/report.pdf"]}.');
+    const files = unique.map((path) => ({ path, ...splitPath(path), kind: "file" }));
+    return {
+      ok: true,
+      summary: `Showing ${files.length} file${files.length === 1 ? "" : "s"}`,
+      content: `The user now sees a file card with ${files.map((file) => file.path).join(", ")}. They can click a row to open it. Answer in one or two lines; do not list the paths again.`,
+      resource: "files",
+      showcase: {
+        kind: "files",
+        title: title || `${files.length} file${files.length === 1 ? "" : "s"} found`,
+        source: String(args.source ?? args.app ?? "Finder"),
+        files,
+      },
+    };
+  }
+  if (kind === "chart" || kind === "graph" || kind === "bars" || kind === "bar") {
+    let data: Array<{ label: string; value: number }> = [];
+    const raw = args.data ?? args.values ?? args.points ?? args.series;
+    const num = (value: unknown) => {
+      if (typeof value === "number") return value;
+      const parsed = Number(String(value ?? "").replace(/[$,%\s]/g, ""));
+      return Number.isFinite(parsed) ? parsed : NaN;
+    };
+    if (Array.isArray(raw)) {
+      data = raw.map((item, index) => {
+        if (item && typeof item === "object") {
+          const row = item as Record<string, unknown>;
+          return {
+            label: String(row.label ?? row.name ?? row.x ?? row.category ?? index + 1).slice(0, 40),
+            value: num(row.value ?? row.y ?? row.count ?? row.amount),
+          };
+        }
+        return { label: String(index + 1), value: num(item) };
+      });
+    } else if (raw && typeof raw === "object") {
+      data = Object.entries(raw as Record<string, unknown>).map(([label, value]) => ({
+        label: label.slice(0, 40),
+        value: num(value),
+      }));
+    }
+    data = data.filter((row) => Number.isFinite(row.value)).slice(0, 24);
+    if (!data.length) {
+      return fail(
+        "No chart data",
+        'Pass data: show {"kind":"chart","title":"Sales","data":[{"label":"Mon","value":12},{"label":"Tue","value":18}]}.',
+      );
+    }
+    const chartTitle = title || "Chart";
+    return {
+      ok: true,
+      summary: `Showing chart · ${chartTitle}`.slice(0, 100),
+      content: `The user now sees a bar chart titled “${chartTitle}” with ${data.length} bars. Answer briefly about what it shows.`,
+      resource: `chart ${chartTitle}`,
+      showcase: {
+        kind: "chart",
+        title: chartTitle,
+        chart: { title: chartTitle, unit: typeof args.unit === "string" ? args.unit : undefined, data },
+      },
+    };
+  }
+  if (kind === "image" || kind === "picture" || kind === "photo" || kind === "img") {
+    const source = String(args.src ?? args.url ?? args.path ?? args.image ?? args.file ?? "").trim();
+    if (!source) return fail("No image to show", 'Pass src (a link or data URL) or path: show {"kind":"image","path":"~/Downloads/photo.png"}.');
+    let src = source;
+    let filePath = "";
+    if (/^data:image\//i.test(source)) {
+      src = source;
+    } else if (/^https?:\/\//i.test(source)) {
+      try {
+        const response = await fetch(source);
+        const blob = await response.blob();
+        if (blob.size > 0 && blob.size < 4_000_000) {
+          src = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result ?? source));
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(blob);
+          });
+        }
+      } catch {
+        src = source;
+      }
+    } else {
+      filePath = source;
+      const ext = (source.split(".").pop() ?? "png").toLowerCase();
+      const mime =
+        ext === "jpg" || ext === "jpeg"
+          ? "image/jpeg"
+          : ext === "gif"
+            ? "image/gif"
+            : ext === "webp"
+              ? "image/webp"
+              : ext === "svg"
+                ? "image/svg+xml"
+                : "image/png";
+      const raw = await context?.readBytes?.(source).catch(() => null);
+      const bytes = raw && raw.length ? raw : null;
+      if (bytes && bytes.length < 3_500_000) {
+        let binary = "";
+        const chunk = 0x8000;
+        for (let index = 0; index < bytes.length; index += chunk) {
+          binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
+        }
+        src = `data:${mime};base64,${btoa(binary)}`;
+      }
+    }
+    const shownFile = filePath ? { path: filePath, ...splitPath(filePath), kind: "file" } : undefined;
+    return {
+      ok: true,
+      summary: `Showing image${title ? ` · ${title}` : ""}`.slice(0, 100),
+      content: `The user now sees the image${title ? ` “${title}”` : ""}${shownFile ? ` (${shownFile.path})` : ""}. Clicking it opens the file. Answer briefly.`,
+      resource: "image",
+      showcase: {
+        kind: "image",
+        title: title || shownFile?.name || "Image",
+        src,
+        caption: typeof args.caption === "string" ? args.caption : undefined,
+        files: shownFile ? [shownFile] : undefined,
+      },
+    };
+  }
+  return fail(
+    `Unknown show kind: ${kind}`,
+    'Use show {"kind":"files","paths":[…]} or {"kind":"image","path":"…"} or {"kind":"chart","title":"…","data":[{"label":"…","value":1}]}.',
+  );
+}
+
 async function runNativeComputer(
   action: string,
   stepsRaw: unknown,
@@ -5621,7 +5921,7 @@ async function runNativeComputer(
     ["click", "double_click", "right_click", "type", "hotkey", "scroll", "open_app", "open_url", "move", "focus", "drag"].includes(action) ||
     wantsSteps ||
     ["act", "steps", "run", "do"].includes(action);
-  const looking = ["screenshot", "context"].includes(action);
+  const looking = ["screenshot", "context", "pointed"].includes(action);
   if (acting && !(mode === "control" || mode === "input")) {
     return fail("Computer control is off", "Computer control is off in Settings › Permissions. Ask the user to turn Computer control on.");
   }
@@ -5776,6 +6076,54 @@ async function runNativeComputer(
     }
   } else if (action === "screenshot" || action === "context") {
     await doAction({ action: "snapshot" });
+  } else if (action === "pointed" || action === "pointer" || action === "what_is_this") {
+    // What the user's pointer rests on right now: the app, the window and the
+    // accessibility element under the cursor, plus a fresh picture to see it.
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const pointed = await invoke<{
+        cursor?: { x?: number; y?: number };
+        app?: string;
+        bundleId?: string;
+        window?: string;
+        role?: string;
+        title?: string;
+        description?: string;
+        value?: string;
+        url?: string;
+        help?: string;
+        error?: string;
+      }>("pointed_context");
+      const lines: string[] = [];
+      const cursor = pointed?.cursor;
+      if (cursor && Number.isFinite(Number(cursor.x)) && Number.isFinite(Number(cursor.y))) {
+        lines.push(`Pointer at screen point ${Math.round(Number(cursor.x))}, ${Math.round(Number(cursor.y))}.`);
+      }
+      if (pointed?.app) lines.push(`App under the pointer: ${pointed.app}${pointed.bundleId ? ` (${pointed.bundleId})` : ""}.`);
+      if (pointed?.window) lines.push(`Window: ${pointed.window}.`);
+      if (pointed?.role || pointed?.title || pointed?.description || pointed?.value || pointed?.url || pointed?.help) {
+        lines.push(
+          `Element under the pointer: ${[
+            pointed.role,
+            pointed.title ? `title “${pointed.title}”` : "",
+            pointed.description ? `description “${pointed.description}”` : "",
+            pointed.value ? `value “${pointed.value}”` : "",
+            pointed.url ? `link ${pointed.url}` : "",
+            pointed.help ? `help “${pointed.help}”` : "",
+          ]
+            .filter(Boolean)
+            .join(", ")}.`,
+        );
+      } else if (pointed?.error) {
+        lines.push(`Accessibility could not name the element under the pointer: ${pointed.error}. Use the picture to read it.`);
+      } else {
+        lines.push("Accessibility could not name the element under the pointer. Use the picture to read it.");
+      }
+      texts.push(lines.join("\n"));
+    } catch (error) {
+      texts.push(`Pointed context failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    await doAction({ action: "snapshot" });
   } else if (action === "click" || action === "double_click" || action === "right_click") {
     if (!["x", "text", "ax_id", "axId", "ref", "target", "label"].some((key) => args[key] !== undefined)) {
       return fail(
@@ -5825,7 +6173,7 @@ async function runNativeComputer(
   } else {
     return fail(
       `Unknown computer action: ${action}`,
-      'Actions: act (steps), screenshot, context, click, double_click, right_click, move, type, hotkey, scroll, drag, open_app, open_url, focus, files, apps.',
+      'Actions: act (steps), screenshot, context, pointed, click, double_click, right_click, move, type, hotkey, scroll, drag, open_app, open_url, focus, files, apps.',
     );
   }
 
@@ -5977,6 +6325,10 @@ export const TOOL_MANUAL = [
   BROWSER_GUIDE,
   '- integrations {"action",...} — apps, tools {"toolkit"}, inbox {"limit","query"}, search_email {"query","limit"}, run {"slug","arguments"}.',
   '- github {"action","repo?","branch?","path?","content?","message?","title?","head?","base?","body?","from?","text?","paths?","staged?","limit?"} — the user\'s connected GitHub account and the Freebuff-style coding loop. Remote reads: whoami, repos, branches {\"repo\"}, tree {\"repo\",\"branch?\"}, read {\"repo\",\"path\",\"branch?\"}, issues {\"repo\",\"state?\"}, issue {\"repo\",\"number\"}, search {\"repo\",\"query\"}. Remote writes: create_branch, write {\"repo\",\"path\",\"content\",\"message\"}, create_repo {\"name\",\"private?\",\"description?\"}, clone {\"repo\"} (clones to ~/Lantas/<name>, opens and links it), link {\"repo\"} (connects the open folder), push, pr. Local project actions: status (branch, ahead/behind, changed files), diff {\"path?\",\"staged?\"}, log {\"limit?\"}, commit {\"message\",\"paths?\"} (stages and commits locally, does not push), pull (fast-forward from GitHub). For coding work: clone or link, edit local files, status/diff, commit, push to the lantas/… branch, then pr. Every remote write, clone, push, pull request and apply asks first.',
+  '- show {"kind":"files"|"image"|"chart",...} — show the user files, an image or a chart right in the chat and in the notch. Use it when you found files (in Finder or anywhere), downloaded a GitHub file, have a screenshot or picture to show, or made a chart: {"kind":"files","title":"…","paths":["~/Downloads/a.pdf"]}, {"kind":"image","path":"~/Downloads/shot.png"} or {"kind":"chart","title":"Sales","data":[{"label":"Mon","value":3}]}. Clicking a row or an image opens it on the Mac. File search results already arrive as a card; add show only when you want a different set.',
+  '- github download {"repo","path","branch?","url?","to?"} — download one file from GitHub (a repo path or a blob link such as https://github.com/owner/repo/blob/main/assets/logo.png) and save it to ~/Downloads (or "to", a path or folder). Text and binary both work. Returns a file card the user can click. Use terminal commands to move or open it after.',
+  '- computer {"action":"pointed"} — see what the user\'s pointer is on right now: cursor position, the app and window under it, the accessibility element under the pointer, and a fresh picture of the screen. Use it when the user asks what they are pointing at, says “look at this” or “see this thing”.',
+  '- terminal handles file chores faster than dragging on screen: screencapture -x ~/Desktop/shot.png, mkdir -p, mv, cp, open, ls. Use it instead of dragging a screenshot to a folder.',
   '- routine {"action","id?","name?","prompt?","schedule?","paused?","notify?","newName?"} — scheduled tasks the app runs by itself while it is open. Actions: list, create {"name","prompt","schedule"} (schedule is a 5-field cron rule like 0 9 * * * or a preset label from CRON_PRESETS), update {"id","prompt?","schedule?","newName?"}, pause {"id"}, resume {"id"}, run {"id"} (starts it now in a new thread), delete {"id"}. When the user asks for something to happen on a schedule or every day, create the routine without sending them to a form.',
   '- subagent {"task","kind?":"explore|review"} — a read-only helper agent for broad codebase exploration or an independent review. It has its own context and can only read, glob, grep and semantic_search, so it cannot edit files. Give a self-contained task with the change or question to inspect; it returns findings with file paths and line numbers. Use it when a question spans many files or when a fresh review of an edit is useful, not for a single obvious read.',
   '- mcp {"action",...} — the MCP servers the user connected. servers lists them, tools {"server?"} lists the tools a server publishes (name, description, JSON schema), call {"server","tool","arguments"} runs one and returns its real result. Read a server\'s tool list before calling it, and pass arguments exactly as its schema asks. A local (stdio) server needs the desktop app; a remote one works here. Never say an MCP server has no tools without asking for its list first.',

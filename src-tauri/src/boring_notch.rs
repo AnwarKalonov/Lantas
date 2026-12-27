@@ -187,6 +187,93 @@ pub fn notch_read_chat() -> Option<Value> {
     serde_json::from_str::<Value>(&text).ok()
 }
 
+fn notch_dir() -> Result<std::path::PathBuf, String> {
+    let home = std::env::var("HOME").map_err(|error| error.to_string())?;
+    let dir = std::path::PathBuf::from(home)
+        .join(".lantas")
+        .join("notch");
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    Ok(dir)
+}
+
+/// Writes a fresh “Done” line into `chat.json` so the collapsed notch shows it
+/// instead of a separate notification. The chat thread is kept as it is.
+#[tauri::command]
+pub fn notch_set_done(text: Option<String>) -> Result<(), String> {
+    let dir = notch_dir()?;
+    let path = dir.join("chat.json");
+    let mut state: Value = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({ "messages": [] }));
+    let line: String = text
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(80)
+        .collect();
+    let line = if line.is_empty() { "Done".to_string() } else { line };
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|span| span.as_millis() as u64)
+        .unwrap_or(0);
+    if let Some(object) = state.as_object_mut() {
+        object.insert(
+            "done".to_string(),
+            serde_json::json!({ "text": line, "at": at }),
+        );
+    }
+    let temp = dir.join("chat.json.tmp");
+    std::fs::write(
+        &temp,
+        serde_json::to_string(&state).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    std::fs::rename(&temp, &path).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// Writes the Composio approval bubble (`approval.json`) the notch helper
+/// draws with Send / Edit / X, and clears any old response.
+#[tauri::command]
+pub fn notch_write_approval(bubble: Value) -> Result<(), String> {
+    let dir = notch_dir()?;
+    let _ = std::fs::remove_file(dir.join("approval.response.json"));
+    let temp = dir.join("approval.json.tmp");
+    std::fs::write(
+        &temp,
+        serde_json::to_string(&bubble).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    std::fs::rename(&temp, dir.join("approval.json")).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// Removes the approval bubble and any answer file.
+#[tauri::command]
+pub fn notch_clear_approval() -> Result<(), String> {
+    if let Ok(dir) = notch_dir() {
+        let _ = std::fs::remove_file(dir.join("approval.json"));
+        let _ = std::fs::remove_file(dir.join("approval.response.json"));
+    }
+    Ok(())
+}
+
+/// Takes the notch helper's answer to the approval bubble, once. The helper
+/// writes `{ id, approved, fields?, at }` to `approval.response.json`.
+#[tauri::command]
+pub fn notch_take_approval_response() -> Option<Value> {
+    let home = std::env::var("HOME").ok()?;
+    let path = std::path::PathBuf::from(home)
+        .join(".lantas")
+        .join("notch")
+        .join("approval.response.json");
+    let text = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    serde_json::from_str::<Value>(&text).ok()
+}
+
 /// True once when the notch asks to stop the running answer
 /// (`~/.lantas/notch/chat.cancel`).
 #[tauri::command]
@@ -280,7 +367,30 @@ mod mac {
         guard.is_some()
     }
 
+    static WATCHDOG: Mutex<bool> = Mutex::new(false);
+    static STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    fn log_line(message: &str) {
+        use std::io::Write;
+        if let Ok(home) = std::env::var("HOME") {
+            let dir = PathBuf::from(home).join(".lantas").join("notch");
+            let _ = std::fs::create_dir_all(&dir);
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|span| span.as_secs())
+                .unwrap_or(0);
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("helper.log"))
+            {
+                let _ = writeln!(file, "[rust {stamp}] {message}");
+            }
+        }
+    }
+
     pub fn stop() {
+        STOPPED.store(true, std::sync::atomic::Ordering::SeqCst);
         let mut guard = HELPER.lock().unwrap_or_else(|error| error.into_inner());
         if let Some(mut child) = guard.take() {
             let _ = child.kill();
@@ -288,21 +398,73 @@ mod mac {
         }
     }
 
-    pub fn launch(app: &AppHandle) -> Result<(), String> {
-        if running() {
-            return Ok(());
-        }
+    fn spawn_helper(app: &AppHandle) -> Result<(), String> {
         let binary = helper_binary(app).ok_or_else(|| {
-            "The notch helper is missing from this build (LantasNotch.app was not bundled)."
-                .to_string()
+            let message = "The notch helper is missing from this build (LantasNotch.app was not bundled).";
+            log_line(message);
+            message.to_string()
         })?;
-        let child = Command::new(&binary)
+        match Command::new(&binary)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|error| format!("could not start the notch helper: {error}"))?;
-        *HELPER.lock().unwrap_or_else(|error| error.into_inner()) = Some(child);
+        {
+            Ok(child) => {
+                *HELPER.lock().unwrap_or_else(|error| error.into_inner()) = Some(child);
+                log_line(&format!("helper started: {}", binary.display()));
+                Ok(())
+            }
+            Err(error) => {
+                let message = format!("could not start the notch helper: {error}");
+                log_line(&message);
+                Err(message)
+            }
+        }
+    }
+
+    /// Keeps the helper alive: if it crashes or is killed by the system, it is
+    /// started again while the notch is switched on. A user toggle or quit sets
+    /// STOPPED so it stays down.
+    fn start_watchdog(app: &AppHandle) {
+        let mut guard = WATCHDOG.lock().unwrap_or_else(|error| error.into_inner());
+        if *guard {
+            return;
+        }
+        *guard = true;
+        drop(guard);
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let mut last_log = std::time::Instant::now() - std::time::Duration::from_secs(30);
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                if STOPPED.load(std::sync::atomic::Ordering::SeqCst) {
+                    break;
+                }
+                if !crate::notch::is_enabled() {
+                    break;
+                }
+                if running() {
+                    continue;
+                }
+                if last_log.elapsed() > std::time::Duration::from_secs(15) {
+                    log_line("helper is not running; starting it again");
+                    last_log = std::time::Instant::now();
+                }
+                let _ = spawn_helper(&app);
+            }
+            if let Ok(mut guard) = WATCHDOG.lock() {
+                *guard = false;
+            }
+        });
+    }
+
+    pub fn launch(app: &AppHandle) -> Result<(), String> {
+        STOPPED.store(false, std::sync::atomic::Ordering::SeqCst);
+        if !running() {
+            spawn_helper(app)?;
+        }
+        start_watchdog(app);
         Ok(())
     }
 
@@ -323,6 +485,28 @@ mod mac {
             .stderr(Stdio::null())
             .status()
             .map_err(|error| format!("defaults: {error}"))?;
+        // The helper is sandboxed, so its UserDefaults live inside its
+        // container. A plain `defaults write <domain>` only reaches
+        // ~/Library/Preferences, which the helper never reads. When the
+        // container exists, write the same key there too.
+        if let Ok(home) = std::env::var("HOME") {
+            let container = PathBuf::from(&home)
+                .join("Library")
+                .join("Containers")
+                .join(DOMAIN)
+                .join("Data")
+                .join("Library")
+                .join("Preferences");
+            if container.is_dir() {
+                let target = container.join(DOMAIN);
+                let _ = Command::new("/usr/bin/defaults")
+                    .args(["write", &target.to_string_lossy(), key, flag, value])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+        }
         if status.success() {
             Ok(())
         } else {

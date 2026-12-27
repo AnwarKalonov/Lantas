@@ -12,6 +12,7 @@ import { DiffViewer } from "./DiffViewer";
 import { Icon, type IconName } from "./Icons";
 import { BrandMark } from "./BrandMark";
 import { Mascot } from "./Mascot";
+import { ShowcaseCard } from "./ShowcaseCard";
 import { brandFromText, type BrandId } from "../lib/brands";
 
 const TOOL_ICONS: Record<string, IconName> = {
@@ -931,6 +932,8 @@ function AssistantPart({
           <span>{part.text}</span>
         </div>
       );
+    case "showcase":
+      return <ShowcaseCard showcase={part.showcase} />;
     default:
       return null;
   }
@@ -1225,6 +1228,8 @@ function AssistantMessage({
               ? `[diff] ${part.path}`
                               : part.kind === "artifact"
                   ? `[file] ${part.name}`
+                  : part.kind === "showcase"
+                    ? `[shown] ${part.showcase.title}`
                   : part.kind === "reasoning"
                     ? ""
                     : `$ ${part.command}\n${part.output.join("\n")}`,

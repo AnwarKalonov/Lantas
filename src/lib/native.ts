@@ -166,6 +166,56 @@ export async function notchBubble(title: string, body: string): Promise<void> {
 }
 
 /**
+ * Marks a finished turn inside the collapsed notch: the notch comes back with
+ * a small "Done" line instead of a separate notification.
+ */
+export async function notchSetDone(text = "Done"): Promise<void> {
+  if (!isMacDesktop()) return;
+  try {
+    await command("notch_set_done", { text });
+  } catch {
+    /* The done line is best effort. */
+  }
+}
+
+/** Writes the approval bubble the notch helper draws with Send / Edit / X. */
+export async function notchWriteApproval(bubble: unknown): Promise<void> {
+  if (!isMacDesktop()) return;
+  try {
+    await command("notch_write_approval", { bubble });
+  } catch {
+    /* The in-app card still asks. */
+  }
+}
+
+/** Removes the approval bubble and any answer the helper wrote. */
+export async function notchClearApproval(): Promise<void> {
+  if (!isMacDesktop()) return;
+  try {
+    await command("notch_clear_approval", {});
+  } catch {
+    /* Nothing to clear. */
+  }
+}
+
+export interface NotchApprovalAnswer {
+  id?: string;
+  approved?: boolean;
+  fields?: Record<string, string>;
+  at?: number;
+}
+
+/** Takes the notch helper's answer to the approval bubble, once. */
+export async function notchTakeApprovalResponse(): Promise<NotchApprovalAnswer | null> {
+  if (!isMacDesktop()) return null;
+  try {
+    return (await command<NotchApprovalAnswer | null>("notch_take_approval_response", {})) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Sends the live notch state to the helper's Coucou tab: agents with their
  * steps, changed files and diffs, plus the chosen Lantas character and the
  * Characters switch. The helper reads it from ~/.lantas/notch/bridge.json.

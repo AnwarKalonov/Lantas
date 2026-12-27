@@ -138,6 +138,11 @@ export interface StreamOptions {
   /** Thinking/reasoning deltas, kept separate from the visible answer. */
   onReasoning?: (text: string) => void;
   onUsage?: (usage: StreamUsage) => void;
+  /**
+   * Why the stream stopped. "length" means the provider cut the reply at its
+   * output-token limit, so the text or tool call is incomplete.
+   */
+  onFinish?: (reason: "stop" | "length") => void;
 }
 
 /* ------------------------------------------------------------------ *
@@ -193,7 +198,14 @@ async function streamAnthropic(options: StreamOptions): Promise<void> {
     },
     body: JSON.stringify({
       model: options.model,
-      max_tokens: 4096,
+      // A 4096-token cap cut every file longer than a screen in half. Newer
+      // Claude models take up to 64k output tokens; the first Claude 3 models
+      // cap at 4096 and Claude 3.5 at 8192, so pick by model.
+      max_tokens: /claude-3-(opus|sonnet|haiku)/i.test(options.model)
+        ? 4096
+        : /claude-3[.-]5/i.test(options.model)
+          ? 8192
+          : 32000,
       stream: true,
       // Cache the system prompt: an agent turn re-sends it on every step, and
       // Anthropic charges and processes a cached prefix far faster than a cold
@@ -252,8 +264,12 @@ async function streamAnthropic(options: StreamOptions): Promise<void> {
       if (event.type === "message_start") {
         options.onUsage?.({ input: event.message?.usage?.input_tokens });
       }
-      if (event.type === "message_delta" && event.usage) {
-        options.onUsage?.({ output: event.usage.output_tokens });
+      if (event.type === "message_delta") {
+        if (event.usage) options.onUsage?.({ output: event.usage.output_tokens });
+        const stop = event.delta?.stop_reason;
+        if (typeof stop === "string" && stop) {
+          options.onFinish?.(stop === "max_tokens" ? "length" : "stop");
+        }
       }
       if (event.type === "error") {
         throw new Error(event.error?.message ?? "Anthropic returned an error.");
@@ -347,6 +363,10 @@ async function streamOpenAI(options: StreamOptions): Promise<void> {
           input: event.usage.prompt_tokens,
           output: event.usage.completion_tokens,
         });
+      }
+      const finish = event.choices?.[0]?.finish_reason;
+      if (typeof finish === "string" && finish) {
+        options.onFinish?.(finish === "length" ? "length" : "stop");
       }
       if (event.error) throw new Error(event.error.message ?? "Provider returned an error.");
     },
@@ -873,6 +893,10 @@ async function streamGoogle(options: StreamOptions): Promise<void> {
         .map((part: any) => part.text ?? "")
         .join("");
       if (thought) options.onReasoning?.(thought);
+      const finishReason = event.candidates?.[0]?.finishReason;
+      if (typeof finishReason === "string" && finishReason && finishReason !== "STOP") {
+        options.onFinish?.(finishReason === "MAX_TOKENS" ? "length" : "stop");
+      }
       if (event.usageMetadata) {
         if (typeof event.usageMetadata.promptTokenCount === "number") {
           inputTokens = event.usageMetadata.promptTokenCount;
@@ -931,6 +955,9 @@ async function streamOllama(options: StreamOptions): Promise<void> {
       if (event.error) throw new Error(event.error);
       if (event.done) {
         options.onUsage?.({ input: event.prompt_eval_count, output: event.eval_count });
+        if (typeof event.done_reason === "string" && event.done_reason) {
+          options.onFinish?.(event.done_reason === "length" ? "length" : "stop");
+        }
       }
     },
     options.signal,

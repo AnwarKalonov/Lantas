@@ -297,6 +297,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
+                // A request from Lantas always shows the notch, even when it is
+                // hidden for the app in front or for all apps.
+                LantasConceal.shared.revealForAWhile(12)
                 BoringViewCoordinator.shared.currentView = .coucou
                 self.vm.open()
             }

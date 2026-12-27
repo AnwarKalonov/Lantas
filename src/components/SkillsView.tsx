@@ -134,7 +134,7 @@ async function collectEntry(entry: FileSystemEntry, base: string, out: Pending[]
   }
 }
 
-export function SkillsView() {
+export function SkillsView({ embedded = false }: { embedded?: boolean } = {}) {
   const { state, addSkill, updateSkill, deleteSkill, notify } = useStore();
   const [tab, setTab] = useState<"library" | "plugins" | "market">("library");
   const [query, setQuery] = useState("");
@@ -485,7 +485,7 @@ export function SkillsView() {
   };
 
   return (
-    <div className="page skills-page">
+    <div className={cx("page skills-page", embedded && "is-embedded")}>
       <header className="skills-head">
         <div className="skills-head-copy">
           <h1>Skills</h1>
@@ -510,10 +510,11 @@ export function SkillsView() {
             type="button"
             className="button-quiet"
             disabled={importing}
+            title="Upload a SKILL.md file or a .zip of skills"
             onClick={() => fileRef.current?.click()}
           >
             <Icon name="download" size={14} />
-            {importing ? "Reading" : "Import"}
+            {importing ? "Reading" : "Upload"}
           </button>
           <button type="button" className="button-primary" onClick={startCreate}>
             <Icon name="plus" size={14} />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AGENTS, DEFAULT_SETTINGS, KEYBINDS, PROVIDERS } from "../lib/data";
+import { AGENTS, DEFAULT_SETTINGS, KEYBINDS, PROVIDERS, SLASH_COMMANDS } from "../lib/data";
 import {
   getProvider,
   isConfigured,
@@ -34,6 +34,7 @@ import { NotchSettings } from "./NotchSettings";
 import type { NotchSectionId } from "./NotchBoringSettings";
 import { shortcutLabel } from "../lib/notch";
 import { McpManager } from "./McpManager";
+import { SkillsView } from "./SkillsView";
 import { ComposioPanel } from "./ComposioPanel";
 import { VoicePanel } from "./VoicePanel";
 import { LiveSettingsPanel } from "./LiveSettingsPanel";
@@ -472,8 +473,7 @@ export function SettingsModal({
   onClose,
   onReviewPermissions,
 }: SettingsModalProps) {
-  const { state, setSettings, updateSkill, setView, setCommands, recoverSession, notify } =
-    useStore();
+  const { state, setSettings, setCommands, recoverSession, notify } = useStore();
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [navQuery, setNavQuery] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
@@ -1656,49 +1656,60 @@ export function SettingsModal({
           )}
 
           {tab === "skills" && (
-            <section className="settings-section">
+            <section className="settings-section settings-skills">
               <h2>Skills</h2>
               <p className="settings-lede">
-                Enabled skills are appended to the system prompt of every run.
+                Skills are instruction files the AI follows for one kind of task, such as
+                reviewing a change or writing docs. A skill that is on is sent with every turn;
+                one that is off stays in your library and loads only when you ask for it.
               </p>
-
-              <div className="settings-skill-list">
-                {state.skills.map((skill) => (
-                  <div className="settings-skill" key={skill.id}>
-                    <span className="mono">/{skill.name}</span>
-                    <span className="settings-skill-desc">{skill.description}</span>
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() => updateSkill(skill.id, { enabled: !skill.enabled })}
-                    >
-                      {skill.enabled ? "On" : "Off"}
-                    </button>
-                  </div>
-                ))}
+              <p className="panel-empty-meta settings-hint-line">
+                Upload a <code>SKILL.md</code> or a <code>.zip</code>, pick a folder, write one below,
+                or add one from the live skills.sh market. You can also ask Lantas in chat, for
+                example “install the pdf skill from skills.sh”.
+              </p>
+              <div className="settings-embed settings-skills-embed">
+                <SkillsView embedded />
               </div>
-
-              <button
-                type="button"
-                className="button-quiet"
-                onClick={() => {
-                  onClose();
-                  setView("skills");
-                }}
-              >
-                Edit skills
-              </button>
             </section>
           )}
 
           {tab === "commands" && (
-            <section className="settings-section">
+            <section className="settings-section settings-commands">
               <h2>Commands</h2>
               <p className="settings-lede">
-                Your own slash commands. The body is sent as the prompt, and{" "}
-                <code>$ARGUMENTS</code> is replaced with whatever you type after the command.
+                A slash command is a shortcut you type in the message box. Lantas has built-in
+                commands, and here you can add your own. Type a name and a prompt template, then
+                type <code>/name your text</code> in the composer: Lantas sends the template as
+                your message with <code>$ARGUMENTS</code> replaced by your text.
               </p>
+              <div className="settings-subsection command-example">
+                <span className="field-label">Example</span>
+                <p className="panel-empty-meta">
+                  Name <code>ship</code>, template <code>Commit and push: $ARGUMENTS</code>. Typing{" "}
+                  <code>/ship fix login</code> sends <code>Commit and push: fix login</code> as your
+                  prompt.
+                </p>
+              </div>
 
+              <div className="settings-subhead">Built-in commands</div>
+              <p className="panel-empty-meta settings-hint-line">
+                Type <code>/</code> in the message box to pick one from the menu. These are ready to
+                use and cannot be deleted.
+              </p>
+              <details className="command-builtins">
+                <summary>Show {SLASH_COMMANDS.length} built-in commands</summary>
+                <div className="command-builtin-list">
+                  {SLASH_COMMANDS.map((item) => (
+                    <div className="command-builtin-row" key={item.command}>
+                      <code>{item.command}</code>
+                      <span>{item.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </details>
+
+              <div className="settings-subhead">Your commands</div>
               {state.commands.length > 0 ? (
                 <div className="settings-skill-list">
                   {state.commands.map((item) => (
@@ -1719,10 +1730,11 @@ export function SettingsModal({
                 </div>
               ) : (
                 <p className="panel-empty-meta">
-                  Nothing custom yet. The built-in commands are listed in ⌘K and in the composer.
+                  Nothing custom yet. Add one with the form below.
                 </p>
               )}
 
+              <div className="settings-subhead">New command</div>
               <div className="cmd-form">
                 <div className="cmd-form-row">
                   <label className="settings-field">
@@ -1751,7 +1763,7 @@ export function SettingsModal({
                     className="text-input cmd-template"
                     rows={4}
                     value={draft.template}
-                    placeholder={"Review the diff for $ARGUMENTS and fix what is wrong."}
+                    placeholder={"Commit and push: $ARGUMENTS"}
                     onChange={(event) => setDraft({ ...draft, template: event.target.value })}
                   />
                 </label>

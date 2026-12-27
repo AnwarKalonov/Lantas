@@ -14,11 +14,15 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import pkg from "../../package.json";
 import {
   isMacDesktop,
+  notchHelperStatus,
   notchOpen,
+  notchRestartHelper,
+  notchReveal,
   notchSetEnabled,
   notchSetShortcuts,
   notchWidgetsOpenFolder,
   openExternal,
+  type NotchHelperStatus,
 } from "../lib/native";
 import { acceleratorFromEvent, shortcutLabel } from "../lib/notch";
 import { listScreenApps } from "../lib/screenControl";
@@ -340,6 +344,59 @@ function LantasBlock() {
   const [recording, setRecording] = useState<"notch" | "chat" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [helper, setHelper] = useState<NotchHelperStatus | null>(null);
+  const [working, setWorking] = useState<"show" | "restart" | null>(null);
+
+  // The helper is a separate app. Show whether it is running and whether this
+  // build even has it, so "the notch is gone" has a visible reason.
+  useEffect(() => {
+    if (!native) return;
+    let cancelled = false;
+    const refresh = () => {
+      void notchHelperStatus().then((next) => {
+        if (!cancelled) setHelper(next);
+      });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [native]);
+
+  const showNotch = async () => {
+    if (!native) return;
+    setWorking("show");
+    try {
+      if (!notch.enabled) {
+        setSettings({ notch: { ...notch, enabled: true } });
+        await notchSetEnabled(true).catch(() => undefined);
+      }
+      const ok = await notchReveal();
+      if (!ok) notify("Could not show the notch. Try Restart notch.", "error");
+      setHelper(await notchHelperStatus());
+    } finally {
+      setWorking(null);
+    }
+  };
+
+  const restartNotch = async () => {
+    if (!native) return;
+    setWorking("restart");
+    try {
+      if (!notch.enabled) {
+        setSettings({ notch: { ...notch, enabled: true } });
+        await notchSetEnabled(true).catch(() => undefined);
+      }
+      const ok = await notchRestartHelper();
+      if (ok) notify("Notch helper restarted");
+      else notify("Could not restart the notch helper", "error");
+      setHelper(await notchHelperStatus());
+    } finally {
+      setWorking(null);
+    }
+  };
 
   useEffect(() => {
     if (!saved) return;
@@ -418,9 +475,35 @@ function LantasBlock() {
           onClick={() => {
             const next = !notch.enabled;
             setSettings({ notch: { ...notch, enabled: next } });
-            if (native) void notchSetEnabled(next);
+            if (native) {
+              void notchSetEnabled(next)
+                .then(() => notchHelperStatus())
+                .then((status) => {
+                  if (status) setHelper(status);
+                })
+                .catch(() =>
+                  notify("Could not switch the notch. Try Restart notch.", "error"),
+                );
+            }
           }}
         />
+        {native && (
+          <p
+            className={cx(
+              "notch-helper-status",
+              helper?.running && "is-ok",
+              helper && !helper.binaryPresent && "is-bad",
+            )}
+          >
+            {!helper
+              ? "Checking the notch helper…"
+              : !helper.binaryPresent
+                ? "This build has no notch helper app (LantasNotch.app), so the notch cannot show. Reinstall Lantas."
+                : helper.running
+                  ? "Notch helper: running"
+                  : "Notch helper: not running. Press Show notch now to start it."}
+          </p>
+        )}
         <Toggle
           label="Drop open when an agent starts"
           on={notch.agentAlerts}
@@ -561,9 +644,7 @@ function LantasBlock() {
                 window.open("/?notch=1&open=1", "_blank", "noopener");
                 return;
               }
-              void notchOpen("notch").then((ok) => {
-                if (!ok) notify("Could not open the notch", "error");
-              });
+              void showNotch();
             }}
           >
             <span className="nnc-action-icon">
@@ -571,7 +652,39 @@ function LantasBlock() {
             </span>
             <span className="nnc-action-text">
               <strong>Open the notch</strong>
-              <span>See the real shape on this Mac</span>
+              <span>
+                {notch.enabled
+                  ? "See the real shape on this Mac"
+                  : "Turns the notch on and shows it"}
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="nnc-action is-inline"
+            disabled={!native || working !== null}
+            onClick={() => void showNotch()}
+          >
+            <span className="nnc-action-icon">
+              <Icon name="eye" size={15} />
+            </span>
+            <span className="nnc-action-text">
+              <strong>Show notch now</strong>
+              <span>Works even while the notch is hidden in apps</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="nnc-action is-inline"
+            disabled={!native || working !== null}
+            onClick={() => void restartNotch()}
+          >
+            <span className="nnc-action-icon">
+              <Icon name="refresh" size={15} />
+            </span>
+            <span className="nnc-action-text">
+              <strong>Restart notch</strong>
+              <span>Starts the notch helper again if it stopped</span>
             </span>
           </button>
           <button
@@ -627,7 +740,7 @@ export function NotchBoringSettings({
 }: {
   section?: NotchSectionId;
 }) {
-  const { state, setSettings } = useStore();
+  const { state, setSettings, notify } = useStore();
   const notch = state.settings.notch;
   const boring = notch.boring;
   const version = pkg.version;
@@ -778,7 +891,7 @@ export function NotchBoringSettings({
 
             <Group
               title="Hide in apps"
-              footer="While the notch is hidden it fades away softly instead of vanishing. Move the pointer to the very top edge of the screen to bring it back; it fades out again when the pointer leaves the notch area. Approvals, questions and finished turns still show a bubble."
+              footer="While the notch is hidden it fades away softly instead of vanishing. Move the pointer to the top edge of the screen near the centre to bring it back, press the notch shortcut, or use Show notch now on the General tab. It fades out again when the pointer leaves the notch area. Approvals, questions and finished turns still show a bubble."
             >
               <Toggle
                 label="Hide the notch in chosen apps"
@@ -797,10 +910,35 @@ export function NotchBoringSettings({
                 onClick={() => patch({ hideForAllApps: !boring.hideForAllApps })}
               />
               {boring.hideForAllApps && (
-                <p className="bn-row-help">
-                  The notch stays out of the way in every app. Go all the way to the top edge of
-                  the screen and the notch fades back in; move away and it fades out.
-                </p>
+                <>
+                  <p className="bn-row-help">
+                    The notch stays out of the way in every app. Bring it back by moving the
+                    pointer to the top edge near the centre of the screen, by pressing{" "}
+                    {shortcutLabel(notch.shortcut)}, or with Show notch now on the General tab.
+                  </p>
+                  {isMacDesktop() && (
+                    <div className="bn-actions">
+                      <button
+                        type="button"
+                        className="nnc-link"
+                        onClick={() => {
+                          void notchReveal().then((ok) => {
+                            if (!ok) notify("Could not show the notch", "error");
+                          });
+                        }}
+                      >
+                        Show it now
+                      </button>
+                      <button
+                        type="button"
+                        className="nnc-link"
+                        onClick={() => patch({ hideForAllApps: false })}
+                      >
+                        Show in every app again
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </Group>
 

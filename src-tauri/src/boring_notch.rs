@@ -368,7 +368,13 @@ mod mac {
     }
 
     static WATCHDOG: Mutex<bool> = Mutex::new(false);
+    /// Serialises "is it running? no -> start it" between the watchdog thread
+    /// and launch/restart calls, so two helpers never start at once.
+    static SPAWN_LOCK: Mutex<()> = Mutex::new(());
     static STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    /// Set only when Lantas quits. A stop from a setting change keeps the
+    /// watchdog alive so the helper always comes back.
+    static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     fn log_line(message: &str) {
         use std::io::Write;
@@ -423,9 +429,18 @@ mod mac {
         }
     }
 
+    fn ensure_running(app: &AppHandle) -> Result<(), String> {
+        let _guard = SPAWN_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        if running() {
+            return Ok(());
+        }
+        spawn_helper(app)
+    }
+
     /// Keeps the helper alive: if it crashes or is killed by the system, it is
-    /// started again while the notch is switched on. A user toggle or quit sets
-    /// STOPPED so it stays down.
+    /// started again while the notch is switched on. The thread lives as long
+    /// as Lantas; a stop for a settings change or the Show the notch switch
+    /// only pauses it. `shutdown` ends it when Lantas quits.
     fn start_watchdog(app: &AppHandle) {
         let mut guard = WATCHDOG.lock().unwrap_or_else(|error| error.into_inner());
         if *guard {
@@ -438,11 +453,11 @@ mod mac {
             let mut last_log = std::time::Instant::now() - std::time::Duration::from_secs(30);
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(1500));
-                if STOPPED.load(std::sync::atomic::Ordering::SeqCst) {
+                if EXITING.load(std::sync::atomic::Ordering::SeqCst) {
                     break;
                 }
-                if !crate::notch::is_enabled() {
-                    break;
+                if STOPPED.load(std::sync::atomic::Ordering::SeqCst) || !crate::notch::is_enabled() {
+                    continue;
                 }
                 if running() {
                     continue;
@@ -451,7 +466,7 @@ mod mac {
                     log_line("helper is not running; starting it again");
                     last_log = std::time::Instant::now();
                 }
-                let _ = spawn_helper(&app);
+                let _ = ensure_running(&app);
             }
             if let Ok(mut guard) = WATCHDOG.lock() {
                 *guard = false;
@@ -461,20 +476,96 @@ mod mac {
 
     pub fn launch(app: &AppHandle) -> Result<(), String> {
         STOPPED.store(false, std::sync::atomic::Ordering::SeqCst);
-        if !running() {
-            spawn_helper(app)?;
-        }
+        ensure_running(app)?;
         start_watchdog(app);
         Ok(())
     }
 
-    pub fn toggle(app: &AppHandle) -> Result<(), String> {
-        if running() {
-            stop();
-            Ok(())
-        } else {
-            launch(app)
-        }
+    fn write_request(name: &str) -> Result<(), String> {
+        let dir = super::notch_dir()?;
+        std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|span| span.as_millis() as u64)
+            .unwrap_or(0);
+        let temp = dir.join(format!("{name}.tmp"));
+        std::fs::write(&temp, serde_json::json!({ "at": at }).to_string())
+            .map_err(|error| error.to_string())?;
+        std::fs::rename(&temp, dir.join(name)).map_err(|error| error.to_string())
+    }
+
+    /// Writes `~/.lantas/notch/reveal.request`: the helper shows the notch for
+    /// a few seconds even while it is hidden for the app in front or for all
+    /// apps.
+    pub fn request_reveal() -> Result<(), String> {
+        write_request("reveal.request")
+    }
+
+    /// Writes both `reveal.request` and `open.request`, so the notch shows and
+    /// the deck opens at once.
+    pub fn request_open() -> Result<(), String> {
+        write_request("reveal.request")?;
+        write_request("open.request")
+    }
+
+    /// Where the helper is, whether it runs, and the end of its log.
+    pub fn status(app: &AppHandle) -> Value {
+        let binary = helper_binary(app);
+        let log_path = std::env::var("HOME")
+            .ok()
+            .map(|home| {
+                PathBuf::from(home)
+                    .join(".lantas")
+                    .join("notch")
+                    .join("helper.log")
+            });
+        let log_tail = log_path
+            .as_ref()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .map(|text| {
+                let lines: Vec<&str> = text.lines().rev().take(24).collect();
+                let mut lines = lines;
+                lines.reverse();
+                lines.join("\n")
+            })
+            .unwrap_or_default();
+        serde_json::json!({
+            "running": running(),
+            "binaryPresent": binary.is_some(),
+            "binary": binary.map(|path| path.to_string_lossy().to_string()),
+            "enabled": crate::notch::is_enabled(),
+            "logPath": log_path.map(|path| path.to_string_lossy().to_string()),
+            "logTail": log_tail,
+        })
+    }
+
+    /// Restarts the helper and reveals the notch, even while hidden.
+    pub fn restart(app: &AppHandle) -> Result<(), String> {
+        STOPPED.store(false, std::sync::atomic::Ordering::SeqCst);
+        stop();
+        launch(app)?;
+        request_reveal()
+    }
+
+    /// Starts the helper if needed and reveals the notch briefly, without
+    /// opening the deck. Used when the notch is switched on or a setting
+    /// changes, so starting Lantas never pops the panel open by itself.
+    pub fn show(app: &AppHandle) -> Result<(), String> {
+        STOPPED.store(false, std::sync::atomic::Ordering::SeqCst);
+        launch(app)?;
+        request_reveal()
+    }
+
+    /// Starts the helper if needed, reveals the notch and opens the deck.
+    pub fn open(app: &AppHandle) -> Result<(), String> {
+        STOPPED.store(false, std::sync::atomic::Ordering::SeqCst);
+        launch(app)?;
+        request_open()
+    }
+
+    pub fn shutdown() {
+        EXITING.store(true, std::sync::atomic::Ordering::SeqCst);
+        stop();
     }
 
     fn defaults_write(key: &str, flag: &str, value: &str) -> Result<(), String> {
@@ -510,7 +601,9 @@ mod mac {
         if status.success() {
             Ok(())
         } else {
-            Err(format!("defaults write {key} failed"))
+            // The helper's sandbox copy is what matters; a failed write to the
+            // shared domain is not a reason to skip every other setting.
+            Ok(())
         }
     }
 
@@ -754,36 +847,92 @@ pub fn stop() {
     mac::stop();
 }
 
-pub fn toggle(app: &AppHandle) -> Result<(), String> {
+/// Stops the helper and the watchdog when Lantas quits.
+pub fn shutdown() {
+    #[cfg(target_os = "macos")]
+    mac::shutdown();
+}
+
+/// Starts the helper if needed and reveals the notch briefly without opening
+/// the deck. Switching the notch on calls this.
+pub fn show(app: &AppHandle) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        return mac::toggle(app);
+        mac::show(app)?;
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = app;
-        Ok(())
+    }
+    Ok(())
+}
+
+/// Starts the helper if needed, reveals the notch even while it is hidden for
+/// the app in front or for all apps, and opens the deck. The notch shortcut
+/// and the Open the notch button both call this.
+pub fn reveal(app: &AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        mac::open(app)?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+    }
+    Ok(())
+}
+
+/// Restarts the helper and reveals the notch.
+#[tauri::command]
+pub fn notch_restart_helper(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        mac::restart(&app)?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+    }
+    Ok(())
+}
+
+/// Reports whether the helper is running, whether its binary is in this build
+/// and the end of its log, so Settings can explain why no notch shows.
+#[tauri::command]
+pub fn notch_helper_status(app: AppHandle) -> Value {
+    #[cfg(target_os = "macos")]
+    {
+        return mac::status(&app);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        serde_json::json!({ "running": false, "binaryPresent": false, "enabled": false, "logTail": "" })
     }
 }
 
 /// Called by the settings page whenever a notch setting changes. Writes the
 /// value into the helper's defaults and restarts it so the notch shows the
-/// change.
+/// change. The restart reveals the notch for a moment, so a setting that
+/// hides it cannot make it disappear without the user seeing that it still
+/// works.
 #[tauri::command]
 pub fn notch_boring_apply(app: AppHandle, settings: Value) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        mac::apply(&settings)?;
+        let applied = mac::apply(&settings);
+        let mut restarted = Ok(());
         if crate::notch::is_enabled() {
-            mac::stop();
-            mac::launch(&app)?;
+            restarted = mac::restart(&app);
         }
+        applied?;
+        restarted
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (&app, &settings);
+        Ok(())
     }
-    Ok(())
 }
 
 /// Shows a short notice under the notch. While the notch is hidden for the

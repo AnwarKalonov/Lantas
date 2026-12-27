@@ -2,6 +2,28 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.48.0 — 27 December 2026
+
+### Added
+- **Notch recovery.** Settings → Notch → General shows whether the notch helper is running and whether this build includes `LantasNotch.app`, with **Show notch now** and **Restart notch** buttons. `notch_reveal` forces the notch visible even while it is hidden for the app in front or for every app, and `notch_restart_helper` / `notch_helper_status` power the new rows. Hide in apps adds **Show it now** and **Show in every app again**.
+- **Wider top-edge reveal.** The pointer now reveals a hidden notch anywhere within 28 px of the top edge near the centre of the screen (±420 px) instead of a 4 px band over the camera housing. The helper reads `~/.lantas/notch/reveal.request`, and a reveal request from Lantas (Open the notch, the shortcut, switching the notch on) shows the notch for 12 seconds whatever app is in front.
+- **Settings → Skills is a full manager.** Import (.md, .zip), Choose folder, drag and drop, New skill, Edit, enable/disable, Delete, the live skills.sh Market and Packs now live inside Settings → Skills. The broken “Edit skills” button that closed Settings and landed in chat is gone.
+- **Settings → Commands explained.** The tab explains built-in slash commands and custom commands with a `$ARGUMENTS` example (`/ship fix login` → `Commit and push: fix login`), lists the built-in commands, and keeps your commands and the New command form.
+- **Skills on request.** `skill` gains `action` values: `list`, `search` (skills.sh), `install` (by name, `owner/repo/skill`, or SKILL.md / GitHub link), `add` (custom skill), `enable`, `disable`, `toggle`, `remove`. The `settings` tool has the same actions (`list_skills`, `search_skills`, `install_skill`, `add_skill`, `enable_skill`, `disable_skill`, `toggle_skill`, `remove_skill`). Notch chat now receives the user's skills; the side chat window reads the saved skills and enabled MCP servers and sends its app actions to the main window over the notch bridge.
+- **MCP servers on request.** `mcp` gains `search` and `connect`; `settings` gains `search_mcp`. `add_mcp` accepts just a name: Lantas looks it up in the built-in MCP catalogue and then the live registry, fills in the URL or command, and turns the server on.
+- **Coding like Freebuff.** The coding guide now follows Freebuff's base2 agent and the biggest open-source coding agents: tools are the only way to edit files, no code dumps in chat, read before edit, `edit`/`apply_patch` for existing files, large files written in pieces with `write` + `append:true`, a todo plan for 3+ steps, the narrowest check and a fix loop, a read-only review step, and GitHub create/link/push/PR only when asked. Coding turns get 40 tool steps instead of 10.
+- **Big writes no longer cut off.** Claude's `max_tokens` is 32,000 for current models (8,192 for Claude 3.5, 4,096 for first-generation Claude 3). `streamChat` reports the provider finish reason (`onFinish`); Anthropic `max_tokens`, OpenAI `finish_reason: "length"`, Gemini `MAX_TOKENS` and Ollama `done_reason: "length"` count as a cut reply. The agent loop continues a cut text reply, asks for smaller `write` + `append` calls when a tool call was cut, drops forced-repaired calls from a cut reply, and tells the model to resume after complete calls that hit the limit.
+
+### Fixed
+- **The notch shortcut stopped the notch.** Alt+Space (or the chosen shortcut) called a toggle that killed the helper on the second press. It now always opens and reveals the notch.
+- **The helper watchdog race.** The watchdog exited when a setting change stopped the helper, so the helper could stay down; it now only ends when Lantas quits (`shutdown`), a stop only pauses it, spawns are serialised, and one failed `defaults write` no longer skips the restart. A setting change always restarts the helper and briefly reveals the notch.
+- **A notch window stuck invisible.** `LantasConceal` heals a window left at alpha 0 while the notch should be visible, and logs the front app and hidden state when it conceals or reveals.
+- **Claude replies cut at 4,096 tokens**, and cut-off replies being treated as finished answers (see above).
+- **`write` could not append.** `write {"path","content","append":true}` adds to the end of a file, reads the disk copy first when the file is not in the workspace list, and skips the whole-file rewrite guard that would refuse a chunk.
+
+### Notes
+- **Needs a real Mac check.** The Swift notch helper changes and the Rust helper commands need a build and a check on a real Mac.
+
 ## 1.47.0 — 27 December 2026
 
 ### Added

@@ -219,6 +219,7 @@ import {
   clearNotchApproval,
   publishNotchApproval,
   publishNotchDecision,
+  serveAppControl,
   subscribeNotchDecisions,
 } from "./lib/notchBridge";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
@@ -278,6 +279,9 @@ export function App() {
     addMcp,
     updateMcp,
     deleteMcp,
+    addSkill,
+    updateSkill,
+    deleteSkill,
     addMessage,
     patchMessage,
     updateSession,
@@ -435,6 +439,7 @@ export function App() {
             projects: live.projects,
             settings: live.settings,
             mcpServers: live.mcpServers,
+            skills: live.skills,
             activeId: live.activeId,
           };
         },
@@ -448,6 +453,9 @@ export function App() {
         addMcp,
         updateMcp,
         deleteMcp,
+        addSkill,
+        updateSkill,
+        deleteSkill,
         newChat: (title) => {
           const live = stateRef.current;
           return createSession(
@@ -480,6 +488,9 @@ export function App() {
       addMcp,
       updateMcp,
       deleteMcp,
+      addSkill,
+      updateSkill,
+      deleteSkill,
       createSession,
       setWorkspace,
       openSettings,
@@ -487,6 +498,12 @@ export function App() {
   );
   const appControlRef = useRef(appControl);
   appControlRef.current = appControl;
+  // The side chat is a separate webview: app actions it asks for (install a
+  // skill, connect an MCP server, manage chats) run here on the real store.
+  useEffect(
+    () => serveAppControl((action, params) => appControlRef.current(action, params, null)),
+    [],
+  );
   // The notch thread lives here as well as on disk, so the main chat can hand
   // a computer command to the notch (Sky) and stream the same exchange in both
   // places, and Sky voice can update the notch thread directly.
@@ -1189,6 +1206,7 @@ export function App() {
             appControl: (action, params) => appControlRef.current(action, params, null),
             updateSettings: (patch) => setSettings(patch as never),
             openSettings: (tab) => openSettings(tab as never),
+            skills: stateRef.current.skills,
             mcpServers: effectiveMcpServers(
               stateRef.current.mcpServers,
               stateRef.current.workspace,
@@ -3392,7 +3410,10 @@ export function App() {
                   { tool: "model3d", pattern: "compile*", effect: "allow" as const },
                 ],
             only: browserMode ? ["browser", "ask_user"] : undefined,
-            maxSteps: 10,
+            // Building a real project takes many small tool steps: read, plan,
+            // write several files in pieces, run the check, fix, review. The
+            // old cap of 10 ended most builds halfway.
+            maxSteps: browserMode ? 10 : 40,
             signal: controller.signal,
             approve: (call, resource) => {
               // A routine runs in the background, where no approval card can be

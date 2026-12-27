@@ -900,8 +900,50 @@ final class LantasConceal: ObservableObject {
     /// True only while the pointer holds the notch revealed at the top edge
     /// (or inside the notch area after that reveal).
     private var topRevealEngaged = false
+    /// While this is in the future the notch stays visible even though the
+    /// front app is hidden: set by a reveal request from Lantas (the Open the
+    /// notch button, the shortcut or a voice command) and by the top edge.
+    private var revealUntil = Date.distantPast
+    /// The timestamp of the last `reveal.request` handled, so one request
+    /// reveals once.
+    private var lastRevealAt: Double = 0
 
     private init() {}
+
+    /// Brings the notch back right away, even while it is hidden for the app
+    /// in front. Lantas calls this when the user asks for the notch.
+    func revealForAWhile(_ seconds: TimeInterval = 12) {
+        let apply = { [weak self] in
+            guard let self else { return }
+            self.revealUntil = Date().addingTimeInterval(seconds)
+            self.topRevealEngaged = true
+            self.poll()
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
+    }
+
+    /// Reads `~/.lantas/notch/reveal.request` written by Lantas when the user
+    /// asks to see the notch (shortcut, Open the notch button, voice).
+    private func readRevealRequest(_ now: Date) {
+        let url = LantasBridge.folder.appendingPathComponent("reveal.request")
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data),
+              let value = object as? [String: Any] else { return }
+        let at = (value["at"] as? NSNumber)?.doubleValue ?? 0
+        if at <= 0 || at <= lastRevealAt { return }
+        lastRevealAt = at
+        // Ignore an old request left over from a previous launch.
+        let fresh = now.timeIntervalSince1970 - at / 1000 < 10
+        LantasBridge.log("reveal.request at=\(at) fresh=\(fresh)")
+        if fresh {
+            revealUntil = now.addingTimeInterval(12)
+            topRevealEngaged = true
+        }
+    }
 
     func start() {
         guard timer == nil else { return }
@@ -1018,8 +1060,11 @@ final class LantasConceal: ObservableObject {
         }
         for screen in screens {
             let frame = screen.frame
-            if abs(point.x - frame.midX) <= 300
-                && point.y >= frame.maxY - 4
+            // A wide band along the top edge. The old 4 px band at the very
+            // centre was almost impossible to hit on a MacBook with a camera
+            // notch, so a notch hidden for all apps could never come back.
+            if abs(point.x - frame.midX) <= 420
+                && point.y >= frame.maxY - 28
                 && point.y <= frame.maxY + 2 {
                 return true
             }
@@ -1287,10 +1332,27 @@ final class LantasConceal: ObservableObject {
         }
     }
 
+    /// A notch window that this controller hid must never stay at alpha 0
+    /// once the notch should be visible again. Only windows in `hiddenWindows`
+    /// are repaired: Boring Notch itself sets alpha 0 on the window of a
+    /// display that is not selected, and that one must stay hidden.
+    private func healWindows() {
+        guard !concealed, !animating else { return }
+        for window in notchWindows() where hiddenWindows.contains(window) {
+            window.setFrame(restingFrame(for: window), display: false)
+            window.alphaValue = 1
+            window.ignoresMouseEvents = false
+            window.orderFrontRegardless()
+            hiddenWindows.remove(window)
+            LantasBridge.log("healed a hidden notch window")
+        }
+    }
+
     private func poll() {
         let now = Date()
         updateRestingFrames()
         readBubble()
+        readRevealRequest(now)
         if bubble != nil && now >= bubbleHideAt {
             bubble = nil
         }
@@ -1350,14 +1412,24 @@ final class LantasConceal: ObservableObject {
             }
         }
 
+        // A reveal request from Lantas (Open the notch, the shortcut, voice)
+        // shows the notch for a few seconds whatever app is in front.
+        let forcedReveal = now < revealUntil
+        if forcedReveal && !revealedAtTop {
+            revealedAtTop = true
+        }
+
         // The notch hides only for a chosen app, and never while a notice or
         // a confirmation is on screen. A top-edge reveal turns hiding off
         // until the pointer leaves the notch area again.
-        let hidden = appFront && !bubbleOn && !attentionOn && !approvalOn && !topRevealEngaged
+        let hidden = appFront && !bubbleOn && !attentionOn && !approvalOn && !topRevealEngaged && !forcedReveal
         if concealed != hidden {
             concealed = hidden
-            LantasBridge.log("concealed=\(hidden) appFront=\(appFront)")
+            LantasBridge.log(
+                "concealed=\(hidden) appFront=\(appFront) front=\(front?.localizedName ?? "-") hideAll=\(hideForEveryApp()) apps=\(wanted.joined(separator: ","))"
+            )
         }
         applyWindows()
+        healWindows()
     }
 }

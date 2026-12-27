@@ -2094,6 +2094,27 @@ html.is-notch-demo .notch-panel {
   font-size: 10.5px;
 }
 
+.notch-helper-status {
+  margin: 2px 0 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2, transparent);
+  color: var(--text-2, var(--text));
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.notch-helper-status.is-ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 35%, var(--line));
+}
+
+.notch-helper-status.is-bad {
+  color: var(--err);
+  border-color: color-mix(in srgb, var(--err) 40%, var(--line));
+}
+
 .notch-try-row {
   display: flex;
   align-items: center;

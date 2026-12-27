@@ -30,7 +30,7 @@ pub static QUIT_APP: AtomicBool = AtomicBool::new(false);
 
 pub fn quit_app(app: &tauri::AppHandle) {
     QUIT_APP.store(true, Ordering::SeqCst);
-    boring_notch::stop();
+    boring_notch::shutdown();
     app.exit(0);
 }
 
@@ -1816,6 +1816,7 @@ pub fn run() {
             notch::notch_set_shortcut,
             notch::notch_set_shortcuts,
             notch::notch_open,
+            notch::notch_reveal,
             notch::notch_pointer_state,
             notch::notch_set_drag,
             notch::notch_drag_out,
@@ -1851,6 +1852,8 @@ pub fn run() {
             notch::notch_open_view,
             notch::notch_new_thread,
             boring_notch::notch_boring_apply,
+            boring_notch::notch_restart_helper,
+            boring_notch::notch_helper_status,
             boring_notch::notch_bubble,
             boring_notch::notch_bridge_push,
             boring_notch::notch_take_chat_request,
@@ -1941,7 +1944,7 @@ pub fn run() {
                 // stays on the screen or holds port 1337 and memory.
                 tauri::RunEvent::Exit => {
                     local_models::stop_engine();
-                    boring_notch::stop();
+                    boring_notch::shutdown();
                     let _ = kokoro::kokoro_stop(app.state::<kokoro::KokoroState>());
                 }
                 _ => {}

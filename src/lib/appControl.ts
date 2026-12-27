@@ -6,8 +6,13 @@
  * off" work everywhere the model can call tools. The host supplies the store
  * actions; this file owns the matching, validation and reply wording.
  */
-import type { AppState, McpServer, Project, Session, Settings } from "./types";
+import type { AppState, McpServer, Project, Session, Settings, Skill } from "./types";
 import { uid } from "./util";
+import { httpFetch } from "./providers";
+import { AUTH_LABEL, MCP_CATALOG, type CatalogEntry } from "./mcpCatalog";
+import { fetchMcpMarket } from "./mcpMarket";
+import { parseSkillMarkdown } from "./skills";
+import { resolveMarketSkill, searchSkillsMarket, type MarketSkill } from "./skillsMarket";
 
 export interface AppControlOutcome {
   ok: boolean;
@@ -19,7 +24,7 @@ export interface AppControlOutcome {
 
 export type AppControlState = Pick<
   AppState,
-  "sessions" | "projects" | "settings" | "mcpServers" | "activeId"
+  "sessions" | "projects" | "settings" | "mcpServers" | "skills" | "activeId"
 >;
 
 export interface AppControlHost {
@@ -34,6 +39,9 @@ export interface AppControlHost {
   addMcp: (server: McpServer) => void;
   updateMcp: (id: string, patch: Partial<McpServer>) => void;
   deleteMcp: (id: string) => void;
+  addSkill?: (skill: Skill) => void;
+  updateSkill?: (id: string, patch: Partial<Skill>) => void;
+  deleteSkill?: (id: string) => void;
   /** Create a new empty chat and make it active. Returns its id. */
   newChat?: (title?: string) => string | null;
   createProjectFolder?: (name: string, parent?: string) => Promise<string>;
@@ -121,6 +129,105 @@ function matchMcp(servers: McpServer[], asked: string): McpServer | null {
   );
 }
 
+function slugOf(value: string): string {
+  return value
+    .trim()
+    .replace(/^\/+/, "")
+    .replace(/\s+/g, "-")
+    .replace(/[^a-zA-Z0-9_-]/g, "")
+    .toLowerCase();
+}
+
+/** Finds an MCP server in a catalogue: exact name or id first, then a close name. */
+export function matchCatalog(list: CatalogEntry[], asked: string): CatalogEntry | null {
+  const query = asked.trim().toLowerCase();
+  if (!query) return null;
+  const keys = (entry: CatalogEntry) => [entry.id, entry.name, entry.publisher].map(slugOf);
+  const exact = list.find((entry) => keys(entry).includes(slugOf(query)));
+  if (exact) return exact;
+  const starts = list.find((entry) => slugOf(entry.name).startsWith(slugOf(query)));
+  if (starts) return starts;
+  const named = list.find(
+    (entry) =>
+      entry.name.toLowerCase().includes(query) ||
+      entry.id.toLowerCase().includes(query) ||
+      entry.description.toLowerCase().includes(query),
+  );
+  return named ?? null;
+}
+
+/**
+ * Looks up an MCP server by name: the built-in catalogue first, then the live
+ * registry, so "connect the GitHub MCP server" needs only a name.
+ */
+export async function lookupMcp(asked: string): Promise<CatalogEntry | null> {
+  const query = asked.trim();
+  if (!query) return null;
+  const local = matchCatalog(MCP_CATALOG, query);
+  if (local) return local;
+  try {
+    const page = await fetchMcpMarket({ query, limit: 20 });
+    return matchCatalog(page.servers, query);
+  } catch {
+    return null;
+  }
+}
+
+/** Turns a GitHub blob/tree link into the raw SKILL.md it points at. */
+function rawSkillUrl(url: string): string | null {
+  const clean = url.trim();
+  if (!/^https?:\/\//i.test(clean)) return null;
+  const github = clean.match(
+    /^https?:\/\/(?:www\.)?github\.com\/([^/]+)\/([^/]+)(?:\/(?:blob|tree)\/([^/]+)(?:\/(.*))?)?\/?$/i,
+  );
+  if (!github) return clean;
+  const [, owner, repo, ref = "HEAD", rest = ""] = github;
+  const tail = rest.replace(/\/+$/, "");
+  const path = tail && /\.md$/i.test(tail) ? `/${tail}` : tail ? `/${tail}/SKILL.md` : "/SKILL.md";
+  return `https://raw.githubusercontent.com/${owner}/${repo}/${ref}${path}`;
+}
+
+/** Builds a market skill from `owner/repo/skillId` or a skills.sh link. */
+function marketRef(id: string): MarketSkill | null {
+  const clean = id
+    .trim()
+    .replace(/^https?:\/\/(?:www\.)?skills\.sh\//i, "")
+    .replace(/^\/+|\/+$/g, "");
+  const parts = clean.split("/").filter(Boolean);
+  if (parts.length < 3) return null;
+  const [owner, repo, ...rest] = parts;
+  const skillId = rest.join("/");
+  return {
+    id: `${owner}/${repo}/${skillId}`,
+    source: `${owner}/${repo}`,
+    skillId,
+    name: skillId.split("/").pop() || skillId,
+    installs: 0,
+  };
+}
+
+/** Finds one skill on skills.sh by handle or search term. */
+async function findMarketSkill(query: string): Promise<{ hit: MarketSkill | null; options: MarketSkill[] }> {
+  const term = query.trim();
+  const ref = marketRef(term);
+  if (ref) return { hit: ref, options: [ref] };
+  const parts = term.split("/").filter(Boolean);
+  const searchFor = parts.length === 2 ? parts[1] : term;
+  const options = await searchSkillsMarket(searchFor, 12);
+  const wanted = term.toLowerCase();
+  const wantedSlug = slugOf(parts[parts.length - 1] ?? term);
+  const hit =
+    options.find((item) => item.id.toLowerCase() === wanted) ??
+    (parts.length === 2
+      ? options.find((item) => item.source.toLowerCase() === wanted) ?? null
+      : null) ??
+    options.find((item) => slugOf(item.skillId) === wantedSlug) ??
+    options.find((item) => slugOf(item.name) === wantedSlug) ??
+    options[0] ??
+    null;
+  return { hit, options };
+}
+
 export function createAppControl(host: AppControlHost): AppControlFn {
   return async (rawAction, params, currentSessionId) => {
     const action = rawAction.toLowerCase().replace(/[\s-]+/g, "_");
@@ -129,6 +236,7 @@ export function createAppControl(host: AppControlHost): AppControlFn {
     const sessions = live.sessions ?? [];
     const projects = live.projects ?? [];
     const serverList = live.mcpServers ?? [];
+    const skillList = live.skills ?? [];
     const asked = clean(
       params.name ??
         params.title ??
@@ -435,7 +543,345 @@ export function createAppControl(host: AppControlHost): AppControlFn {
       );
     }
 
+    /* ── skills ───────────────────────────────────────────────────────── */
+
+    const saveSkill = (input: Omit<Skill, "id">): "added" | "updated" | "blocked" => {
+      const existing = skillList.find(
+        (skill) => skill.name.toLowerCase() === input.name.toLowerCase(),
+      );
+      if (existing?.builtin) return "blocked";
+      if (existing && host.updateSkill) {
+        host.updateSkill(existing.id, {
+          description: input.description || existing.description,
+          instructions: input.instructions,
+          category: input.category ?? existing.category,
+          tags: input.tags ?? existing.tags,
+          enabled: input.enabled,
+        });
+        return "updated";
+      }
+      if (!host.addSkill) return "blocked";
+      host.addSkill({ id: uid("skill"), ...input });
+      return "added";
+    };
+
+    if (action === "list_skills" || action === "skills") {
+      if (!skillList.length) {
+        return done(
+          "No skills",
+          'No skills are installed. Search and install one with settings {"action":"install_skill","query":"pdf"}, or write one with {"action":"add_skill","name":"…","instructions":"…"}.',
+        );
+      }
+      return done(
+        `Skills · ${skillList.length}`,
+        skillList
+          .map(
+            (skill) =>
+              `- /${skill.name} [${skill.enabled ? "on" : "off"}] (${skill.category ?? "general"})${skill.builtin ? " built-in" : ""} — ${skill.description}`,
+          )
+          .join("\n"),
+      );
+    }
+
+    if (action === "search_skills" || action === "skill_market" || action === "find_skill") {
+      const query = clean(params.query ?? params.q ?? params.name ?? params.search);
+      if (!query) {
+        return fail(
+          "Skill search term needed",
+          'Say what to search for: settings {"action":"search_skills","query":"pdf"}.',
+        );
+      }
+      try {
+        const rows = await searchSkillsMarket(query, 10);
+        if (!rows.length) {
+          return done(
+            `No skills match “${query}”`,
+            `skills.sh has no skill for “${query}”. Try a shorter or different word.`,
+          );
+        }
+        return done(
+          `Found ${rows.length} skills`,
+          [
+            ...rows.map(
+              (item) =>
+                `- ${item.name} — ${item.source} (${item.installs} installs) — id ${item.id}`,
+            ),
+            '',
+            'Install one with settings {"action":"install_skill","id":"owner/repo/skill"}.',
+          ].join("\n"),
+        );
+      } catch (error) {
+        return fail(
+          "Skills market did not answer",
+          `skills.sh could not be reached: ${error instanceof Error ? error.message : String(error)}. Check the network and try again.`,
+        );
+      }
+    }
+
+    if (
+      action === "install_skill" ||
+      action === "skill_install" ||
+      action === "download_skill" ||
+      action === "add_skill_from_market"
+    ) {
+      if (!host.addSkill && !host.updateSkill) {
+        return fail("Skills unavailable", "Skills can only be changed in the Lantas desktop app.");
+      }
+      const url = clean(params.url ?? params.link);
+      const id = clean(params.id ?? params.skill ?? params.handle ?? params.market_id);
+      const query = clean(params.query ?? params.q ?? params.name ?? id);
+      try {
+        let install: {
+          name: string;
+          description: string;
+          instructions: string;
+          category?: Skill["category"];
+          tags?: string[];
+        };
+        if (url) {
+          const raw = rawSkillUrl(url);
+          if (!raw) {
+            return fail(
+              "Invalid skill link",
+              "Give an http or https link to a SKILL.md file or a skills.sh skill.",
+            );
+          }
+          const response = await httpFetch(raw, {
+            method: "GET",
+            headers: { accept: "text/plain, text/markdown, */*" },
+          });
+          if (!response.ok) {
+            return fail(
+              "Could not download that skill",
+              `The link answered ${response.status}. Check that it points at a SKILL.md file.`,
+            );
+          }
+          // The folder name is the skill name when the file has no `name:`
+          // frontmatter: .../skills/pdf/SKILL.md becomes /pdf, not /skill.
+          const pathHint = (() => {
+            try {
+              const parts = new URL(raw).pathname.split("/").filter(Boolean);
+              const file = parts[parts.length - 1] || "SKILL.md";
+              const parent = parts[parts.length - 2] || "";
+              return /^skill\.md$/i.test(file) && parent ? `${parent}/SKILL.md` : file;
+            } catch {
+              return "SKILL.md";
+            }
+          })();
+          const parsed = parseSkillMarkdown(pathHint, await response.text());
+          if (!parsed) {
+            return fail(
+              "No skill in that file",
+              "The file has no instructions. A SKILL.md needs a body, with optional --- frontmatter --- at the top.",
+            );
+          }
+          install = {
+            name: slugOf(clean(params.name)) || slugOf(parsed.name) || "skill",
+            description: (parsed.description || `Skill from ${url}`).slice(0, 220),
+            instructions: parsed.instructions,
+            category: "engineering",
+            tags: ["market", url],
+          };
+        } else {
+          if (!query && !id) {
+            return fail(
+              "Skill name needed",
+              'Say which skill to install: settings {"action":"install_skill","query":"pdf"} or {"action":"install_skill","id":"owner/repo/skill"}.',
+            );
+          }
+          const { hit } = await findMarketSkill(query || id);
+          if (!hit) {
+            return fail(
+              `No skill found for “${query || id}”`,
+              "skills.sh returned no match. Try another word, or give a link to a SKILL.md with url.",
+            );
+          }
+          const resolved = await resolveMarketSkill(hit);
+          install = resolved.skill;
+        }
+        const result = saveSkill({ ...install, enabled: true, source: "custom" });
+        if (result === "blocked") {
+          return fail(
+            "Name already used",
+            `A built-in skill is already named /${install.name}. Disable it first in Settings → Skills, or install a differently named skill.`,
+          );
+        }
+        return done(
+          `${result === "updated" ? "Updated" : "Installed"} skill /${install.name}`,
+          `${result === "updated" ? "Updated" : "Installed and turned on"} the skill /${install.name}: ${install.description}\nIt is saved in the user's library and ready for this and later chats.`,
+        );
+      } catch (error) {
+        return fail(
+          "Could not install that skill",
+          `${error instanceof Error ? error.message : String(error)} Check the network or the name and try again.`,
+        );
+      }
+    }
+
+    if (
+      action === "add_skill" ||
+      action === "create_skill" ||
+      action === "new_skill" ||
+      action === "save_skill"
+    ) {
+      if (!host.addSkill && !host.updateSkill) {
+        return fail("Skills unavailable", "Skills can only be changed in the Lantas desktop app.");
+      }
+      const name = slugOf(clean(params.name ?? params.skill ?? params.title));
+      const instructions = clean(
+        params.instructions ?? params.content ?? params.body ?? params.procedure,
+      );
+      if (!name) {
+        return fail(
+          "Skill name needed",
+          'Give the skill a short name: settings {"action":"add_skill","name":"release-check","instructions":"…"}.',
+        );
+      }
+      if (!instructions) {
+        return fail("Skill instructions needed", "Write what the skill should do in instructions.");
+      }
+      const description = clean(params.description ?? params.summary) || instructions.slice(0, 140);
+      const categoryRaw = clean(params.category).toLowerCase();
+      const category = (
+        ["engineering", "security", "product", "data", "writing", "design"].includes(categoryRaw)
+          ? categoryRaw
+          : "engineering"
+      ) as Skill["category"];
+      const result = saveSkill({
+        name,
+        description: description.slice(0, 220),
+        instructions,
+        enabled: params.enabled !== false,
+        category,
+        source: "custom",
+        tags: ["custom"],
+      });
+      if (result === "blocked") {
+        return fail("Name already used", `A built-in skill is already named /${name}. Pick another name.`);
+      }
+      return done(
+        `${result === "updated" ? "Updated" : "Added"} skill /${name}`,
+        `${result === "updated" ? "Updated" : "Added and turned on"} the custom skill /${name}. The user can edit it in Settings → Skills or type /${name} in chat.`,
+      );
+    }
+
+    if (
+      action === "enable_skill" ||
+      action === "disable_skill" ||
+      action === "toggle_skill" ||
+      action === "remove_skill" ||
+      action === "delete_skill" ||
+      action === "uninstall_skill"
+    ) {
+      const rawAsked = clean(params.name ?? params.skill ?? params.id ?? params.query);
+      if (!rawAsked) {
+        return fail(
+          "Skill name needed",
+          'Say which skill: settings {"action":"disable_skill","name":"pdf"}.',
+        );
+      }
+      const wanted = slugOf(rawAsked.replace(/^\//, ""));
+      const hit =
+        skillList.find((skill) => slugOf(skill.name) === wanted) ??
+        skillList.find((skill) => slugOf(skill.name).includes(wanted));
+      if (!hit) {
+        return fail(
+          "Skill not found",
+          `No skill matches “${rawAsked}”. Installed: ${skillList.map((skill) => "/" + skill.name).join(", ") || "none"}.`,
+        );
+      }
+      const remove =
+        action.startsWith("remove") || action.startsWith("delete") || action.startsWith("uninstall");
+      if (remove) {
+        if (hit.builtin) {
+          return fail(
+            "Built-in skill",
+            `/${hit.name} is built in and cannot be deleted. Turn it off instead with {"action":"disable_skill","name":"${hit.name}"}.`,
+          );
+        }
+        if (!host.deleteSkill) {
+          return fail("Skills unavailable", "Skills can only be changed in the Lantas desktop app.");
+        }
+        host.deleteSkill(hit.id);
+        return done(`Removed skill /${hit.name}`, `Deleted the skill /${hit.name} from the user's library.`);
+      }
+      const rawValue = params.enabled ?? params.value;
+      const enable =
+        action === "enable_skill"
+          ? true
+          : action === "disable_skill"
+            ? false
+            : rawValue === undefined
+              ? !hit.enabled
+              : typeof rawValue === "boolean"
+                ? rawValue
+                : !/^(false|off|no|0|disable|disabled)$/i.test(String(rawValue).trim());
+      if (!host.updateSkill) {
+        return fail("Skills unavailable", "Skills can only be changed in the Lantas desktop app.");
+      }
+      host.updateSkill(hit.id, { enabled: enable });
+      return done(
+        `Skill /${hit.name} ${enable ? "on" : "off"}`,
+        `The skill /${hit.name} is now ${enable ? "turned on and sent with every turn" : "turned off"}.`,
+      );
+    }
+
     /* ── MCP servers ──────────────────────────────────────────────────── */
+
+    if (
+      action === "search_mcp" ||
+      action === "mcp_market" ||
+      action === "find_mcp" ||
+      action === "mcp_search"
+    ) {
+      const query = clean(params.query ?? params.q ?? params.name ?? params.search);
+      const found: CatalogEntry[] = [];
+      const seen = new Set<string>();
+      const push = (entry: CatalogEntry) => {
+        const key = entry.id.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        found.push(entry);
+      };
+      if (query) {
+        const local = matchCatalog(MCP_CATALOG, query);
+        if (local) push(local);
+        for (const entry of MCP_CATALOG) {
+          if (
+            entry.name.toLowerCase().includes(query.toLowerCase()) ||
+            entry.description.toLowerCase().includes(query.toLowerCase())
+          ) {
+            push(entry);
+          }
+        }
+      } else {
+        MCP_CATALOG.slice(0, 12).forEach(push);
+      }
+      try {
+        const page = await fetchMcpMarket({ query, limit: 12 });
+        for (const entry of page.servers) push(entry);
+      } catch {
+        /* The built-in catalogue still answers. */
+      }
+      const rows = found.slice(0, 10);
+      if (!rows.length) {
+        return done(
+          `No MCP servers match “${query}”`,
+          `Nothing in the MCP catalogue or registry matches “${query}”. Give a URL or command instead: settings {"action":"add_mcp","name":"My server","url":"https://…"}.`,
+        );
+      }
+      return done(
+        `Found ${rows.length} MCP servers`,
+        [
+          ...rows.map(
+            (entry) =>
+              `- ${entry.name} (${entry.publisher}; ${entry.transport === "stdio" ? "local command" : "remote URL"}; ${AUTH_LABEL[entry.auth]}) — ${entry.description}${entry.url ? ` — ${entry.url}` : ""}${entry.command ? ` — ${entry.command}` : ""}`,
+          ),
+          '',
+          'Add one with settings {"action":"add_mcp","name":"<exact name>"}.',
+        ].join("\n"),
+      );
+    }
 
     if (action === "list_mcp" || action === "list_mcp_servers" || action === "mcp_servers") {
       if (!serverList.length) {
@@ -461,9 +907,9 @@ export function createAppControl(host: AppControlHost): AppControlFn {
       action === "add_mcp_server" ||
       action === "create_mcp"
     ) {
-      const name = clean(params.name ?? params.title ?? params.server);
-      const url = clean(params.url ?? params.endpoint ?? params.address);
-      const command = clean(params.command ?? params.cmd ?? params.run);
+      const name = clean(params.name ?? params.title ?? params.server ?? params.query);
+      let url = clean(params.url ?? params.endpoint ?? params.address);
+      let command = clean(params.command ?? params.cmd ?? params.run);
       if (!name) {
         return fail(
           "MCP server name needed",
@@ -475,6 +921,20 @@ export function createAppControl(host: AppControlHost): AppControlFn {
           "MCP server already exists",
           `A server named “${name}” is already in the list. Remove it first or use another name.`,
         );
+      }
+      // A name alone is enough for a catalog or registry server: look up its
+      // endpoint so "connect the GitHub MCP server" just works.
+      let entry: CatalogEntry | null = null;
+      if (!url && !command) {
+        entry = await lookupMcp(name);
+        if (!entry) {
+          return fail(
+            "MCP server not found",
+            `No catalog or registry server matches “${name}”. Give its URL or command, for example settings {"action":"add_mcp","name":"${name}","url":"https://…"} or {"action":"add_mcp","name":"${name}","command":"npx -y …"}. Search first with settings {"action":"search_mcp","query":"…"}.`,
+          );
+        }
+        url = entry.url ?? "";
+        command = entry.command ?? "";
       }
       const transportRaw = clean(params.transport ?? params.type).toLowerCase();
       const transport: McpServer["transport"] =
@@ -505,11 +965,23 @@ export function createAppControl(host: AppControlHost): AppControlFn {
         ...(env ? { env } : {}),
         enabled: true,
         status: "untested",
+        ...(entry
+          ? {
+              detail:
+                entry.transport === "stdio"
+                  ? "Local server · runs when tested or called"
+                  : entry.auth === "token"
+                    ? `Needs ${entry.keyName ?? "an API key"}`
+                    : entry.auth === "oauth"
+                      ? "Sign in on the first connection"
+                      : "Not tested yet",
+            }
+          : {}),
       };
       host.addMcp(server);
       return done(
         `Added MCP server ${name}`,
-        `Added the ${transport === "http" ? "remote" : "local"} MCP server “${name}” and turned it on. Its tools are available now with the mcp tool: {"action":"tools","server":"${name}"}.`,
+        `Added the ${transport === "http" ? "remote" : "local"} MCP server “${name}” and turned it on. Its tools are available now with the mcp tool: {"action":"tools","server":"${name}"}.${entry && entry.auth === "token" ? ` It needs ${entry.keyName ?? "an API key"} in Settings → Integrations.` : entry && entry.auth === "oauth" ? " The user signs in on the first connection." : ""}`,
       );
     }
 
@@ -627,7 +1099,7 @@ export function createAppControl(host: AppControlHost): AppControlFn {
 
     return fail(
       `Unknown app action ${rawAction}`,
-      "Use delete_chat, rename_chat, open_chat, new_chat, delete_all_chats, list_chats, delete_project, new_project, list_projects, permission, list_mcp, add_mcp, remove_mcp, toggle_mcp, update_mcp or open.",
+      "Use delete_chat, rename_chat, open_chat, new_chat, delete_all_chats, list_chats, delete_project, new_project, list_projects, permission, list_mcp, search_mcp, add_mcp, remove_mcp, toggle_mcp, update_mcp, list_skills, search_skills, install_skill, add_skill, enable_skill, disable_skill, remove_skill or open.",
     );
   };
 }

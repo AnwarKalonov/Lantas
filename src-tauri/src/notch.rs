@@ -547,10 +547,11 @@ pub fn startup(app: &AppHandle) -> Result<(), String> {
     crate::boring_notch::startup(app)
 }
 
-/// Opens the notch. Boring Notch is its own app, so this starts it if needed.
-fn summon(app: &AppHandle, mode: &str) -> Result<(), String> {
-    let _ = mode;
-    crate::boring_notch::launch(app)
+/// Opens the notch. Boring Notch is its own app, so this starts it if needed,
+/// reveals it even while it is hidden for the front app or for all apps, and
+/// opens the deck.
+fn summon(app: &AppHandle, _mode: &str) -> Result<(), String> {
+    crate::boring_notch::reveal(app)
 }
 
 fn apply_shortcuts(app: &AppHandle, notch: &str, chat: &str) -> Result<(), String> {
@@ -564,9 +565,10 @@ fn apply_shortcuts(app: &AppHandle, notch: &str, chat: &str) -> Result<(), Strin
         manager
             .on_shortcut(notch, move |app, _shortcut, event| {
                 if event.state == ShortcutState::Pressed {
-                    // Starts Boring Notch when it is stopped, stops it when it
-                    // is running: the quick way to show or hide the notch.
-                    let _ = crate::boring_notch::toggle(app);
+                    // Always opens and reveals the notch. The old toggle
+                    // killed the helper on the second press, which looked
+                    // exactly like a notch that stopped working.
+                    let _ = crate::boring_notch::reveal(app);
                 }
             })
             .map_err(|error| format!("notch shortcut: {error}"))?;
@@ -625,7 +627,10 @@ pub fn notch_set_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
 
     #[cfg(target_os = "macos")]
     {
-        crate::boring_notch::launch(&app)?;
+        // Switching the notch on shows it at once, even if the app in front is
+        // in the hidden list or every app is hidden. This only reveals the
+        // notch: it must not open the deck on every Lantas launch.
+        crate::boring_notch::show(&app)?;
         let _ = apply_shortcuts(&app, &state.shortcut, &state.chat_shortcut);
     }
     #[cfg(not(target_os = "macos"))]
@@ -665,6 +670,17 @@ pub fn notch_set_shortcuts(
 pub fn notch_set_shortcut(app: AppHandle, shortcut: String) -> Result<(), String> {
     let state = read_state();
     notch_set_shortcuts(app, shortcut, state.chat_shortcut)
+}
+
+/// Shows the notch right now, even while it is hidden for the app in front or
+/// for every app, and opens it. Settings calls this from Open the notch.
+#[tauri::command]
+pub fn notch_reveal(app: AppHandle) -> Result<(), String> {
+    let state = read_state();
+    if !state.enabled {
+        return Err("The notch is off. Turn it on in Settings → Notch.".into());
+    }
+    summon(&app, "notch")
 }
 
 #[tauri::command]

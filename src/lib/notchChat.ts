@@ -347,6 +347,7 @@ export function buildNotchToolContext(
     updateSettings?: (patch: Record<string, unknown>) => void;
     openSettings?: (tab: string) => void;
     mcpServers?: ToolContext["mcpServers"];
+    skills?: ToolContext["skills"];
     readWorkspaceFile?: ToolContext["readAbsoluteFile"];
   },
 ): ToolContext {
@@ -355,7 +356,7 @@ export function buildNotchToolContext(
   ctx.task = question;
   ctx.vision = canSeeImages(choice.provider, model);
   ctx.root = "~";
-  ctx.skills = [];
+  ctx.skills = extras?.skills ?? [];
   ctx.agent = "build";
   ctx.screen = inTauri()
     ? settings.screenAccess
@@ -426,6 +427,7 @@ export interface NotchTurnOptions {
   updateSettings?: (patch: Record<string, unknown>) => void;
   openSettings?: (tab: string) => void;
   mcpServers?: ToolContext["mcpServers"];
+  skills?: ToolContext["skills"];
   /** Asks the user before a connected-app action runs (the Composio bubble). */
   approve?: (call: ToolCall) => Promise<boolean>;
 }
@@ -502,7 +504,7 @@ export async function runNotchTurn(
     "Notch shortcuts:",
     '- Open an app or a file: screen {"action":"open","app":"TextEdit"} or screen {"action":"open","path":"~/Desktop/report.pdf"}.',
     '- Look at the screen: screen {"action":"snapshot"}. Look at an app: app_bridge {"action":"see","app":"TextEdit"}.',
-    '- Manage Lantas itself: settings {"action":"delete_chat","name":"…"}, rename_chat, open_chat, new_chat, delete_all_chats, list_chats, delete_project, new_project, permission, add_mcp, remove_mcp, toggle_mcp, theme, flag.',
+    '- Manage Lantas itself: settings {"action":"delete_chat","name":"…"}, rename_chat, open_chat, new_chat, delete_all_chats, list_chats, delete_project, new_project, permission, add_mcp, remove_mcp, toggle_mcp, theme, flag. To connect an MCP server the user asks for, use mcp {"action":"search","query":"…"} then mcp {"action":"connect","name":"…"}. To install a skill, use skill {"action":"search","query":"…"} then skill {"action":"install","query":"…"}; load one with skill {"name":"…"}.',
     '- Find any file on the Mac: computer {"action":"files","query":"resume"}. List installed apps: computer {"action":"apps"}.',
     '- See what the pointer is on: computer {"action":"pointed"} shows the app, window and control under the cursor plus a picture. Use it when the user asks what they are pointing at or says “see this”.',
     '- Download a GitHub file: github {"action":"download","repo":"owner/name","path":"path/in/repo"} or pass a blob link as "url". It saves to ~/Downloads (or "to") and shows a file card.',

@@ -1504,7 +1504,22 @@ export async function runTool(
         }
         const requested = String(call.args.path ?? "");
         const path = normalizePath(requested);
-        const text = String(call.args.content ?? "");
+        const chunk = String(call.args.content ?? "");
+        // append: true adds this content to the end of the file instead of
+        // replacing it, so a large file is written in several calls that each
+        // fit under the model's output limit. Nothing is lost when a call is
+        // cut off because the earlier parts are already on disk.
+        const append =
+          call.args.append === true ||
+          String(call.args.mode ?? "").toLowerCase() === "append";
+        if (append && !chunk) {
+          return {
+            ok: false,
+            summary: "Nothing to append",
+            content: `Give the content to append to ${path} in "content".`,
+            resource: path,
+          };
+        }
 
         if (isAbsolutePath(requested)) {
           if (!context.writeAbsoluteFile) {
@@ -1515,10 +1530,20 @@ export async function runTool(
               resource: path,
             };
           }
-          const before = context.readAbsoluteFile
-            ? (await context.readAbsoluteFile(path)) ?? ""
-            : "";
-          if (before) {
+          const existingText = context.readAbsoluteFile
+            ? await context.readAbsoluteFile(path)
+            : null;
+          if (append && existingText === null) {
+            return {
+              ok: false,
+              summary: `Could not read ${path} to append`,
+              content: `The file ${path} could not be read, so appending could overwrite it. Use write without append to create it.`,
+              resource: path,
+            };
+          }
+          const before = existingText ?? "";
+          const text = append ? before + chunk : chunk;
+          if (!append && before) {
             const guard = truncatedGuard(path, before, text, "write");
             if (guard) return guard;
           }
@@ -1544,10 +1569,13 @@ export async function runTool(
             };
           }
           const diff = diffLines(before, text);
+          const verb = append ? (before ? "Appended to" : "Created") : before ? "Updated" : "Created";
           return {
             ok: true,
-            summary: `${before ? "Updated" : "Created"} ${path} (+${diff.added} −${diff.removed})`,
-            content: `${before ? "Updated" : "Created"} ${path} (${text.split("\n").length} lines) outside the workspace.`,
+            summary: `${verb} ${path} (+${diff.added} −${diff.removed})`,
+            content: `${verb} ${path} (${text.split("\n").length} lines${
+              append ? `, +${chunk.split("\n").length} appended` : ""
+            }) outside the workspace.`,
             diff: { path, added: diff.added, removed: diff.removed, lines: diff.lines },
             paths: [path],
             resource: path,
@@ -1555,8 +1583,14 @@ export async function runTool(
         }
 
         const existing = findFile(files, path);
-        const before = existing?.text ?? "";
-        if (before) {
+        // Append must never replace content that exists only on disk: when
+        // the file is not in the workspace list, read the disk copy first.
+        let before = existing?.text ?? "";
+        if (append && !existing && context.readFile) {
+          before = (await context.readFile(path)) ?? "";
+        }
+        const text = append ? before + chunk : chunk;
+        if (!append && before) {
           const guard = truncatedGuard(path, before, text, "write");
           if (guard) return guard;
         }
@@ -1564,14 +1598,17 @@ export async function runTool(
         const saved = await context.saveFile(path, text);
         const verification = await verifyWrite(context, path, text);
         const diff = diffLines(before, text);
+        const verb = append ? (before ? "Appended to" : "Created") : existing ? "Updated" : "Created";
         return {
           ok: !verification,
           summary: verification
             ? `Write verification failed for ${path}`
-            : `${existing ? "Updated" : "Created"} ${path} (+${diff.added} −${diff.removed})`,
+            : `${verb} ${path} (+${diff.added} −${diff.removed})`,
           content:
             verification ??
-            `${existing ? "Updated" : "Created"} ${path} (${text.split("\n").length} lines)${
+            `${verb} ${path} (${text.split("\n").length} lines${
+              append ? `, +${chunk.split("\n").length} appended` : ""
+            })${
               saved ? "" : ". The file is updated in the workspace but could not be written to disk, so the user can save it."
             }`,
           diff: { path, added: diff.added, removed: diff.removed, lines: diff.lines },
@@ -1858,7 +1895,42 @@ export async function runTool(
               server.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") === wanted,
           );
         };
-        const style = "Open Settings, then Integrations, and add one from the MCP market. Skills that use a server also name it.";
+        const style =
+          'Search the MCP market with mcp {"action":"search","query":"github"}, then connect one with mcp {"action":"connect","name":"GitHub"}, or ask the user to add it in Settings → Integrations.';
+        const appAction = async (
+          name: string,
+          params: Record<string, unknown>,
+        ): Promise<ToolOutcome> => {
+          if (!context.appControl) {
+            return {
+              ok: false,
+              summary: "MCP changes unavailable",
+              content: `MCP servers can only be changed in the Lantas desktop app. ${style}`,
+              resource: "mcp",
+            };
+          }
+          const outcome = await context.appControl(name, params);
+          return { ...outcome, resource: "mcp" };
+        };
+
+        if (action === "search" || action === "find" || action === "market") {
+          return await appAction("search_mcp", {
+            query: call.args.query ?? call.args.name ?? call.args.q ?? call.args.server ?? call.args.url,
+          });
+        }
+
+        // "install the GitHub MCP server" means connect it: adding needs only a
+        // name when the server is in the catalogue or the registry.
+        if (action === "add" || action === "connect" || action === "create" || action === "install") {
+          return await appAction("add_mcp", {
+            name: call.args.name ?? call.args.server ?? call.args.query,
+            url: call.args.url,
+            command: call.args.command,
+            transport: call.args.transport,
+            headers: call.args.headers,
+            env: call.args.env,
+          });
+        }
 
         if (action === "servers") {
           if (!servers.length) {
@@ -1969,7 +2041,8 @@ export async function runTool(
         return {
           ok: false,
           summary: `Unknown mcp action: ${action}`,
-          content: "Actions are servers, tools and call.",
+          content:
+            "Actions are servers, tools, call, search (find a server in the MCP market) and connect (add one by name, url or command).",
           resource: "mcp",
         };
       }
@@ -1981,10 +2054,84 @@ export async function runTool(
         return runTodoTool(call.args, context);
 
       case "skill": {
-        const wanted = String(call.args.name ?? "").replace(/^\//, "").toLowerCase();
-        const skill = context.skills.find(
-          (item) => item.enabled && item.name.toLowerCase() === wanted,
-        );
+        const action = String(call.args.action ?? "load").toLowerCase();
+        const appAction = async (
+          name: string,
+          params: Record<string, unknown>,
+        ): Promise<ToolOutcome> => {
+          if (!context.appControl) {
+            return {
+              ok: false,
+              summary: "Skills unavailable",
+              content:
+                "Skills can only be installed or changed in the Lantas desktop app. The user can upload one in Settings → Skills.",
+              resource: "skill",
+            };
+          }
+          const outcome = await context.appControl(name, params);
+          return { ...outcome, resource: "skill" };
+        };
+
+        if (action === "list" || action === "installed" || action === "library") {
+          const rows = context.skills.map(
+            (item) =>
+              `- /${item.name} [${item.enabled ? "on" : "off"}]${item.builtin ? " (built-in)" : ""} — ${item.description}`,
+          );
+          return {
+            ok: true,
+            summary: `${context.skills.length} skills`,
+            content: rows.length
+              ? `${rows.join("\n")}\n\nLoad one with skill {"name":"<name>"}. Install one from the market with skill {"action":"install","query":"pdf"}.`
+              : "No skills are installed.",
+            resource: "skill",
+          };
+        }
+        if (action === "search" || action === "find" || action === "market") {
+          return await appAction("search_skills", {
+            query: call.args.query ?? call.args.name ?? call.args.q,
+          });
+        }
+        if (action === "install" || action === "download" || action === "add_market") {
+          return await appAction("install_skill", {
+            query: call.args.query ?? call.args.q ?? call.args.name,
+            id: call.args.id ?? call.args.skill ?? call.args.handle,
+            url: call.args.url ?? call.args.link,
+          });
+        }
+        if (action === "add" || action === "create" || action === "new" || action === "save") {
+          return await appAction("add_skill", {
+            name: call.args.name,
+            description: call.args.description,
+            instructions: call.args.instructions ?? call.args.content,
+            category: call.args.category,
+          });
+        }
+        if (
+          action === "enable" ||
+          action === "disable" ||
+          action === "toggle" ||
+          action === "remove" ||
+          action === "delete" ||
+          action === "uninstall"
+        ) {
+          const mapped =
+            action === "enable" || action === "disable"
+              ? `${action}_skill`
+              : action === "toggle"
+                ? "toggle_skill"
+                : "remove_skill";
+          return await appAction(mapped, {
+            name: call.args.name,
+            enabled: call.args.enabled ?? call.args.value,
+          });
+        }
+
+        const wanted = String(call.args.name ?? call.args.query ?? "")
+          .replace(/^\//, "")
+          .toLowerCase();
+        const skill =
+          context.skills.find((item) => item.enabled && item.name.toLowerCase() === wanted) ??
+          context.skills.find((item) => item.enabled && item.name.toLowerCase().startsWith(wanted) && wanted.length > 2);
         if (!skill) {
           const available = context.skills
             .filter((item) => item.enabled)
@@ -1993,8 +2140,8 @@ export async function runTool(
           return {
             ok: false,
             summary: `No skill named ${wanted}`,
-            content: `No enabled skill is named ${wanted}. Available: ${available || "none"}.`,
-            resource: wanted,
+            content: `No enabled skill is named ${wanted}. Available: ${available || "none"}. To install a skill, use skill {"action":"search","query":"…"} then skill {"action":"install","query":"…"}, or upload one in Settings → Skills.`,
+            resource: wanted || "skill",
           };
         }
         return {
@@ -3286,6 +3433,26 @@ async function runSettingsTool(
     connect_mcp: "add_mcp",
     add_mcp_server: "add_mcp",
     create_mcp: "add_mcp",
+    search_mcp: "search_mcp",
+    mcp_market: "search_mcp",
+    find_mcp: "search_mcp",
+    list_skills: "list_skills",
+    skills: "list_skills",
+    search_skills: "search_skills",
+    skill_market: "search_skills",
+    find_skill: "search_skills",
+    install_skill: "install_skill",
+    download_skill: "install_skill",
+    add_skill: "add_skill",
+    create_skill: "add_skill",
+    new_skill: "add_skill",
+    save_skill: "add_skill",
+    enable_skill: "enable_skill",
+    disable_skill: "disable_skill",
+    toggle_skill: "toggle_skill",
+    remove_skill: "remove_skill",
+    delete_skill: "remove_skill",
+    uninstall_skill: "remove_skill",
     remove_mcp: "remove_mcp",
     delete_mcp: "remove_mcp",
     remove_mcp_server: "remove_mcp",
@@ -6302,11 +6469,11 @@ export const TOOL_MANUAL = [
   '- list {"path"?} — list a folder: directories end with /, files show their size.',
   '- glob {"pattern"} — find paths, e.g. {"pattern":"src/**/*.tsx"}.',
   '- grep {"pattern","path?","limit?"} — regex search with path:line results.\n  - semantic_search {"query","limit?"} — find the files that implement a concept when you do not know the identifier, e.g. {"query":"authentication handler"}.',
-  '- write {"path","content"} — create or replace a whole file. Send the complete file; a cut-off rewrite is refused.',
+  '- write {"path","content","append"?} — create or replace a whole file. Send the complete file; a cut-off rewrite is refused. For a new file longer than about 300 lines, write it in pieces: first write {"path","content":"part 1"}, then write {"path","append":true,"content":"part 2"} for each next part. Append never truncates and never triggers the rewrite guard, so a cut-off call cannot destroy the parts already saved. Never paste file content in the chat reply.',
   '- edit {"path","oldString","newString","replaceAll?"} — exact replacement; oldString must be unique. Batch several replacements in one call with {"replacements":[{"oldString","newString","replaceAll?"}]}; they apply in order. Aliases old_string/new_string/allowMultiple work too.',
   '- apply_patch {"input":"*** Begin Patch\\n*** Update File: src/app.ts\\n@@\\n-old line\\n+new line\\n*** End Patch"} — Codex-style patch for one or many files: *** Add File: path (lines start with +), *** Update File: path (unified @@ hunks with space context, - removed and + added lines), *** Delete File: path. Or pass {"operation":{"type":"create_file|update_file|delete_file","path":"…","diff":"…"}}. Use it for multi-hunk or multi-file changes.',
-  '- skill {"name"} — load the full instructions of an enabled skill when the task matches it.',
-  '- settings {"action","value"?,"flag"?,"panel"?,"name"?} — the app itself: get, theme {"value":"light|dark|system"}, flag {"flag":"reduceMotion|notifications|sendOnEnter|sound|telemetry","value":true|false}, accent {"flag":"accent","value":"blue|violet|green|amber|rose|mono"}, chatSize {"flag":"chatSize","value":"small|default|large"}, open {"panel":"appearance|providers|models|agents|permissions|general|notch|live|voice|local|skills|commands|integrations|studio"}, permission {"permission":"files|terminal|screen|control","value":true|false}, list_chats {}, delete_chat {"name"|"id"}, delete_all_chats {}, rename_chat {"name","to"}, open_chat {"name"}, new_chat {"title"?}, list_projects {}, delete_project {"name"}, new_project {"name","parent"?}, list_mcp {}, add_mcp {"name","url"|"command","headers"?,"env"?}, remove_mcp {"name"}, toggle_mcp {"name","value":true|false}, update_mcp {"name","url"|"command"?}. Use it when the user asks for any change inside Lantas: look, behaviour, permissions, projects, chats (delete, rename, open, start) or MCP servers; it applies at once, so confirm in one line instead of telling them to open Settings.',
+  '- skill {"action"?,"name"?,"query"?,"id"?,"url"?,"instructions"?} — skills. With just {"name"} it loads the full instructions of an enabled skill when the task matches it. action:"list" shows the library; action:"search" {"query"} searches skills.sh; action:"install" {"query"|"id"|"url"} downloads and turns on a skill (id is owner/repo/skill, url is a SKILL.md or GitHub link); action:"add" {"name","instructions"} writes a custom skill; action:"enable"|"disable"|"toggle"|"remove" {"name"} manages one. When the user asks for a skill Lantas does not have ("install the pdf skill", "get a react skill"), search and install it yourself, then load it.',
+  '- settings {"action","value"?,"flag"?,"panel"?,"name"?} — the app itself: get, theme {"value":"light|dark|system"}, flag {"flag":"reduceMotion|notifications|sendOnEnter|sound|telemetry","value":true|false}, accent {"flag":"accent","value":"blue|violet|green|amber|rose|mono"}, chatSize {"flag":"chatSize","value":"small|default|large"}, open {"panel":"appearance|providers|models|agents|permissions|general|notch|live|voice|local|skills|commands|integrations|studio"}, permission {"permission":"files|terminal|screen|control","value":true|false}, list_chats {}, delete_chat {"name"|"id"}, delete_all_chats {}, rename_chat {"name","to"}, open_chat {"name"}, new_chat {"title"?}, list_projects {}, delete_project {"name"}, new_project {"name","parent"?}, list_mcp {}, search_mcp {"query"}, add_mcp {"name","url"?|"command"?,"headers"?,"env"?} (a catalog or registry name alone works), remove_mcp {"name"}, toggle_mcp {"name","value":true|false}, update_mcp {"name","url"|"command"?}, list_skills {}, search_skills {"query"}, install_skill {"query"|"id"|"url"}, add_skill {"name","instructions"}, enable_skill|disable_skill|remove_skill {"name"}. Use it when the user asks for any change inside Lantas: look, behaviour, permissions, projects, chats (delete, rename, open, start), MCP servers or skills; it applies at once, so confirm in one line instead of telling them to open Settings.',
   '- todo {"action","items?","text?","id?","done?"} — the shared checklist in the Context panel that both the user and the assistant follow. Actions: list, set {"items":[{"text":"…","done":false}]}, add {"text":"…"} or {"items":[…]}, complete {"text"|"id","done"?}, remove {"text"|"id"}, clear. When the user asks for a plan, checklist or to-do list, or gives you several steps, write them with todo add or todo set (concise, one action per item). Mark an item complete as soon as it is done and split a new step out when you discover one. The user sees this list live and can tick or add items themselves; check todo list when the user says something is missing.',
   '- terminal {"command","timeoutMs?"} — run a command in the open workspace and return its real stdout and stderr. Use this for tests, builds and shell commands. Never claim a command ran without a terminal result.',
   '- git {"action","message?","path?","branch?","name?","url?","create?","staged?","all?","limit?"} — real git in the open repository: status, diff, log, show, branch/branches, add, commit {"message"}, pull (fast-forward only), push, checkout {"name","create?"}, init, remote {"url"}. In the desktop app git commands run through Lantas git and push/pull use the connected GitHub token without putting it in the URL. Every call returns real git output. Commit, pull and push change the repository, so they ask first unless the user is on Auto. Never force push, never reset, and never claim a push landed without a successful result.',
@@ -6331,7 +6498,7 @@ export const TOOL_MANUAL = [
   '- terminal handles file chores faster than dragging on screen: screencapture -x ~/Desktop/shot.png, mkdir -p, mv, cp, open, ls. Use it instead of dragging a screenshot to a folder.',
   '- routine {"action","id?","name?","prompt?","schedule?","paused?","notify?","newName?"} — scheduled tasks the app runs by itself while it is open. Actions: list, create {"name","prompt","schedule"} (schedule is a 5-field cron rule like 0 9 * * * or a preset label from CRON_PRESETS), update {"id","prompt?","schedule?","newName?"}, pause {"id"}, resume {"id"}, run {"id"} (starts it now in a new thread), delete {"id"}. When the user asks for something to happen on a schedule or every day, create the routine without sending them to a form.',
   '- subagent {"task","kind?":"explore|review"} — a read-only helper agent for broad codebase exploration or an independent review. It has its own context and can only read, glob, grep and semantic_search, so it cannot edit files. Give a self-contained task with the change or question to inspect; it returns findings with file paths and line numbers. Use it when a question spans many files or when a fresh review of an edit is useful, not for a single obvious read.',
-  '- mcp {"action",...} — the MCP servers the user connected. servers lists them, tools {"server?"} lists the tools a server publishes (name, description, JSON schema), call {"server","tool","arguments"} runs one and returns its real result. Read a server\'s tool list before calling it, and pass arguments exactly as its schema asks. A local (stdio) server needs the desktop app; a remote one works here. Never say an MCP server has no tools without asking for its list first.',
+  '- mcp {"action",...} — the MCP servers the user connected. servers lists them, tools {"server?"} lists the tools a server publishes (name, description, JSON schema), call {"server","tool","arguments"} runs one and returns its real result. search {"query"} finds servers in the MCP market and connect {"name","url"?,"command"?} adds and turns on one (a catalog name like "GitHub" or "Notion" is enough). When the user asks to connect an MCP server, search and connect it yourself. Read a server\'s tool list before calling it, and pass arguments exactly as its schema asks. A local (stdio) server needs the desktop app; a remote one works here. Never say an MCP server has no tools without asking for its list first.',
   "- inbox reads up to 300 messages by paging Composio's cursor, and search_email the same. When the user asks what is in their mail, ask for enough: limit 50 to 100 covers a normal day, 200 when they say everything or a whole week. Never summarize from a single page of 10 if the question is about what needs attention; read broadly, then group the results.",
   '- Finding mail from one person: call search_email with just their name or address, limit 100. The app builds from:/to: itself. If that returns nothing, call inbox with {"query":"in:anywhere <their name>","limit":200} before saying there is no mail; search only the inbox and you will miss archived threads, which is the most common false negative.',
   '- deliver {"name","format?","content?","base64?","files?"} — build ANY file the user asks for, show a preview on the side and offer a download. Built-in formats: txt, md, csv, json, html, svg, pdf, zip (pass files: [{"name","content"}] for a zip), docx, xlsx, pptx, png, jpeg, stl, glb. Any other extension (.py, .js, .ts, .css, .sql, .xml, .yaml, .toml, .sh, .gcode, .obj, .scad, .tex, .ics, .srt, .vtt, .bin …) is kept exactly as written and delivered as UTF-8 text; pass "base64" for a binary file. The format is inferred from the name when omitted. When the user asks for ANY kind of file, call deliver directly with that exact file name and extension. Do not open a browser or search the web for a file request. pdf and docx take rich Markdown: a leading # is the document title, ## and ### are headings, **bold** and *italic* and `code` are inline, - and 1. are ordered/bullet lists, > is a quote, ``` fenced blocks are code panels, | pipe | tables | become real tables, --- is a rule. pdf embeds a modern font, sets a cover header with the date, and adds page numbers. xlsx takes CSV, one row per line (the first row becomes a styled header with filters and frozen panes). pptx takes slides separated by a line of ---, each starting with # Title and following lines as bullets; the first slide becomes a title slide. png and jpeg take SVG markup as content and are rasterised at the SVG\'s own size. Use it for any "make me a …", "export", "write a report" or "bundle these files" request instead of pasting the whole thing into chat. To change an existing PDF, use the pdf tool with action edit instead.',

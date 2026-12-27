@@ -269,7 +269,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 x: screenFrame.origin.x + (screenFrame.width / 2) - window.frame.width / 2,
                 y: screenFrame.origin.y + screenFrame.height - window.frame.height
             ))
-        window.alphaValue = 1
+        // A concealed notch stays hidden at its new resting place. Setting
+        // alpha to 1 here used to flash the notch on screen in a hidden app
+        // and could leave it out of step with LantasConceal.
+        if LantasConceal.shared.concealed {
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+        } else {
+            window.alphaValue = 1
+        }
+        LantasConceal.shared.windowDidMove()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -329,9 +338,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             forName: Notification.Name.automaticallySwitchDisplayChanged, object: nil, queue: nil
         ) { [weak self] _ in
-            guard let self = self, let window = self.window else { return }
+                            guard let self = self, let window = self.window else { return }
             Task { @MainActor in
-                window.alphaValue = self.coordinator.selectedScreenUUID == self.coordinator.preferredScreenUUID ? 1 : 0
+                // Never show a concealed notch by switching displays.
+                if LantasConceal.shared.concealed {
+                    window.alphaValue = 0
+                    window.ignoresMouseEvents = true
+                } else {
+                    window.alphaValue = self.coordinator.selectedScreenUUID == self.coordinator.preferredScreenUUID ? 1 : 0
+                }
             }
         }
 

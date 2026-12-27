@@ -26,13 +26,30 @@ import {
 import { liveRoutes, openComputer, syncLiveConfig } from "./lib/liveSync";
 import { resolveTaskModel } from "./lib/taskModels";
 import {
-  SKY_MODELS,
+  isSkyModel,
   looksLikeDesktopCommand,
   runSkyCommand,
   skyConfigured,
+  skyPreferredModel,
   skyStartVoice,
   skyStopVoice,
+  type SkyApprovalRequest,
 } from "./lib/skyLive";
+
+/** A Sky step that costs something becomes the same permission card as a tool. */
+function skyApprovalCall(request: SkyApprovalRequest): ToolCall {
+  return {
+    name: "desktop",
+    args: {
+      action: "sky",
+      ask: request.id,
+      steps: request.steps,
+      title: request.title,
+      detail: request.detail,
+      effect: request.kind,
+    },
+  };
+}
 import { chooseHybridRoute, loadHybrid, pickScreenLasso, recordHybridResult } from "./lib/safety";
 import { drawLassoOnScreen, playActivationFx } from "./lib/live/overlay";
 import { setPointerPrefs } from "./lib/pointerPrefs";
@@ -333,6 +350,10 @@ export function App() {
   const approvalIdRef = useRef<string | null>(null);
   const approvalRef = useRef(approval);
   approvalRef.current = approval;
+  /** Lets code defined before requestApproval (Sky voice) ask for approval. */
+  const requestApprovalRef = useRef<
+    ((call: ToolCall, resource: string) => Promise<boolean>) | null
+  >(null);
   const allowedRulesRef = useRef(state.settings.allowedRules ?? []);
   allowedRulesRef.current = state.settings.allowedRules ?? [];
   /** Actions allowed for the rest of this turn, before settings round-trip. */
@@ -730,6 +751,7 @@ export function App() {
         notchSnapshotRef.current = next;
         void pushNotchChat(next);
       };
+      const liveModel = skyPreferredModel(settings);
       let current: NotchChatSnapshot = {
         ...base,
         messages: [
@@ -740,7 +762,7 @@ export function App() {
         streaming: true,
         voice: true,
         error: "",
-        model: SKY_MODELS[0],
+        model: liveModel,
         provider: "google",
         updatedAt: Date.now(),
       };
@@ -764,6 +786,10 @@ export function App() {
         publish(current);
       };
       void skyStartVoice(settings, {
+        onApprove: (request) =>
+          requestApprovalRef.current
+            ? requestApprovalRef.current(skyApprovalCall(request), request.resource)
+            : Promise.resolve(false),
         onHeard: (text) => {
           current = {
             ...current,
@@ -821,7 +847,7 @@ export function App() {
             );
           }
         },
-      }).catch((error) => {
+      }, liveModel).catch((error) => {
         patchSky(
           (entry) => entry,
           false,
@@ -910,6 +936,7 @@ export function App() {
       running = true;
       const settings = stateRef.current.settings;
       const choice = resolveTaskModel(settings, "notch");
+      const skyModel = isSkyModel(choice.model) ? choice.model : skyPreferredModel(settings);
       const history = snapshot.messages.slice(-12);
       const userId = newNotchId("u");
       const assistantId = newNotchId("a");
@@ -959,12 +986,17 @@ export function App() {
       };
       let result = { reply: "", error: "" };
       try {
-        if (skyConfigured(settings) && looksLikeDesktopCommand(text)) {
-          // OpenSky's Gemini Live pipeline (Sky) runs typed desktop commands.
+        if (skyConfigured(settings) && (looksLikeDesktopCommand(text) || isSkyModel(choice.model))) {
+          // OpenSky's Gemini Live pipeline (Sky) runs typed desktop commands
+          // and every turn on a Gemini Live model.
           result = await runSkyCommand(
             settings,
             text,
             {
+              onApprove: (request) =>
+                requestApprovalRef.current
+                  ? requestApprovalRef.current(skyApprovalCall(request), request.resource)
+                  : Promise.resolve(false),
               onReply: (delta) => {
                 buffer += delta;
                 if (!flushTimer) flushTimer = window.setTimeout(flush, 110);
@@ -989,6 +1021,7 @@ export function App() {
               },
             },
             activeController.signal,
+            skyModel,
           );
         } else {
           result = await runNotchTurn(settings, history, text, activeController.signal, {
@@ -1471,6 +1504,7 @@ export function App() {
     },
     [],
   );
+  requestApprovalRef.current = requestApproval;
 
   const exportSession = useCallback(
     (session: Session | null) => {
@@ -1894,10 +1928,10 @@ export function App() {
         const last = session.messages[session.messages.length - 1];
         const parts = last?.parts.length ?? 0;
         const tools = last?.parts.filter((part) => part.kind !== "text").length ?? 0;
-        const files = session.files
+        const files = (session.files ?? [])
           .map((file) => `${file.path}:${file.added}:${file.removed}`)
           .join(",");
-        const todos = session.todos.map((todo) => (todo.done ? "1" : "0")).join("");
+        const todos = (session.todos ?? []).map((todo) => (todo.done ? "1" : "0")).join("");
         return `${session.id}:${session.title}:${session.agent}:${session.model}:${session.updated}:${session.messages.length}:${parts}:${tools}:${files}:${todos}:${Boolean(last?.streaming)}`;
       })
       .join("|");
@@ -2127,7 +2161,12 @@ export function App() {
 
       // Computer commands typed in the main chat are handed straight to the
       // notch, where OpenSky's Gemini Live pipeline (Sky) runs them with its
-      // desktop tool and cursor. The exchange is mirrored in the notch thread.
+      // desktop tool and cursor. A thread on Gemini 4 Live or Gemini 3.8 Live
+      // always goes to Sky, so those models work from the composer. The
+      // exchange is mirrored in the notch thread.
+      const turnProvider = existing?.provider ?? state.settings.defaultProvider;
+      const turnModel = existing?.model ?? state.settings.defaultModel;
+      const liveModelTurn = turnProvider === "google" && isSkyModel(turnModel);
       if (
         !routineTurn &&
         !voiceMode &&
@@ -2137,8 +2176,9 @@ export function App() {
         !custom &&
         !expansion &&
         skyConfigured(state.settings) &&
-        looksLikeDesktopCommand(text)
+        (liveModelTurn || looksLikeDesktopCommand(text))
       ) {
+        const skyModel = liveModelTurn ? turnModel : skyPreferredModel(state.settings);
         const skySession = existing
           ? existing.id
           : createSession(
@@ -2177,7 +2217,7 @@ export function App() {
           ].slice(-40),
           streaming: true,
           error: "",
-          model: SKY_MODELS[0],
+          model: skyModel,
           provider: "google",
           updatedAt: Date.now(),
         };
@@ -2211,6 +2251,7 @@ export function App() {
         const skyController = new AbortController();
         runs.current[skySession] = skyController;
         const result = await runSkyCommand(state.settings, text, {
+          onApprove: (request) => requestApproval(skyApprovalCall(request), request.resource),
           onReply: (delta) => {
             patchNotch((message) => ({ ...message, text: message.text + delta }));
             patchSkyMessage((message) => {
@@ -2277,7 +2318,7 @@ export function App() {
               ),
             }));
           },
-        }, skyController.signal);
+        }, skyController.signal, skyModel);
         if (runs.current[skySession] === skyController) delete runs.current[skySession];
         const skyReply = result.reply.trim();
         if (skyReply && !textPartId) {

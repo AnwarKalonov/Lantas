@@ -445,6 +445,11 @@ export async function moveScreenPointer(x: number, y: number): Promise<void> {
   await invoke("screen_move", { x, y });
 }
 
+/** Moves the pointer straight with no glide. Used for drag frames. */
+export async function moveScreenPointerFast(x: number, y: number): Promise<void> {
+  await invoke("screen_move_fast", { x, y });
+}
+
 export async function clickScreen(
   x: number,
   y: number,

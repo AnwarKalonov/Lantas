@@ -2,6 +2,26 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.46.0 — 27 December 2026
+
+### Added
+- **Gemini 4 Live and Gemini 3.8 Live as models.** Both are in the Google model list, so they show in the composer model menu, Settings → Models, the task model pickers and the notch model picker. A chat whose model is a Gemini Live model runs through Sky, and the picked live model is tried first for Sky voice and typed commands.
+- **Sky asks before risky desktop steps.** Ported from OpenSky 0.9.18 `app/controls/cost.js`: every Sky step declares its effect (`none`, `pay`, `delete`, `run`, `send`, `move`, `agree`). A step whose effect or whose control name, app or key says it pays, deletes, sends, moves, runs, agrees or records asks the person in Lantas's permission card before it runs. A click is named from the accessibility tree, and risky keys such as Cmd+V in Terminal are caught too.
+- **OpenSky 0.9.18 `nextLook` rule.** A Sky batch stops before a click that follows a change; the rest is reported as not sent so Sky looks at the new screen first.
+- **Full OpenSky source.** `vendor/opensky` now holds the entire OpenSky repository at commit `739eccb` (0.9.18 plus fixes): `app/`, `controls/`, `docs/`, `design/`, `demo/`, `test/`, scripts, workflows, lockfile and dotfiles.
+
+### Fixed
+- **Notch sometimes not showing.** An interrupted hide could leave the notch window parked above the screen edge, so every later reveal animated to an off-screen spot. Reveals and hides now start and end at the stored resting frame, with safety timers that put the window back on screen or fully hidden. A concealed notch no longer flashes on screen after a size or display change. Hover-to-open now checks the Hello animation, not the `firstLaunch` flag, and a stuck Hello clears after 7 seconds.
+- **Typed Sky requests ending early.** The completion of the model turn that asked for a tool is no longer taken as the end of a typed request, and a self-caused interruption after a new screenshot no longer cancels the answer. A typed turn that ends with no answer at all is sent again on a new screen, at most twice. The timer after audio outlasts the transcript now fires correctly.
+- **Drag speed.** Every drag frame ran the full 120–420 ms pointer glide, so a 600 ms drag took several seconds. Drag frames now move straight with a new native `screen_move_fast` command.
+- **To-do list in the Context panel.** Older saved sessions had no `todos`, `files` or message `parts`, which could break the Context panel, the notch bridge and the session key. Saved sessions get safe defaults on load, and the Context panel, notch bridge and App key guard those lists.
+- **Gemini 4 Live was not shown.** The live models were only in the Sky fallback list, never in the Google model list that the pickers read.
+
+### Notes
+- **Sky port scope.** Lantas ports OpenSky's Gemini Live pipeline and its control logic (cost, nextLook, tool-turn handling, lost-answer retry); OpenSky's Electron shell, floating bar, voice stack and updater stay as vendored reference only. Computer control runs on Lantas's native driver.
+- **Risky steps ask in the main window.** The permission card opens in Lantas (and a notice shows under the notch).
+- **Needs a real Mac check.** The Swift notch changes and native control were not run here.
+
 ## 1.45.0 — 26 December 2026
 
 ### Added

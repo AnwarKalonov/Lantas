@@ -1750,6 +1750,7 @@ pub fn run() {
             control::screen_windows,
             control::screen_focus,
             control::screen_move,
+            control::screen_move_fast,
             control::screen_pointer,
             control::screen_click,
             control::screen_scroll,

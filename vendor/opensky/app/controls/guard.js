@@ -8,7 +8,12 @@ const {
   pointTarget,
   findLabel,
 } = require("./map");
-const { referenceStep, usesReference } = require("../commands");
+const {
+  mutates,
+  nextLook,
+  referenceStep,
+  usesReference,
+} = require("../commands");
 const { unsupported } = require("../window-only");
 const { cost, needsHand } = require("./cost");
 
@@ -51,20 +56,9 @@ function needsReview(step) {
   if (step.action === "press") return !safeKey.test(step.text);
   return ["record", "copy_region", "type"].includes(step.action);
 }
-const mutates = (s) =>
-  s.action.includes("click") ||
-  ["type", "press", "scroll", "open"].includes(s.action);
-// The result of a click, scroll or app change cannot be the picture used to
-// choose a subsequent point. So a plan runs up to that click, and the AI looks
-// again before it decides about the rest.
 function upToNextLook(steps) {
-  let changes = false;
-  const end = steps.findIndex((step) => {
-    if (changes && step.action.includes("click")) return true;
-    changes ||= mutates(step);
-    return false;
-  });
-  if (end < 0) return { steps };
+  const end = nextLook(steps);
+  if (end === steps.length) return { steps };
   return {
     steps: steps.slice(0, end),
     note: `Step ${end + 1} and later were not sent. A click needs a picture from after the last change. Inspect the new image and decide about the rest again.`,
@@ -269,7 +263,7 @@ class Guard {
     this.stalled = [];
     this.blocked = false;
     this.reason = null;
-    this.hovered = this.aimed = this.newest = this.newestAt = null;
+    this.hovered = this.aimed = this.newest = this.newestHands = null;
     this.sights = new Map();
     this.unverified = false;
     this.unverifiedClick = false;
@@ -513,7 +507,7 @@ class Guard {
     const { sights } = this;
     if (frame) {
       this.newest = frame;
-      this.newestAt = hands?.at ?? null;
+      this.newestHands = hands ?? null;
     }
     if (!frame || !this.access.focus || sights.has(frame)) return;
     const focus = this.focusedIn(hands).then((at) => {
@@ -587,7 +581,8 @@ class Guard {
       frame,
       map: this.map({ named }),
       focus: this.sights.get(frame) ?? null,
-      at: frame === this.newest ? this.newestAt : null,
+      hands: frame === this.newest ? this.newestHands : null,
+      app: this.front()?.id,
     });
     const capture = (this.capture = { observation: current, used: false });
     if (share !== true) {
@@ -834,7 +829,7 @@ class Guard {
         kind,
         app,
         words,
-        hand: needsHand(step, kind, item),
+        hand: needsHand(step, kind),
       };
       const answer = await this.approve(proposal);
       if (!answer) throw Error("Action cancelled");
@@ -1151,7 +1146,7 @@ class Guard {
     // After a key of theirs, the AI has to click the box again. That's fine as
     // long as they are still in that window and haven't moved the mouse either.
     const stayed = async () => {
-      if (!pressed) return this.stayed(step, seen, observation.at);
+      if (!pressed) return this.stayed(step, seen, observation);
       const now = await this.focused();
       if (!seen || !now || !sameWindow(seen, now)) return false;
       return this.pressed(this.placed.at);
@@ -1211,15 +1206,23 @@ class Guard {
   // Whether the person is still where they were when that picture was taken, as
   // far as the system says. They may click elsewhere in the same window while
   // Opensky clicks, but text could follow them into another chat.
-  async stayed(step, seen, since) {
+  async stayed(step, seen, { hands, app }) {
+    // An app that is busy can fail to name its window for that picture.
+    if (!seen)
+      return this.front()?.id === app && this.idle(hands, this.hands());
     const now = await this.focused();
-    if (!seen || !now) return this.untouched(since ?? -Infinity);
+    if (!now) return this.untouched(hands?.at ?? -Infinity);
     if (!sameWindow(seen, now)) return false;
     if (!keys(step)) return true;
     if (keyArea(seen, now) === false) return false;
-    if ([seen, now].some((at) => at.clicks == null || at.strokes == null))
-      return this.untouched(since ?? -Infinity);
-    return seen.clicks === now.clicks && seen.strokes === now.strokes;
+    return this.idle({ ...seen, at: hands?.at }, now);
+  }
+  // Whether nobody clicked or pressed a key from one count to the next. Where
+  // nobody counts, the system may still tell.
+  idle(from, to) {
+    if ([from, to].some((at) => at?.clicks == null || at.strokes == null))
+      return this.untouched(from?.at ?? -Infinity);
+    return from.clicks === to.clicks && from.strokes === to.strokes;
   }
   // Typing takes a while, and by clicking the person can choose another box, or
   // another chat in the same one. Call this before each part of the text. A page
@@ -1739,7 +1742,8 @@ class Guard {
     this.cached = { frame, hands, at: captured };
     // Another complete call can arrive in this same model response.
     // Keep its baseline, but never reuse the previous control identities.
-    this.observation = { frame, map: null, focus: at, at: hands.at };
+    const app = this.front()?.id;
+    this.observation = { frame, map: null, focus: at, hands, app };
     // What was seen before this input no longer counts.
     this.sights.clear();
     if (at) this.sights.set(frame, Promise.resolve(at));

@@ -55,6 +55,7 @@ class BoringViewCoordinator: ObservableObject {
     private var sneakPeekDispatch: DispatchWorkItem?
     private var expandingViewDispatch: DispatchWorkItem?
     private var hudEnableTask: Task<Void, Never>?
+    private var helloWatchdog: Task<Void, Never>?
 
     @AppStorage("firstLaunch") var firstLaunch: Bool = true
     @AppStorage("showWhatsNew") var showWhatsNew: Bool = true
@@ -163,6 +164,20 @@ class BoringViewCoordinator: ObservableObject {
 
         Task { @MainActor in
             helloAnimationRunning = firstLaunch
+            if helloAnimationRunning {
+                // The Hello view reports back through closeHello(). If its
+                // window goes away first, its task is cancelled and nothing
+                // clears the flag; then the notch stays stuck on the intro and
+                // hover-to-open does nothing. Clear it once the intro would
+                // have finished.
+                helloWatchdog?.cancel()
+                helloWatchdog = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(7))
+                    guard let self = self, !Task.isCancelled, self.helloAnimationRunning else { return }
+                    self.firstLaunch = false
+                    self.helloAnimationRunning = false
+                }
+            }
 
             if Defaults[.hudReplacement] {
                 let authorized = await XPCHelperClient.shared.isAccessibilityAuthorized()

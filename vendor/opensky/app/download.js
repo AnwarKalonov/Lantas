@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: wait } = require("node:timers/promises");
 const { flush } = require("./save-file");
+const { untrusted } = require("./certificates");
 
 class DownloadError extends Error {
   // `passing` is trouble that can be over in a moment.
@@ -101,6 +102,7 @@ async function attempt(item, file, { signal, progress, request = fetch } = {}) {
     } catch (error) {
       if (signal?.aborted) throw new DownloadError("cancelled");
       if (error instanceof DownloadError) throw error;
+      if (untrusted(error.cause?.code)) throw new DownloadError("certificate");
       throw new DownloadError(error.code === "ENOSPC" ? "space" : "stopped");
     } finally {
       clearTimeout(timer);

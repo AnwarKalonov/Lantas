@@ -101,6 +101,10 @@ function titleOf(approval: Approval): string {
       return actionOf(approval) === "start" ? "Run this app?" : "Open this preview?";
     case "browser":
       return "Allow this action?";
+    case "desktop": {
+      const title = String(approval.call.args.title ?? "").trim();
+      return title || "Allow this desktop step?";
+    }
     case "integrations": {
       const app = appOf(approval);
       switch (actionOf(approval)) {
@@ -133,6 +137,8 @@ function subtitleOf(approval: Approval): string {
         : "Opens the address in Lantas' browser panel.";
     case "browser":
       return "Acts on the page in front of you. You can take control at any time.";
+    case "desktop":
+      return String(approval.call.args.detail ?? approval.label);
     case "write":
     case "edit":
       return "Nothing is written until you keep it. Discard restores the file.";
@@ -166,6 +172,8 @@ function primaryLabel(approval: Approval): string {
       return actionOf(approval) === "start" ? "Run and open" : "Open preview";
     case "browser":
       return "Allow action";
+    case "desktop":
+      return "Allow step";
     case "read":
     case "grep":
       return "Allow read";

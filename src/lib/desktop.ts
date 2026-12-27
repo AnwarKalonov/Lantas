@@ -13,6 +13,7 @@ import {
   ensureScreenTargetApp,
   holdScreenMouse,
   moveScreenPointer,
+  moveScreenPointerFast,
   newPath,
   openScreenTarget,
   openScreenTargetBackground,
@@ -51,7 +52,7 @@ export type MediaAction =
   | "speed-up"
   | "speed-down";
 
-export type DesktopStep =
+export type DesktopStep = (
   | { action: "open"; text: string }
   | { action: "open_url"; url: string; app?: string }
   | { action: "media"; name: MediaAction; seconds?: number; app?: string }
@@ -62,7 +63,11 @@ export type DesktopStep =
   | { action: "drag"; x?: number; y?: number; toX: number; toY: number; ms?: number; button?: "left" | "right" }
   | { action: "hold"; x?: number; y?: number; ms?: number; button?: "left" | "right" }
   | { action: "scroll"; dy: number }
-  | { action: "move"; x: number; y: number };
+  | { action: "move"; x: number; y: number }
+) & {
+  /** OpenSky's declared effect on a model step: none, pay, delete, run, send, move, agree. */
+  effect?: string;
+};
 
 export interface DesktopResult {
   ok: boolean;
@@ -942,6 +947,15 @@ export function normalizeSteps(raw: unknown): { steps: DesktopStep[] } | { error
     }
     return { error: `Unsupported action "${action}". Use open, open_url, media, press, type, click, double_click, right_click, drag, hold, scroll, move or wait.` };
   }
+  // Keep the model's declared effect on the matching step (OpenSky
+  // `commands.js`). Each item makes exactly one step, so the indexes line up.
+  // Sky validates the value itself; other callers never send one.
+  list.forEach((item, index) => {
+    const rawEffect = (item as Record<string, unknown>)?.effect;
+    if (typeof rawEffect === "string" && rawEffect.trim()) {
+      steps[index].effect = rawEffect.trim().toLowerCase();
+    }
+  });
   return { steps };
 }
 
@@ -1264,12 +1278,14 @@ export async function runDesktopSteps(
       const button = step.button ?? "left";
       const ms = Math.max(80, Math.min(10_000, step.ms ?? 600));
       await moveScreenPointer(from.x, from.y);
-      await showScreenCursor(from, { label: "Drag", down: true });
+      await showScreenCursor(from, { label: "Drag", down: true, hold: true });
       await delay(90);
       await holdScreenMouse(button);
       try {
-        // Press, then move smoothly to the drop point so the drag can be seen
-        // and slow enough for the target app to accept it.
+        // Press, then move along an eased path to the drop point so the drag
+        // can be seen and is slow enough for the target app to accept it. Each
+        // frame moves straight there: the gliding animation is for single
+        // moves, and using it per frame made a 600 ms drag take many seconds.
         const frames = Math.max(8, Math.min(90, Math.round(ms / 16)));
         const startedAt = Date.now();
         for (let frame = 1; frame <= frames; frame += 1) {
@@ -1277,14 +1293,14 @@ export async function runDesktopSteps(
           const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
           const px = from.x + (to.x - from.x) * eased;
           const py = from.y + (to.y - from.y) * eased;
-          await moveScreenPointer(px, py);
+          await moveScreenPointerFast(px, py);
           if (frame % 3 === 0 || frame === frames) {
-            await showScreenCursor({ x: px, y: py }, { label: "Drag", down: true });
+            await showScreenCursor({ x: px, y: py }, { label: "Drag", down: true, hold: true });
           }
           const wait = startedAt + (ms * frame) / frames - Date.now();
           if (wait > 0) await delay(wait);
         }
-        await showScreenCursor(to, { label: "Drop", down: true });
+        await showScreenCursor(to, { label: "Drop", down: true, hold: true });
       } finally {
         // Always let go, even when the move failed, so the mouse is never stuck down.
         await releaseScreenMouse().catch(() => undefined);

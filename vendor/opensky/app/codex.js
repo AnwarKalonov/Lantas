@@ -141,12 +141,15 @@ class Server {
     this.child.once("error", () =>
       this.close("Could not launch Codex. Check the CLI installation."),
     );
-    this.child.once("exit", () =>
-      this.close("Codex stopped. Update the Codex CLI and retry."),
-    );
-    this.child.stdin.on("error", () =>
-      this.close("Lost the connection to Codex."),
-    );
+    // One that never answered may be broken or too old, and setup can help.
+    const stopped = () =>
+      this.close(
+        this.opened
+          ? "Codex disconnected."
+          : "Codex stopped. Update the Codex CLI and retry.",
+      );
+    this.child.once("exit", stopped);
+    this.child.stdin.on("error", stopped);
     createInterface({ input: this.child.stdout }).on("line", (line) => {
       if (this.closed) return;
       let msg;
@@ -206,6 +209,7 @@ class Server {
       },
       capabilities: { experimentalApi: true },
     });
+    this.opened = true;
     this.outdated = tooOld(about?.userAgent);
     this.send({ method: "initialized", params: {} });
   }

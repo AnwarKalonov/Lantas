@@ -640,7 +640,10 @@ struct ContentView: View {
     // MARK: - Hover Management
 
     private func handleHover(_ hovering: Bool) {
-        if coordinator.firstLaunch { return }
+        // Only the Hello intro itself blocks hover. `firstLaunch` stays set
+        // until the intro reports back, so checking it here could disable
+        // hover-to-open for good when the intro never finished.
+        if coordinator.helloAnimationRunning { return }
         hoverTask?.cancel()
         
         if hovering {

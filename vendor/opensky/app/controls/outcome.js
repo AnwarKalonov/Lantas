@@ -13,6 +13,7 @@
 const common = 40; // A piece that fits in more places than this is ignored.
 const enough = 100; // This many pieces can be plenty to decide.
 const still = 2; // This many pieces that stayed are where a pane ends.
+const patience = 250; // Milliseconds. Nothing else runs meanwhile, not even Stop.
 // The mouse pointer can be in the picture. It stays where it is, on top of what
 // moves. An arrow points at the spot from below, and a text cursor is around it.
 // `mouse` is where the person's own rests, if that isn't where Opensky scrolled.
@@ -273,6 +274,7 @@ function compare(a, b, { x, y, dy, mouse }) {
     );
   }
   const way = Math.sign(dy);
+  const began = performance.now();
   let near = null;
   // Start at the pointer and look outward, also across blank space. Whatever
   // stayed belongs to another pane, or to one that didn't scroll. Stop there.
@@ -289,6 +291,7 @@ function compare(a, b, { x, y, dy, mouse }) {
     if (i > 2 && total >= enough) {
       if (moved(way)) return true;
       near ??= { votes: votes.slice(), total };
+      if (performance.now() - began > patience) return null;
     }
     for (const side of [0, 1]) {
       const left = start + (side ? i : -i) * wide;

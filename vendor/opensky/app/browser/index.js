@@ -222,6 +222,36 @@ async function preview(wc, box, wait) {
   };
 }
 
+// The mouse leaves the control for the question, so the control can look
+// different. What it is and where, the page is asked again. A cursor can blink
+// in a text box nearby. Anything else is not what the person saw.
+function looksSame(old, now) {
+  if (old.frame === now.frame) return true;
+  const { nativeImage } = require("electron");
+  const { patchMatches, smallChange } = require("../controls/review");
+  const [before, after] = [old, now].map(({ frame, x, y, w, h }) => {
+    const image = nativeImage.createFromDataURL(frame);
+    const { width, height } = image.getSize();
+    const pixels = image.toBitmap();
+    // Its shadow or ring is a little outside.
+    const edge = (6 * width) / Math.min(width, 240);
+    const left = Math.max(0, Math.floor(((x - w / 2) * width) / 1000 - edge)),
+      right = Math.min(width, Math.ceil(((x + w / 2) * width) / 1000 + edge)),
+      top = Math.max(0, Math.floor(((y - h / 2) * height) / 1000 - edge)),
+      bottom = Math.min(
+        height,
+        Math.ceil(((y + h / 2) * height) / 1000 + edge),
+      );
+    for (let row = top; row < bottom; row++)
+      pixels.fill(255, (row * width + left) * 4, (row * width + right) * 4);
+    return nativeImage.createFromBitmap(pixels, { width, height }).toDataURL();
+  });
+  return (
+    patchMatches(before, after, { action: "wait" }) &&
+    !smallChange(before, after)
+  );
+}
+
 function createBrowser(electron) {
   let current, pending;
   function isOpen() {
@@ -388,7 +418,7 @@ function createBrowser(electron) {
         await checkpoint();
         if (
           action === "click" &&
-          (await preview(wc, info, wait)).frame !== picture.frame
+          !looksSame(picture, await preview(wc, info, wait))
         )
           fail("changed");
         await checkpoint();

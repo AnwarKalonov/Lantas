@@ -118,6 +118,8 @@ const korean = {
   Checking: "확인 중",
   "The download stopped. What’s here is kept. Check your internet connection, then carry on.":
     "다운로드가 중단되었습니다. 받은 내용은 보관됩니다. 인터넷 연결을 확인한 뒤 계속하세요.",
+  "Opensky couldn’t verify the server’s certificate. Check this computer’s clock, or ask whoever runs your network.":
+    "다운로드 서버의 인증서를 확인할 수 없습니다. 이 컴퓨터의 날짜와 시간을 확인하거나 네트워크 관리자에게 문의하세요.",
   "Check again": "다시 확인",
   Resume: "이어받기",
   "This needs the Opensky app for macOS or Windows. Connect Ollama or another server instead.":
@@ -337,6 +339,9 @@ const korean = {
   "You’ve reached your {service} limit": "{service} 한도에 도달했습니다",
   "It comes back when your plan resets. Quick commands still work.":
     "요금제가 초기화되면 다시 사용할 수 있습니다. 빠른 명령은 계속 작동합니다.",
+  "Your server reached its limit": "서버가 한도에 도달했습니다",
+  "Check your credit there, or try again soon. Quick commands still work.":
+    "서버의 크레딧을 확인하거나 잠시 후 다시 시도하세요. 빠른 명령은 계속 작동합니다.",
   "Check your credit with {service}, or try again soon. Quick commands still work.":
     "{service}의 크레딧을 확인하거나 잠시 후 다시 시도하세요. 빠른 명령은 계속 작동합니다.",
   "{service} didn’t accept your key": "{service}에서 키를 승인하지 않았습니다",
@@ -936,6 +941,10 @@ const korean = {
   "OpenAI Realtime refused the connection.":
     "OpenAI Realtime이 연결을 거부했습니다.",
 
+  "Local Whisper disconnected. Restart whisper-server and try again.":
+    "로컬 Whisper와의 연결이 끊겼습니다. whisper-server를 다시 시작한 다음 다시 시도하세요.",
+  "Local speech recognition failed. Check whisper-server.":
+    "로컬 음성 인식에 실패했습니다. whisper-server를 확인하세요.",
   "Local Whisper took more than {seconds} seconds. Try a shorter command or a smaller Whisper model.":
     "로컬 Whisper가 {seconds}초 안에 응답하지 않았습니다. 더 짧은 명령이나 더 작은 Whisper 모델을 사용하세요.",
   "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.":
@@ -1039,6 +1048,8 @@ const simplifiedChinese = {
   Checking: "正在检查",
   "The download stopped. What’s here is kept. Check your internet connection, then carry on.":
     "下载已停止。已下载的部分会保留。请检查网络连接，然后继续。",
+  "Opensky couldn’t verify the server’s certificate. Check this computer’s clock, or ask whoever runs your network.":
+    "无法验证下载服务器的证书。请检查这台电脑的日期和时间，或联系网络管理员。",
   "Check again": "重新检查",
   Resume: "继续下载",
   "This needs the Opensky app for macOS or Windows. Connect Ollama or another server instead.":
@@ -1246,6 +1257,9 @@ const simplifiedChinese = {
   "You’ve reached your {service} limit": "你已达到 {service} 的使用上限",
   "It comes back when your plan resets. Quick commands still work.":
     "套餐重置后即可恢复。快捷指令仍然可用。",
+  "Your server reached its limit": "你的服务器已达到使用上限",
+  "Check your credit there, or try again soon. Quick commands still work.":
+    "请检查你在该服务器上的余额，或稍后重试。快捷指令仍然可用。",
   "Check your credit with {service}, or try again soon. Quick commands still work.":
     "请检查你在 {service} 的余额，或稍后重试。快捷指令仍然可用。",
   "{service} didn’t accept your key": "{service} 未接受你的密钥",
@@ -1877,6 +1891,10 @@ const simplifiedChinese = {
   "Choose a connection in Settings and save before sharing your screen.":
     "请先在设置中选择连接方式并保存，再共享屏幕。",
 
+  "Local Whisper disconnected. Restart whisper-server and try again.":
+    "与本地 Whisper 的连接已断开。请重新启动 whisper-server，然后重试。",
+  "Local speech recognition failed. Check whisper-server.":
+    "本地语音识别失败。请检查 whisper-server。",
   "Local Whisper took more than {seconds} seconds. Try a shorter command or a smaller Whisper model.":
     "本地 Whisper 超过 {seconds} 秒未完成识别。请缩短指令或换用更小的 Whisper 模型。",
   "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.":
@@ -1980,6 +1998,8 @@ const traditionalChinese = {
   Checking: "正在檢查",
   "The download stopped. What’s here is kept. Check your internet connection, then carry on.":
     "下載已停止。已下載的部分會保留。請檢查網路連線，然後繼續。",
+  "Opensky couldn’t verify the server’s certificate. Check this computer’s clock, or ask whoever runs your network.":
+    "無法驗證下載伺服器的憑證。請檢查這台電腦的日期和時間，或聯絡網路管理員。",
   "Check again": "重新檢查",
   Resume: "繼續下載",
   "This needs the Opensky app for macOS or Windows. Connect Ollama or another server instead.":
@@ -2187,6 +2207,9 @@ const traditionalChinese = {
   "You’ve reached your {service} limit": "你已達到 {service} 的使用上限",
   "It comes back when your plan resets. Quick commands still work.":
     "方案用量重置後即可恢復。快速指令仍然可用。",
+  "Your server reached its limit": "你的伺服器已達到使用上限",
+  "Check your credit there, or try again soon. Quick commands still work.":
+    "請檢查你在該伺服器上的餘額，或稍後重試。快速指令仍然可用。",
   "Check your credit with {service}, or try again soon. Quick commands still work.":
     "請檢查你在 {service} 的餘額，或稍後重試。快速指令仍然可用。",
   "{service} didn’t accept your key": "{service} 未接受你的金鑰",
@@ -2819,6 +2842,10 @@ const traditionalChinese = {
   "Choose a connection in Settings and save before sharing your screen.":
     "請先在設定中選擇連線方式並儲存，再分享螢幕。",
 
+  "Local Whisper disconnected. Restart whisper-server and try again.":
+    "與本機 Whisper 的連線已中斷。請重新啟動 whisper-server，然後再試一次。",
+  "Local speech recognition failed. Check whisper-server.":
+    "本機語音辨識失敗。請檢查 whisper-server。",
   "Local Whisper took more than {seconds} seconds. Try a shorter command or a smaller Whisper model.":
     "本機 Whisper 超過 {seconds} 秒仍未完成辨識。請縮短指令或改用較小的 Whisper 模型。",
   "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.":

@@ -314,8 +314,11 @@ function shellFromSession(session: Session): NotchAgentShell | null {
 export function agentsFromSessions(sessions: Session[]): NotchAgent[] {
   return sessions
     .map((session) => {
-      const last = session.messages[session.messages.length - 1];
-      const lastUser = [...session.messages].reverse().find((message) => message.role === "user");
+      const messages = session.messages ?? [];
+      const todos = session.todos ?? [];
+      const files = session.files ?? [];
+      const last = messages[messages.length - 1];
+      const lastUser = [...messages].reverse().find((message) => message.role === "user");
       return {
         id: session.id,
         title: session.title,
@@ -325,11 +328,11 @@ export function agentsFromSessions(sessions: Session[]): NotchAgent[] {
         running: Boolean(last?.streaming),
         updated: session.updated,
         preview: (messageText(lastUser) || messageText(last)).slice(0, 220),
-        messages: session.messages.length,
-        todosDone: session.todos.filter((todo) => todo.done).length,
-        todosTotal: session.todos.length,
-        added: session.files.reduce((sum, file) => sum + (file.added || 0), 0),
-        removed: session.files.reduce((sum, file) => sum + (file.removed || 0), 0),
+        messages: messages.length,
+        todosDone: todos.filter((todo) => todo.done).length,
+        todosTotal: todos.length,
+        added: files.reduce((sum, file) => sum + (file.added || 0), 0),
+        removed: files.reduce((sum, file) => sum + (file.removed || 0), 0),
         label: agentLabelFor(session.provider, session.agent),
         steps: stepsFromSession(session),
         files: filesFromSession(session),

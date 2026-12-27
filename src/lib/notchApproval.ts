@@ -220,7 +220,7 @@ export function composioBubble(call: ToolCall, label?: string): NotchApprovalBub
     return {
       key,
       label: labelOf(key),
-      value: value.length > 4000 ? `${value.slice(0, 4000)}…` : value,
+      value: value.length > 20000 ? `${value.slice(0, 20000)}…` : value,
       multiline: /(body|message|content|text|description|prompt)/.test(lower) || value.length > 70,
     };
   });
@@ -248,9 +248,49 @@ export function applyBubbleEdits(call: ToolCall, fields: Record<string, string>)
       : {};
   for (const [key, value] of Object.entries(fields)) {
     if (value === undefined) continue;
-    args[key] = value;
+    args[key] = coerceArg(args[key], value);
   }
   call.args = { ...call.args, arguments: args };
+}
+
+/**
+ * Edited fields come back from a text box as strings. Keep the original JSON
+ * type of the argument (number, true/false, list, nested object) so a connected
+ * app receives what it expects.
+ */
+function coerceArg(original: unknown, value: string): unknown {
+  if (typeof original === "number") {
+    const parsed = Number(value.replace(/,/g, "").trim());
+    return value.trim() !== "" && Number.isFinite(parsed) ? parsed : original;
+  }
+  if (typeof original === "boolean") {
+    const text = value.trim().toLowerCase();
+    if (text === "true") return true;
+    if (text === "false") return false;
+    return original;
+  }
+  if (Array.isArray(original)) {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      /* fall through to a plain comma list */
+    }
+    return value
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  if (original && typeof original === "object") {
+    try {
+      const parsed = JSON.parse(value);
+      if (parsed && typeof parsed === "object") return parsed;
+    } catch {
+      /* keep the original value */
+    }
+    return original;
+  }
+  return value;
 }
 
 /* ---------------------------------------------------------------- steps -- */

@@ -922,6 +922,11 @@ export function App() {
               "",
               false,
             );
+            if (!current.error) {
+              // The collapsed bar shows “Done” when the voice session ends.
+              current = { ...current, done: { text: "Done", at: Date.now() }, updatedAt: Date.now() };
+              publish(current);
+            }
           }
         },
       }, liveModel).catch((error) => {

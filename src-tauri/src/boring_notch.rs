@@ -498,9 +498,9 @@ mod mac {
                 .join("Library")
                 .join("Preferences");
             if container.is_dir() {
-                let target = container.join(DOMAIN);
+                let target = container.join(DOMAIN).to_string_lossy().to_string();
                 let _ = Command::new("/usr/bin/defaults")
-                    .args(["write", &target.to_string_lossy(), key, flag, value])
+                    .args(["write", target.as_str(), key, flag, value])
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())

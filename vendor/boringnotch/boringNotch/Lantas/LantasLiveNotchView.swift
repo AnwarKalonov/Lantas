@@ -1616,6 +1616,7 @@ struct LantasApprovalBubbleView: View {
     @State private var editing = false
     @State private var values: [String: String] = [:]
     @State private var loadedId = ""
+    @FocusState private var focusedField: String?
 
     private var fields: [LantasApprovalField] { approval.fields ?? [] }
     private var appName: String {
@@ -1657,6 +1658,7 @@ struct LantasApprovalBubbleView: View {
         .onAppear { loadValues() }
         .onChange(of: approval.id) { _, _ in
             editing = false
+            focusedField = nil
             loadValues()
         }
     }
@@ -1736,6 +1738,15 @@ struct LantasApprovalBubbleView: View {
                             .font(.system(size: 11.5))
                             .foregroundStyle(Color.white.opacity(0.93))
                             .lineLimit(field.multiline == true ? 2...4 : 1...1)
+                            .focused($focusedField, equals: field.key)
+                            .simultaneousGesture(
+                                TapGesture().onEnded {
+                                    // The notch is a non-activating panel: bring it
+                                    // forward so the field takes the keys.
+                                    lantasFocusNotchWindow()
+                                    DispatchQueue.main.async { focusedField = field.key }
+                                }
+                            )
                             .padding(.horizontal, 8)
                             .padding(.vertical, 5)
                             .background(
@@ -1755,6 +1766,7 @@ struct LantasApprovalBubbleView: View {
             if editing {
                 Button {
                     editing = false
+                    focusedField = nil
                 } label: {
                     Text("Back")
                         .font(.system(size: 12, weight: .semibold))
@@ -1769,6 +1781,8 @@ struct LantasApprovalBubbleView: View {
                 Button {
                     loadValues()
                     editing = true
+                    lantasFocusNotchWindow()
+                    DispatchQueue.main.async { focusedField = fields.first?.key }
                 } label: {
                     Text("Edit")
                         .font(.system(size: 12, weight: .semibold))
@@ -1824,13 +1838,30 @@ struct LantasApprovalBubbleView: View {
     }
 
     private func approve() {
-        LantasBridge.answerApproval(id: approval.id, approved: true, fields: values)
+        // Send only the fields the user changed, and only when they changed:
+        // unchanged arguments must never round-trip through the text bubble
+        // (that would turn numbers and true/false into strings, or cut long
+        // messages).
+        var changed: [String: String] = [:]
+        for field in fields {
+            let next = values[field.key] ?? field.value
+            if next != field.value {
+                changed[field.key] = next
+            }
+        }
+        LantasBridge.answerApproval(
+            id: approval.id,
+            approved: true,
+            fields: changed.isEmpty ? nil : changed
+        )
         editing = false
+        focusedField = nil
     }
 
     private func decline() {
         LantasBridge.answerApproval(id: approval.id, approved: false, fields: nil)
         editing = false
+        focusedField = nil
     }
 }
 
@@ -1866,6 +1897,10 @@ struct LantasAIBarView: View {
     }
 
     private var listening: Bool {
+        // Sky voice starts from the orb in the main app and is reported in
+        // chat.json as voice + streaming; treat it as listening here so the bar
+        // shows “Listening…” and Stop stops the microphone.
+        if chat.voice == true { return true }
         guard helperLive, live?.paused != true else { return false }
         if phase == "listening" { return listenFresh }
         let status = (live?.status ?? "").lowercased()

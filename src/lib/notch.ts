@@ -1,4 +1,4 @@
-import type { Session, Settings } from "./types";
+import type { McpServer, Session, Settings, Skill } from "./types";
 
 export const NOTCH_BUS = "lantas.notch";
 export const NOTCH_AGENTS_KEY = "lantas.notch.agents.v1";
@@ -110,6 +110,23 @@ export function writeAgentSnapshot(agents: NotchAgent[]): void {
     localStorage.setItem(NOTCH_AGENTS_KEY, JSON.stringify(agents));
   } catch {
     /* A full store must never break the app. */
+  }
+}
+
+/** Skills and enabled MCP servers the main window saved, for the side chat. */
+export function readStoredCapabilities(): { skills: Skill[]; mcpServers: McpServer[] } {
+  try {
+    const raw = localStorage.getItem("lantas.app.v2");
+    if (!raw) return { skills: [], mcpServers: [] };
+    const parsed = JSON.parse(raw) as { skills?: Skill[]; mcpServers?: McpServer[] };
+    return {
+      skills: Array.isArray(parsed.skills) ? parsed.skills : [],
+      mcpServers: Array.isArray(parsed.mcpServers)
+        ? parsed.mcpServers.filter((server) => server && server.enabled)
+        : [],
+    };
+  } catch {
+    return { skills: [], mcpServers: [] };
   }
 }
 

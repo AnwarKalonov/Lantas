@@ -6,9 +6,11 @@ import {
   NOTCH_CHAT_KEY,
   readSettings,
   readStoredAgents,
+  readStoredCapabilities,
   type NotchAgent,
   type NotchChatMessage,
 } from "../lib/notch";
+import { requestAppControl } from "../lib/notchBridge";
 import { newNotchId, runNotchTurn } from "../lib/notchChat";
 import { getProvider, isConfigured, prettyModel } from "../lib/providers";
 import { resolveTaskModel } from "../lib/taskModels";
@@ -217,6 +219,11 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
         steps: [...(message.steps ?? []), { id: id ?? newNotchId("note"), label, state }],
       }));
     try {
+      // This window is its own webview. The skills and MCP servers saved by
+      // the main window are read from disk-backed storage, and app changes
+      // (install a skill, connect an MCP server) are answered by the main
+      // window over the notch bridge.
+      const caps = readStoredCapabilities();
       const result = await runNotchTurn(
         s,
         history,
@@ -249,6 +256,21 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
           onSavedToDownloads: (label) => addStep(label),
         },
         context,
+        {
+          skills: caps.skills,
+          mcpServers: caps.mcpServers,
+          appControl: async (action, params) => {
+            const outcome = await requestAppControl(action, params);
+            return (
+              outcome ?? {
+                ok: false,
+                summary: "Lantas is not answering",
+                content:
+                  "The main Lantas window did not answer. Ask the user to open Lantas and try again.",
+              }
+            );
+          },
+        },
       );
       if (result.error) {
         patch((message) => ({ ...message, text: message.text || result.error }));

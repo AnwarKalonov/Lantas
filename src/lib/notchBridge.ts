@@ -48,11 +48,27 @@ export interface NotchAnswer {
   at: number;
 }
 
+export interface AppControlRequest {
+  id: string;
+  action: string;
+  params: Record<string, unknown>;
+  at: number;
+}
+
+export interface AppControlResult {
+  id: string;
+  ok: boolean;
+  summary: string;
+  content: string;
+}
+
 type BridgeEvent =
   | { type: "approval"; request: NotchApproval | null }
   | { type: "decision"; decision: NotchDecision }
   | { type: "question"; request: NotchQuestion | null }
-  | { type: "answer"; answer: NotchAnswer };
+  | { type: "answer"; answer: NotchAnswer }
+  | { type: "appControl"; request: AppControlRequest }
+  | { type: "appControlResult"; result: AppControlResult };
 
 function channel(): BroadcastChannel | null {
   if (typeof window === "undefined" || !("BroadcastChannel" in window)) return null;
@@ -241,4 +257,78 @@ export function subscribeNotchAnswers(listener: (answer: NotchAnswer) => void): 
     window.removeEventListener("storage", onStorage);
     window.clearInterval(poll);
   };
+}
+
+/**
+ * Side chat window → main window: runs an app action (install a skill, connect
+ * an MCP server, manage chats or settings) on the store the main window owns.
+ * Resolves null when the main window does not answer.
+ */
+export function requestAppControl(
+  action: string,
+  params: Record<string, unknown>,
+  timeoutMs = 25_000,
+): Promise<AppControlResult | null> {
+  return new Promise((resolve) => {
+    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    let bus: BroadcastChannel | null = null;
+    let timer = 0;
+    try {
+      bus = channel();
+    } catch {
+      bus = null;
+    }
+    if (!bus) {
+      resolve(null);
+      return;
+    }
+    const close = (result: AppControlResult | null) => {
+      window.clearTimeout(timer);
+      bus?.close();
+      resolve(result);
+    };
+    timer = window.setTimeout(() => close(null), timeoutMs);
+    bus.onmessage = (message: MessageEvent<BridgeEvent>) => {
+      const data = message.data;
+      if (data?.type !== "appControlResult" || data.result?.id !== id) return;
+      close(data.result);
+    };
+    const request: AppControlRequest = { id, action, params, at: Date.now() };
+    const event: BridgeEvent = { type: "appControl", request };
+    bus.postMessage(event);
+  });
+}
+
+/** Main window: answers app actions asked for by the side chat window. */
+export function serveAppControl(
+  handler: (
+    action: string,
+    params: Record<string, unknown>,
+  ) => Promise<{ ok: boolean; summary: string; content: string }>,
+): () => void {
+  const bus = channel();
+  if (!bus) return () => undefined;
+  bus.onmessage = (message: MessageEvent<BridgeEvent>) => {
+    const data = message.data;
+    if (data?.type !== "appControl" || !data.request?.id) return;
+    const { id, action, params } = data.request;
+    void Promise.resolve()
+      .then(() => handler(action, params ?? {}))
+      .catch((error: unknown) => ({
+        ok: false,
+        summary: "App action failed",
+        content: error instanceof Error ? error.message : String(error),
+      }))
+      .then((outcome) => {
+        const reply = channel();
+        if (!reply) return;
+        const event: BridgeEvent = {
+          type: "appControlResult",
+          result: { id, ok: outcome.ok, summary: outcome.summary, content: outcome.content },
+        };
+        reply.postMessage(event);
+        window.setTimeout(() => reply.close(), 120);
+      });
+  };
+  return () => bus.close();
 }

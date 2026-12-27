@@ -151,6 +151,53 @@ export async function notchBoringApply(settings: unknown): Promise<void> {
   await command("notch_boring_apply", { settings });
 }
 
+/** What the notch helper is doing right now, for Settings → Notch. */
+export interface NotchHelperStatus {
+  running: boolean;
+  binaryPresent: boolean;
+  binary?: string | null;
+  enabled: boolean;
+  logPath?: string | null;
+  logTail: string;
+}
+
+/**
+ * Shows the notch right now, even while it is hidden for the front app or for
+ * every app, and opens it. Returns false when the helper could not be reached.
+ */
+export async function notchReveal(): Promise<boolean> {
+  if (!isMacDesktop()) return false;
+  try {
+    await command("notch_reveal", {});
+    return true;
+  } catch (error) {
+    console.warn("notch_reveal failed", error);
+    return false;
+  }
+}
+
+/** Restarts the notch helper app and reveals the notch. */
+export async function notchRestartHelper(): Promise<boolean> {
+  if (!isMacDesktop()) return false;
+  try {
+    await command("notch_restart_helper", {});
+    return true;
+  } catch (error) {
+    console.warn("notch_restart_helper failed", error);
+    return false;
+  }
+}
+
+/** Reads whether the notch helper is running, whether it ships in this build and its log. */
+export async function notchHelperStatus(): Promise<NotchHelperStatus | null> {
+  if (!isMacDesktop()) return null;
+  try {
+    return await command<NotchHelperStatus>("notch_helper_status", {});
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Shows a short bubble under the notch. While the notch is hidden for the
  * front app, this is the bubble that pops up for approvals, questions and a

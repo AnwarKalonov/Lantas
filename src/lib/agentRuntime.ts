@@ -89,8 +89,12 @@ export interface ToolLoopResult {
 export function parseToolCalls(
   raw: string,
   options: { defaultTool?: string } = {},
-): { calls: ToolCall[]; text: string } {
+): { calls: ToolCall[]; text: string; repaired: boolean } {
   const calls: ToolCall[] = [];
+  // True when a call's JSON was cut off and closed by force. The call still
+  // runs for small edits, but the loop refuses to run mutating calls that may
+  // hold half a file.
+  let repaired = false;
 
   /**
    * Reads the first JSON value at or after `from` and reports where it ended.
@@ -100,7 +104,7 @@ export function parseToolCalls(
   const readJson = (
     source: string,
     from: number,
-  ): { value: unknown; end: number } | null => {
+  ): { value: unknown; end: number; repaired: boolean } | null => {
     let start = -1;
     for (let index = from; index < source.length; index += 1) {
       const ch = source[index];
@@ -133,7 +137,7 @@ export function parseToolCalls(
         stack.pop();
         if (!stack.length) {
           const value = safeParse(source.slice(start, index + 1));
-          return value === undefined ? null : { value, end: index + 1 };
+          return value === undefined ? null : { value, end: index + 1, repaired: false };
         }
       }
     }
@@ -142,7 +146,7 @@ export function parseToolCalls(
     // keep the call instead of throwing the whole step away.
     if (stack.length) {
       const value = safeParse(source.slice(start) + stack.reverse().join(""));
-      if (value !== undefined) return { value, end: source.length };
+      if (value !== undefined) return { value, end: source.length, repaired: true };
     }
     return null;
   };
@@ -249,6 +253,7 @@ export function parseToolCalls(
     const before = calls.length;
     for (const entry of entries) accept(entry);
     if (calls.length === before) continue;
+    if (read.repaired) repaired = true;
 
     // Take the closing tag only when it sits right after the JSON; prose that
     // follows the call belongs to the visible answer.
@@ -271,6 +276,7 @@ export function parseToolCalls(
       const before = calls.length;
       for (const entry of entries) accept(entry);
       if (calls.length > before) {
+        if (read.repaired) repaired = true;
         const at = raw.indexOf(source);
         // Remove only the JSON that was read. Blocking the whole reply hid a
         // second bare call that followed it on the next line.
@@ -305,6 +311,7 @@ export function parseToolCalls(
       if (!read || !read.value || typeof read.value !== "object" || Array.isArray(read.value)) {
         continue;
       }
+      if (read.repaired) repaired = true;
       calls.push({
         name: "browser",
         args: { ...(read.value as Record<string, unknown>), action },
@@ -334,6 +341,7 @@ export function parseToolCalls(
       if (!read || !read.value || typeof read.value !== "object" || Array.isArray(read.value)) {
         continue;
       }
+      if (read.repaired) repaired = true;
       calls.push({
         name: "screen",
         args: { ...(read.value as Record<string, unknown>), action },
@@ -362,6 +370,7 @@ export function parseToolCalls(
       if (!read || !read.value || typeof read.value !== "object" || Array.isArray(read.value)) {
         continue;
       }
+      if (read.repaired) repaired = true;
       calls.push({ name: canonical, args: read.value as Record<string, unknown> });
       blocks.push([nameStart, read.end]);
       gluedTool.lastIndex = Math.max(nameStart + hit[0].length, read.end);
@@ -385,6 +394,7 @@ export function parseToolCalls(
       const before = calls.length;
       accept(read.value);
       if (calls.length > before) {
+        if (read.repaired) repaired = true;
         blocks.push([start, read.end]);
         bareObject.lastIndex = read.end;
       } else {
@@ -410,6 +420,7 @@ export function parseToolCalls(
   return {
     calls,
     text: text.replace(/<\/\s*(tool_call|tool|function_call)\s*>/gi, "").trim(),
+    repaired,
   };
 }
 
@@ -1232,6 +1243,10 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
   // its own counter, so a model that only thought or promised could be asked
   // to continue several times in a row and look stuck in a thinking loop.
   let totalNudges = 0;
+  // Replies cut off by the provider's output limit. Separate from the shared
+  // nudge cap: a continuation after a cut is progress, not a stall.
+  let truncationNudges = 0;
+  let continueAfterCut = false;
   const MAX_NUDGES = 2;
   const takeNudge = (): boolean => {
     if (totalNudges >= MAX_NUDGES) return false;
@@ -1276,6 +1291,10 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       sentTurns = nextTurns;
     }
     const stream = new ToolStream(options.onText);
+    // Why the provider stopped this reply: "length" means it hit the output
+    // limit and the reply is cut off. A 4k-token cap cuts any big file write
+    // in half, so the loop must notice instead of treating it as final.
+    const finishRef: { reason: "stop" | "length" | null } = { reason: null };
     await streamChat({
       provider: options.provider,
       config: options.config,
@@ -1292,6 +1311,9 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         options.onReasoning?.(chunk);
       },
       onUsage: options.onUsage,
+      onFinish: (reason) => {
+        finishRef.reason = reason;
+      },
     });
     if (cleanRoom && raw && piiMap.length) {
       raw = restorePiiText(raw, piiMap);
@@ -1306,6 +1328,13 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
     const parsed = parseToolCalls(raw, {
       defaultTool: options.only?.length === 1 ? options.only[0] : undefined,
     });
+    const cut = finishRef.reason === "length";
+    // A reply cut off mid-call was repaired by closing its JSON. Whatever it
+    // holds may be half a file, so drop the call and ask for smaller pieces.
+    if (cut && parsed.repaired && parsed.calls.length) {
+      parsed.calls.length = 0;
+      parsed.text = "";
+    }
     let synthesizedDeliver = false;
     let synthesizedModel3d = false;
     if (parsed.calls.length === 0) {
@@ -1316,6 +1345,49 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       const noCallText = (raw.trim() || reasoning.trim()).slice(0, 2000);
       const repeated = Boolean(noCallText && noCallText === lastNoCall);
       if (noCallText) lastNoCall = noCallText;
+      // The output limit cut this reply off. A cut answer is not a finished
+      // answer, and a cut tool call never ran. Continue the text, or ask for
+      // the work in smaller write + append calls instead of one giant call.
+      if (cut && truncationNudges < 3 && !repeated) {
+        truncationNudges += 1;
+        const triedCall =
+          /<\s*(tool_call|tool|function_call)\b/i.test(raw) ||
+          /\{\s*"(?:name|arguments|tool|action)"\s*:/i.test(raw) ||
+          GLUED_TOOL_HOLD.test(raw) ||
+          Boolean(options.only?.length === 1 && /"name"\s*:/.test(raw));
+        const prior =
+          (raw || reasoning).trim().slice(0, 16_000) || "(cut off by the output limit)";
+        turns.push({ role: "assistant", content: prior });
+        turns.push({
+          role: "user",
+          content: triedCall
+            ? [
+                "Your reply hit the output limit in the middle of a tool call, so the call was cut off and nothing ran.",
+                "Never send a whole large file in one call. Split it into pieces, each complete and well under 300 lines:",
+                '1) <tool_call>{"name":"write","arguments":{"path":"…","content":"first part…"}}</tool_call>',
+                '2) <tool_call>{"name":"write","arguments":{"path":"…","append":true,"content":"next part…"}}</tool_call>',
+                "Repeat append until the file is complete. Keep chat text to a short progress line; do not paste the file in chat.",
+                options.ctx.task ? `The user asked: ${options.ctx.task.slice(0, 500)}` : "",
+              ]
+                .filter(Boolean)
+                .join("\n\n")
+            : [
+                "Your previous reply was cut off by the output limit.",
+                "Continue exactly where you stopped. Do not repeat text already written.",
+                "If you were about to put code or a whole file in the chat, stop: write it to disk with the write tool instead (write the first part, then write with append:true for each next part, well under 300 lines per call) and keep the chat reply to a short summary.",
+                options.ctx.task ? `The user asked: ${options.ctx.task.slice(0, 500)}` : "",
+              ]
+                .filter(Boolean)
+                .join("\n\n"),
+        });
+        options.onNote?.(
+          triedCall
+            ? "The tool call hit the output limit — asking for smaller write + append calls."
+            : "The reply hit the output limit — continuing.",
+        );
+        reasoning = "";
+        continue;
+      }
       // A reasoning model can spend its whole reply in the thinking stream and
       // stop before writing an answer or a tool call. The user saw "Thought"
       // and nothing ran, which looked like the app ignored the task. Ask for
@@ -1516,6 +1588,9 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
     }
 
     turns.push({ role: "assistant", content: raw.slice(0, 16_000) });
+    // Complete calls from a reply that then hit the limit still run; the model
+    // is told the reply was cut so it resumes instead of stopping.
+    continueAfterCut = cut;
 
     const results: string[] = [];
     const images: ChatImage[] = [];
@@ -1680,10 +1755,13 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       content: [
         "Tool results:",
         ...results,
-        "Continue the task. If it is finished, answer the user directly with no tool call.",
+        continueAfterCut
+          ? "Your previous reply was cut off by the output limit after these calls. Continue the task from where it stopped. Use the tools for any file content; do not paste files in chat. If the task is truly finished, answer in a few short lines."
+          : "Continue the task. If it is finished, answer the user directly with no tool call.",
       ].join("\n\n"),
       ...(images.length ? { images: images.slice(-1) } : {}),
     });
+    continueAfterCut = false;
 
     // Screenshots are the most expensive part of the context. Keep only the
     // frame the model just received: a screen task re-attaches a fresh picture

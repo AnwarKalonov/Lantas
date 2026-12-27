@@ -1403,3 +1403,137 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ── Skills manager and Commands help inside Settings ─────────────────── */
+
+.settings .settings-hint-line {
+  margin-top: -6px;
+  max-width: 64ch;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-3);
+}
+
+.settings .settings-hint-line code,
+.settings .command-example code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.settings .settings-skills-embed {
+  margin-top: 2px;
+}
+
+.settings .settings-skills-embed .skills-page.is-embedded {
+  max-width: none;
+  padding: 0;
+}
+
+.settings .settings-skills-embed .skills-page.is-embedded .skills-head {
+  align-items: center;
+  padding: 0 0 12px;
+}
+
+.settings .settings-skills-embed .skills-page.is-embedded .skills-head-copy {
+  display: none;
+}
+
+.settings .settings-skills-embed .skills-head-actions {
+  margin-left: auto;
+}
+
+.settings .settings-skills-embed .skills-body {
+  gap: 10px;
+}
+
+.settings .settings-skills-embed .skills-drop {
+  padding: 14px 16px;
+}
+
+.settings .settings-skills-embed .skills-split {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  max-height: none;
+}
+
+.settings .settings-skills-embed .skills-list {
+  max-height: 230px;
+}
+
+.settings .settings-skills-embed .skill-detail {
+  max-height: none;
+  padding: 18px 20px 20px;
+  overflow: visible;
+}
+
+.settings .settings-skills-embed .skills-toolbar {
+  flex-wrap: wrap;
+}
+
+.settings .settings-skills-embed .skills-search {
+  max-width: none;
+}
+
+.settings .settings-commands .command-example {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+}
+
+.settings .settings-commands .command-example p {
+  margin: 0;
+  max-width: none;
+}
+
+.settings .command-builtins {
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.settings .command-builtins summary {
+  padding: 9px 0;
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.settings .command-builtin-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 2px 16px;
+  max-height: 250px;
+  padding: 8px 0 12px;
+  border-top: 1px solid var(--line);
+  overflow-y: auto;
+}
+
+.settings .command-builtin-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.settings .command-builtin-row code {
+  flex: 0 0 76px;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.settings .settings-subhead + .settings-hint-line {
+  margin-top: -16px;
+}

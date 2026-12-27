@@ -51,6 +51,11 @@ pub fn prepare_fresh_reset() -> bool {
                     .join("Containers")
                     .join("theboringteam.boringnotch")
                     .exists()
+                || library.join("Application Support").join("app.lantas.notch").exists()
+                || library
+                    .join("Containers")
+                    .join("app.lantas.notch")
+                    .exists()
         })
         .unwrap_or(false);
     if old_data {
@@ -121,27 +126,38 @@ pub fn wipe_app_data(app: tauri::AppHandle) -> Result<(), String> {
             app_support.join("Lantas Notch"),
             app_support.join("app.lantas.desktop"),
             app_support.join("app.lantas.live"),
+            // The notch helper's old identity, kept so earlier installs are
+            // cleaned up. The helper now uses app.lantas.notch.
             app_support.join("theboringteam.boringnotch"),
             // The helper is sandboxed: its real defaults and web data live in
             // its container. Earlier erases missed this folder, so old notch
             // settings survived a wipe.
             library.join("Containers").join("theboringteam.boringnotch"),
+            library.join("Containers").join("app.lantas.notch"),
             library.join("Containers").join("app.lantas.live"),
+            app_support.join("app.lantas.notch"),
             library.join("WebKit").join("app.lantas.desktop"),
             library.join("WebKit").join("app.lantas.live"),
             library.join("WebKit").join("theboringteam.boringnotch"),
+            library.join("WebKit").join("app.lantas.notch"),
             library.join("Caches").join("app.lantas.desktop"),
             library.join("Caches").join("app.lantas.live"),
             library.join("Caches").join("theboringteam.boringnotch"),
+            library.join("Caches").join("app.lantas.notch"),
             library.join("HTTPStorages").join("app.lantas.desktop"),
             library.join("HTTPStorages").join("app.lantas.live"),
             library.join("HTTPStorages").join("theboringteam.boringnotch"),
+            library.join("HTTPStorages").join("app.lantas.notch"),
             library
                 .join("HTTPStorages")
                 .join("theboringteam.boringnotch.binarycookies"),
+            library
+                .join("HTTPStorages")
+                .join("app.lantas.notch.binarycookies"),
             library.join("Preferences").join("app.lantas.desktop.plist"),
             library.join("Preferences").join("app.lantas.live.plist"),
             library.join("Preferences").join("theboringteam.boringnotch.plist"),
+            library.join("Preferences").join("app.lantas.notch.plist"),
             library
                 .join("Saved Application State")
                 .join("app.lantas.desktop.savedState"),
@@ -151,6 +167,9 @@ pub fn wipe_app_data(app: tauri::AppHandle) -> Result<(), String> {
             library
                 .join("Saved Application State")
                 .join("theboringteam.boringnotch.savedState"),
+            library
+                .join("Saved Application State")
+                .join("app.lantas.notch.savedState"),
         ];
         if let Ok(dir) = app.path().app_data_dir() {
             targets.push(dir);
@@ -188,7 +207,12 @@ pub fn wipe_app_data(app: tauri::AppHandle) -> Result<(), String> {
 
     #[cfg(target_os = "macos")]
     {
-        for domain in ["app.lantas.desktop", "app.lantas.live", "theboringteam.boringnotch"] {
+        for domain in [
+            "app.lantas.desktop",
+            "app.lantas.live",
+            "theboringteam.boringnotch",
+            "app.lantas.notch",
+        ] {
             let _ = Command::new("/usr/bin/defaults")
                 .args(["delete", domain])
                 .stdin(Stdio::null())

@@ -890,7 +890,7 @@ final class LantasConceal: ObservableObject {
 
     /// True while the notch is hidden for the app in front.
     @Published private(set) var concealed = false
-    /// True after the pointer reached the top edge while hidden.
+    /// True after the pointer reached the top edge while the notch was hidden.
     @Published private(set) var revealedAtTop = false
     /// The notice shown under the closed notch, if any.
     @Published private(set) var bubble: LantasBubble?
@@ -899,17 +899,6 @@ final class LantasConceal: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     /// Windows this class set to alpha 0, so showing restores only those.
     private let hiddenWindows = NSHashTable<NSWindow>.weakObjects()
-    /// The on-screen frame each notch window rests at while shown. Curtain
-    /// animations always start and end here, never at a frame left over from
-    /// an animation that was interrupted.
-    private var restingFrames: [ObjectIdentifier: NSRect] = [:]
-    /// True while a curtain animation runs for the current state.
-    private var animating = false
-    /// The conceal state the windows were last animated to.
-    private var appliedConcealed: Bool? = nil
-    /// Bumped on every state change so a delayed cleanup from an older fold
-    /// never hides a notch that is already coming back.
-    private var concealToken: UInt64 = 0
     private var bubbleHideAt = Date.distantPast
     private var lastBubbleAt: Double = 0
     private var bubbleStamp: Date?
@@ -936,7 +925,6 @@ final class LantasConceal: ObservableObject {
         let apply = { [weak self] in
             guard let self else { return }
             self.revealUntil = Date().addingTimeInterval(seconds)
-            self.topRevealEngaged = true
             self.poll()
         }
         if Thread.isMainThread {
@@ -963,15 +951,13 @@ final class LantasConceal: ObservableObject {
         LantasBridge.log("reveal.request at=\(at) fresh=\(fresh)")
         if fresh {
             revealUntil = now.addingTimeInterval(12)
-            topRevealEngaged = true
         }
     }
 
     func start() {
         guard timer == nil else { return }
-        // An app switch must apply the rule at once. The short poll stays as a
-        // safety net for spaces, full-screen changes and new windows, but the
-        // common case is now instant and never lingers on a hidden app.
+        // An app switch must apply the rule at once. The slower poll stays as a
+        // safety net for spaces, full-screen changes and new windows.
         let center = NSWorkspace.shared.notificationCenter
         for name in [
             NSWorkspace.didActivateApplicationNotification,
@@ -1049,6 +1035,11 @@ final class LantasConceal: ObservableObject {
         }
     }
 
+    /// The screen the notch lives on, also while the helper has no key window.
+    private func notchScreen() -> NSScreen? {
+        notchWindows().first?.screen ?? NSScreen.main ?? LantasScreen.primary()
+    }
+
     /// True while a Lantas Live confirmation or error waits for the user.
     private func liveAttention() -> Bool {
         guard let live = LantasBridge.shared.state.live else { return false }
@@ -1078,16 +1069,14 @@ final class LantasConceal: ObservableObject {
         let screens: [NSScreen]
         if Defaults[.showOnAllDisplays] {
             screens = NSScreen.screens
-        } else if let screen = notchWindows().first?.screen ?? NSScreen.main {
+        } else if let screen = notchScreen() {
             screens = [screen]
         } else {
             screens = []
         }
         for screen in screens {
             let frame = screen.frame
-            // A wide band along the top edge. The old 4 px band at the very
-            // centre was almost impossible to hit on a MacBook with a camera
-            // notch, so a notch hidden for all apps could never come back.
+            // A wide band along the top edge so the notch is easy to bring back.
             if abs(point.x - frame.midX) <= 420
                 && point.y >= frame.maxY - 28
                 && point.y <= frame.maxY + 2 {
@@ -1099,14 +1088,13 @@ final class LantasConceal: ObservableObject {
 
     /// The top-centre area where the notch lives. After a top-edge reveal the
     /// notch stays visible while the pointer is inside this area, and hides as
-    /// soon as the pointer leaves it. It is never used to keep an unrevealed
-    /// notch on screen, so a pointer resting near the menu bar cannot pin it.
+    /// soon as the pointer leaves it.
     private func pointerInRevealZone() -> Bool {
         let point = NSEvent.mouseLocation
         let screens: [NSScreen]
         if Defaults[.showOnAllDisplays] {
             screens = NSScreen.screens
-        } else if let screen = notchWindows().first?.screen ?? NSScreen.main {
+        } else if let screen = notchScreen() {
             screens = [screen]
         } else {
             screens = []
@@ -1137,247 +1125,42 @@ final class LantasConceal: ObservableObject {
         bubbleHideAt = Date().addingTimeInterval(6)
     }
 
-    /// The curtain: the notch slides straight down from above the top edge
-    /// when it shows, and slides straight back up past the top edge when it
-    /// hides. The window is only moved on the vertical axis; nothing scales or
-    /// folds. Reduce Motion keeps a short plain fade when macOS asks for it.
-    ///
-    /// Every animation starts and ends at the window's resting frame (recorded
-    /// while the notch is open), so an interrupted hide or a quick hide and
-    /// reveal can never leave the window parked past the screen edge.
-    private func animateCurtain(_ windows: [NSWindow], revealing: Bool, token: UInt64) {
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        for window in windows {
-            let rest = restingFrame(for: window)
-            if reduceMotion {
-                if revealing { window.setFrame(rest, display: false) }
-                NSAnimationContext.runAnimationGroup({ context in
-                    context.duration = 0.16
-                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                    window.animator().alphaValue = revealing ? 1 : 0
-                }, completionHandler: { [weak self, weak window] in
-                    guard let self = self, let window = window else { return }
-                    window.setFrame(self.restingFrame(for: window), display: false)
-                    if revealing {
-                        if self.concealed || self.concealToken != token {
-                            self.finishConceal(window)
-                            self.hiddenWindows.add(window)
-                        } else {
-                            window.alphaValue = 1
-                            window.ignoresMouseEvents = false
-                            self.animating = false
-                        }
-                    } else if self.concealed && self.concealToken == token {
-                        self.finishConceal(window)
-                        self.hiddenWindows.add(window)
-                        self.animating = false
-                    } else if !self.concealed {
-                        window.alphaValue = 1
-                        window.ignoresMouseEvents = false
-                    } else {
-                        self.finishConceal(window)
-                        self.hiddenWindows.add(window)
-                    }
-                })
-                continue
-            }
-            // A little extra travel puts the whole notch past the screen edge.
-            let travel = max(1, rest.height) + 12
-            if revealing {
-                // Start above the top edge, then drop into place. A smooth
-                // ease-out lands it without an overshoot or a rise.
-                let start = rest.offsetBy(dx: 0, dy: travel)
-                window.setFrame(start, display: false)
-                window.alphaValue = 1
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.30
-                    context.timingFunction = CAMediaTimingFunction(
-                        controlPoints: 0.18, 0.86, 0.28, 1
-                    )
-                    window.animator().setFrame(rest, display: true)
-                } completionHandler: { [weak self, weak window] in
-                    guard let self = self, let window = window else { return }
-                    // Always land on the true resting frame, even when the
-                    // state changed while the curtain was moving.
-                    window.setFrame(self.restingFrame(for: window), display: false)
-                    if self.concealed {
-                        // A hide started before this reveal finished. Leave
-                        // the window at rest and hidden; the hide owns the
-                        // final state.
-                        self.finishConceal(window)
-                        self.hiddenWindows.add(window)
-                        return
-                    }
-                    window.alphaValue = 1
-                    window.ignoresMouseEvents = false
-                    if self.concealToken == token { self.animating = false }
-                }
-            } else {
-                let off = rest.offsetBy(dx: 0, dy: travel)
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.24
-                    context.timingFunction = CAMediaTimingFunction(
-                        controlPoints: 0.5, 0, 0.9, 0.55
-                    )
-                    window.animator().setFrame(off, display: true)
-                } completionHandler: { [weak self, weak window] in
-                    guard let self = self, let window = window else { return }
-                    // Put the window back at its resting frame first, so the
-                    // next reveal starts on screen even if this hide was cut
-                    // short by a reveal.
-                    window.setFrame(self.restingFrame(for: window), display: false)
-                    if self.concealed && self.concealToken == token {
-                        self.finishConceal(window)
-                        self.hiddenWindows.add(window)
-                        self.animating = false
-                    } else if !self.concealed {
-                        window.alphaValue = 1
-                        window.ignoresMouseEvents = false
-                    } else {
-                        self.finishConceal(window)
-                        self.hiddenWindows.add(window)
-                    }
-                }
-            }
-        }
-    }
-
-    /// Takes a window off screen and puts it back to rest at its real frame so
-    /// the next reveal starts from a clean state.
-    private func finishConceal(_ window: NSWindow) {
-        window.setFrame(restingFrame(for: window), display: false)
+    /// Remembers a notch window while the notch is hidden, so a window created
+    /// or moved during that time is hidden at once and shown again on reveal.
+    func register(_ window: NSWindow) {
+        guard concealed else { return }
+        hiddenWindows.add(window)
         window.alphaValue = 0
         window.ignoresMouseEvents = true
-        if let layer = window.contentView?.layer {
-            layer.removeAnimation(forKey: "lantas.curtain")
-            layer.removeAnimation(forKey: "lantas.curtain.fade")
-            layer.transform = CATransform3DIdentity
-            layer.opacity = 1
-        }
     }
 
-    /// The on-screen frame a window rests at while shown. Recorded while the
-    /// notch is open so a hide or reveal never trusts an animated frame.
-    private func restingFrame(for window: NSWindow) -> NSRect {
-        let id = ObjectIdentifier(window)
-        if let frame = restingFrames[id] { return frame }
-        let frame = window.frame
-        restingFrames[id] = frame
-        return frame
-    }
-
-    /// Drops resting frames of windows that are gone and records the frame of
-    /// every window that is open and still while the notch is shown.
-    private func updateRestingFrames() {
-        let windows = notchWindows()
-        let live = Set(windows.map { ObjectIdentifier($0) })
-        restingFrames = restingFrames.filter { live.contains($0.key) }
-        guard !concealed, !animating else { return }
-        for window in windows where !hiddenWindows.contains(window) && window.alphaValue > 0.01 {
-            restingFrames[ObjectIdentifier(window)] = window.frame
-        }
-    }
-
-    /// Called after Lantas or a display change moves or resizes a notch
-    /// window. Keeps the resting frame current, and keeps the window hidden
-    /// while concealed instead of letting it flash on screen.
+    /// Called after Lantas or a display change moves a notch window.
     func windowDidMove() {
-        guard !animating else { return }
-        let windows = notchWindows()
-        if !concealed {
-            for window in windows {
-                restingFrames[ObjectIdentifier(window)] = window.frame
-            }
-            return
-        }
-        for window in windows {
-            restingFrames[ObjectIdentifier(window)] = window.frame
-            finishConceal(window)
-            hiddenWindows.add(window)
+        guard concealed else { return }
+        for window in notchWindows() {
+            register(window)
         }
     }
 
-    /// Folds or drops the notch with the curtain transition. The window ignores
-    /// the pointer as soon as it starts to leave, and takes the pointer again
-    /// as soon as it starts to return.
+    /// Hides or shows the notch windows with no frame movement at all. The
+    /// original app owns the window position; this only changes visibility.
     private func applyWindows() {
-        let windows = notchWindows()
-        if appliedConcealed == concealed {
-            // A new notch window can appear while hidden; keep it hidden too.
-            if concealed {
-                for window in windows {
-                    let id = ObjectIdentifier(window)
-                    if restingFrames[id] == nil { restingFrames[id] = window.frame }
-                    if !hiddenWindows.contains(window) && !animating {
-                        finishConceal(window)
-                        hiddenWindows.add(window)
-                    }
-                }
+        if concealed {
+            for window in notchWindows() {
+                register(window)
             }
             return
         }
-        appliedConcealed = concealed
-        concealToken &+= 1
-        let token = concealToken
-        animating = false
-        if concealed {
-            for window in windows {
-                let id = ObjectIdentifier(window)
-                if restingFrames[id] == nil { restingFrames[id] = window.frame }
-                hiddenWindows.add(window)
-                window.ignoresMouseEvents = true
-            }
-            guard !windows.isEmpty else { return }
-            animating = true
-            animateCurtain(windows, revealing: false, token: token)
-            // Safety net: if the system cancels the animation (display sleep,
-            // a window swap), the window still leaves the screen at rest.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) { [weak self] in
-                guard let self = self, self.concealed, self.concealToken == token else { return }
-                for window in self.notchWindows() {
-                    self.finishConceal(window)
-                    self.hiddenWindows.add(window)
-                }
-                self.animating = false
-            }
-        } else {
-            guard !windows.isEmpty else { return }
-            hiddenWindows.removeAllObjects()
-            for window in windows { window.ignoresMouseEvents = false }
-            animating = true
-            animateCurtain(windows, revealing: true, token: token)
-            // Safety net: a reveal always ends with the notch on screen.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
-                guard let self = self, !self.concealed, self.concealToken == token else { return }
-                for window in self.notchWindows() {
-                    window.setFrame(self.restingFrame(for: window), display: false)
-                    window.alphaValue = 1
-                    window.ignoresMouseEvents = false
-                }
-                self.animating = false
-            }
-        }
-    }
-
-    /// A notch window that this controller hid must never stay at alpha 0
-    /// once the notch should be visible again. Only windows in `hiddenWindows`
-    /// are repaired: Boring Notch itself sets alpha 0 on the window of a
-    /// display that is not selected, and that one must stay hidden.
-    private func healWindows() {
-        guard !concealed, !animating else { return }
-        for window in notchWindows() where hiddenWindows.contains(window) {
-            window.setFrame(restingFrame(for: window), display: false)
+        for window in hiddenWindows.allObjects {
             window.alphaValue = 1
             window.ignoresMouseEvents = false
             window.orderFrontRegardless()
             hiddenWindows.remove(window)
-            LantasBridge.log("healed a hidden notch window")
         }
     }
 
     private func poll() {
         let now = Date()
-        updateRestingFrames()
         readBubble()
         readRevealRequest(now)
         if bubble != nil && now >= bubbleHideAt {
@@ -1410,27 +1193,24 @@ final class LantasConceal: ObservableObject {
             frontKey = identity
         }
         let edge = appFront && edgeHit()
+        let forcedReveal = now < revealUntil
 
-        if !appFront {
-            // A normal app is in front: the notch behaves as it always does.
+        if forcedReveal || !appFront {
+            // A normal app is in front (or Lantas asked to show the notch): the
+            // notch behaves as it always does.
             topRevealEngaged = false
             if revealedAtTop { revealedAtTop = false }
         } else {
             // A hidden app is in front. A switch resets the reveal unless the
-            // pointer is on the top edge right now, so quick window switching
-            // never leaves the notch showing on a hidden app.
+            // pointer is on the top edge right now.
             if switched && !edge {
                 topRevealEngaged = false
                 if revealedAtTop { revealedAtTop = false }
             }
             if edge {
                 topRevealEngaged = true
-            } else if topRevealEngaged {
-                // Stay revealed only while the pointer is inside the notch
-                // area. Moving away hides it at once.
-                if !pointerInRevealZone() {
-                    topRevealEngaged = false
-                }
+            } else if topRevealEngaged && !pointerInRevealZone() {
+                topRevealEngaged = false
             }
             if topRevealEngaged {
                 if !revealedAtTop { revealedAtTop = true }
@@ -1439,17 +1219,9 @@ final class LantasConceal: ObservableObject {
             }
         }
 
-        // A reveal request from Lantas (Open the notch, the shortcut, voice)
-        // shows the notch for a few seconds whatever app is in front.
-        let forcedReveal = now < revealUntil
-        if forcedReveal && !revealedAtTop {
-            revealedAtTop = true
-        }
-
-        // The notch hides only for a chosen app, and never while a notice or
-        // a confirmation is on screen. A top-edge reveal turns hiding off
-        // until the pointer leaves the notch area again.
-        let hidden = appFront && !bubbleOn && !attentionOn && !approvalOn && !topRevealEngaged && !forcedReveal
+        // The notch hides only for a chosen app, and never while a notice, a
+        // reveal request or a confirmation is on screen.
+        let hidden = appFront && !forcedReveal && !bubbleOn && !attentionOn && !approvalOn && !topRevealEngaged
         if concealed != hidden {
             concealed = hidden
             LantasBridge.log(
@@ -1457,6 +1229,5 @@ final class LantasConceal: ObservableObject {
             )
         }
         applyWindows()
-        healWindows()
     }
 }

@@ -15,6 +15,7 @@ import SwiftUI
 @main
 struct DynamicNotchApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+    @Default(.menubarIcon) var showMenuBarIcon
 
     let updaterController: SPUStandardUpdaterController
 
@@ -27,10 +28,25 @@ struct DynamicNotchApp: App {
     }
 
     var body: some Scene {
-        // The notch helper draws no menu-bar item or settings bar. Its gear
-        // icon and context menu open Lantas on the Notch settings page.
-        Settings {
-            EmptyView()
+        // The helper keeps one menu-bar item for Settings, Show and Quit. Its
+        // Settings entry opens Lantas on the Notch page instead of a separate
+        // settings window. This scene is also what keeps the helper alive as a
+        // menu-bar app, the same as the original app.
+        MenuBarExtra("Lantas Notch", systemImage: "sparkles", isInserted: $showMenuBarIcon) {
+            Button("Settings") {
+                DispatchQueue.main.async {
+                    LantasBridge.openSettings()
+                }
+            }
+            .keyboardShortcut(KeyEquivalent(","), modifiers: .command)
+            Button("Show Notch") {
+                LantasConceal.shared.revealForAWhile(12)
+            }
+            Divider()
+            Button("Quit Lantas Notch", role: .destructive) {
+                NSApplication.shared.terminate(nil)
+            }
+            .keyboardShortcut(KeyEquivalent("q"), modifiers: .command)
         }
     }
 }
@@ -217,9 +233,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func createBoringNotchWindow(for screen: NSScreen, with viewModel: BoringViewModel) -> NSWindow {
-        // Start at the normal open height. ContentView grows the window to
-        // lantasNotchSize only while the Lantas chat tab is open, so the area
-        // below the notch never blocks clicks.
+        // Start at the normal open height. ContentView grows the window to the
+        // tall Lantas chat size while that tab is open, so the area below the
+        // notch never blocks clicks.
         let rect = NSRect(
             x: 0,
             y: 0,
@@ -242,7 +258,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 .environmentObject(viewModel)
         )
 
-        window.orderFrontRegardless()
+        if LantasConceal.shared.concealed {
+            LantasConceal.shared.register(window)
+        } else {
+            window.orderFrontRegardless()
+        }
         NotchSpaceManager.shared.notchSpace.windows.insert(window)
 
         // Observe when the window's screen changes so we can update drag detectors
@@ -269,22 +289,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 x: screenFrame.origin.x + (screenFrame.width / 2) - window.frame.width / 2,
                 y: screenFrame.origin.y + screenFrame.height - window.frame.height
             ))
-        // A concealed notch stays hidden at its new resting place. Setting
-        // alpha to 1 here used to flash the notch on screen in a hidden app
-        // and could leave it out of step with LantasConceal.
         if LantasConceal.shared.concealed {
-            window.alphaValue = 0
-            window.ignoresMouseEvents = true
+            // The notch is hidden for the app in front. Keep it off screen
+            // until it is revealed again.
+            LantasConceal.shared.register(window)
         } else {
             window.alphaValue = 1
+            window.ignoresMouseEvents = false
         }
-        LantasConceal.shared.windowDidMove()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        LantasBridge.log("applicationDidFinishLaunching screens=\(NSScreen.screens.count) main=\(NSScreen.main?.localizedName ?? "nil")")
+        LantasBridge.log(
+            "launched screens=\(NSScreen.screens.count) home=\(LantasBridge.realHomeDirectory.path)"
+        )
 
-        // Watches for the hidden-in-apps rule, the top-edge reveal and notices
+        // Watches for the hidden-in-apps rule, top-edge reveal and notices
         // from Lantas (~/.lantas/notch/bubble.json).
         Task { @MainActor in
             LantasConceal.shared.start()
@@ -297,8 +317,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                // A request from Lantas always shows the notch, even when it is
-                // hidden for the app in front or for all apps.
                 LantasConceal.shared.revealForAWhile(12)
                 BoringViewCoordinator.shared.currentView = .coucou
                 self.vm.open()
@@ -342,12 +360,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             forName: Notification.Name.automaticallySwitchDisplayChanged, object: nil, queue: nil
         ) { [weak self] _ in
-                            guard let self = self, let window = self.window else { return }
+            guard let self = self, let window = self.window else { return }
             Task { @MainActor in
-                // Never show a concealed notch by switching displays.
                 if LantasConceal.shared.concealed {
                     window.alphaValue = 0
-                    window.ignoresMouseEvents = true
                 } else {
                     window.alphaValue = self.coordinator.selectedScreenUUID == self.coordinator.preferredScreenUUID ? 1 : 0
                 }
@@ -451,46 +467,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         if !Defaults[.showOnAllDisplays] {
             let viewModel = self.vm
-            // The helper can start as a background child process, where
-            // NSScreen.main is nil. Use the shared fallback so a window is
-            // always built on a real screen.
-            if let firstScreen = NSScreen.screen(withUUID: coordinator.preferredScreenUUID ?? "")
-                ?? LantasScreen.primary()
-                ?? NSScreen.screens.first {
-                let window = createBoringNotchWindow(for: firstScreen, with: viewModel)
+            // Started as a child of Lantas, NSScreen.main can be nil before a
+            // window exists. Pick a real screen so the notch still appears.
+            if let screen = LantasScreen.primary() ?? NSScreen.screens.first {
+                let window = createBoringNotchWindow(for: screen, with: viewModel)
                 self.window = window
             }
             adjustWindowPosition(changeAlpha: true)
-            if let window = self.window, !LantasConceal.shared.concealed {
-                window.alphaValue = 1
-                window.orderFrontRegardless()
-            }
         } else {
             adjustWindowPosition(changeAlpha: true)
         }
 
-        // Safety net: once the run loop has settled, put the notch on screen
-        // again unless a chosen app concealed it. Some launched-from-background
-        // accessory apps report no key screen at first launch.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            Task { @MainActor in
-                guard let self else { return }
-                self.adjustWindowPosition()
-                if let window = self.window, !LantasConceal.shared.concealed {
-                    window.alphaValue = 1
-                    window.orderFrontRegardless()
-                }
-                LantasBridge.log(
-                    "re-assert window=\(self.window != nil) alpha=\(self.window?.alphaValue ?? -1) frame=\(self.window?.frame.origin ?? .zero)"
-                )
-            }
-        }
-
         setupDragDetectors()
 
-        // The Boring Notch onboarding window and welcome sound are removed.
-        // Lantas's own welcome window in the main app handles onboarding and
-        // permissions, and the notch only shows the pixel "Hello" on first run.
+        // There is no onboarding window and no welcome sound in Lantas Notch.
+        // On first run the notch itself writes the pixel "Hello" once.
         previousScreens = NSScreen.screens
     }
 
@@ -566,18 +557,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 coordinator.selectedScreenUUID = coordinator.preferredScreenUUID ?? ""
                 selectedScreen = preferredScreen
             } else if let fallback = LantasScreen.primary() ?? NSScreen.screens.first {
-                // The saved display is gone (or NSScreen.main was nil at
-                // launch). Never leave the notch hidden without a window:
-                // pick the primary screen and remember it.
+                // The saved display is missing (or NSScreen.main was nil at
+                // launch). Pick a real screen and remember it so the notch
+                // always has a window on screen.
                 selectedScreen = fallback
                 if let uuid = fallback.displayUUID {
-                    if coordinator.preferredScreenUUID != uuid {
-                        coordinator.preferredScreenUUID = uuid
-                    }
+                    coordinator.preferredScreenUUID = uuid
                     coordinator.selectedScreenUUID = uuid
                 }
             } else {
-                LantasBridge.log("adjustWindowPosition: no screen available")
                 return
             }
 
@@ -588,18 +576,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 window = createBoringNotchWindow(for: selectedScreen, with: vm)
             }
 
-            if let placed = window {
-                positionWindow(placed, on: selectedScreen, changeAlpha: changeAlpha)
+            if let window = window {
+                positionWindow(window, on: selectedScreen, changeAlpha: changeAlpha)
 
                 if vm.notchState == .closed {
                     vm.close()
                 }
-                if !LantasConceal.shared.concealed {
-                    placed.alphaValue = 1
-                    placed.orderFrontRegardless()
-                }
                 LantasBridge.log(
-                    "positioned on \(selectedScreen.localizedName) origin=\(placed.frame.origin) size=\(placed.frame.size) alpha=\(placed.alphaValue)"
+                    "notch placed screen=\(selectedScreen.localizedName) frame=\(window.frame) alpha=\(window.alphaValue)"
                 )
             }
         }

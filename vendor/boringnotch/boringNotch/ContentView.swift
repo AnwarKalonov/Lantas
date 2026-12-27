@@ -73,8 +73,7 @@ struct ContentView: View {
         {
             chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + 20)
         } else if !coordinator.expandingView.show && vm.notchState == .closed
-            && (!musicManager.isPlaying && musicManager.isPlayerIdle)
-            && Defaults[.showNotHumanFace]
+            && (!musicManager.isPlaying && musicManager.isPlayerIdle) && Defaults[.showNotHumanFace]
             && !vm.hideOnClosed
         {
             chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + 20)
@@ -193,8 +192,8 @@ struct ContentView: View {
                     .onReceive(coordinator.$currentView.dropFirst()) { _ in
                         // Switching between the Lantas tab (taller, with chat)
                         // and the other tabs changes the notch height. Set the
-                        // height once and resize the window right away, with no
-                        // extra animation, so the content never tears.
+                        // height once and resize the window right away so the
+                        // content never tears.
                         if vm.notchState == .open {
                             vm.notchSize = coordinator.currentView == .coucou
                                 ? lantasNotchSize
@@ -262,7 +261,7 @@ struct ContentView: View {
         .environmentObject(vm)
         .onChange(of: lantasConceal.revealedAtTop) { _, revealed in
             // The pointer reached the top edge while the notch was hidden for
-            // the front app: bring the notch down.
+            // the front app: bring the notch down and open it.
             if revealed && vm.notchState == .closed {
                 doOpen()
             }
@@ -415,15 +414,9 @@ struct ContentView: View {
                     }
                 }
                 .transition(
-                    // The open panel settles down from the notch line instead
-                    // of blinking in with a plain fade.
-                    .asymmetric(
-                        insertion: .opacity
-                            .combined(with: .offset(y: -8))
-                            .combined(with: .scale(scale: 0.985, anchor: .top)),
-                        removal: .opacity
-                    )
-                    .animation(.spring(response: 0.34, dampingFraction: 0.86))
+                    .scale(scale: 0.8, anchor: .top)
+                    .combined(with: .opacity)
+                    .animation(.smooth(duration: 0.35))
                 )
                 .zIndex(1)
                 .allowsHitTesting(vm.notchState == .open)

@@ -2231,16 +2231,14 @@ struct LantasClosedLayer: View {
         return Date().timeIntervalSince1970 * 1000 - at < 25000
     }
 
-    private var barVisible: Bool {
-        coordinator.lantasAIBar || listening || liveBusy || chat.streaming == true
-            || chat.voice == true || agentRunning || doneFresh || showcaseFresh
-    }
-
     var body: some View {
         VStack(spacing: 8) {
             if let approval = bridge.approval {
                 LantasApprovalBubbleView(approval: approval)
-            } else if barVisible {
+            } else {
+                // Always draw the Lantas bar under the notch. When it was drawn
+                // only for an active run, an idle notch looked like nothing at
+                // all: the closed shape is black on a black camera housing.
                 LantasAIBarView()
                 if showcaseFresh, let showcase = chat.showcase {
                     LantasShowcaseChip(showcase: showcase)

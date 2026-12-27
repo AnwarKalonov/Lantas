@@ -349,7 +349,10 @@ final class LantasBridge: ObservableObject {
     /// Bumped when Lantas asks the notch to open on the Live tab.
     @Published var openLiveTick = 0
 
-    private var lastText = ""
+    /// Last modified time of each watched file, so the half-second reader
+    /// skips files that did not change instead of reading and decoding them
+    /// again and again on the main thread.
+    private var stamps: [String: Date] = [:]
     private var lastChatText = ""
     private var lastApprovalText = ""
     private var answeredApprovalId = ""
@@ -371,6 +374,19 @@ final class LantasBridge: ObservableObject {
         } else {
             try? Data(line.utf8).write(to: url, options: .atomic)
         }
+    }
+
+    /// When the file was last written, or nil when it does not exist.
+    static func modified(_ url: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    }
+
+    /// True when the file changed since the last call for `key`.
+    static func changed(_ url: URL, key: String, stamps: inout [String: Date]) -> Bool {
+        let stamp = modified(url) ?? Date.distantPast
+        if stamps[key] == stamp { return false }
+        stamps[key] = stamp
+        return true
     }
 
     /// Answers a Composio approval bubble: true approves (with any edited
@@ -736,6 +752,7 @@ final class LantasBridge: ObservableObject {
     /// Decodes chat.json only when it changed. The notch keeps its optimistic
     /// echo of the sent message until the main app writes the new snapshot.
     private func loadChat() {
+        guard LantasBridge.changed(chatFileURL, key: "chat", stamps: &stamps) else { return }
         let text = (try? String(contentsOf: chatFileURL, encoding: .utf8)) ?? ""
         guard text != lastChatText else { return }
         guard !text.isEmpty, let data = text.data(using: .utf8) else {
@@ -757,6 +774,7 @@ final class LantasBridge: ObservableObject {
     /// bubble stays hidden until the main app removes the file.
     private func loadApproval() {
         let url = LantasBridge.folder.appendingPathComponent("approval.json")
+        guard LantasBridge.changed(url, key: "approval", stamps: &stamps) else { return }
         let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
         if text != lastApprovalText {
             lastApprovalText = text
@@ -790,12 +808,12 @@ final class LantasBridge: ObservableObject {
         writeHeartbeat()
         loadChat()
         loadApproval()
+        let bridgeChanged = LantasBridge.changed(fileURL, key: "bridge", stamps: &stamps)
+        let liveChanged = LantasBridge.changed(liveFileURL, key: "live", stamps: &stamps)
+        guard bridgeChanged || liveChanged else { return }
         let bridgeText = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
         let liveText = (try? String(contentsOf: liveFileURL, encoding: .utf8)) ?? ""
-        let key = bridgeText + "\u{1F}" + liveText
-        guard key != lastText else { return }
         guard !bridgeText.isEmpty || !liveText.isEmpty else { return }
-        lastText = key
         var decoded = LantasBridgeState(characters: true, avatar: nil, agents: [], live: nil)
         if let data = bridgeText.data(using: .utf8),
            let bridgeState = try? JSONDecoder().decode(LantasBridgeState.self, from: data) {
@@ -894,6 +912,8 @@ final class LantasConceal: ObservableObject {
     private var concealToken: UInt64 = 0
     private var bubbleHideAt = Date.distantPast
     private var lastBubbleAt: Double = 0
+    private var bubbleStamp: Date?
+    private var revealStamp: Date?
     private var attentionUntil = Date.distantPast
     /// Identifies the app in front, so a switch resets any top-edge reveal.
     private var frontKey = ""
@@ -930,6 +950,8 @@ final class LantasConceal: ObservableObject {
     /// asks to see the notch (shortcut, Open the notch button, voice).
     private func readRevealRequest(_ now: Date) {
         let url = LantasBridge.folder.appendingPathComponent("reveal.request")
+        guard let stamp = LantasBridge.modified(url), stamp != revealStamp else { return }
+        revealStamp = stamp
         guard let data = try? Data(contentsOf: url),
               let object = try? JSONSerialization.jsonObject(with: data),
               let value = object as? [String: Any] else { return }
@@ -937,7 +959,7 @@ final class LantasConceal: ObservableObject {
         if at <= 0 || at <= lastRevealAt { return }
         lastRevealAt = at
         // Ignore an old request left over from a previous launch.
-        let fresh = now.timeIntervalSince1970 - at / 1000 < 10
+        let fresh = now.timeIntervalSince1970 - at / 1000 < 20
         LantasBridge.log("reveal.request at=\(at) fresh=\(fresh)")
         if fresh {
             revealUntil = now.addingTimeInterval(12)
@@ -966,7 +988,10 @@ final class LantasConceal: ObservableObject {
             )
         }
         poll()
-        let timer = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in
+        // App switches arrive as notifications above. This slower tick is only
+        // the safety net; polling faster with disk reads made the helper busy
+        // enough to slow the Mac while it ran.
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.poll()
             }
@@ -1100,6 +1125,8 @@ final class LantasConceal: ObservableObject {
     /// Reads a new notice written by Lantas (`~/.lantas/notch/bubble.json`).
     private func readBubble() {
         let url = LantasBridge.folder.appendingPathComponent("bubble.json")
+        guard let stamp = LantasBridge.modified(url), stamp != bubbleStamp else { return }
+        bubbleStamp = stamp
         guard let data = try? Data(contentsOf: url),
               let next = try? JSONDecoder().decode(LantasBubble.self, from: data),
               !(next.title.isEmpty && next.body.isEmpty) else { return }

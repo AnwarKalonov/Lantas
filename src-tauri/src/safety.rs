@@ -982,6 +982,13 @@ mod tape {
         );
         fn CGEventGetFlags(event: CGEventRef) -> u64;
         fn CGEventGetIntegerValueField(event: CGEventRef, field: u32) -> i64;
+        fn CGEventTapEnable(tap: CFMachPortRef, enable: bool);
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFMachPortInvalidate(port: CFMachPortRef);
+        fn CFRelease(value: *const c_void);
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
@@ -1006,6 +1013,12 @@ mod tape {
     static ACTIVE: AtomicBool = AtomicBool::new(false);
     static STEPS: OnceLock<Mutex<Vec<Value>>> = OnceLock::new();
     static RUNLOOP: std::sync::atomic::AtomicPtr<c_void> =
+        std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+    /// The live event tap, kept so stop() can switch it off and throw it away.
+    /// A tap left installed after recording makes every later keypress and
+    /// click wait on a thread that no longer answers, which feels like a
+    /// broken or very slow keyboard in every app.
+    static TAP_PORT: std::sync::atomic::AtomicPtr<c_void> =
         std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
 
     const EVENT_LEFT_DOWN: u32 = 1;
@@ -1072,6 +1085,17 @@ mod tape {
         event: CGEventRef,
         _user: *mut c_void,
     ) -> CGEventRef {
+        // macOS tells the tap when it disabled it (timeout or user input).
+        // Turn it back on while a recording is running; otherwise ignore it.
+        if kind == 0xFFFF_FFFE || kind == 0xFFFF_FFFF {
+            if ACTIVE.load(Ordering::SeqCst) {
+                let port = TAP_PORT.load(Ordering::SeqCst);
+                if !port.is_null() {
+                    unsafe { CGEventTapEnable(port as CFMachPortRef, true) };
+                }
+            }
+            return event;
+        }
         if !ACTIVE.load(Ordering::SeqCst) || event.is_null() {
             return event;
         }
@@ -1213,10 +1237,14 @@ mod tape {
             | (1 << EVENT_RIGHT_UP)
             | (1 << EVENT_LEFT_DRAG)
             | (1 << EVENT_KEY_DOWN);
-        let port = unsafe { CGEventTapCreate(1, 0, 0, mask, on_event, std::ptr::null_mut()) };
+        // Options 1 = kCGEventTapOptionListenOnly. The system never waits for
+        // this tap, so recording cannot slow a keystroke or eat a key in any
+        // app, even if the callback is busy.
+        let port = unsafe { CGEventTapCreate(1, 0, 1, mask, on_event, std::ptr::null_mut()) };
         if port.is_null() {
             return Err("The recorder needs Accessibility permission. Turn on Lantas in System Settings > Privacy & Security > Accessibility.".to_string());
         }
+        TAP_PORT.store(port, Ordering::SeqCst);
         ACTIVE.store(true, Ordering::SeqCst);
         // Raw CFMachPortRef pointers are not Send; pass the address and cast back
         // on the run-loop thread.
@@ -1234,13 +1262,25 @@ mod tape {
             if ACTIVE.load(Ordering::SeqCst) {
                 CFRunLoopRun();
             }
-            RUNLOOP.store(std::ptr::null_mut(), Ordering::SeqCst);
+            RUNLOOP.compare_exchange(rl, std::ptr::null_mut(), Ordering::SeqCst, Ordering::SeqCst).ok();
+            CFRunLoopRemoveSource(rl, source, kCFRunLoopCommonModes);
+            CFRelease(source as *const c_void);
         });
         Ok(())
     }
 
+    /// Stops the run loop, disables the tap and invalidates its port, so no
+    /// part of the system ever routes input through this process again.
     pub fn stop() {
         ACTIVE.store(false, Ordering::SeqCst);
+        let port = TAP_PORT.swap(std::ptr::null_mut(), Ordering::SeqCst);
+        if !port.is_null() {
+            unsafe {
+                CGEventTapEnable(port as CFMachPortRef, false);
+                CFMachPortInvalidate(port as CFMachPortRef);
+                CFRelease(port as *const c_void);
+            }
+        }
         let rl = RUNLOOP.swap(std::ptr::null_mut(), Ordering::SeqCst);
         if !rl.is_null() {
             unsafe { CFRunLoopStop(rl) };

@@ -355,9 +355,17 @@ mod mac {
         let mut guard = HELPER.lock().unwrap_or_else(|error| error.into_inner());
         let exited = match guard.as_mut() {
             Some(child) => match child.try_wait() {
-                Ok(Some(_)) => true,
+                Ok(Some(status)) => {
+                    // The exit reason is the first thing to look at when the
+                    // notch never appears; it stays in helper.log.
+                    log_line(&format!("helper exited: {status}"));
+                    true
+                }
                 Ok(None) => false,
-                Err(_) => true,
+                Err(error) => {
+                    log_line(&format!("helper wait failed: {error}"));
+                    true
+                }
             },
             None => false,
         };
@@ -451,22 +459,59 @@ mod mac {
         let app = app.clone();
         std::thread::spawn(move || {
             let mut last_log = std::time::Instant::now() - std::time::Duration::from_secs(30);
+            let mut rapid = 0u32;
+            let mut started_at: Option<std::time::Instant> = None;
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(1500));
                 if EXITING.load(std::sync::atomic::Ordering::SeqCst) {
                     break;
                 }
                 if STOPPED.load(std::sync::atomic::Ordering::SeqCst) || !crate::notch::is_enabled() {
+                    rapid = 0;
+                    started_at = None;
                     continue;
                 }
                 if running() {
+                    if let Some(at) = started_at {
+                        if at.elapsed() > std::time::Duration::from_secs(20) {
+                            rapid = 0;
+                        }
+                    }
                     continue;
+                }
+                // A helper that exits at once is restarted more slowly each
+                // time. Restarting it every 1.5 s forever keeps every app on
+                // the Mac busy and makes typing feel broken.
+                if let Some(at) = started_at.take() {
+                    if at.elapsed() < std::time::Duration::from_secs(8) {
+                        rapid = rapid.saturating_add(1);
+                    } else {
+                        rapid = 0;
+                    }
+                }
+                if rapid > 0 {
+                    let wait_ms = (1500u64.saturating_mul(1u64 << rapid.min(4))).min(20_000);
+                    if last_log.elapsed() > std::time::Duration::from_secs(15) {
+                        log_line(&format!(
+                            "helper keeps exiting at once; next start in {wait_ms} ms"
+                        ));
+                        last_log = std::time::Instant::now();
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(wait_ms));
+                    if EXITING.load(std::sync::atomic::Ordering::SeqCst) {
+                        break;
+                    }
+                    if STOPPED.load(std::sync::atomic::Ordering::SeqCst) {
+                        continue;
+                    }
                 }
                 if last_log.elapsed() > std::time::Duration::from_secs(15) {
                     log_line("helper is not running; starting it again");
                     last_log = std::time::Instant::now();
                 }
-                let _ = ensure_running(&app);
+                if ensure_running(&app).is_ok() {
+                    started_at = Some(std::time::Instant::now());
+                }
             }
             if let Ok(mut guard) = WATCHDOG.lock() {
                 *guard = false;

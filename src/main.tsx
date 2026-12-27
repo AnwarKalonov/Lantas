@@ -7,6 +7,7 @@ import { RegionPicker } from "./components/RegionPicker";
 import { BitsLab } from "./components/BitsLab";
 import { LantasProvider } from "./lib/store";
 import { inTauri } from "./lib/native";
+import { clearEverything } from "./lib/wipe";
 import "./styles.css";
 // Legacy component sheet: it is a base, so the system and the later layers
 // below can override it. Imported last, it painted the chat thread black in
@@ -67,22 +68,71 @@ if (notchChat) {
   if (notchDemo) document.documentElement.classList.add("is-notch-chat-demo");
 }
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    {notchChat ? (
-      <LantasProvider>
-        <NotchChat />
-      </LantasProvider>
-    ) : picker ? (
-      <RegionPicker />
-    ) : overlay ? (
-      <ScreenOverlay />
-    ) : params.get("lab") === "bits" ? (
-      <BitsLab />
-    ) : (
-      <LantasProvider>
-        <App />
-      </LantasProvider>
-    )}
-  </StrictMode>,
-);
+const root = createRoot(document.getElementById("root")!);
+
+function renderApp() {
+  root.render(
+    <StrictMode>
+      {notchChat ? (
+        <LantasProvider>
+          <NotchChat />
+        </LantasProvider>
+      ) : picker ? (
+        <RegionPicker />
+      ) : overlay ? (
+        <ScreenOverlay />
+      ) : params.get("lab") === "bits" ? (
+        <BitsLab />
+      ) : (
+        <LantasProvider>
+          <App />
+        </LantasProvider>
+      )}
+    </StrictMode>,
+  );
+}
+
+// One clean start after an update: the native side flags old Lantas data,
+// this window clears its browser storage, then the native command removes the
+// rest on disk and restarts the app.
+async function boot() {
+  const mainWindow = !notchChat && !picker && !overlay && params.get("lab") !== "bits";
+  if (mainWindow && inTauri()) {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const pending = await invoke<boolean>("fresh_reset_pending");
+      if (pending) {
+        root.render(
+          <div
+            style={{
+              display: "flex",
+              minHeight: "100vh",
+              alignItems: "center",
+              justifyContent: "center",
+              flexDirection: "column",
+              gap: 8,
+              background: "#0b0b0a",
+              color: "#f4f4f2",
+              fontFamily: "system-ui, sans-serif",
+            }}
+          >
+            <strong style={{ fontSize: 16 }}>Starting fresh…</strong>
+            <span style={{ fontSize: 13, opacity: 0.65 }}>
+              Removing old Lantas data on this computer. Lantas will open again by itself.
+            </span>
+          </div>,
+        );
+        const result = await clearEverything();
+        // If the native command could not restart the app, reload instead of
+        // leaving the page on the message.
+        if (result.warning) window.location.reload();
+        return;
+      }
+    } catch {
+      // Older builds and the web preview have no reset flag: open normally.
+    }
+  }
+  renderApp();
+}
+
+void boot();

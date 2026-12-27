@@ -1642,6 +1642,9 @@ pub fn run() {
         .manage(kokoro::KokoroState::default())
         // Loopback WebSocket the Lantas Chrome extension connects to.
         .setup(|app| {
+            // Before any helper or watcher creates files: decide whether this
+            // install still carries old Lantas data and must start fresh.
+            wipe::prepare_fresh_reset();
             bridge::start();
             clipboard::start();
             // Plays the wake heartbeat when Lantas Live starts listening.
@@ -1724,6 +1727,7 @@ pub fn run() {
             local_models::local_model_delete,
             local_models::local_model_download,
             wipe::wipe_app_data,
+            wipe::fresh_reset_pending,
             trellis::trellis_image_to_3d,
             mcp_stdio::mcp_stdio_call,
             mcp_stdio::mcp_stdio_tools,

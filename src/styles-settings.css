@@ -1537,3 +1537,28 @@
 .settings .settings-subhead + .settings-hint-line {
   margin-top: -16px;
 }
+
+.notch-helper-log {
+  margin: 4px 0 10px;
+  font-size: 11.5px;
+  color: var(--text-dim, #9a9a94);
+}
+
+.notch-helper-log summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.notch-helper-log pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

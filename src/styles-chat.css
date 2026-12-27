@@ -435,3 +435,262 @@
 html.reduce-motion .chat-jump {
   transition: none;
 }
+
+/* ── showcase cards: files, images and charts shown by a tool ─────────── */
+
+.showcase-card {
+  width: 100%;
+  max-width: 560px;
+  margin: 12px 0 4px;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--card-bg, var(--surface));
+  box-shadow: 0 10px 26px -22px rgba(0, 0, 0, 0.45);
+}
+
+.showcase-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.showcase-card.is-chart .showcase-head,
+.showcase-card.is-image .showcase-head {
+  border-bottom: 0;
+}
+
+.showcase-head-icon {
+  display: grid;
+  flex: 0 0 28px;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised, var(--surface));
+  color: var(--text-2);
+}
+
+.showcase-heading {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.showcase-title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 560;
+  letter-spacing: -0.008em;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.showcase-source {
+  overflow: hidden;
+  color: var(--text-4);
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.showcase-count {
+  flex: 0 0 auto;
+  color: var(--text-4);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.showcase-files {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.showcase-files li + li {
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+
+.showcase-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms var(--quick);
+}
+
+.showcase-file:hover,
+.showcase-file:focus-visible {
+  background: var(--sel, rgba(127, 127, 127, 0.1));
+  outline: none;
+}
+
+.showcase-file-icon {
+  display: grid;
+  flex: 0 0 30px;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised, var(--surface));
+  color: var(--text-2);
+}
+
+.showcase-file-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.showcase-file-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.showcase-file-dir {
+  overflow: hidden;
+  color: var(--text-4);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.showcase-file-open {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 1px;
+  color: var(--text-4);
+  font-size: 10.5px;
+  opacity: 0.85;
+  transition: color 120ms var(--quick), opacity 120ms var(--quick);
+}
+
+.showcase-file:hover .showcase-file-open {
+  color: var(--text-2);
+  opacity: 1;
+}
+
+.showcase-more {
+  margin: 0;
+  padding: 6px 12px 9px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  color: var(--text-4);
+  font-size: 11px;
+}
+
+.showcase-figure {
+  display: block;
+  width: calc(100% - 20px);
+  margin: 0 10px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--raised, var(--surface)) 60%, transparent);
+  cursor: pointer;
+}
+
+.showcase-figure.is-static,
+.showcase-figure:disabled {
+  cursor: default;
+}
+
+.showcase-figure img {
+  display: block;
+  max-width: 100%;
+  max-height: 340px;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
+.showcase-figure.is-file {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 22px 12px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.showcase-figure.is-file small {
+  color: var(--text-4);
+  font-size: 10.5px;
+}
+
+.showcase-caption {
+  margin: 0;
+  padding: 8px 12px 11px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.showcase-chart {
+  padding: 2px 10px 10px;
+}
+
+.showcase-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.showcase-axis {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.showcase-bar {
+  fill: var(--accent, var(--brand, #6b8cff));
+  transition: fill-opacity 120ms var(--quick);
+}
+
+.showcase-bar:hover {
+  fill-opacity: 0.82;
+}
+
+.showcase-bar.is-negative {
+  fill: var(--err, #e5534b);
+}
+
+.showcase-bar-value {
+  fill: var(--text-2);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.showcase-bar-label {
+  fill: var(--text-4);
+  font-family: inherit;
+  font-size: 10.5px;
+}

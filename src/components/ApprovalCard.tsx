@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import type { ToolCall } from "../lib/tools";
 import { brandFromText, type BrandId } from "../lib/brands";
+import { composioBubble } from "../lib/notchApproval";
 import { BrandMark } from "./BrandMark";
+import { ComposioActionCard } from "./ComposioActionCard";
 import { Icon, type IconName } from "./Icons";
 import { cx } from "../lib/util";
 
@@ -348,7 +350,8 @@ export function ApprovalCard({
   onSettle,
 }: {
   approval: Approval;
-  onSettle: (allowed: boolean, remember?: boolean) => void;
+  /** `editedFields` carries changed Composio bubble fields back to the call. */
+  onSettle: (allowed: boolean, remember?: boolean, editedFields?: Record<string, string>) => void;
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
 
@@ -359,6 +362,21 @@ export function ApprovalCard({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onSettle]);
+
+  // A connected-app action (Composio) gets its own bubble: the app mark, the
+  // message fields, Send and Edit.
+  const bubble = composioBubble(approval.call, approval.label);
+  if (bubble) {
+    return (
+      <div className="overlay approval-overlay composio-overlay" onMouseDown={() => onSettle(false)}>
+        <ComposioActionCard
+          bubble={bubble}
+          onSend={(edited) => onSettle(true, false, edited)}
+          onDecline={() => onSettle(false)}
+        />
+      </div>
+    );
+  }
 
   const brand = brandFromText(
     approval.label,

@@ -86,6 +86,9 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     // sentence instead of a form.
     { tool: "routine", pattern: "*", effect: "allow" },
     { tool: "todo", pattern: "*", effect: "allow" },
+    // Showing files, an image or a chart in the chat and the notch changes
+    // nothing on disk.
+    { tool: "show", pattern: "*", effect: "allow" },
     // The helper agent only reads; it cannot edit or run anything.
     { tool: "subagent", pattern: "*", effect: "allow" },
     // Reading the front app's accessibility tree is local and read-only.
@@ -102,6 +105,7 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "github", pattern: "branches*", effect: "allow" },
     { tool: "github", pattern: "tree*", effect: "allow" },
     { tool: "github", pattern: "read*", effect: "allow" },
+    { tool: "github", pattern: "download*", effect: "allow" },
     { tool: "github", pattern: "issues*", effect: "allow" },
     { tool: "github", pattern: "issue *", effect: "allow" },
     { tool: "github", pattern: "search*", effect: "allow" },
@@ -144,6 +148,7 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     // Looking through Benson's engine (Lantas Live) is reading too, and so is
     // finding a file by name or listing installed apps.
     { tool: "computer", pattern: "screenshot*", effect: "allow" },
+    { tool: "computer", pattern: "pointed*", effect: "allow" },
     { tool: "computer", pattern: "look*", effect: "allow" },
     { tool: "computer", pattern: "context*", effect: "allow" },
     { tool: "computer", pattern: "files*", effect: "allow" },
@@ -232,6 +237,7 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
       { tool: "computer", pattern: "look*", effect: "allow" },
       { tool: "computer", pattern: "context*", effect: "allow" },
       { tool: "computer", pattern: "files*", effect: "allow" },
+      { tool: "computer", pattern: "pointed*", effect: "allow" },
       { tool: "computer", pattern: "apps*", effect: "allow" },
       { tool: "screen", pattern: "snapshot", effect: "allow" },
       { tool: "screen", pattern: "zoom", effect: "allow" },
@@ -416,6 +422,8 @@ export function describeAction(tool: string, resource: string): string {
       return `Desktop: ${resource}`;
     case "integrations":
       return `Connected app: ${resource}`;
+    case "show":
+      return `Show ${resource}`;
     default:
       return `${tool}: ${resource}`;
   }

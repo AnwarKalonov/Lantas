@@ -715,6 +715,13 @@ pub fn screen_pointer() -> Result<Value, String> {
     imp::pointer()
 }
 
+/// The cursor position, the app and window under it, and the accessibility
+/// element the pointer rests on. Used for “what am I pointing at?”.
+#[tauri::command]
+pub fn pointed_context() -> Result<Value, String> {
+    imp::pointed()
+}
+
 #[tauri::command]
 pub fn screen_click(
     x: f64,
@@ -899,6 +906,9 @@ mod imp {
         Err(ONLY_MAC.to_string())
     }
     pub fn pointer() -> Result<Value, String> {
+        Err(ONLY_MAC.to_string())
+    }
+    pub fn pointed() -> Result<Value, String> {
         Err(ONLY_MAC.to_string())
     }
 
@@ -2002,6 +2012,141 @@ mod imp {
     pub fn pointer() -> Result<Value, String> {
         let point = current_point();
         Ok(json!({ "x": point.x, "y": point.y }))
+    }
+
+    /// What the user's pointer is on right now: cursor position, the app and
+    /// window under it, and the accessibility element at that point.
+    pub fn pointed() -> Result<Value, String> {
+        let point = current_point();
+        unsafe {
+            let mut app = String::new();
+            let mut window = String::new();
+            let mut window_bounds: Option<CGRect> = None;
+            let list = CGWindowListCopyWindowInfo(1 | 16, 0);
+            if !list.is_null() {
+                if CFGetTypeID(list) == CFArrayGetTypeID() {
+                    for index in 0..CFArrayGetCount(list).min(200) {
+                        let info = CFArrayGetValueAtIndex(list, index) as CFRef;
+                        if info.is_null() {
+                            continue;
+                        }
+                        let layer = dict_value(info, "kCGWindowLayer")
+                            .and_then(|value| number_of(value))
+                            .unwrap_or(-1.0);
+                        if layer != 0.0 {
+                            continue;
+                        }
+                        let pid = dict_value(info, "kCGWindowOwnerPID")
+                            .and_then(|value| number_of(value))
+                            .unwrap_or(0.0) as i32;
+                        if pid <= 0 || pid == std::process::id() as i32 {
+                            continue;
+                        }
+                        let owner = dict_value(info, "kCGWindowOwnerName")
+                            .and_then(|value| string_of(value))
+                            .unwrap_or_default();
+                        if owner.is_empty() || owner == "Window Server" || owner == "Dock" {
+                            continue;
+                        }
+                        let mut bounds = CGRect::default();
+                        let has_bounds = dict_value(info, "kCGWindowBounds")
+                            .map(|value| {
+                                CGRectMakeWithDictionaryRepresentation(value, &mut bounds) != 0
+                            })
+                            .unwrap_or(false);
+                        if !has_bounds || bounds.size.width < 20.0 || bounds.size.height < 20.0 {
+                            continue;
+                        }
+                        let inside = point.x >= bounds.origin.x
+                            && point.x <= bounds.origin.x + bounds.size.width
+                            && point.y >= bounds.origin.y
+                            && point.y <= bounds.origin.y + bounds.size.height;
+                        if !inside {
+                            continue;
+                        }
+                        app = owner;
+                        window = dict_value(info, "kCGWindowName")
+                            .and_then(|value| string_of(value))
+                            .unwrap_or_default();
+                        window_bounds = Some(bounds);
+                        break;
+                    }
+                }
+                CFRelease(list);
+            }
+
+            let mut role = String::new();
+            let mut role_description = String::new();
+            let mut title = String::new();
+            let mut description = String::new();
+            let mut value_text = String::new();
+            let mut help = String::new();
+            let mut error = String::new();
+            if AXIsProcessTrusted() != 0 {
+                let system = AXUIElementCreateSystemWide();
+                if !system.is_null() {
+                    let mut element: AXRef = ptr::null_mut();
+                    let copied = AXUIElementCopyElementAtPosition(
+                        system,
+                        point.x as f32,
+                        point.y as f32,
+                        &mut element,
+                    );
+                    if copied == 0 && !element.is_null() {
+                        role = attr_string(element, "AXRole").unwrap_or_default();
+                        role_description =
+                            attr_string(element, "AXRoleDescription").unwrap_or_default();
+                        title = attr_string(element, "AXTitle").unwrap_or_default();
+                        description =
+                            attr_string(element, "AXDescription").unwrap_or_default();
+                        help = attr_string(element, "AXHelp").unwrap_or_default();
+                        if description.is_empty() {
+                            description = attr_string(element, "AXPlaceholderValue")
+                                .unwrap_or_default();
+                        }
+                        if let Some(raw) = copy_attr(element, "AXValue") {
+                            value_text = string_of(raw)
+                                .or_else(|| {
+                                    number_of(raw).map(|number| {
+                                        if number.fract() == 0.0 {
+                                            format!("{}", number as i64)
+                                        } else {
+                                            format!("{number}")
+                                        }
+                                    })
+                                })
+                                .unwrap_or_default();
+                            CFRelease(raw);
+                        }
+                        CFRelease(element as CFRef);
+                    } else {
+                        error = format!("Accessibility returned {copied} for this point");
+                    }
+                    CFRelease(system as CFRef);
+                }
+            } else {
+                error = "Accessibility permission is off, so the element under the pointer cannot be read".to_string();
+            }
+
+            Ok(json!({
+                "cursor": { "x": point.x, "y": point.y },
+                "app": app,
+                "window": shorten(&window, 140),
+                "windowBounds": window_bounds.map(|bounds| json!({
+                    "x": bounds.origin.x,
+                    "y": bounds.origin.y,
+                    "width": bounds.size.width,
+                    "height": bounds.size.height,
+                })),
+                "role": role,
+                "roleDescription": role_description,
+                "title": shorten(&title, 300),
+                "description": shorten(&description, 300),
+                "value": shorten(&value_text, 600),
+                "help": shorten(&help, 300),
+                "error": error,
+            }))
+        }
     }
 
     /// Cua's `signature_arc` ease-in-out (the `steady` timing floor).

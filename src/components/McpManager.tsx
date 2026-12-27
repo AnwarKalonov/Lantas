@@ -15,9 +15,62 @@ interface Draft {
   transport: McpTransport;
   url: string;
   command: string;
+  /** One KEY=value per line, for a local server's environment. */
+  env: string;
 }
 
-const EMPTY: Draft = { name: "", transport: "http", url: "", command: "" };
+const EMPTY: Draft = { name: "", transport: "stdio", url: "", command: "", env: "" };
+
+/** Reads `KEY=value` lines into the server's environment. */
+function parseEnvLines(text: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    const value = trimmed.slice(eq + 1).trim();
+    if (!key) continue;
+    env[key] = value.replace(/^(['"])(.*)\1$/, "$2");
+  }
+  return env;
+}
+
+/** A plain server name from the command or URL when the name is left empty. */
+function suggestName(command: string, url: string): string {
+  const clean = (value: string) =>
+    value
+      .replace(/[^a-zA-Z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .toLowerCase();
+  const cmd = command.trim();
+  if (cmd) {
+    // Prefer a package-looking token, e.g. @modelcontextprotocol/server-filesystem.
+    const tokens = cmd.split(/\s+/);
+    const pkg =
+      tokens.find((token) => /^@[\w.-]+\/[\w.-]+/.test(token)) ??
+      tokens.find((token) => token.includes("/") && !token.startsWith("~")) ??
+      tokens.find((token) => /^[\w.-]+$/.test(token) && !["npx", "-y", "uvx", "node", "python", "python3", "pip", "docker", "run", "mcp", "stdio"].includes(token.toLowerCase()));
+    if (pkg) {
+      const withoutVersion = pkg.replace(/@[\d^~][\w.^~-]*$/, "");
+      const leaf = withoutVersion.split("/").filter(Boolean).pop() ?? withoutVersion;
+      const name = clean(leaf.replace(/^(?:server|mcp)[-_]?/i, "")).slice(0, 40);
+      if (name) return name;
+    }
+  }
+  const raw = url.trim();
+  if (raw) {
+    try {
+      const host = new URL(raw).hostname.replace(/^www\./, "");
+      const name = clean(host.split(".")[0] ?? "").slice(0, 40);
+      if (name) return name;
+    } catch {
+      /* not a URL yet */
+    }
+  }
+  return "";
+}
 
 const STATUS_LABEL: Record<McpServer["status"], string> = {
   connected: "Connected",
@@ -312,11 +365,6 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
   };
 
   const submit = () => {
-    const name = draft.name.trim();
-    if (!name) {
-      notify("Give the server a name", "error");
-      return;
-    }
     if (draft.transport === "http" && !draft.url.trim()) {
       notify("An HTTP server needs a URL", "error");
       return;
@@ -325,15 +373,29 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
       notify("A local server needs a command", "error");
       return;
     }
+    const name = draft.name.trim() || suggestName(draft.command, draft.url);
+    if (!name) {
+      notify("Give the server a name", "error");
+      return;
+    }
+    if (state.mcpServers.some((server) => server.name === name)) {
+      notify(`A server named ${name} is already added. Pick another name.`, "error");
+      return;
+    }
+    const env = draft.transport === "stdio" ? parseEnvLines(draft.env) : {};
+    const hasEnv = Object.keys(env).length > 0;
     addMcp({
       id: uid("mcp"),
       name,
       transport: draft.transport,
       url: draft.transport === "http" ? draft.url.trim() : undefined,
       command: draft.transport === "stdio" ? draft.command.trim() : undefined,
+      env: hasEnv ? env : undefined,
       enabled: true,
       status: "untested",
-      detail: "Not tested yet",
+      detail: hasEnv
+        ? `Local server · ${Object.keys(env).length} environment variable${Object.keys(env).length === 1 ? "" : "s"}`
+        : "Not tested yet",
     });
     setDraft(EMPTY);
     setAdding(false);
@@ -513,7 +575,7 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
 
       <section className="mm-servers" aria-labelledby="servers-title">
         <div className="mm-servers-head">
-          <h2 id="servers-title">Your servers</h2>
+          {compact ? <h3 id="servers-title">Your servers</h3> : <h2 id="servers-title">Your servers</h2>}
           <span className="mm-servers-meta">
             {state.mcpServers.filter((server) => server.enabled).length} of{" "}
             {state.mcpServers.length} on
@@ -593,36 +655,55 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
         </div>
 
         {adding ? (
-          <div className="mm-form">
+          <form
+            className="mm-form mm-custom"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submit();
+            }}
+          >
+            <div className="mm-custom-head">
+              <h3>Custom MCP</h3>
+              <p>
+                {draft.transport === "stdio"
+                  ? "Runs on this computer. Every chat on your account can use its tools while Lantas is open here."
+                  : "A hosted MCP server reached over HTTP. Lantas calls it through its own network bridge."}
+              </p>
+            </div>
+
             <div className="field-row">
+              <div className="field">
+                <span>Source</span>
+                <div className="segmented mm-source" role="group" aria-label="Server source">
+                  <button
+                    type="button"
+                    className={cx(draft.transport === "stdio" && "is-active")}
+                    aria-pressed={draft.transport === "stdio"}
+                    onClick={() => setDraft({ ...draft, transport: "stdio" })}
+                  >
+                    This computer
+                  </button>
+                  <button
+                    type="button"
+                    className={cx(draft.transport === "http" && "is-active")}
+                    aria-pressed={draft.transport === "http"}
+                    onClick={() => setDraft({ ...draft, transport: "http" })}
+                  >
+                    Remote
+                  </button>
+                </div>
+              </div>
               <label className="field">
                 <span>Name</span>
                 <input
                   value={draft.name}
                   onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-                  placeholder="my-server"
+                  placeholder={
+                    draft.transport === "stdio" ? "filesystem" : "my-remote-server"
+                  }
                   autoFocus
                 />
               </label>
-              <div className="field">
-                <span>Kind</span>
-                <div className="segmented">
-                  <button
-                    type="button"
-                    className={cx(draft.transport === "http" && "is-active")}
-                    onClick={() => setDraft({ ...draft, transport: "http" })}
-                  >
-                    Remote
-                  </button>
-                  <button
-                    type="button"
-                    className={cx(draft.transport === "stdio" && "is-active")}
-                    onClick={() => setDraft({ ...draft, transport: "stdio" })}
-                  >
-                    Local
-                  </button>
-                </div>
-              </div>
             </div>
 
             {draft.transport === "http" ? (
@@ -636,20 +717,42 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
                 />
               </label>
             ) : (
-              <label className="field">
-                <span>Command</span>
-                <input
-                  value={draft.command}
-                  onChange={(event) => setDraft({ ...draft, command: event.target.value })}
-                  placeholder="npx -y @modelcontextprotocol/server-filesystem ~/dev"
-                  spellCheck={false}
-                />
-              </label>
+              <>
+                <label className="field">
+                  <span>Command</span>
+                  <input
+                    value={draft.command}
+                    onChange={(event) => setDraft({ ...draft, command: event.target.value })}
+                    placeholder="npx -y @modelcontextprotocol/server-filesystem ~/Documents"
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                  />
+                </label>
+                <label className="field">
+                  <span>Environment variables (optional)</span>
+                  <textarea
+                    value={draft.env}
+                    onChange={(event) => setDraft({ ...draft, env: event.target.value })}
+                    placeholder="API_KEY=…"
+                    rows={2}
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    className="mm-env"
+                  />
+                </label>
+                <p className="mm-form-hint">
+                  One per line as <code>KEY=value</code>. Empty values and lines without{" "}
+                  <code>=</code> are ignored. The command runs with <code>npx</code>,{" "}
+                  <code>uvx</code> or <code>docker</code> from your login shell.
+                </p>
+              </>
             )}
 
             <div className="mm-form-actions">
-              <button type="button" className="button-primary" onClick={submit}>
-                Add server
+              <button type="submit" className="button-primary">
+                Add
               </button>
               <button
                 type="button"
@@ -662,10 +765,17 @@ export function McpManager({ compact = false }: { compact?: boolean }) {
                 Cancel
               </button>
             </div>
-          </div>
+          </form>
         ) : (
           <div className="mm-add-row">
-            <button type="button" className="button-quiet" onClick={() => setAdding(true)}>
+            <button
+              type="button"
+              className="button-quiet"
+              onClick={() => {
+                setDraft(EMPTY);
+                setAdding(true);
+              }}
+            >
               <Icon name="plus" size={14} /> Add a server by hand
             </button>
             {byId.size === 0 && (

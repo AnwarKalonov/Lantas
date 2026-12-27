@@ -169,7 +169,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             let preferredScreen: NSScreen? = window?.screen
                 ?? NSScreen.screen(withUUID: coordinator.selectedScreenUUID)
-                ?? NSScreen.main
+                ?? LantasScreen.primary()
 
             if let screen = preferredScreen {
                 setupDragDetectorForScreen(screen)
@@ -282,6 +282,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        LantasBridge.log("applicationDidFinishLaunching screens=\(NSScreen.screens.count) main=\(NSScreen.main?.localizedName ?? "nil")")
 
         // Watches for the hidden-in-apps rule, the top-edge reveal and notices
         // from Lantas (~/.lantas/notch/bubble.json).
@@ -447,12 +448,39 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         if !Defaults[.showOnAllDisplays] {
             let viewModel = self.vm
-            let window = createBoringNotchWindow(
-                for: NSScreen.main ?? NSScreen.screens.first!, with: viewModel)
-            self.window = window
+            // The helper can start as a background child process, where
+            // NSScreen.main is nil. Use the shared fallback so a window is
+            // always built on a real screen.
+            if let firstScreen = NSScreen.screen(withUUID: coordinator.preferredScreenUUID ?? "")
+                ?? LantasScreen.primary()
+                ?? NSScreen.screens.first {
+                let window = createBoringNotchWindow(for: firstScreen, with: viewModel)
+                self.window = window
+            }
             adjustWindowPosition(changeAlpha: true)
+            if let window = self.window, !LantasConceal.shared.concealed {
+                window.alphaValue = 1
+                window.orderFrontRegardless()
+            }
         } else {
             adjustWindowPosition(changeAlpha: true)
+        }
+
+        // Safety net: once the run loop has settled, put the notch on screen
+        // again unless a chosen app concealed it. Some launched-from-background
+        // accessory apps report no key screen at first launch.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.adjustWindowPosition()
+                if let window = self.window, !LantasConceal.shared.concealed {
+                    window.alphaValue = 1
+                    window.orderFrontRegardless()
+                }
+                LantasBridge.log(
+                    "re-assert window=\(self.window != nil) alpha=\(self.window?.alphaValue ?? -1) frame=\(self.window?.frame.origin ?? .zero)"
+                )
+            }
         }
 
         setupDragDetectors()
@@ -534,14 +562,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             if let preferredScreen = NSScreen.screen(withUUID: coordinator.preferredScreenUUID ?? "") {
                 coordinator.selectedScreenUUID = coordinator.preferredScreenUUID ?? ""
                 selectedScreen = preferredScreen
-            } else if Defaults[.automaticallySwitchDisplay], let mainScreen = NSScreen.main,
-                      let mainUUID = mainScreen.displayUUID {
-                coordinator.selectedScreenUUID = mainUUID
-                selectedScreen = mainScreen
-            } else {
-                if let window = window {
-                    window.alphaValue = 0
+            } else if let fallback = LantasScreen.primary() ?? NSScreen.screens.first {
+                // The saved display is gone (or NSScreen.main was nil at
+                // launch). Never leave the notch hidden without a window:
+                // pick the primary screen and remember it.
+                selectedScreen = fallback
+                if let uuid = fallback.displayUUID {
+                    if coordinator.preferredScreenUUID != uuid {
+                        coordinator.preferredScreenUUID = uuid
+                    }
+                    coordinator.selectedScreenUUID = uuid
                 }
+            } else {
+                LantasBridge.log("adjustWindowPosition: no screen available")
                 return
             }
 
@@ -552,12 +585,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 window = createBoringNotchWindow(for: selectedScreen, with: vm)
             }
 
-            if let window = window {
-                positionWindow(window, on: selectedScreen, changeAlpha: changeAlpha)
+            if let placed = window {
+                positionWindow(placed, on: selectedScreen, changeAlpha: changeAlpha)
 
                 if vm.notchState == .closed {
                     vm.close()
                 }
+                if !LantasConceal.shared.concealed {
+                    placed.alphaValue = 1
+                    placed.orderFrontRegardless()
+                }
+                LantasBridge.log(
+                    "positioned on \(selectedScreen.localizedName) origin=\(placed.frame.origin) size=\(placed.frame.size) alpha=\(placed.alphaValue)"
+                )
             }
         }
     }

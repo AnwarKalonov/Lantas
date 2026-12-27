@@ -19,6 +19,7 @@
  */
 
 import type { ChatImage } from "./providers";
+import type { Showcase } from "./types";
 import { screenPermission } from "./native";
 import { parseSky, skySignature, skyStepLabel } from "./sky";
 import type { AnnotationKind, AnnotationTarget } from "./live/annotations";
@@ -96,6 +97,8 @@ export interface ScreenResult {
   content: string;
   resource: string;
   images?: ChatImage[];
+  /** Files, images or charts the transcript and notch draw. */
+  showcase?: Showcase;
 }
 
 export interface ScreenSight {
@@ -2379,8 +2382,17 @@ export async function runScreenAction(
       // Mark folders so a model that was asked to “open X folder” picks the
       // folder instead of a file with a similar name.
       const labelled: string[] = [];
+      const shownFiles: Array<{ path: string; name: string; dir: string; kind: string }> = [];
       for (const file of found) {
         const kind = await pathKind(file.path);
+        const parts = file.path.split("/").filter(Boolean);
+        const name = parts.pop() ?? file.name;
+        shownFiles.push({
+          path: file.path,
+          name,
+          dir: parts.length ? `/${parts.join("/")}` : "/",
+          kind: kind === "dir" ? "folder" : kind === "file" ? "file" : "item",
+        });
         labelled.push(`${kind === "dir" ? "folder" : kind === "file" ? "file" : "item"} ${file.name} — ${file.path}`);
       }
       return {
@@ -2396,6 +2408,14 @@ export async function runScreenAction(
             ].join("\n")
           : "Spotlight and a folder walk found nothing. Try a shorter part of the name, check Desktop, Documents and Downloads, or ask the user where it lives.",
         resource,
+        showcase: found.length
+          ? {
+              kind: "files",
+              title: `${found.length} file${found.length === 1 ? "" : "s"} found for “${query}”`,
+              source: root ? root.split("/").filter(Boolean).pop() || "Finder" : "Finder",
+              files: shownFiles.slice(0, 12),
+            }
+          : undefined,
       };
     }
 

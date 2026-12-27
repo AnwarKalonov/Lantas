@@ -5,6 +5,7 @@
 //  Created by Hugo Persson on 2024-08-25.
 //
 
+import Foundation
 import SwiftUI
 
 struct TabModel: Identifiable {
@@ -29,7 +30,20 @@ struct TabSelectionView: View {
             ForEach(tabs) { tab in
                 let selected = coordinator.currentView == tab.view
                 Button {
-                    guard coordinator.currentView != tab.view else { return }
+                    if coordinator.currentView == tab.view {
+                        // Clicking the active Lantas (AI) tab collapses the open
+                        // notch into the orb bar below it.
+                        if tab.view == .coucou {
+                            coordinator.lantasAIBar = true
+                            NotificationCenter.default.post(
+                                name: .lantasNotchCollapseRequested, object: nil
+                            )
+                        }
+                        return
+                    }
+                    // Another tab is not the AI panel, so the orb bar does not
+                    // stay under the closed notch for it.
+                    coordinator.lantasAIBar = false
                     coordinator.currentView = tab.view
                 } label: {
                     HStack(spacing: 4) {

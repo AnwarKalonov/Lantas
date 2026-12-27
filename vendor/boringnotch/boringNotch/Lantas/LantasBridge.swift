@@ -28,6 +28,12 @@ struct LantasStep: Codable, Identifiable, Equatable {
     let path: String?
     let added: Int?
     let removed: Int?
+    // What the step is doing, e.g. verb "Searching in", target "Finder",
+    // app "finder" (picks the real app icon) and an SF Symbol fallback.
+    var verb: String?
+    var target: String?
+    var app: String?
+    var symbol: String?
 }
 
 struct LantasDiffLine: Codable {
@@ -119,6 +125,14 @@ struct LantasChatStep: Codable, Identifiable, Equatable {
     let id: String
     var label: String
     var state: String
+    /// Short action phrase: "Opening", "Searching in", "Running in".
+    var verb: String?
+    /// Target name: "Finder", "TextEdit", "report.pdf".
+    var target: String?
+    /// App id used to pick the real app icon: finder, safari, terminal…
+    var app: String?
+    /// SF Symbol fallback when no app icon matches.
+    var symbol: String?
 }
 
 /// One bubble in the notch chat thread.
@@ -127,6 +141,7 @@ struct LantasChatMessage: Codable, Identifiable, Equatable {
     let role: String
     var text: String
     var steps: [LantasChatStep]?
+    var showcase: LantasShowcase?
 }
 
 /// The thread Lantas writes to `~/.lantas/notch/chat.json` for the notch.
@@ -138,6 +153,10 @@ struct LantasChatState: Codable, Equatable {
     var model: String?
     var provider: String?
     var updatedAt: Double?
+    /// Fresh "Done" line shown in the collapsed notch (`at` is epoch ms).
+    var done: LantasDone?
+    /// The latest thing to show: files found, an image or a chart.
+    var showcase: LantasShowcase?
 
     init() {}
 }
@@ -147,6 +166,88 @@ extension Notification.Name {
     static let lantasNotchOpenRequested = Notification.Name("app.lantas.notch.open")
     /// Collapses the notch again after a voice command is finished.
     static let lantasNotchCloseRequested = Notification.Name("app.lantas.notch.close")
+    /// Collapses the open notch into the orb bar.
+    static let lantasNotchCollapseRequested = Notification.Name("app.lantas.notch.collapse")
+}
+
+/// One file in a found-files card. Paths are absolute on this Mac.
+struct LantasShowcaseFile: Codable, Equatable, Identifiable {
+    let path: String
+    let name: String?
+    let dir: String?
+    let kind: String?
+    let size: Double?
+
+    var id: String { path }
+}
+
+struct LantasShowcaseChartPoint: Codable, Equatable {
+    let label: String
+    let value: Double
+}
+
+struct LantasShowcaseChart: Codable, Equatable {
+    let title: String?
+    let unit: String?
+    let data: [LantasShowcaseChartPoint]?
+}
+
+/// Something Lantas shows inside the notch: found files, an image or a chart.
+/// `kind` is "files", "image" or "chart".
+struct LantasShowcase: Codable, Equatable {
+    let kind: String
+    let title: String?
+    let source: String?
+    let files: [LantasShowcaseFile]?
+    /// Image: an absolute path or a data URL.
+    let src: String?
+    let caption: String?
+    let chart: LantasShowcaseChart?
+}
+
+/// The "Done" line in the collapsed notch. `at` is epoch milliseconds.
+struct LantasDone: Codable, Equatable {
+    let text: String?
+    let at: Double?
+}
+
+/// One editable field in a Composio approval bubble.
+struct LantasApprovalField: Codable, Equatable, Identifiable {
+    let key: String
+    let label: String
+    let value: String
+    let multiline: Bool?
+
+    var id: String { key }
+}
+
+/// The approval bubble written to `~/.lantas/notch/approval.json`.
+struct LantasApproval: Codable, Equatable, Identifiable {
+    let id: String
+    let at: Double?
+    let kind: String?
+    let brand: String?
+    let app: String?
+    let title: String?
+    let primary: String?
+    let detail: String?
+    let fields: [LantasApprovalField]?
+}
+
+/// Picks the screen the notch lives on.
+///
+/// The helper is a background accessory app started by Lantas, so `NSScreen.main`
+/// can be nil before any window exists. Falling back to the screen under the
+/// pointer and then to the first screen keeps the notch visible on launch.
+enum LantasScreen {
+    static func primary() -> NSScreen? {
+        if let main = NSScreen.main { return main }
+        let point = NSEvent.mouseLocation
+        if let under = NSScreen.screens.first(where: { $0.frame.contains(point) }) {
+            return under
+        }
+        return NSScreen.screens.first
+    }
 }
 
 struct LantasBridgeState: Codable {
@@ -243,13 +344,57 @@ final class LantasBridge: ObservableObject {
     @Published private(set) var state = LantasBridgeState(characters: true, avatar: nil, agents: [], live: nil)
     /// The chat thread typed in the notch, written by the main Lantas app.
     @Published private(set) var chat = LantasChatState()
+    /// A Composio approval bubble waiting for Send / Edit / Cancel.
+    @Published var approval: LantasApproval?
     /// Bumped when Lantas asks the notch to open on the Live tab.
     @Published var openLiveTick = 0
 
     private var lastText = ""
     private var lastChatText = ""
+    private var lastApprovalText = ""
+    private var answeredApprovalId = ""
     private var timer: Timer?
     private var lastHeartbeat = Date.distantPast
+
+    /// Appends one line to `~/.lantas/notch/helper.log` so a helper that fails
+    /// to show can be diagnosed from the Mac.
+    static func log(_ message: String) {
+        let directory = folder
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("helper.log")
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let line = "[\(stamp)] \(message)\n"
+        if let handle = try? FileHandle(forWritingTo: url) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: Data(line.utf8))
+        } else {
+            try? Data(line.utf8).write(to: url, options: .atomic)
+        }
+    }
+
+    /// Answers a Composio approval bubble: true approves (with any edited
+    /// fields), false declines. The main app polls the response file.
+    static func answerApproval(id: String, approved: Bool, fields: [String: String]? = nil) {
+        var payload: [String: Any] = [
+            "id": id,
+            "approved": approved,
+            "at": Date().timeIntervalSince1970 * 1000,
+        ]
+        if let fields, !fields.isEmpty { payload["fields"] = fields }
+        writeJSON(payload, to: folder.appendingPathComponent("approval.response.json"))
+        let apply = {
+            let bridge = LantasBridge.shared
+            bridge.answeredApprovalId = id
+            bridge.approval = nil
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
+        log("approval answered id=\(id) approved=\(approved)")
+    }
 
     private init() {
         load()
@@ -358,6 +503,15 @@ final class LantasBridge: ObservableObject {
                 )
             }
         }
+    }
+
+    /// Asks Lantas to stop voice listening right away, whether or not the
+    /// chat snapshot already reports voice mode.
+    static func stopVoice() {
+        writeJSON(
+            ["action": "stop", "at": Date().timeIntervalSince1970],
+            to: folder.appendingPathComponent("sky-request.json")
+        )
     }
 
     /// Starts or stops Sky voice control (OpenSky's Gemini Live pipeline) in
@@ -599,10 +753,43 @@ final class LantasBridge: ObservableObject {
         }
     }
 
+    /// Reads the Composio approval bubble file when it changes. An answered
+    /// bubble stays hidden until the main app removes the file.
+    private func loadApproval() {
+        let url = LantasBridge.folder.appendingPathComponent("approval.json")
+        let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        if text != lastApprovalText {
+            lastApprovalText = text
+            if text.isEmpty {
+                if approval != nil {
+                    approval = nil
+                }
+                return
+            }
+            guard let data = text.data(using: .utf8),
+                  let decoded = try? JSONDecoder().decode(LantasApproval.self, from: data) else { return }
+            if decoded.id == answeredApprovalId { return }
+            if approval?.id != decoded.id {
+                let apply = {
+                    self.approval = decoded
+                }
+                if Thread.isMainThread {
+                    apply()
+                } else {
+                    DispatchQueue.main.async(execute: apply)
+                }
+                LantasBridge.log("approval shown id=\(decoded.id) app=\(decoded.app ?? "")")
+            }
+        } else if text.isEmpty, approval != nil {
+            approval = nil
+        }
+    }
+
     func load() {
         handleOpenRequest()
         writeHeartbeat()
         loadChat()
+        loadApproval()
         let bridgeText = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
         let liveText = (try? String(contentsOf: liveFileURL, encoding: .utf8)) ?? ""
         let key = bridgeText + "\u{1F}" + liveText
@@ -801,6 +988,21 @@ final class LantasConceal: ObservableObject {
         let confirm = (live.confirmSummary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let error = (live.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return !confirm.isEmpty || !error.isEmpty
+    }
+
+    /// True while a notch chat reply streams, a fresh "Done" shows or a
+    /// Composio approval waits for an answer.
+    private func bridgeAttention() -> Bool {
+        let bridge = LantasBridge.shared
+        if bridge.approval != nil { return true }
+        let chat = bridge.chat
+        if chat.streaming == true { return true }
+        if chat.voice == true { return true }
+        if let at = chat.done?.at, at > 0,
+           Date().timeIntervalSince1970 * 1000 - at < 6000 {
+            return true
+        }
+        return false
     }
 
     /// True when the pointer sits on the top edge, centered on the notch.
@@ -1106,11 +1308,12 @@ final class LantasConceal: ObservableObject {
             appFront = false
         }
 
-        if liveAttention() {
+        if liveAttention() || bridgeAttention() {
             attentionUntil = now.addingTimeInterval(2.5)
         }
         let attentionOn = now < attentionUntil
         let bubbleOn = bubble != nil
+        let approvalOn = LantasBridge.shared.approval != nil
 
         let identity = appKey(front)
         let switched = identity != frontKey
@@ -1150,9 +1353,10 @@ final class LantasConceal: ObservableObject {
         // The notch hides only for a chosen app, and never while a notice or
         // a confirmation is on screen. A top-edge reveal turns hiding off
         // until the pointer leaves the notch area again.
-        let hidden = appFront && !bubbleOn && !attentionOn && !topRevealEngaged
+        let hidden = appFront && !bubbleOn && !attentionOn && !approvalOn && !topRevealEngaged
         if concealed != hidden {
             concealed = hidden
+            LantasBridge.log("concealed=\(hidden) appFront=\(appFront)")
         }
         applyWindows()
     }

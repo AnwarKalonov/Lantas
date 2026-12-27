@@ -52,6 +52,9 @@ class BoringViewCoordinator: ObservableObject {
 
     @Published var currentView: NotchViews = .home
     @Published var helloAnimationRunning: Bool = false
+    /// True after the user collapses the Lantas tab: the closed notch shows
+    /// the orb bar with the text box instead of just the black notch.
+    @Published var lantasAIBar: Bool = false
     private var sneakPeekDispatch: DispatchWorkItem?
     private var expandingViewDispatch: DispatchWorkItem?
     private var hudEnableTask: Task<Void, Never>?
@@ -96,7 +99,7 @@ class BoringViewCoordinator: ObservableObject {
         }
     }
 
-    @Published var selectedScreenUUID: String = NSScreen.main?.displayUUID ?? ""
+    @Published var selectedScreenUUID: String = LantasScreen.primary()?.displayUUID ?? ""
 
     @Published var optionKeyPressed: Bool = true
     private var accessibilityObserver: Any?
@@ -111,18 +114,20 @@ class BoringViewCoordinator: ObservableObject {
                 preferredScreenUUID = uuid
                 NSLog("✅ Migrated display preference from name '\(legacyName)' to UUID '\(uuid)'")
             } else {
-                // Fallback to main screen if legacy screen not found
-                preferredScreenUUID = NSScreen.main?.displayUUID
+                // Fallback to the primary screen if the legacy screen was not found.
+                preferredScreenUUID = LantasScreen.primary()?.displayUUID
                 NSLog("⚠️ Could not find display named '\(legacyName)', falling back to main screen")
             }
             // Clear legacy value after migration
             legacyPreferredScreenName = nil
         } else if preferredScreenUUID == nil {
-            // No legacy value, use main screen
-            preferredScreenUUID = NSScreen.main?.displayUUID
+            // No legacy value, use the primary screen. NSScreen.main can be
+            // nil while the helper starts in the background; LantasScreen
+            // falls back to the pointer screen and then the first screen.
+            preferredScreenUUID = LantasScreen.primary()?.displayUUID
         }
         
-        selectedScreenUUID = preferredScreenUUID ?? NSScreen.main?.displayUUID ?? ""
+        selectedScreenUUID = preferredScreenUUID ?? LantasScreen.primary()?.displayUUID ?? ""
         // Observe changes to accessibility authorization and react accordingly
         accessibilityObserver = NotificationCenter.default.addObserver(
             forName: Notification.Name.accessibilityAuthorizationChanged,

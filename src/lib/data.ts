@@ -364,7 +364,12 @@ export const DEFAULT_SETTINGS: Settings = {
   // Capabilities stay off until the user answers the permission sheet. The
   // sheet is shown once, on first launch, and lives in Settings afterwards.
   fileAccess: false,
-  terminalAccess: false,
+  // Commands and files are part of the assistant's day-one job; the sheet
+  // still explains them. The user can turn them off in Settings.
+  terminalAccess: true,
+  // Marks the one-time switch to terminal on by default, so a later choice
+  // to turn it off stays off.
+  terminalOn: true,
   screenAccess: false,
   computerControl: true,
   // The gradient AI pointer and draw-a-loop gesture replace walking the real

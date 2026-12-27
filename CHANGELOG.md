@@ -2,6 +2,27 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.47.0 — 27 December 2026
+
+### Added
+- **Notch AI orb bar.** Clicking the active Lantas tab (or its chevron) collapses the notch into a floating bar under it: a smooth animated orb with the Lantas mascot, a text box, and a live line for the current step. Clicking the orb turns the microphone on or off. The orb and step line follow the notch chat and Sky voice.
+- **“Done” inside the collapsed notch.** A finished turn brings the notch back with a small “Done” line in the collapsed bar, instead of a separate notification.
+- **Pointer context.** `computer {"action":"pointed"}` tells Lantas what the pointer is on right now: cursor position, the app and window under it, the accessibility control at that point, and a fresh picture. Ask “what am I pointing at?” or “see this”.
+- **In-notch and in-chat cards.** A Finder file search, a GitHub download, or the new `show` tool (files, image, chart) puts a card in the notch and in the chat. Clicking a file row reveals it in Finder; clicking an image opens it. The collapsed notch shows a chip for the latest result.
+- **Step labels with real app icons.** Notch steps read like “Searching in Finder” or “Opening TextEdit” and draw the right app icon (Finder, Terminal, GitHub, browser, connected app).
+- **GitHub file download.** `github {"action":"download","repo","path"}` (or a blob link as `url`) saves a text or binary file to `~/Downloads` or `to`, from chat, notch chat or Sky.
+- **Terminal control on by default.** Terminal commands are on by default and can still be turned off in Settings → Permissions. Sky also gets a `lantas` task tool for GitHub downloads, connected-app actions, commands the user asked for and showing results.
+- **Connect to GitHub for new projects.** The new-project dialog has “Connect to GitHub” next to “Choose a folder”: pick one of your repositories and Lantas clones it into a new project.
+- **Composio approval bubbles.** Connected-app actions ask in a Gmail-style bubble in the notch and in the chat: app icon, fields (To, Subject, Message…), Send, Edit and X. Edited field values are what runs. Works for every app connected through Composio.
+- **Settings → Integrations.** One section for MCP servers (custom local command with arguments and `KEY=value` environment variables, or a remote server) and Composio apps.
+
+### Fixed
+- **Notch not showing.** The helper starts as a background child, where `NSScreen.main` can be nil, so window setup returned early and nothing appeared. Screen selection now falls back to the pointer screen and then the first screen, the window is ordered front with alpha 1 and re-asserted after launch, and a watchdog restarts the helper if it exits. Settings writes also reach the helper's sandbox container defaults, and launch events go to `~/.lantas/notch/helper.log`.
+- **Leftover notch bar.** The old closed-state activity strip and the extra chin under the notch are gone.
+
+### Notes
+- **Needs a real Mac check.** The Swift notch changes and the native pointer context need a check on a real Mac.
+
 ## 1.46.0 — 27 December 2026
 
 ### Added

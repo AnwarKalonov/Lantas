@@ -28,7 +28,12 @@ const CATEGORIES: Array<IntegrationCategory | "All"> = [
   "Social",
 ];
 
-export function ComposioPanel() {
+/**
+ * Composio apps: one key, then connect Gmail, Slack, Notion and the rest.
+ * `embedded` puts the same panel inside Settings → Integrations, where the
+ * page already owns the heading.
+ */
+export function ComposioPanel({ embedded = false }: { embedded?: boolean } = {}) {
   const { notify } = useStore();
   const [connections, setConnections] = useState<Connection[]>([]);
   const [query, setQuery] = useState("");
@@ -259,15 +264,17 @@ export function ComposioPanel() {
   );
 
   return (
-    <section className="market">
-      <div className="market-head">
-        <div>
-          <h2>Marketplace</h2>
-          <p className="market-lede">
-            Connect the apps you already use. Each person adds their own Composio key once, and
-            Lantas keeps it on this Mac.
-          </p>
-        </div>
+    <section className={cx("market", embedded && "is-embedded")}>
+      <div className={cx("market-head", embedded && "is-embedded")}>
+        {!embedded && (
+          <div>
+            <h2>Marketplace</h2>
+            <p className="market-lede">
+              Connect the apps you already use. Each person adds their own Composio key once, and
+              Lantas keeps it on this Mac.
+            </p>
+          </div>
+        )}
         <div className="market-status">
           {ready ? (
             <>

@@ -2,6 +2,16 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.49.0 — 27 December 2026
+
+### Fixed
+- **Typing lag and dropped keys while Lantas is open.** The Show Me Once recorder left an active keyboard-and-mouse event tap installed after recording stopped, so every later keypress and click in every app went through Lantas. The tap is now listen-only, is switched off and thrown away when recording stops, and turns itself back on if macOS pauses it. The notch helper also no longer reads and decodes its files many times a second on the main thread, and a helper that exits at once is restarted with a growing delay instead of every 1.5 s, so a crash loop cannot keep the Mac busy.
+- **Notch not showing.** The closed notch now always draws the Lantas bar (orb and “Ask Lantas…” field) under the camera housing instead of only during a run. The closed shape alone is black on a black bezel and looked like nothing. The helper's file watchers use modification times, the safety poll runs four times slower, and a reveal request is honoured for 20 seconds.
+- **Erase everything missed the notch helper's data.** The sandbox container `~/Library/Containers/theboringteam.boringnotch` (the helper's real defaults, caches and saved state) is removed now, and Settings → Notch → General shows the helper log in a **Show notch log** fold-out.
+
+### Changed
+- **One-time fresh start for existing installs.** The first launch of 1.49.0 removes the old Lantas data on this computer (settings, chats, API keys, skills, helper container and preferences), then restarts into a clean first-launch state. New installs start clean and are not reset.
+
 ## 1.48.0 — 27 December 2026
 
 ### Added

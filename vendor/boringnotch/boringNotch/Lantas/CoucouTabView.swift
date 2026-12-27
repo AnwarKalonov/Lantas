@@ -31,6 +31,7 @@ final class LantasClipboardStore: ObservableObject {
 
     private var timer: Timer?
     private var lastText = ""
+    private var stamp: Date?
 
     private init() {
         load()
@@ -46,6 +47,10 @@ final class LantasClipboardStore: ObservableObject {
     }
 
     func load() {
+        // Only read the file when it was rewritten. Reading it on every tick
+        // kept the helper busy while the Mac was in use.
+        guard let stamp = LantasBridge.modified(fileURL), stamp != self.stamp else { return }
+        self.stamp = stamp
         let text = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
         guard text != lastText else { return }
         lastText = text

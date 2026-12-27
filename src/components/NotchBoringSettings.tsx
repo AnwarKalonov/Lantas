@@ -504,6 +504,12 @@ function LantasBlock() {
                   : "Notch helper: not running. Press Show notch now to start it."}
           </p>
         )}
+        {native && helper?.logTail ? (
+          <details className="notch-helper-log">
+            <summary>Show notch log</summary>
+            <pre>{helper.logTail}</pre>
+          </details>
+        ) : null}
         <Toggle
           label="Drop open when an agent starts"
           on={notch.agentAlerts}

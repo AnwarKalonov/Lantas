@@ -47,7 +47,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var timer: Timer?
     var closeNotchTask: Task<Void, Never>?
     private var previousScreens: [NSScreen]?
-    private var onboardingWindowController: NSWindowController?
     private var screenLockedObserver: Any?
     private var screenUnlockedObserver: Any?
     private var isScreenLocked: Bool = false
@@ -270,7 +269,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 x: screenFrame.origin.x + (screenFrame.width / 2) - window.frame.width / 2,
                 y: screenFrame.origin.y + screenFrame.height - window.frame.height
             ))
-        window.alphaValue = 1
+        // A concealed notch stays hidden at its new resting place. Setting
+        // alpha to 1 here used to flash the notch on screen in a hidden app
+        // and could leave it out of step with LantasConceal.
+        if LantasConceal.shared.concealed {
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+        } else {
+            window.alphaValue = 1
+        }
+        LantasConceal.shared.windowDidMove()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -330,9 +338,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             forName: Notification.Name.automaticallySwitchDisplayChanged, object: nil, queue: nil
         ) { [weak self] _ in
-            guard let self = self, let window = self.window else { return }
+                            guard let self = self, let window = self.window else { return }
             Task { @MainActor in
-                window.alphaValue = self.coordinator.selectedScreenUUID == self.coordinator.preferredScreenUUID ? 1 : 0
+                // Never show a concealed notch by switching displays.
+                if LantasConceal.shared.concealed {
+                    window.alphaValue = 0
+                    window.ignoresMouseEvents = true
+                } else {
+                    window.alphaValue = self.coordinator.selectedScreenUUID == self.coordinator.preferredScreenUUID ? 1 : 0
+                }
             }
         }
 
@@ -443,25 +457,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         setupDragDetectors()
 
-        if coordinator.firstLaunch {
-            DispatchQueue.main.async {
-                self.showOnboardingWindow()
-            }
-            playWelcomeSound()
-        } else if MusicManager.shared.isNowPlayingDeprecated
-            && Defaults[.mediaController] == .nowPlaying
-        {
-            DispatchQueue.main.async {
-                self.showOnboardingWindow(step: .musicPermission)
-            }
-        }
-
+        // The Boring Notch onboarding window and welcome sound are removed.
+        // Lantas's own welcome window in the main app handles onboarding and
+        // permissions, and the notch only shows the pixel "Hello" on first run.
         previousScreens = NSScreen.screens
-    }
-
-    func playWelcomeSound() {
-        let audioPlayer = AudioPlayer()
-        audioPlayer.play(fileName: "boring", fileExtension: "m4a")
     }
 
     func deviceHasNotch() -> Bool {
@@ -579,43 +578,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NSApplication.shared.terminate(self)
     }
 
-    private func showOnboardingWindow(step: OnboardingStep = .welcome) {
-        if onboardingWindowController == nil {
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 400, height: 600),
-                styleMask: [.titled, .fullSizeContentView],
-                backing: .buffered,
-                defer: false
-            )
-            window.center()
-            window.title = "Onboarding"
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.contentView = NSHostingView(
-                rootView: OnboardingView(
-                    step: step,
-                    onFinish: {
-                        window.orderOut(nil)
-//                        NSApp.setActivationPolicy(.accessory)
-                        window.close()
-                        NSApp.deactivate()
-                    },
-                    onOpenSettings: {
-                        LantasBridge.openSettings()
-                        window.close()
-                    }
-                ))
-            window.isRestorable = false
-            window.identifier = NSUserInterfaceItemIdentifier("OnboardingWindow")
-
-            onboardingWindowController = NSWindowController(window: window)
-        }
-
-//        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        onboardingWindowController?.window?.makeKeyAndOrderFront(nil)
-        onboardingWindowController?.window?.orderFrontRegardless()
-    }
 }
 
 extension Notification.Name {

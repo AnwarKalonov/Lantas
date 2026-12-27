@@ -2,6 +2,47 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.46.0 — 27 December 2026
+
+### Added
+- **Gemini 4 Live and Gemini 3.8 Live as models.** Both are in the Google model list, so they show in the composer model menu, Settings → Models, the task model pickers and the notch model picker. A chat whose model is a Gemini Live model runs through Sky, and the picked live model is tried first for Sky voice and typed commands.
+- **Sky asks before risky desktop steps.** Ported from OpenSky 0.9.18 `app/controls/cost.js`: every Sky step declares its effect (`none`, `pay`, `delete`, `run`, `send`, `move`, `agree`). A step whose effect or whose control name, app or key says it pays, deletes, sends, moves, runs, agrees or records asks the person in Lantas's permission card before it runs. A click is named from the accessibility tree, and risky keys such as Cmd+V in Terminal are caught too.
+- **OpenSky 0.9.18 `nextLook` rule.** A Sky batch stops before a click that follows a change; the rest is reported as not sent so Sky looks at the new screen first.
+- **Full OpenSky source.** `vendor/opensky` now holds the entire OpenSky repository at commit `739eccb` (0.9.18 plus fixes): `app/`, `controls/`, `docs/`, `design/`, `demo/`, `test/`, scripts, workflows, lockfile and dotfiles.
+
+### Fixed
+- **Notch sometimes not showing.** An interrupted hide could leave the notch window parked above the screen edge, so every later reveal animated to an off-screen spot. Reveals and hides now start and end at the stored resting frame, with safety timers that put the window back on screen or fully hidden. A concealed notch no longer flashes on screen after a size or display change. Hover-to-open now checks the Hello animation, not the `firstLaunch` flag, and a stuck Hello clears after 7 seconds.
+- **Typed Sky requests ending early.** The completion of the model turn that asked for a tool is no longer taken as the end of a typed request, and a self-caused interruption after a new screenshot no longer cancels the answer. A typed turn that ends with no answer at all is sent again on a new screen, at most twice. The timer after audio outlasts the transcript now fires correctly.
+- **Drag speed.** Every drag frame ran the full 120–420 ms pointer glide, so a 600 ms drag took several seconds. Drag frames now move straight with a new native `screen_move_fast` command.
+- **To-do list in the Context panel.** Older saved sessions had no `todos`, `files` or message `parts`, which could break the Context panel, the notch bridge and the session key. Saved sessions get safe defaults on load, and the Context panel, notch bridge and App key guard those lists.
+- **Gemini 4 Live was not shown.** The live models were only in the Sky fallback list, never in the Google model list that the pickers read.
+
+### Notes
+- **Sky port scope.** Lantas ports OpenSky's Gemini Live pipeline and its control logic (cost, nextLook, tool-turn handling, lost-answer retry); OpenSky's Electron shell, floating bar, voice stack and updater stay as vendored reference only. Computer control runs on Lantas's native driver.
+- **Risky steps ask in the main window.** The permission card opens in Lantas (and a notice shows under the notch).
+- **Needs a real Mac check.** The Swift notch changes and native control were not run here.
+
+## 1.45.0 — 26 December 2026
+
+### Added
+- **Sky voice and desktop control.** The notch has a microphone button that starts Sky voice, a Gemini Live session that listens, talks back, sees the screen and runs desktop steps. It is a port of OpenSky's Gemini Live pipeline (OpenSky 0.9.17 is vendored in `vendor/opensky`): `gemini-4-live` then `gemini-3.8-live`, 16 kHz audio in, 24 kHz audio out, 1 fps screen frames, live transcription and reconnect on a drop. The notch replaces OpenSky's blue bar. A desktop command typed in the main chat also runs through Sky, mirrors the transcript and steps in both threads, and stops with Stop.
+- **Drag and hold.** The desktop step runner and the `computer` tool now support drag and hold, next to click, type, key, scroll and open.
+- **AI app control.** The model can list, create, rename, open and delete chats; list, create and delete projects; read or change permissions; manage MCP servers; and open settings panels. It refuses to delete the running chat.
+- **MCP servers in the notch chat.** The notch chat now receives your connected MCP servers.
+
+### Changed
+- **Notch slide.** The notch slides down from the top edge to open and rises back up to close. Reduce Motion keeps a fade.
+- **Pixel Hello.** The first-run Hello types letter by letter in a 5x7 pixel font. Boring Notch's own onboarding window is no longer shown.
+- **Echo prevention in voice.** The microphone is cancelled while Lantas or Sky speaks, waits 480 ms after speech and drops recognized text that repeats the last reply. Sky voice has its own mic gate while Gemini audio plays and while steps run.
+- **Clearer errors and faster key test.** OpenCode's free-limit error is short: the free limit is reached, wait or pick another model, and the key is fine. Testing a provider key sends one read-only request with a 10 s deadline and clear messages for 401, 402, 403, 404, 429 and 5xx.
+
+### Fixed
+- **Versions page shows the newest build.** The Versions page read only tagged releases, so it showed 1.3.0 as the latest while the download page offered 1.44.0. It now shows the newest development build first, with its real downloads and date.
+
+### Notes
+- **Sky needs a Google AI Studio key and Computer control on.** Sky voice, audio playback and native drag and hold still need a check on a real Mac.
+- **Sky port scope.** This ports OpenSky's Gemini Live desktop-control path. Its Electron shell, browser extension, coach and updater stay as vendored reference only.
+
 ## 1.44.0 — 26 December 2026
 
 ### Added

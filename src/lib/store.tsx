@@ -110,8 +110,37 @@ function normalizeSession(raw: any): Session {
     gpt: "gpt-5.1",
     local: "qwen3-coder:30b",
   };
+  // Older sessions on disk may predate `todos`, `files` or `parts`. Give every
+  // list a safe default so the context panel, the to-do list and the notch
+  // bridge never read from undefined.
+  const messages = (Array.isArray(raw.messages) ? raw.messages : [])
+    .filter((message: any) => message && typeof message === "object")
+    .map((message: any) => ({
+      ...message,
+      parts: Array.isArray(message.parts) ? message.parts : [],
+    }));
+  const todos = (Array.isArray(raw.todos) ? raw.todos : [])
+    .filter((todo: any) => todo && typeof todo === "object" && typeof todo.text === "string")
+    .map((todo: any) => ({
+      id: typeof todo.id === "string" && todo.id ? todo.id : uid("todo"),
+      text: todo.text,
+      done: Boolean(todo.done),
+      ...(todo.active ? { active: true } : {}),
+      ...(todo.by === "ai" || todo.by === "user" ? { by: todo.by } : {}),
+    }));
+  const files = (Array.isArray(raw.files) ? raw.files : [])
+    .filter((file: any) => file && typeof file.path === "string")
+    .map((file: any) => ({
+      path: file.path,
+      added: Number(file.added) || 0,
+      removed: Number(file.removed) || 0,
+      status: file.status === "A" || file.status === "D" ? file.status : "M",
+    }));
   return {
     ...raw,
+    messages,
+    todos,
+    files,
     provider: (raw.provider as ProviderId) ?? (raw.model === "gpt" ? "openai" : "anthropic"),
     model: legacy[model] ?? model,
     surface: raw.surface === "browser" ? "browser" : "chat",

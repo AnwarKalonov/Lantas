@@ -1,6 +1,7 @@
 import { artifactBytes } from "./artifacts";
 import { runToolLoop } from "./agentRuntime";
 import { instantAnswer } from "./instant";
+import { effectiveMcpServers } from "./mcp";
 import { inTauri } from "./native";
 import { defaultRules } from "./permissions";
 import { canSeeImages, getProvider, isConfigured, streamChat } from "./providers";
@@ -37,6 +38,8 @@ export interface NotchChatMessage {
 export interface NotchChatSnapshot {
   messages: NotchChatMessage[];
   streaming: boolean;
+  /** True while Sky voice (Gemini Live) is listening from the notch microphone. */
+  voice?: boolean;
   error: string;
   model: string;
   provider: string;
@@ -46,7 +49,7 @@ export interface NotchChatSnapshot {
 const COMPACT_TOOL_GUIDE = TOOL_MANUAL.split("\n")
   .filter(
     (line) =>
-      /^- (read|list|glob|grep|write|edit|terminal|cli|screen|deliver|model3d|pdf|app_bridge|sandbox|browser|github|routine|skill) /.test(
+      /^- (read|list|glob|grep|write|edit|terminal|cli|screen|deliver|model3d|pdf|app_bridge|sandbox|browser|github|routine|skill|settings|mcp|todo) /.test(
         line,
       ) ||
       /^- (For a 3D model|You can create ANY file) /.test(line),
@@ -59,6 +62,7 @@ const NOTCH_SYSTEM = [
   "Be direct and concise. Prefer a short answer over a long one; expand only when asked.",
   "You can act on this Mac by calling tools: open apps, look at and control the screen and apps, open and search files, write and edit documents, make and edit PDFs, make slide decks and spreadsheets, download files, use the browser, work in GitHub repositories and run commands.",
   "When the user asks you to do something, do it with tools instead of describing it or asking them to do it.",
+  "You can change anything inside the Lantas app itself, not only this Mac: delete, rename, open or start chats; manage projects; change settings and permissions; add, remove or toggle MCP servers. Use the settings tool for all of these. To add an MCP server use settings {\"action\":\"add_mcp\",\"name\":\"…\",\"url\":\"https://…\"} (remote) or {\"action\":\"add_mcp\",\"name\":\"…\",\"command\":\"…\"} (local).",
   "Do all of what the user asked and nothing more. Finish the task, not the first step.",
   "When you need a tool, send one complete <tool_call> block with JSON arguments and no prose around it.",
   'Example: <tool_call>{"name":"screen","arguments":{"action":"open","app":"TextEdit"}}</tool_call> Another: <tool_call>{"name":"app_bridge","arguments":{"action":"see","app":"TextEdit"}}</tool_call>',
@@ -308,6 +312,13 @@ export function buildNotchToolContext(
   model: string,
   question: string,
   toolFiles: WorkspaceFile[],
+  extras?: {
+    appControl?: ToolContext["appControl"];
+    updateSettings?: (patch: Record<string, unknown>) => void;
+    openSettings?: (tab: string) => void;
+    mcpServers?: ToolContext["mcpServers"];
+    readWorkspaceFile?: ToolContext["readAbsoluteFile"];
+  },
 ): ToolContext {
   const ctx = notchTools(toolFiles);
   const choice = resolveTaskModel(settings, "notch");
@@ -338,6 +349,12 @@ export function buildNotchToolContext(
     provider: choice.provider,
     model,
   };
+  // Notch chat gets the same app powers as the main chat: manage chats,
+  // projects, permissions and MCP servers, and change settings.
+  ctx.appControl = extras?.appControl;
+  ctx.updateSettings = extras?.updateSettings;
+  ctx.openSettings = extras?.openSettings;
+  ctx.mcpServers = extras?.mcpServers ?? effectiveMcpServers([], toolFiles);
   return ctx;
 }
 
@@ -374,6 +391,13 @@ export async function saveNotchArtifactToDownloads(
  * Runs one notch turn. It resolves the notch task model, enforces the same
  * grants as the app, streams the answer and reports each tool step.
  */
+export interface NotchTurnOptions {
+  appControl?: ToolContext["appControl"];
+  updateSettings?: (patch: Record<string, unknown>) => void;
+  openSettings?: (tab: string) => void;
+  mcpServers?: ToolContext["mcpServers"];
+}
+
 export async function runNotchTurn(
   settings: Settings,
   history: NotchChatMessage[],
@@ -381,6 +405,7 @@ export async function runNotchTurn(
   signal: AbortSignal,
   hooks: NotchTurnHooks,
   extraContext = "",
+  options: NotchTurnOptions = {},
 ): Promise<{ reply: string; error: string }> {
   const instant = instantAnswer(question);
   if (instant) {
@@ -430,6 +455,8 @@ export async function runNotchTurn(
           { tool: "sandbox", pattern: "*", effect: "allow" as const },
         ]
       : []),
+    // MCP servers are added by the user, so their tools may be used here.
+    { tool: "mcp", pattern: "*", effect: "allow" as const },
   ];
   const access = [
     `File access: ${settings.fileAccess ? "on" : "off"}.`,
@@ -443,6 +470,7 @@ export async function runNotchTurn(
     "Notch shortcuts:",
     '- Open an app or a file: screen {"action":"open","app":"TextEdit"} or screen {"action":"open","path":"~/Desktop/report.pdf"}.',
     '- Look at the screen: screen {"action":"snapshot"}. Look at an app: app_bridge {"action":"see","app":"TextEdit"}.',
+    '- Manage Lantas itself: settings {"action":"delete_chat","name":"…"}, rename_chat, open_chat, new_chat, delete_all_chats, list_chats, delete_project, new_project, permission, add_mcp, remove_mcp, toggle_mcp, theme, flag.',
     '- Find any file on the Mac: computer {"action":"files","query":"resume"}. List installed apps: computer {"action":"apps"}.',
     '- Control the Mac with the real mouse and keyboard (Benson engine): computer {"steps":[{"action":"open","text":"Calculator"},{"action":"wait","ms":400},{"action":"type","text":"23*45"},{"action":"press","text":"enter"}]}. Look with computer {"action":"screenshot"} or read the front app and its controls with computer {"action":"context"}; click, type, hotkey and scroll with the same tool. Keep going until the task is done.',
     '- Open apps and files with ~/... paths. Use absolute paths (like "~/Desktop/notes.txt") for files outside a project.',
@@ -466,7 +494,7 @@ export async function runNotchTurn(
       model,
       system,
       messages: [...turns, { role: "user", content: question }],
-      ctx: buildNotchToolContext(settings, model, question, toolFiles),
+      ctx: buildNotchToolContext(settings, model, question, toolFiles, options),
       rules,
       signal,
       maxSteps: 8,
@@ -476,7 +504,7 @@ export async function runNotchTurn(
         return true;
       },
       approve: async (call) => {
-        if (["read", "list", "glob", "grep", "semantic_search", "skill", "routine", "deliver", "settings"].includes(call.name)) {
+        if (["read", "list", "glob", "grep", "semantic_search", "skill", "routine", "deliver", "settings", "mcp", "todo"].includes(call.name)) {
           return true;
         }
         if (call.name === "ask_user") return true;

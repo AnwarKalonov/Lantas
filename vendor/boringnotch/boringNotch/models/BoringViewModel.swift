@@ -221,6 +221,10 @@ class BoringViewModel: NSObject, ObservableObject {
 
     func closeHello() {
         Task { @MainActor in
+            // The Boring Notch onboarding window is gone, so nothing else clears
+            // firstLaunch. Clear it here: hover-to-open, the notch home and the
+            // Hello intro all read it, and leaving it true would disable them.
+            coordinator.firstLaunch = false
             withAnimation(animationLibrary.animation) {
                 coordinator.helloAnimationRunning = false
                 close()

@@ -701,6 +701,14 @@ pub fn screen_move(x: f64, y: f64) -> Result<(), String> {
     imp::move_to(x, y)
 }
 
+/// Moves the pointer straight to a point with no glide. Drag frames call this
+/// in a tight loop, so the drag takes the time it says instead of many
+/// separate glide animations.
+#[tauri::command]
+pub fn screen_move_fast(x: f64, y: f64) -> Result<(), String> {
+    imp::move_to_fast(x, y)
+}
+
 /// The user's pointer in global screen points, for instant click and scroll.
 #[tauri::command]
 pub fn screen_pointer() -> Result<Value, String> {
@@ -855,6 +863,9 @@ mod imp {
         Err(ONLY_MAC.to_string())
     }
     pub fn move_to(_x: f64, _y: f64) -> Result<(), String> {
+        Err(ONLY_MAC.to_string())
+    }
+    pub fn move_to_fast(_x: f64, _y: f64) -> Result<(), String> {
         Err(ONLY_MAC.to_string())
     }
     pub fn click(_x: f64, _y: f64, _button: &str, _count: u32) -> Result<(), String> {
@@ -2072,6 +2083,14 @@ mod imp {
     pub fn move_to(x: f64, y: f64) -> Result<(), String> {
         need_trust()?;
         smooth_move_to(CGPoint { x, y });
+        Ok(())
+    }
+
+    /// Moves straight to the point with no arc and no delay. Used for drag
+    /// frames so a drag lasts the time it was given.
+    pub fn move_to_fast(x: f64, y: f64) -> Result<(), String> {
+        need_trust()?;
+        post_move(CGPoint { x, y });
         Ok(())
     }
 

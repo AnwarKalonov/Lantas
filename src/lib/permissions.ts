@@ -412,6 +412,8 @@ export function describeAction(tool: string, resource: string): string {
       return `Open a preview: ${resource}`;
     case "browser":
       return `Browser: ${resource}`;
+    case "desktop":
+      return `Desktop: ${resource}`;
     case "integrations":
       return `Connected app: ${resource}`;
     default:

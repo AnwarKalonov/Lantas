@@ -133,6 +133,7 @@ struct LantasChatMessage: Codable, Identifiable, Equatable {
 struct LantasChatState: Codable, Equatable {
     var messages: [LantasChatMessage]?
     var streaming: Bool?
+    var voice: Bool?
     var error: String?
     var model: String?
     var provider: String?
@@ -355,6 +356,42 @@ final class LantasBridge: ObservableObject {
                     configuration: configuration,
                     completionHandler: nil
                 )
+            }
+        }
+    }
+
+    /// Starts or stops Sky voice control (OpenSky's Gemini Live pipeline) in
+    /// Lantas. Listening shows in the thread as a live turn, so a running
+    /// thread means "stop" and an idle one means "start".
+    static func toggleSkyVoice() {
+        let voice = Thread.isMainThread ? (shared.chat.voice ?? false) : false
+        let streaming = Thread.isMainThread ? (shared.chat.streaming ?? false) : false
+        // A normal notch answer is streaming: the microphone waits until it ends.
+        if streaming && !voice { return }
+        let action = voice ? "stop" : "start"
+        writeJSON(
+            ["action": action, "at": Date().timeIntervalSince1970],
+            to: folder.appendingPathComponent("sky-request.json")
+        )
+        if action == "start" {
+            // Start Lantas in the background when it is closed, so the request
+            // is picked up while the app in front keeps focus.
+            let running = NSWorkspace.shared.runningApplications.contains {
+                $0.bundleIdentifier == "app.lantas.desktop"
+            }
+            if !running {
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.activates = false
+                configuration.createsNewApplicationInstance = false
+                if let appURL = lantasAppURL()
+                    ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "app.lantas.desktop")
+                {
+                    NSWorkspace.shared.openApplication(
+                        at: appURL,
+                        configuration: configuration,
+                        completionHandler: nil
+                    )
+                }
             }
         }
     }
@@ -657,6 +694,12 @@ final class LantasConceal: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     /// Windows this class set to alpha 0, so showing restores only those.
     private let hiddenWindows = NSHashTable<NSWindow>.weakObjects()
+    /// The on-screen frame each notch window rests at while shown. Curtain
+    /// animations always start and end here, never at a frame left over from
+    /// an animation that was interrupted.
+    private var restingFrames: [ObjectIdentifier: NSRect] = [:]
+    /// True while a curtain animation runs for the current state.
+    private var animating = false
     /// The conceal state the windows were last animated to.
     private var appliedConcealed: Bool? = nil
     /// Bumped on every state change so a delayed cleanup from an older fold
@@ -820,99 +863,164 @@ final class LantasConceal: ObservableObject {
         bubbleHideAt = Date().addingTimeInterval(6)
     }
 
-    /// The curtain: the notch folds up into the top edge when it leaves and
-    /// drops back down with a soft spring when it returns. The fold is anchored
-    /// at the top centre of the window content, so it reads as the notch
-    /// tucking itself into the menu bar, not a cross-fade between windows.
-    /// Reduce Motion keeps a short plain fade when macOS asks for it.
-    private func animateCurtain(_ windows: [NSWindow], revealing: Bool) {
+    /// The curtain: the notch slides straight down from above the top edge
+    /// when it shows, and slides straight back up past the top edge when it
+    /// hides. The window is only moved on the vertical axis; nothing scales or
+    /// folds. Reduce Motion keeps a short plain fade when macOS asks for it.
+    ///
+    /// Every animation starts and ends at the window's resting frame (recorded
+    /// while the notch is open), so an interrupted hide or a quick hide and
+    /// reveal can never leave the window parked past the screen edge.
+    private func animateCurtain(_ windows: [NSWindow], revealing: Bool, token: UInt64) {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         for window in windows {
-            guard let view = window.contentView else { continue }
+            let rest = restingFrame(for: window)
             if reduceMotion {
-                NSAnimationContext.runAnimationGroup { context in
+                if revealing { window.setFrame(rest, display: false) }
+                NSAnimationContext.runAnimationGroup({ context in
                     context.duration = 0.16
                     context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                     window.animator().alphaValue = revealing ? 1 : 0
-                }
+                }, completionHandler: { [weak self, weak window] in
+                    guard let self = self, let window = window else { return }
+                    window.setFrame(self.restingFrame(for: window), display: false)
+                    if revealing {
+                        if self.concealed || self.concealToken != token {
+                            self.finishConceal(window)
+                            self.hiddenWindows.add(window)
+                        } else {
+                            window.alphaValue = 1
+                            window.ignoresMouseEvents = false
+                            self.animating = false
+                        }
+                    } else if self.concealed && self.concealToken == token {
+                        self.finishConceal(window)
+                        self.hiddenWindows.add(window)
+                        self.animating = false
+                    } else if !self.concealed {
+                        window.alphaValue = 1
+                        window.ignoresMouseEvents = false
+                    } else {
+                        self.finishConceal(window)
+                        self.hiddenWindows.add(window)
+                    }
+                })
                 continue
             }
-            view.wantsLayer = true
-            guard let layer = view.layer else {
-                window.alphaValue = revealing ? 1 : 0
-                continue
-            }
-            // Layers scale around their anchor point. Compute where the top
-            // edge is in the layer's own coordinates (flipped views count down
-            // from zero), then shift the scaled layer so that edge stays put.
-            let height = max(1, view.bounds.height)
-            let topY: CGFloat = view.isFlipped ? 0 : height
-            let anchorY = layer.anchorPoint.y * height
-            let folded: CGFloat = 0.58
-            func fold(_ scale: CGFloat) -> CATransform3D {
-                var t = CATransform3DScale(CATransform3DIdentity, 1, scale, 1)
-                t = CATransform3DTranslate(t, 0, (topY - anchorY) * (1 - scale), 0)
-                return t
-            }
-            layer.removeAnimation(forKey: "lantas.curtain")
-            layer.removeAnimation(forKey: "lantas.curtain.fade")
+            // A little extra travel puts the whole notch past the screen edge.
+            let travel = max(1, rest.height) + 12
             if revealing {
+                // Start above the top edge, then drop into place. A smooth
+                // ease-out lands it without an overshoot or a rise.
+                let start = rest.offsetBy(dx: 0, dy: travel)
+                window.setFrame(start, display: false)
                 window.alphaValue = 1
-                let spring = CASpringAnimation(keyPath: "transform")
-                spring.fromValue = NSValue(caTransform3D: fold(folded))
-                spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-                spring.mass = 1
-                spring.stiffness = 300
-                spring.damping = 24
-                spring.initialVelocity = 0
-                spring.duration = spring.settlingDuration
-                layer.transform = CATransform3DIdentity
-                layer.add(spring, forKey: "lantas.curtain")
-                let rise = CABasicAnimation(keyPath: "opacity")
-                rise.fromValue = 0
-                rise.toValue = 1
-                rise.duration = 0.16
-                rise.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                layer.opacity = 1
-                layer.add(rise, forKey: "lantas.curtain.fade")
-            } else {
-                CATransaction.begin()
-                CATransaction.setCompletionBlock { [weak self, weak window] in
-                    guard let self = self, let window = window, self.concealed else { return }
-                    self.finishConceal(window)
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.30
+                    context.timingFunction = CAMediaTimingFunction(
+                        controlPoints: 0.18, 0.86, 0.28, 1
+                    )
+                    window.animator().setFrame(rest, display: true)
+                } completionHandler: { [weak self, weak window] in
+                    guard let self = self, let window = window else { return }
+                    // Always land on the true resting frame, even when the
+                    // state changed while the curtain was moving.
+                    window.setFrame(self.restingFrame(for: window), display: false)
+                    if self.concealed {
+                        // A hide started before this reveal finished. Leave
+                        // the window at rest and hidden; the hide owns the
+                        // final state.
+                        self.finishConceal(window)
+                        self.hiddenWindows.add(window)
+                        return
+                    }
+                    window.alphaValue = 1
+                    window.ignoresMouseEvents = false
+                    if self.concealToken == token { self.animating = false }
                 }
-                let duck = CABasicAnimation(keyPath: "transform")
-                duck.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
-                duck.toValue = NSValue(caTransform3D: fold(folded))
-                duck.duration = 0.24
-                duck.timingFunction = CAMediaTimingFunction(name: .easeIn)
-                duck.fillMode = .forwards
-                duck.isRemovedOnCompletion = false
-                layer.add(duck, forKey: "lantas.curtain")
-                let dim = CABasicAnimation(keyPath: "opacity")
-                dim.fromValue = 1
-                dim.toValue = 0
-                dim.beginTime = CACurrentMediaTime() + 0.06
-                dim.duration = 0.18
-                dim.timingFunction = CAMediaTimingFunction(name: .easeIn)
-                dim.fillMode = .forwards
-                dim.isRemovedOnCompletion = false
-                layer.add(dim, forKey: "lantas.curtain.fade")
-                CATransaction.commit()
+            } else {
+                let off = rest.offsetBy(dx: 0, dy: travel)
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.24
+                    context.timingFunction = CAMediaTimingFunction(
+                        controlPoints: 0.5, 0, 0.9, 0.55
+                    )
+                    window.animator().setFrame(off, display: true)
+                } completionHandler: { [weak self, weak window] in
+                    guard let self = self, let window = window else { return }
+                    // Put the window back at its resting frame first, so the
+                    // next reveal starts on screen even if this hide was cut
+                    // short by a reveal.
+                    window.setFrame(self.restingFrame(for: window), display: false)
+                    if self.concealed && self.concealToken == token {
+                        self.finishConceal(window)
+                        self.hiddenWindows.add(window)
+                        self.animating = false
+                    } else if !self.concealed {
+                        window.alphaValue = 1
+                        window.ignoresMouseEvents = false
+                    } else {
+                        self.finishConceal(window)
+                        self.hiddenWindows.add(window)
+                    }
+                }
             }
         }
     }
 
-    /// Takes a folded window off screen and puts its layer back to rest so the
-    /// next reveal starts from a clean state.
+    /// Takes a window off screen and puts it back to rest at its real frame so
+    /// the next reveal starts from a clean state.
     private func finishConceal(_ window: NSWindow) {
+        window.setFrame(restingFrame(for: window), display: false)
         window.alphaValue = 0
         window.ignoresMouseEvents = true
-        guard let layer = window.contentView?.layer else { return }
-        layer.removeAnimation(forKey: "lantas.curtain")
-        layer.removeAnimation(forKey: "lantas.curtain.fade")
-        layer.transform = CATransform3DIdentity
-        layer.opacity = 1
+        if let layer = window.contentView?.layer {
+            layer.removeAnimation(forKey: "lantas.curtain")
+            layer.removeAnimation(forKey: "lantas.curtain.fade")
+            layer.transform = CATransform3DIdentity
+            layer.opacity = 1
+        }
+    }
+
+    /// The on-screen frame a window rests at while shown. Recorded while the
+    /// notch is open so a hide or reveal never trusts an animated frame.
+    private func restingFrame(for window: NSWindow) -> NSRect {
+        let id = ObjectIdentifier(window)
+        if let frame = restingFrames[id] { return frame }
+        let frame = window.frame
+        restingFrames[id] = frame
+        return frame
+    }
+
+    /// Drops resting frames of windows that are gone and records the frame of
+    /// every window that is open and still while the notch is shown.
+    private func updateRestingFrames() {
+        let windows = notchWindows()
+        let live = Set(windows.map { ObjectIdentifier($0) })
+        restingFrames = restingFrames.filter { live.contains($0.key) }
+        guard !concealed, !animating else { return }
+        for window in windows where !hiddenWindows.contains(window) && window.alphaValue > 0.01 {
+            restingFrames[ObjectIdentifier(window)] = window.frame
+        }
+    }
+
+    /// Called after Lantas or a display change moves or resizes a notch
+    /// window. Keeps the resting frame current, and keeps the window hidden
+    /// while concealed instead of letting it flash on screen.
+    func windowDidMove() {
+        guard !animating else { return }
+        let windows = notchWindows()
+        if !concealed {
+            for window in windows {
+                restingFrames[ObjectIdentifier(window)] = window.frame
+            }
+            return
+        }
+        for window in windows {
+            restingFrames[ObjectIdentifier(window)] = window.frame
+            finishConceal(window)
+            hiddenWindows.add(window)
+        }
     }
 
     /// Folds or drops the notch with the curtain transition. The window ignores
@@ -923,10 +1031,13 @@ final class LantasConceal: ObservableObject {
         if appliedConcealed == concealed {
             // A new notch window can appear while hidden; keep it hidden too.
             if concealed {
-                for window in windows where !hiddenWindows.contains(window) {
-                    window.alphaValue = 0
-                    window.ignoresMouseEvents = true
-                    hiddenWindows.add(window)
+                for window in windows {
+                    let id = ObjectIdentifier(window)
+                    if restingFrames[id] == nil { restingFrames[id] = window.frame }
+                    if !hiddenWindows.contains(window) && !animating {
+                        finishConceal(window)
+                        hiddenWindows.add(window)
+                    }
                 }
             }
             return
@@ -934,31 +1045,49 @@ final class LantasConceal: ObservableObject {
         appliedConcealed = concealed
         concealToken &+= 1
         let token = concealToken
+        animating = false
         if concealed {
             for window in windows {
+                let id = ObjectIdentifier(window)
+                if restingFrames[id] == nil { restingFrames[id] = window.frame }
                 hiddenWindows.add(window)
                 window.ignoresMouseEvents = true
             }
-            animateCurtain(windows, revealing: false)
+            guard !windows.isEmpty else { return }
+            animating = true
+            animateCurtain(windows, revealing: false, token: token)
             // Safety net: if the system cancels the animation (display sleep,
-            // a window swap), the folded window still leaves the screen.
+            // a window swap), the window still leaves the screen at rest.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) { [weak self] in
                 guard let self = self, self.concealed, self.concealToken == token else { return }
-                for window in self.hiddenWindows.allObjects {
+                for window in self.notchWindows() {
                     self.finishConceal(window)
+                    self.hiddenWindows.add(window)
                 }
+                self.animating = false
             }
         } else {
-            let restore = hiddenWindows.allObjects
-            guard !restore.isEmpty else { return }
-            for window in restore { window.ignoresMouseEvents = false }
-            animateCurtain(restore, revealing: true)
+            guard !windows.isEmpty else { return }
             hiddenWindows.removeAllObjects()
+            for window in windows { window.ignoresMouseEvents = false }
+            animating = true
+            animateCurtain(windows, revealing: true, token: token)
+            // Safety net: a reveal always ends with the notch on screen.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                guard let self = self, !self.concealed, self.concealToken == token else { return }
+                for window in self.notchWindows() {
+                    window.setFrame(self.restingFrame(for: window), display: false)
+                    window.alphaValue = 1
+                    window.ignoresMouseEvents = false
+                }
+                self.animating = false
+            }
         }
     }
 
     private func poll() {
         let now = Date()
+        updateRestingFrames()
         readBubble()
         if bubble != nil && now >= bubbleHideAt {
             bubble = nil

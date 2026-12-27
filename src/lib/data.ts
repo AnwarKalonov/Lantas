@@ -10,6 +10,13 @@ import type {
 } from "./types";
 import { BORING_DEFAULTS } from "./notchBoring";
 
+/**
+ * Google's Gemini Live models, used by Sky (OpenSky's computer-control pipeline
+ * in the notch). They are for live audio/video sessions only, so they are not
+ * listed in the text chat model picker.
+ */
+export const GOOGLE_LIVE_MODELS = ["gemini-4-live", "gemini-3.8-live"] as const;
+
 export const PROVIDERS: ProviderMeta[] = [
   {
     id: "anthropic",
@@ -103,7 +110,7 @@ export const PROVIDERS: ProviderMeta[] = [
   {
     id: "google",
     name: "Google",
-    description: "Gemini 4 Argon and 3.8 Flash, via AI Studio",
+    description: "Gemini 4 Argon, 3.8 Flash and Live, via AI Studio",
     kind: "google",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",
     needsKey: true,
@@ -116,6 +123,9 @@ export const PROVIDERS: ProviderMeta[] = [
       "gemini-4-argon",
       "gemini-2.5-pro",
       "gemini-2.5-flash",
+      // Gemini Live models: Sky computer control and live voice use these.
+      "gemini-4-live",
+      "gemini-3.8-live",
     ],
     docs: "aistudio.google.com/apikey",
   },

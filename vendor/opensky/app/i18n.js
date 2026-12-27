@@ -99,7 +99,7 @@ const korean = {
   "{done} of {total} MB": "{done} / {total}MB",
   "{done} of {total} GB": "{done} / {total}GB",
   Added: "추가됨",
-  "ChatGPT is connected": "ChatGPT가 연결되었습니다",
+  "ChatGPT is ready": "ChatGPT가 준비되었습니다",
   "Opensky picked {model}. You can change it in Settings.":
     "Opensky가 {model}을(를) 선택했습니다. 설정에서 바꿀 수 있습니다.",
   "Enough memory": "메모리 충분",
@@ -118,6 +118,8 @@ const korean = {
   Checking: "확인 중",
   "The download stopped. What’s here is kept. Check your internet connection, then carry on.":
     "다운로드가 중단되었습니다. 받은 내용은 보관됩니다. 인터넷 연결을 확인한 뒤 계속하세요.",
+  "Opensky couldn’t verify the server’s certificate. Check this computer’s clock, or ask whoever runs your network.":
+    "다운로드 서버의 인증서를 확인할 수 없습니다. 이 컴퓨터의 날짜와 시간을 확인하거나 네트워크 관리자에게 문의하세요.",
   "Check again": "다시 확인",
   Resume: "이어받기",
   "This needs the Opensky app for macOS or Windows. Connect Ollama or another server instead.":
@@ -268,6 +270,12 @@ const korean = {
     "이미지를 볼 수 있는 모델이 없습니다. 볼 수 있는 모델을 불러오거나 이름을 입력하세요.",
   "Couldn’t reach {service}. Check your internet connection, then try again.":
     "{service}에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도하세요.",
+  "{service} didn’t accept this key. Copy the whole key and try again.":
+    "{service}에서 이 키를 승인하지 않았습니다. 키 전체를 복사해 다시 시도하세요.",
+  "{service} accepted the key, but the account is out of credit or over its limit.":
+    "{service}에서 키를 승인했지만 계정의 크레딧이 부족하거나 사용 한도를 초과했습니다.",
+  "{service} isn’t answering. Try again soon.":
+    "{service}에서 응답하지 않습니다. 잠시 후 다시 시도하세요.",
   "{service} didn’t accept the request. Check your access or try again.":
     "{service}에서 요청을 거부했습니다. 접근 권한을 확인하거나 다시 시도하세요.",
   "This key can’t use that model. Choose another one.":
@@ -331,6 +339,9 @@ const korean = {
   "You’ve reached your {service} limit": "{service} 한도에 도달했습니다",
   "It comes back when your plan resets. Quick commands still work.":
     "요금제가 초기화되면 다시 사용할 수 있습니다. 빠른 명령은 계속 작동합니다.",
+  "Your server reached its limit": "서버가 한도에 도달했습니다",
+  "Check your credit there, or try again soon. Quick commands still work.":
+    "서버의 크레딧을 확인하거나 잠시 후 다시 시도하세요. 빠른 명령은 계속 작동합니다.",
   "Check your credit with {service}, or try again soon. Quick commands still work.":
     "{service}의 크레딧을 확인하거나 잠시 후 다시 시도하세요. 빠른 명령은 계속 작동합니다.",
   "{service} didn’t accept your key": "{service}에서 키를 승인하지 않았습니다",
@@ -340,6 +351,10 @@ const korean = {
   "Can’t reach {service}": "{service}에 연결할 수 없습니다",
   "Check your internet connection. Quick commands like “Scroll down” still work.":
     "인터넷 연결을 확인하세요. “아래로 스크롤” 같은 빠른 명령은 계속 작동합니다.",
+  "The AI sent something Opensky can’t use. Try again, or use another AI.":
+    "AI가 보낸 내용을 Opensky가 사용할 수 없습니다. 다시 시도하거나 다른 AI를 사용하세요.",
+  "Opensky can’t do one of these steps. Say it another way, or use another AI.":
+    "Opensky가 이 단계 중 하나를 할 수 없습니다. 다르게 말하거나 다른 AI를 사용하세요.",
   "Your server isn’t answering": "서버가 응답하지 않습니다",
   "Check that {service} is open on {computer}.":
     "{computer}에서 {service}이(가) 열려 있는지 확인하세요.",
@@ -425,6 +440,7 @@ const korean = {
   "That didn’t work": "잘되지 않았습니다",
   OK: "확인",
   "Recording, {now} of {total}": "녹화 중, {now} / {total}",
+  Answer: "답변",
   Answering: "답변 중",
   "Press + below the list, then choose Opensky. Finder shows where it is.":
     "목록 아래의 +를 누르고 Opensky를 선택하세요. Finder에서 위치를 보여 줍니다.",
@@ -771,6 +787,8 @@ const korean = {
   "{keys} allows. Esc cancels.": "{keys} 키로 허용하고 Esc 키로 취소합니다.",
   "Waiting for you": "응답을 기다리는 중",
   "Scroll to the end first": "먼저 끝까지 스크롤하세요",
+  "Scroll to the end first, or press {keys}":
+    "먼저 끝까지 스크롤하거나 {keys}을(를) 누르세요",
   "Starting voice…": "음성 인식 시작 중…",
 
   "Part of Opensky’s voice is missing. Install Opensky again to use it. You can still type.":
@@ -787,6 +805,10 @@ const korean = {
   "Paused · The target changed. Ask again.":
     "일시 중지 · 대상이 변경되었습니다. 다시 요청하세요.",
   "Paused. Ask to continue.": "일시 중지됨. 계속하려면 요청하세요.",
+  "Paused a repeated action. Ask to continue.":
+    "반복되는 동작을 일시 중지했습니다. 계속하려면 요청하세요.",
+  "Paused · This is taking a while. Check the screen, then carry on if it’s going well.":
+    "일시 중지 · 시간이 오래 걸리고 있습니다. 화면을 확인하고 잘 진행되고 있으면 계속하세요.",
   "Paused · GNOME couldn’t confirm your keyboard layout.":
     "일시 중지 · GNOME에서 키보드 배열을 확인할 수 없습니다.",
 
@@ -919,6 +941,10 @@ const korean = {
   "OpenAI Realtime refused the connection.":
     "OpenAI Realtime이 연결을 거부했습니다.",
 
+  "Local Whisper disconnected. Restart whisper-server and try again.":
+    "로컬 Whisper와의 연결이 끊겼습니다. whisper-server를 다시 시작한 다음 다시 시도하세요.",
+  "Local speech recognition failed. Check whisper-server.":
+    "로컬 음성 인식에 실패했습니다. whisper-server를 확인하세요.",
   "Local Whisper took more than {seconds} seconds. Try a shorter command or a smaller Whisper model.":
     "로컬 Whisper가 {seconds}초 안에 응답하지 않았습니다. 더 짧은 명령이나 더 작은 Whisper 모델을 사용하세요.",
   "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.":
@@ -1003,7 +1029,7 @@ const simplifiedChinese = {
   "{done} of {total} MB": "{done} / {total} MB",
   "{done} of {total} GB": "{done} / {total} GB",
   Added: "已添加",
-  "ChatGPT is connected": "ChatGPT 已连接",
+  "ChatGPT is ready": "ChatGPT 已就绪",
   "Opensky picked {model}. You can change it in Settings.":
     "Opensky 选择了 {model}。你可以在设置中更改。",
   "Enough memory": "内存充足",
@@ -1022,6 +1048,8 @@ const simplifiedChinese = {
   Checking: "正在检查",
   "The download stopped. What’s here is kept. Check your internet connection, then carry on.":
     "下载已停止。已下载的部分会保留。请检查网络连接，然后继续。",
+  "Opensky couldn’t verify the server’s certificate. Check this computer’s clock, or ask whoever runs your network.":
+    "无法验证下载服务器的证书。请检查这台电脑的日期和时间，或联系网络管理员。",
   "Check again": "重新检查",
   Resume: "继续下载",
   "This needs the Opensky app for macOS or Windows. Connect Ollama or another server instead.":
@@ -1164,6 +1192,12 @@ const simplifiedChinese = {
     "它的模型都看不了图片。请加载一个能看图片的，或输入模型名称。",
   "Couldn’t reach {service}. Check your internet connection, then try again.":
     "无法连接到 {service}。请检查网络连接，然后重试。",
+  "{service} didn’t accept this key. Copy the whole key and try again.":
+    "{service} 未接受此密钥。请复制完整的密钥，然后重试。",
+  "{service} accepted the key, but the account is out of credit or over its limit.":
+    "{service} 已接受密钥，但账户余额不足或已超出限额。",
+  "{service} isn’t answering. Try again soon.":
+    "{service} 没有响应。请稍后重试。",
   "{service} didn’t accept the request. Check your access or try again.":
     "{service} 未接受请求。请检查访问权限或重试。",
   "This key can’t use that model. Choose another one.":
@@ -1223,6 +1257,9 @@ const simplifiedChinese = {
   "You’ve reached your {service} limit": "你已达到 {service} 的使用上限",
   "It comes back when your plan resets. Quick commands still work.":
     "套餐重置后即可恢复。快捷指令仍然可用。",
+  "Your server reached its limit": "你的服务器已达到使用上限",
+  "Check your credit there, or try again soon. Quick commands still work.":
+    "请检查你在该服务器上的余额，或稍后重试。快捷指令仍然可用。",
   "Check your credit with {service}, or try again soon. Quick commands still work.":
     "请检查你在 {service} 的余额，或稍后重试。快捷指令仍然可用。",
   "{service} didn’t accept your key": "{service} 未接受你的密钥",
@@ -1232,6 +1269,10 @@ const simplifiedChinese = {
   "Can’t reach {service}": "无法连接 {service}",
   "Check your internet connection. Quick commands like “Scroll down” still work.":
     "请检查网络连接。“向下滚动”等快捷指令仍然可用。",
+  "The AI sent something Opensky can’t use. Try again, or use another AI.":
+    "Opensky 无法使用 AI 发来的内容。请重试，或使用其他 AI。",
+  "Opensky can’t do one of these steps. Say it another way, or use another AI.":
+    "Opensky 无法完成其中一个步骤。请换一种说法，或使用其他 AI。",
   "Your server isn’t answering": "你的服务器没有响应",
   "Check that {service} is open on {computer}.":
     "请检查 {service} 是否已在{computer}上打开。",
@@ -1313,6 +1354,7 @@ const simplifiedChinese = {
   Send: "发送",
   "That didn’t work": "没有成功",
   "Recording, {now} of {total}": "正在录制，{now} / {total}",
+  Answer: "回答",
   Answering: "正在回答",
   "Press + below the list, then choose Opensky. Finder shows where it is.":
     "点按列表下方的 +，然后选择 Opensky。访达会显示它的位置。",
@@ -1638,6 +1680,7 @@ const simplifiedChinese = {
   "{keys} allows. Esc cancels.": "按 {keys} 允许，按 Esc 取消。",
   "Waiting for you": "等待你的回应",
   "Scroll to the end first": "请先滚动到末尾",
+  "Scroll to the end first, or press {keys}": "请先滚动到末尾，或按 {keys}",
   "Starting voice…": "正在启动语音识别…",
 
   "Part of Opensky’s voice is missing. Install Opensky again to use it. You can still type.":
@@ -1652,6 +1695,10 @@ const simplifiedChinese = {
   "Paused · The target changed. Ask again.":
     "已暂停 · 目标已改变，请重新发出指令。",
   "Paused. Ask to continue.": "已暂停。如需继续，请告诉我。",
+  "Paused a repeated action. Ask to continue.":
+    "已暂停重复的操作。如需继续，请告诉我。",
+  "Paused · This is taking a while. Check the screen, then carry on if it’s going well.":
+    "已暂停 · 这个任务用时较长。请查看屏幕，如果进展顺利，请选择“继续”。",
   "Paused · GNOME couldn’t confirm your keyboard layout.":
     "已暂停 · GNOME 无法确认当前的键盘布局。",
 
@@ -1844,6 +1891,10 @@ const simplifiedChinese = {
   "Choose a connection in Settings and save before sharing your screen.":
     "请先在设置中选择连接方式并保存，再共享屏幕。",
 
+  "Local Whisper disconnected. Restart whisper-server and try again.":
+    "与本地 Whisper 的连接已断开。请重新启动 whisper-server，然后重试。",
+  "Local speech recognition failed. Check whisper-server.":
+    "本地语音识别失败。请检查 whisper-server。",
   "Local Whisper took more than {seconds} seconds. Try a shorter command or a smaller Whisper model.":
     "本地 Whisper 超过 {seconds} 秒未完成识别。请缩短指令或换用更小的 Whisper 模型。",
   "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.":
@@ -1928,7 +1979,7 @@ const traditionalChinese = {
   "{done} of {total} MB": "{done} / {total} MB",
   "{done} of {total} GB": "{done} / {total} GB",
   Added: "已加入",
-  "ChatGPT is connected": "ChatGPT 已連接",
+  "ChatGPT is ready": "ChatGPT 已就緒",
   "Opensky picked {model}. You can change it in Settings.":
     "Opensky 選擇了 {model}。你可以在設定中更改。",
   "Enough memory": "記憶體充足",
@@ -1947,6 +1998,8 @@ const traditionalChinese = {
   Checking: "正在檢查",
   "The download stopped. What’s here is kept. Check your internet connection, then carry on.":
     "下載已停止。已下載的部分會保留。請檢查網路連線，然後繼續。",
+  "Opensky couldn’t verify the server’s certificate. Check this computer’s clock, or ask whoever runs your network.":
+    "無法驗證下載伺服器的憑證。請檢查這台電腦的日期和時間，或聯絡網路管理員。",
   "Check again": "重新檢查",
   Resume: "繼續下載",
   "This needs the Opensky app for macOS or Windows. Connect Ollama or another server instead.":
@@ -2089,6 +2142,12 @@ const traditionalChinese = {
     "它的模型都看不了圖片。請載入一個能看圖片的，或輸入模型名稱。",
   "Couldn’t reach {service}. Check your internet connection, then try again.":
     "無法連接到 {service}。請檢查網路連線，然後重試。",
+  "{service} didn’t accept this key. Copy the whole key and try again.":
+    "{service} 未接受此金鑰。請複製完整的金鑰，然後重試。",
+  "{service} accepted the key, but the account is out of credit or over its limit.":
+    "{service} 已接受金鑰，但帳戶餘額不足或已超出限額。",
+  "{service} isn’t answering. Try again soon.":
+    "{service} 沒有回應。請稍後重試。",
   "{service} didn’t accept the request. Check your access or try again.":
     "{service} 未接受要求。請檢查存取權限或重試。",
   "This key can’t use that model. Choose another one.":
@@ -2148,6 +2207,9 @@ const traditionalChinese = {
   "You’ve reached your {service} limit": "你已達到 {service} 的使用上限",
   "It comes back when your plan resets. Quick commands still work.":
     "方案用量重置後即可恢復。快速指令仍然可用。",
+  "Your server reached its limit": "你的伺服器已達到使用上限",
+  "Check your credit there, or try again soon. Quick commands still work.":
+    "請檢查你在該伺服器上的餘額，或稍後重試。快速指令仍然可用。",
   "Check your credit with {service}, or try again soon. Quick commands still work.":
     "請檢查你在 {service} 的餘額，或稍後重試。快速指令仍然可用。",
   "{service} didn’t accept your key": "{service} 未接受你的金鑰",
@@ -2157,6 +2219,10 @@ const traditionalChinese = {
   "Can’t reach {service}": "無法連接 {service}",
   "Check your internet connection. Quick commands like “Scroll down” still work.":
     "請檢查網路連線。「向下捲動」等快速指令仍然可用。",
+  "The AI sent something Opensky can’t use. Try again, or use another AI.":
+    "Opensky 無法使用 AI 傳來的內容。請再試一次，或使用其他 AI。",
+  "Opensky can’t do one of these steps. Say it another way, or use another AI.":
+    "Opensky 無法完成其中一個步驟。請換個說法，或使用其他 AI。",
   "Your server isn’t answering": "你的伺服器沒有回應",
   "Check that {service} is open on {computer}.":
     "請檢查 {service} 是否已在{computer}上開啟。",
@@ -2238,6 +2304,7 @@ const traditionalChinese = {
   Send: "傳送",
   "That didn’t work": "沒有成功",
   "Recording, {now} of {total}": "正在錄製，{now} / {total}",
+  Answer: "回答",
   Answering: "正在回答",
   "Press + below the list, then choose Opensky. Finder shows where it is.":
     "按一下清單下方的 +，然後選擇 Opensky。Finder 會顯示它的位置。",
@@ -2564,6 +2631,7 @@ const traditionalChinese = {
   "{keys} allows. Esc cancels.": "按 {keys} 允許，按 Esc 取消。",
   "Waiting for you": "正在等你回應",
   "Scroll to the end first": "請先捲動到最後",
+  "Scroll to the end first, or press {keys}": "請先捲動到最後，或按 {keys}",
   "Starting voice…": "正在啟動語音辨識…",
 
   "Part of Opensky’s voice is missing. Install Opensky again to use it. You can still type.":
@@ -2578,6 +2646,10 @@ const traditionalChinese = {
   "Paused · The target changed. Ask again.":
     "已暫停 · 目標已變更，請重新發出指令。",
   "Paused. Ask to continue.": "已暫停。如需繼續，請告訴我。",
+  "Paused a repeated action. Ask to continue.":
+    "已暫停重複的操作。如需繼續，請告訴我。",
+  "Paused · This is taking a while. Check the screen, then carry on if it’s going well.":
+    "已暫停 · 這項工作需要較長時間。請查看螢幕，如果進展順利，請選擇「繼續」。",
   "Paused · GNOME couldn’t confirm your keyboard layout.":
     "已暫停 · GNOME 無法確認目前的鍵盤配置。",
 
@@ -2770,6 +2842,10 @@ const traditionalChinese = {
   "Choose a connection in Settings and save before sharing your screen.":
     "請先在設定中選擇連線方式並儲存，再分享螢幕。",
 
+  "Local Whisper disconnected. Restart whisper-server and try again.":
+    "與本機 Whisper 的連線已中斷。請重新啟動 whisper-server，然後再試一次。",
+  "Local speech recognition failed. Check whisper-server.":
+    "本機語音辨識失敗。請檢查 whisper-server。",
   "Local Whisper took more than {seconds} seconds. Try a shorter command or a smaller Whisper model.":
     "本機 Whisper 超過 {seconds} 秒仍未完成辨識。請縮短指令或改用較小的 Whisper 模型。",
   "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.":

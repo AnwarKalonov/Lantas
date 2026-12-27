@@ -175,6 +175,28 @@ app.whenReady().then(() => {
     });
   };
 });
+function checkCompactBounds(bar) {
+  const bounds = bar.getBounds();
+  if (process.platform !== "win32") {
+    assert.deepEqual([bounds.width, bounds.height], [240, 42]);
+    return;
+  }
+
+  // Rounding both edges to DIP can add a unit even at 300% if the
+  // monitor origin is off the DIP grid. Compare physical sizes directly.
+  const { scaleFactor } = screen.getDisplayMatching(bounds);
+  const getWindowRect = require("koffi")
+    .load("user32.dll")
+    .func("int __stdcall GetWindowRect(void*, _Out_ int32_t*)");
+  const rect = new Int32Array(4);
+  assert.ok(getWindowRect(bar.getNativeWindowHandle().readBigUInt64LE(), rect));
+  const [left, top, right, bottom] = rect;
+  assert.deepEqual(
+    [right - left, bottom - top],
+    [Math.round(240 * scaleFactor), Math.round(42 * scaleFactor)],
+  );
+}
+
 require("../app/main");
 assert.equal(process.env.OPENSKY_CUSTOM_API_KEY, undefined);
 app
@@ -435,8 +457,10 @@ app
       // Each Back step returns to the row that opened that page.
       const before = await layout();
       assert.equal(before.command, 42);
-      assert.equal(Math.round(before.top), before.content - before.height);
-      assert(before.bottom <= 0);
+      // At a display size such as 125%, these end between two pixels.
+      const end = before.content - before.height;
+      assert(Math.abs(before.top - end) <= 1, `${before.top}, not ${end}`);
+      assert(before.bottom < 1);
       await run(row("More") + ".click()");
       assert.equal(await run('positions.get("main")'), before.top);
       await check(
@@ -478,7 +502,7 @@ app
       const shorter = await layout();
       assert.equal(shorter.height, 194);
       assert.equal(shorter.command, 42);
-      assert(shorter.top > before.top && shorter.bottom <= 0);
+      assert(shorter.top > before.top && shorter.bottom < 1);
       // Back can grow the page before the native window has caught up.
       await run(row("More") + ".click()");
       workHeight = 320;
@@ -697,6 +721,12 @@ app
       const sent = [];
       let lists = 0;
       global.fetch = (url, init) => {
+        if (url === "https://busy.example.com/v1/models")
+          return Promise.resolve(
+            Response.json({ data: [{ id: "busy-vl" }, { id: "other-vl" }] }),
+          );
+        if (url.startsWith("https://busy.example.com/"))
+          return Promise.resolve(new Response("", { status: 429 }));
         if (url === "http://localhost:1234/v1/models") {
           lists++;
           return Promise.resolve(
@@ -772,6 +802,26 @@ app
         await type(1, "synthetic-last");
         assert.equal(await button(), "Connect");
         assert.equal(await tag(), "");
+        // A busy server keeps its models, and never replaces what worked.
+        await type(0, "https://busy.example.com/v1");
+        await setup('$("next").click()');
+        await until(async () => (await button()) === "Continue", "a busy list");
+        assert.match(await setup("view.innerText"), /Not tested yet/);
+        assert.equal(await setup('view.querySelector(".md").disabled'), false);
+        await setup('$("next").click()');
+        await until(
+          async () => (await tag()) === "Not connected",
+          "still busy",
+        );
+        assert.match(
+          await setup("view.innerText"),
+          /busy\.example\.com accepted the key, but the account is out of credit or over its limit/,
+        );
+        assert.equal(
+          await setup('view.querySelectorAll(".field")[2].hidden'),
+          false,
+        );
+        assert.equal((await prefs()).provider, "gemini");
         // Browsing local weights must not load them into the server.
         await type(0, "http://localhost:1234/v1");
         await type(1, "synthetic-local");
@@ -1171,10 +1221,7 @@ app
     // An invisible larger window could still intercept desktop clicks.
     await run('over = false; closeSheet(); show("idle")');
     await check("innerWidth === 240 && innerHeight === 42");
-    assert.deepEqual(
-      [bar.getBounds().width, bar.getBounds().height],
-      [240, 42],
-    );
+    checkCompactBounds(bar);
     await run('finish({ kind: "reply", text: "مرحبا ".repeat(200) })');
     await check("innerHeight > 200 && innerHeight < 340 && innerWidth === 352");
     const reply = 'document.querySelector(".reply")';
@@ -1282,7 +1329,8 @@ app
           return r.x + r.width / 2;
         })()`);
         await check('$("gear").offsetWidth === 30');
-        assert.equal(bar.getBounds().width, 240);
+        if (process.platform === "win32") checkCompactBounds(bar);
+        else assert.equal(bar.getBounds().width, 240);
         await check(
           `!$("go").hidden && $("go").contains(document.elementFromPoint(${micCenter}, 21))`,
         );

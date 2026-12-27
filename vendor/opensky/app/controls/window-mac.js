@@ -29,8 +29,9 @@ function createReader() {
     const value = get(info, k);
     return value && number(value, 3, buffer) ? buffer.readInt32LE(0) : null;
   }
-  // From front to back, for the apps that `wanted` accepts.
-  return (wanted) => {
+  // From front to back, for the apps that `wanted` accepts. Ordinary windows are
+  // on layer 0. Menus, panels and the Dock are on others.
+  return (wanted, everyLayer = false) => {
     const windows = list(1 | 16, 0); // Onscreen only, excluding desktop elements
     if (!windows) return null;
     try {
@@ -38,8 +39,9 @@ function createReader() {
       const length = count(windows);
       for (let i = 0; i < length; i++) {
         const info = at(windows, i);
-        const pid = integer(info, owner);
-        if (!wanted(pid) || integer(info, layer) !== 0) continue;
+        const pid = integer(info, owner),
+          level = integer(info, layer);
+        if (!wanted(pid) || (level !== 0 && !everyLayer)) continue;
         const box = get(info, bounds);
         if (!box || !rect(box, buffer)) return null;
         const [x, y, width, height] = [0, 8, 16, 24].map((offset) =>
@@ -47,7 +49,7 @@ function createReader() {
         );
         candidates.push({
           pid,
-          layer: 0,
+          layer: level,
           frame: { x, y, width, height },
           id: integer(info, id),
         });
@@ -58,7 +60,7 @@ function createReader() {
     }
   };
 }
-const find = (wanted) => (read ??= createReader())(wanted);
+const find = (...args) => (read ??= createReader())(...args);
 const windows = (pid) => find((owner) => owner === pid);
 module.exports = (pid, frame) => {
   const found = windows(pid);
@@ -73,4 +75,50 @@ module.exports.topApp = (own) => {
   } catch {
     return null;
   }
+};
+// The ordinary window that would get a click at a point. Null if there's none, or
+// if it's a menu, the Dock or this app. macOS answers it, because windows that let
+// clicks through can cover a whole screen. The Dock always has one.
+let hit;
+function createHit() {
+  const ffi = require("koffi");
+  ffi.load("/System/Library/Frameworks/AppKit.framework/AppKit");
+  const objc = ffi.load("/usr/lib/libobjc.A.dylib");
+  const graphics = ffi.load(
+    "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices",
+  );
+  const pair = { x: "double", y: "double" };
+  const point = ffi.struct(pair);
+  const rect = ffi.struct({ ...pair, width: "double", height: "double" });
+  const at = objc.func("objc_msgSend", "long", [
+    "void *",
+    "void *",
+    point,
+    "long",
+  ]);
+  const main = graphics.func("uint32_t CGMainDisplayID()");
+  const bounds = graphics.func("CGDisplayBounds", rect, ["uint32_t"]);
+  const type = objc.func("void *objc_getClass(const char *)")("NSWindow");
+  const name = objc.func("void *sel_registerName(const char *)")(
+    "windowNumberAtPoint:belowWindowWithWindowNumber:",
+  );
+  // AppKit counts up from the bottom of the main display.
+  return ({ x, y }) => at(type, name, { x, y: bounds(main()).height - y }, 0);
+}
+module.exports.topAt = (point, own) => {
+  try {
+    const id = (hit ??= createHit())(point);
+    return find((owner) => owner !== own)?.find((w) => w.id === id) ?? null;
+  } catch {
+    return null;
+  }
+};
+// The app whose window would get a click at each of these points, also if it's
+// this one. Null where there's none.
+module.exports.ownersAt = (points) => {
+  const ids = points.map((hit ??= createHit()));
+  const windows = find(() => true, true);
+  if (!windows) throw Error("Unknown windows");
+  const owners = new Map(windows.map(({ id, pid }) => [id, pid]));
+  return ids.map((id) => owners.get(id) ?? null);
 };

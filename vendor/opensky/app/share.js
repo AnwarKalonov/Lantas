@@ -89,16 +89,38 @@ class WorkScreen {
         x11Source(source, display.id);
       const found = sources.filter((s) => matches(s, display));
       if (found.length) {
-        if (found.length !== 1 || sources.length !== displays.length)
-          return null;
+        if (sources.length !== displays.length) return null;
         const owners = displays.filter((d) => matches(found[0], d));
-        return owners.length === 1 && owners[0].id === id ? found[0] : null;
+        if (found.length === 1 && owners.length === 1)
+          return owners[0].id === id ? found[0] : null;
+        return pairX11(displays, sources, id);
       }
     }
+    if (number && unlisted(sources, displays, id))
+      return numbered(sources, number(display));
     return primarySource(sources, id, () =>
       number && sources.length === displays.length ? number(display) : null,
     );
   }
+}
+
+// On Windows, DirectX only lists the screens it can read. In a laptop with two
+// graphics cards, those of one card can be missing. Chromium reads such a screen
+// without DirectX if it's asked for by the number that Windows gives it.
+function unlisted(sources, displays, id) {
+  const names = new Set(sources.map((s) => s.display_id));
+  return (
+    sources.length > 0 &&
+    names.size === sources.length &&
+    !names.has(String(id)) &&
+    [...names].every((name) => displays.some((d) => String(d.id) === name))
+  );
+}
+function numbered(sources, number) {
+  const id = `screen:${number}:0`;
+  if (!Number.isSafeInteger(number)) return null;
+  const others = sources.every((s) => /^screen:\d+:0$/.test(s.id));
+  return others && sources.every((s) => s.id !== id) ? { id, name: id } : null;
 }
 
 // Electron 45's X11 desktop capturer stores the EDID display ID in a
@@ -119,6 +141,28 @@ function x11Source(source, id) {
   // unrounded low part first to recover the original high bits.
   const high = Math.round((id - low) / 2 ** 32);
   return low <= 0xffffffff && high * 2 ** 32 + low === id;
+}
+
+// A rounded ID can fit the source of another display too. That's still clear if
+// there's just one way to give every display a source of its own, so keep taking
+// a display that a single source is left for. If there is none, several ways
+// would do, and nobody can tell which one is right.
+function pairX11(displays, sources, id) {
+  const fits = (source, display) =>
+    (display.id <= 0xffffffff && source.display_id === String(display.id)) ||
+    x11Source(source, display.id);
+  let found = null;
+  while (displays.length) {
+    const sure = displays.find(
+      (d) => sources.filter((s) => fits(s, d)).length === 1,
+    );
+    if (!sure) return null;
+    const source = sources.find((s) => fits(s, sure));
+    if (sure.id === id) found = source;
+    displays = displays.filter((d) => d !== sure);
+    sources = sources.filter((s) => s !== source);
+  }
+  return found;
 }
 
 // Electron names the display of each screen, except on Windows when it

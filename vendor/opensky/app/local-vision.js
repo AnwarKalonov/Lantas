@@ -5,7 +5,10 @@ const {
   tool,
   supportsReferences,
   usesReference,
+  InvalidCloseup,
   repeats,
+  maxRounds,
+  longPause,
 } = require("./commands");
 const { View, desktopTool, zoomInstructions } = require("./zoom");
 const { complete } = require("./complete");
@@ -363,7 +366,7 @@ class LocalVision {
         acted = false,
         retry;
       const past = [];
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < maxRounds; i++) {
         this.arm();
         this.status(dialogue ? "Thinking locally…" : "Looking…");
         if (this.here) await this.server();
@@ -455,23 +458,27 @@ class LocalVision {
         let checked;
         try {
           const next = view.resolve(steps);
+          rejected = false;
           box = next.box;
           if (box) continue;
           checked = next.steps;
         } catch (e) {
           // Small local models often misname an app or a key. Nothing ran yet,
-          // so say why once and let the model correct the batch.
+          // so say why and let the model correct the batch, but not twice in a row.
+          const closeup = e instanceof InvalidCloseup;
           if (
             rejected ||
-            view.region ||
-            steps.some((s) => s?.action === "zoom" || usesReference(s))
+            (!closeup && (view.region || steps.some(usesReference)))
           )
             throw e;
           rejected = true;
           retry =
             "Opensky rejected those steps before running them: " +
             e.message +
-            ". Nothing changed on screen. Reply again for the same request and follow the schema exactly.";
+            ". " +
+            // The next picture is of the full screen again.
+            (closeup && !view.region ? e.hint + " " : "") +
+            "Nothing changed on screen. Reply again for the same request and follow the schema exactly.";
           continue;
         }
         // Compare full-screen coordinates, even when the model used a
@@ -488,7 +495,7 @@ class LocalVision {
         acted = true;
         if (result) messages.push({ role: "user", content: result });
       }
-      throw Error("Paused after 20 steps. Ask to continue.");
+      throw Error(longPause);
     } catch (e) {
       if (!signal.aborted)
         this.fail(

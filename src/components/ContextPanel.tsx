@@ -29,12 +29,14 @@ export function ContextPanelContent({
     : 0;
   const skillsOn = state.skills.filter((skill) => skill.enabled).length;
   const workspaceFiles = state.workspace.filter((file) => !file.dir);
+  const todos = session?.todos ?? [];
+  const files = session?.files ?? [];
 
   const toggleTodo = (todoId: string) => {
     if (!session) return;
     updateSession(session.id, (current) => ({
       ...current,
-      todos: current.todos.map((todo) =>
+      todos: (current.todos ?? []).map((todo) =>
         todo.id === todoId ? { ...todo, done: !todo.done, active: false } : todo,
       ),
     }));
@@ -46,7 +48,7 @@ export function ContextPanelContent({
     updateSession(session.id, (current) => ({
       ...current,
       todos: [
-        ...current.todos,
+        ...(current.todos ?? []),
         {
           id: `todo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
           text: text.slice(0, 240),
@@ -62,7 +64,7 @@ export function ContextPanelContent({
     if (!session) return;
     updateSession(session.id, (current) => ({
       ...current,
-      todos: current.todos.filter((todo) => todo.id !== todoId),
+      todos: (current.todos ?? []).filter((todo) => todo.id !== todoId),
     }));
   };
 
@@ -199,12 +201,12 @@ export function ContextPanelContent({
               <h3>
                 Todos
                 <span className="section-count">
-                  {session.todos.filter((todo) => todo.done).length}/{session.todos.length}
+                  {todos.filter((todo) => todo.done).length}/{todos.length}
                 </span>
               </h3>
-              {session.todos.length > 0 && (
+              {todos.length > 0 && (
                 <div className="todo-list">
-                  {session.todos.map((todo) => (
+                  {todos.map((todo) => (
                     <div className="todo-item" key={todo.id}>
                       <button
                         type="button"
@@ -251,18 +253,18 @@ export function ContextPanelContent({
                   <Icon name="plus" size={12} />
                 </button>
               </form>
-              {session.todos.length === 0 && (
+              {todos.length === 0 && (
                 <p className="panel-empty-meta">
                   Ask Lantas for a checklist, or add a task here. Both of you see the same list.
                 </p>
               )}
             </section>
 
-            {session.files.length > 0 && (
+            {files.length > 0 && (
               <section className="panel-section">
                 <h3>Changed files</h3>
                 <div className="file-list">
-                  {session.files.map((file) => (
+                  {files.map((file) => (
                     <button
                       key={file.path}
                       type="button"

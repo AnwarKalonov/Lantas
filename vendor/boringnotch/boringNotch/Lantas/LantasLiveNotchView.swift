@@ -1202,7 +1202,7 @@ enum LantasAppIconResolver {
         let key = (app ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch key {
         case "gmail":
-            return ([Color.white.opacity(0.96), Color.white.opacity(0.86)], "envelope.fill", Color(red: 0.90, green: 0.24, blue: 0.20)])
+            return ([Color.white.opacity(0.96), Color.white.opacity(0.86)], "envelope.fill", Color(red: 0.90, green: 0.24, blue: 0.20))
         case "youtube":
             return ([Color(red: 1.0, green: 0.0, blue: 0.0), Color(red: 0.78, green: 0.0, blue: 0.02)], "play.fill", .white)
         case "maps":

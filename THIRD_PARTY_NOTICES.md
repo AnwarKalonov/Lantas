@@ -19,6 +19,10 @@ Contents:
 - Freebuff (Apache-2.0, source vendored in `vendor/freebuff`)
 - Obscura (Apache-2.0, headless browser engine downloaded or bundled at build time)
 - Liquid Orb (MIT, shader-derived glass orb treatment; see `vendor/boringnotch/VENDOR.md`)
+- thinking-orbs (MIT, dotted thinking orb; source vendored in `vendor/thinking-orbs`)
+- DigUp (MIT, on-device semantic file search; source vendored in `vendor/digup`)
+- OpenUI Intelligent UI and the OpenUI packages (MIT, chat answer components adapted in `src/lib/intelligent`)
+- maplibre-gl (BSD-3-Clause), lucide (ISC), OpenFreeMap tiles and OpenStreetMap data (ODbL)
 - Lato font (SIL OFL 1.1)
 - Document libraries: pdf-lib, @pdf-lib/fontkit, docx and pptxgenjs (MIT)
 - PDF.js (Apache-2.0)
@@ -698,6 +702,77 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## thinking-orbs
+
+- Project: thinking-orbs — https://github.com/Jakubantalik/thinking-orbs
+- Copyright (c) 2026 Jakub Antalik
+- License: MIT (source vendored in `vendor/thinking-orbs`)
+
+The dotted thinking orb in Lantas Notch is a SwiftUI port of the upstream
+geometry engine and presets
+(`vendor/boringnotch/boringNotch/Lantas/LantasThinkingOrbView.swift`). The
+upstream canvas library is kept as copied. No upstream file was changed.
+
+```
+MIT License
+
+Copyright (c) 2026 Jakub Antalik
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## DigUp
+
+- Project: DigUp — https://github.com/ARahim3/DigUp
+- Copyright (c) 2026 Abdur Rahim
+- License: MIT (source vendored in `vendor/digup`)
+
+Lantas drives DigUp's own command-line tool for on-device semantic file search
+(`src/lib/digup.ts`, the `digup` tool, and the file-search fallback in
+`src/lib/tools.ts`). The upstream sources are kept as copied. When the helper
+is not installed, Lantas downloads the official macOS release DMG from the
+DigUp GitHub releases and runs the helper it contains; nothing is modified.
+
+```
+MIT License
+
+Copyright (c) 2026 Abdur Rahim
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Coucou
 
 - Project: Coucou — https://github.com/Louis-CFM/coucou
@@ -960,3 +1035,58 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 ```
+
+## OpenUI Intelligent UI
+
+- Project: open-intelligent-ui — https://github.com/thesysdev/open-intelligent-ui
+- Upstream: OpenUI — https://github.com/thesysdev/openui
+- Copyright (c) 2011-2024 Thesys Inc.
+- License: MIT
+
+Lantas draws rich chat answers with the OpenUI component library
+(`@openuidev/react-lang` 1.1.1, `@openuidev/intelligent-ui-library` 0.0.1,
+`@openuidev/react-components` 0.0.3 and `@openuidev/lang-core` 1.1.1; all
+MIT). The files in `src/lib/intelligent/` are adapted from
+open-intelligent-ui: `library.ts` adds SearchImage, Map, MapMarker and
+CopyToClipboard to the upstream library; `prompt-options.ts` leaves out the
+demo and dashboard prompts; `system-prompt.generated.txt` is generated from
+that library with `@openuidev/cli`; `components/search-image.tsx` finds its
+photos through the Wikipedia and Wikimedia Commons APIs instead of the
+upstream API routes; `map/` draws the map with MapLibre GL and OpenFreeMap
+tiles and finds road routes through the public OSRM demo server;
+`theme.css` holds the upstream design tokens with explicit light and dark
+values. The remaining chart, table, form and layout components are used as
+installed from the packages above.
+
+```
+MIT License
+
+Copyright (c) 2011-2024 Thesys Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+MapLibre GL is BSD-3-Clause, Copyright (c) 2023, MapLibre contributors.
+lucide-react is ISC, Copyright (c) for portions of Lucide are held by Cole
+Bemis 2013-2023 as part of Feather (MIT); all other copyright (c) for Lucide
+are held by Lucide Contributors 2025. Map tiles come from OpenFreeMap
+(OpenMapTiles schema, map data from OpenStreetMap contributors under ODbL).
+Road routes come from the public OSRM demo server. Photos and their
+thumbnails come from Wikipedia and Wikimedia Commons under their own
+licenses.

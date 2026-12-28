@@ -38,6 +38,9 @@ struct ContentView: View {
     @Default(.showNotHumanFace) var showNotHumanFace
     @ObservedObject private var lantasBridge = LantasBridge.shared
     @ObservedObject private var lantasConceal = LantasConceal.shared
+    /// Half-second clock so the collapsed Lantas pill leaves once its Done
+    /// line ages out, even when no new bridge update arrives.
+    @State private var activityClock = 0
 
     // Shared interactive spring for movement/resizing to avoid conflicting animations
     private let animationSpring = Animation.spring(response: 0.24, dampingFraction: 0.88, blendDuration: 0)
@@ -178,13 +181,6 @@ struct ContentView: View {
                         }
                         syncNotchLayout()
                     }
-                    .onChange(of: lantasBridge.chat.messages?.count ?? 0) { _, _ in
-                        // The first message turns the small AI panel into a thread.
-                        if vm.notchState == .open { syncNotchLayout() }
-                    }
-                    .onChange(of: lantasBridge.chat.streaming) { _, _ in
-                        if vm.notchState == .open { syncNotchLayout() }
-                    }
                     .onReceive(NotificationCenter.default.publisher(for: .lantasNotchCollapseRequested)) { _ in
                         if vm.notchState == .open {
                             vm.close()
@@ -242,6 +238,9 @@ struct ContentView: View {
         .background(dragDetector)
         .preferredColorScheme(.dark)
         .environmentObject(vm)
+        .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
+            activityClock &+= 1
+        }
         .onChange(of: lantasConceal.revealedAtTop) { _, revealed in
             // The pointer reached the top edge while the notch was hidden for
             // the front app: bring the notch down and open it.
@@ -285,6 +284,7 @@ struct ContentView: View {
 
     @ViewBuilder
     func NotchLayout() -> some View {
+        let collapsedActive = self.collapsedActive
         VStack(alignment: .leading) {
             VStack(alignment: .leading) {
                 if coordinator.helloAnimationRunning {
@@ -300,19 +300,20 @@ struct ContentView: View {
                 } else {
                     if vm.notchState == .closed, let approval = lantasBridge.approval {
                         // A waiting approval hangs from the notch, below the
-                        // camera cutout, inside the notch window. It never
-                        // covers the hardware notch and never floats in a
-                        // second window.
+                        // camera cutout, inside the notch window. It slides
+                        // down from the top edge and goes back up when it
+                        // leaves; it never floats in a second window.
                         LantasApprovalBubbleView(approval: approval)
                             .padding(.top, vm.effectiveClosedNotchHeight + 8)
                             .padding(.bottom, 6)
                             .frame(maxWidth: .infinity, alignment: .center)
-                            .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
-                    } else if vm.notchState == .closed && coordinator.lantasAIBar {
-                        // The collapsed AI pill is part of the notch: orb, current
-                        // step or typing example, and Stop. No separate bar.
+                            .transition(.lantasFromTop)
+                    } else if vm.notchState == .closed && collapsedActive {
+                        // The collapsed AI pill is part of the notch: the
+                        // thinking orb, the current step or what Lantas is
+                        // doing, and Stop. It slides down from the top edge.
                         LantasCollapsedNotchView()
-                            .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
+                            .transition(.lantasFromTop)
                     } else if coordinator.expandingView.type == .battery && coordinator.expandingView.show
                         && vm.notchState == .closed && Defaults[.showPowerStatusNotifications]
                     {
@@ -412,9 +413,11 @@ struct ContentView: View {
                     }
                 }
                 .transition(
-                    .scale(scale: 0.8, anchor: .top)
-                    .combined(with: .opacity)
-                    .animation(.smooth(duration: 0.35))
+                    .asymmetric(
+                        insertion: .move(edge: .top).combined(with: .opacity),
+                        removal: .move(edge: .top).combined(with: .opacity)
+                    )
+                    .animation(.spring(response: 0.28, dampingFraction: 0.86, blendDuration: 0))
                 )
                 .zIndex(1)
                 .allowsHitTesting(vm.notchState == .open)
@@ -422,8 +425,8 @@ struct ContentView: View {
             }
         }
         .onDrop(of: [.fileURL, .url, .utf8PlainText, .plainText, .data], delegate: GeneralDropTargetDelegate(isTargeted: $vm.generalDropTargeting))
-        .animation(.spring(response: 0.24, dampingFraction: 0.9, blendDuration: 0), value: coordinator.lantasAIBar)
-        .animation(.spring(response: 0.24, dampingFraction: 0.9, blendDuration: 0), value: lantasBridge.approval?.id)
+        .animation(.spring(response: 0.3, dampingFraction: 0.86, blendDuration: 0), value: collapsedActive)
+        .animation(.spring(response: 0.3, dampingFraction: 0.86, blendDuration: 0), value: lantasBridge.approval?.id)
     }
 
     @ViewBuilder
@@ -570,18 +573,21 @@ struct ContentView: View {
         }
     }
 
-    /// True while the Lantas tab needs the chat frame: a thread, a running
-    /// turn or an approval card.
-    private var lantasNeedsChatSize: Bool {
-        lantasBridge.approval != nil
-            || lantasBridge.chat.streaming == true
-            || !(lantasBridge.chat.messages ?? []).isEmpty
+    /// True while the closed notch shows the Lantas pill: a live voice turn, a
+    /// running chat or computer-use turn, a fresh Done line, or the pill the
+    /// user collapsed by hand.
+    private var collapsedActive: Bool {
+        // Read the clock so the pill leaves once its Done line ages out.
+        _ = activityClock
+        return coordinator.lantasAIBar || LantasCollapsedNotchView.hasActivity
     }
 
     private var targetNotchSize: CGSize {
         guard vm.notchState == .open else { return vm.notchSize }
         if coordinator.currentView == .coucou {
-            return lantasNeedsChatSize ? lantasThreadNotchSize : lantasNotchSize
+            // The AI tab stays one small line. Only a waiting approval card
+            // (a prepared email, a command that needs an OK) makes it taller.
+            return lantasBridge.approval != nil ? lantasApprovalNotchSize : lantasNotchSize
         }
         return openNotchSize
     }
@@ -602,17 +608,17 @@ struct ContentView: View {
         resizeNotchWindows()
     }
 
-    /// The notch window only needs a tall frame while the Lantas chat tab shows
-    /// a thread or an approval card. Everywhere else it stays the small Home
-    /// frame, so it never blocks clicks below the notch. The top edge stays
-    /// where the screen put it.
+    /// The notch window only needs a tall frame while the Lantas tab shows a
+    /// waiting approval card, or while a closed approval hangs under it. Every
+    /// other state stays the small frame so it never blocks clicks below the
+    /// notch. The top edge stays where the screen put it.
     private func resizeNotchWindows() {
         let height: CGFloat
         if vm.notchState == .open, coordinator.currentView == .coucou {
-            height = (lantasNeedsChatSize ? lantasThreadNotchSize.height : lantasNotchSize.height) + shadowPadding
+            height = (lantasBridge.approval != nil ? lantasApprovalNotchSize.height : lantasNotchSize.height) + shadowPadding
         } else if vm.notchState == .closed, lantasBridge.approval != nil {
             // Room for the approval card and its edit fields below the notch.
-            height = 380
+            height = lantasApprovalNotchSize.height
         } else {
             height = openNotchSize.height + shadowPadding
         }
@@ -622,9 +628,14 @@ struct ContentView: View {
             guard abs(frame.height - height) > 0.5 || abs(frame.width - windowSize.width) > 0.5 else { continue }
             var next = frame
             next.size = NSSize(width: windowSize.width, height: height)
+            // While concealed the window sits above the top edge; a resize
+            // keeps it there so it never peeks back in.
+            let screenTop = lantasConceal.screenTop(for: window)
+                ?? (window.screen ?? LantasScreen.primary())?.frame.maxY
+                ?? frame.maxY
             next.origin = NSPoint(
                 x: frame.midX - next.size.width / 2,
-                y: frame.maxY - height
+                y: lantasConceal.concealed ? screenTop : screenTop - height
             )
             window.setFrame(next, display: true)
         }
@@ -785,4 +796,14 @@ struct GeneralDropTargetDelegate: DropDelegate {
     return ContentView()
         .environmentObject(vm)
         .frame(width: vm.notchSize.width, height: vm.notchSize.height)
+}
+
+private extension AnyTransition {
+    /// Comes down from the notch's top edge, and goes back up when it leaves.
+    static var lantasFromTop: AnyTransition {
+        .asymmetric(
+            insertion: .move(edge: .top).combined(with: .opacity),
+            removal: .move(edge: .top).combined(with: .opacity)
+        )
+    }
 }

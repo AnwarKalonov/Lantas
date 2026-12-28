@@ -109,6 +109,7 @@ import {
 } from "./lib/notch";
 import {
   newNotchId,
+  progressNotchSnapshot,
   pushNotchChat,
   readDiskNotchChat,
   readLocalNotchChat,
@@ -118,6 +119,7 @@ import {
   takeNotchChatRequest,
   type NotchChatMessage,
   type NotchChatSnapshot,
+  type NotchChatStep,
 } from "./lib/notchChat";
 import { openCliInTerminal } from "./lib/terminal";
 import { agentClick, agentEnter, agentScroll, agentType } from "./lib/browserAgent";
@@ -410,8 +412,15 @@ export function App() {
     call: ToolCall;
     resource: string;
     label: string;
+    /** Set when the request comes from a chat turn, so the card sits in the thread. */
+    sessionId?: string;
+    messageId?: string;
   } | null>(null);
   const approvalResolve = useRef<((allowed: boolean) => void) | null>(null);
+  /** Where the inline permission card lives, so the answer marks it settled. */
+  const approvalPartRef = useRef(
+    new Map<string, { sessionId: string; messageId: string; partId: string }>(),
+  );
   /** The request mirrored in the notch, so its card comes down with this one. */
   const approvalIdRef = useRef<string | null>(null);
   const approvalRef = useRef(approval);
@@ -1575,6 +1584,48 @@ export function App() {
    * call runs without the sheet. The pattern is literal: a saved command
    * containing `*` never becomes a wildcard.
    */
+  /** Marks the inline permission card allowed or declined; it stays in the thread. */
+  const finishApprovalPart = useCallback(
+    (id: string, allowed: boolean, editedFields?: Record<string, string>) => {
+      const target = approvalPartRef.current.get(id);
+      if (!target) return;
+      approvalPartRef.current.delete(id);
+      patchMessage(target.sessionId, target.messageId, (message) => ({
+        ...message,
+        parts: message.parts.map((part) =>
+          part.kind === "approval" && part.id === target.partId
+            ? {
+                ...part,
+                state: allowed ? ("allowed" as const) : ("declined" as const),
+                ...(editedFields && Object.keys(editedFields).length
+                  ? {
+                      edited: { ...(part.edited ?? {}), ...editedFields },
+                      ...(part.bubble && allowed
+                        ? {
+                            bubble: {
+                              ...part.bubble,
+                              fields: part.bubble.fields.map((field) =>
+                                editedFields[field.key] !== undefined
+                                  ? {
+                                      ...field,
+                                      value: editedFields[field.key],
+                                      fullValue: editedFields[field.key],
+                                    }
+                                  : field,
+                              ),
+                            },
+                          }
+                        : {}),
+                    }
+                  : {}),
+              }
+            : part,
+        ),
+      }));
+    },
+    [patchMessage],
+  );
+
   const settleApproval = useCallback(
     (allowed: boolean, remember = false, editedFields?: Record<string, string>) => {
       const current = approvalRef.current;
@@ -1626,13 +1677,51 @@ export function App() {
         publishNotchDecision({ id, allowed, remember, at: Date.now() });
         clearNotchApproval(id);
         void notchClearApproval();
+        finishApprovalPart(id, allowed, editedFields);
       }
       approvalResolve.current?.(allowed);
       approvalResolve.current = null;
       setApproval(null);
     },
-    [notify, setSettings],
+    [finishApprovalPart, notify, setSettings],
   );
+
+  /**
+   * Answers No to a waiting permission card. Used when the user stops the
+   * turn (or the run dies) while the card is still open, so the tool call
+   * ends and the inline card does not stay pending forever.
+   */
+  const cancelPendingApproval = useCallback(() => {
+    const id = approvalIdRef.current;
+    if (!id) return;
+    approvalIdRef.current = null;
+    publishNotchDecision({ id, allowed: false, remember: false, at: Date.now() });
+    clearNotchApproval(id);
+    void notchClearApproval();
+    finishApprovalPart(id, false);
+    approvalResolve.current?.(false);
+    approvalResolve.current = null;
+    setApproval(null);
+  }, [finishApprovalPart]);
+
+  // A Send, Edit+Send, Allow or Deny pressed on an inline card in the thread
+  // settles the same pending request its tool call is waiting on.
+  useEffect(() => {
+    const onDecision = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          id?: string;
+          allowed?: boolean;
+          remember?: boolean;
+          edited?: Record<string, string>;
+        }>
+      ).detail;
+      if (!detail?.id || detail.id !== approvalIdRef.current) return;
+      settleApproval(detail.allowed === true, detail.remember === true, detail.edited);
+    };
+    window.addEventListener("lantas:approval-decision", onDecision);
+    return () => window.removeEventListener("lantas:approval-decision", onDecision);
+  }, [settleApproval]);
 
   // An Allow, Deny or Always from the notch settles the card and the promise.
   useEffect(
@@ -1665,7 +1754,7 @@ export function App() {
   }, []);
 
   const requestApproval = useCallback(
-    (call: ToolCall, resource: string) => {
+    (call: ToolCall, resource: string, target?: { sessionId: string; messageId: string }) => {
       // “Always allow” is saved for later turns, and this keeps the rest of
       // the current turn from asking about the same action again. The rule is
       // checked too, so removing it in Settings takes effect immediately.
@@ -1694,11 +1783,39 @@ export function App() {
         publishNotchApproval({ id, call, resource, label, at: Date.now() });
         const bubble = composioBubble(call, label);
         if (bubble) {
+          bubble.id = id;
+          bubble.at = Date.now();
+        }
+        // A request that came from a chat turn shows its card right in the
+        // thread: the prepared Gmail box, or the command waiting for an OK.
+        if (target) {
+          const partId = uid("part");
+          approvalPartRef.current.set(id, {
+            sessionId: target.sessionId,
+            messageId: target.messageId,
+            partId,
+          });
+          patchMessage(target.sessionId, target.messageId, (message) => ({
+            ...message,
+            parts: [
+              ...message.parts,
+              {
+                id: partId,
+                kind: "approval" as const,
+                approvalId: id,
+                call,
+                resource,
+                label,
+                bubble: bubble ?? null,
+                state: "pending" as const,
+              },
+            ],
+          }));
+        }
+        if (bubble) {
           // A connected app action gets the Gmail-style bubble in the notch
           // (app icon, fields, Send / Edit / X). Its answer arrives in
           // approval.response.json with any edited fields.
-          bubble.id = id;
-          bubble.at = Date.now();
           void notchWriteApproval(bubble);
           const poll = window.setInterval(() => {
             if (approvalIdRef.current !== id) {
@@ -1719,6 +1836,7 @@ export function App() {
               approvalIdRef.current = null;
               void notchClearApproval();
               publishNotchDecision({ id, allowed: approvedNow, remember: false, at: Date.now() });
+              finishApprovalPart(id, approvedNow, fields);
               approvalResolve.current?.(approvedNow);
               approvalResolve.current = null;
               setApproval(null);
@@ -1729,10 +1847,15 @@ export function App() {
           // notch is hidden for the app in front.
           void notchBubble("Lantas needs approval", label);
         }
-        setApproval({ call, resource, label });
+        setApproval({
+          call,
+          resource,
+          label,
+          ...(target ? { sessionId: target.sessionId, messageId: target.messageId } : {}),
+        });
       });
     },
-    [],
+    [finishApprovalPart, patchMessage],
   );
   requestApprovalRef.current = requestApproval;
 
@@ -2053,7 +2176,12 @@ export function App() {
     const onAsk = (event: Event) => {
       const detail = (event as CustomEvent<{ text?: string; attachments?: Attachment[] }>).detail;
       if (!detail?.text && !detail?.attachments?.length) return;
-      void handleSendRef.current(detail?.text ?? "", detail?.attachments ?? []);
+      // A prompt from the Lantas Browser's chat stays in the browser: browser
+      // mode and the browser tool only, even if the surface flag lagged.
+      setMode("browser");
+      void handleSendRef.current(detail?.text ?? "", detail?.attachments ?? [], {
+        browser: true,
+      });
     };
     const onGmail = () => {
       setMode("chat");
@@ -2170,7 +2298,12 @@ export function App() {
       .join("|");
     if (key === lastAgentsKey.current) return;
     lastAgentsKey.current = key;
-    const agents = agentsFromSessions(state.sessions);
+          const agents = agentsFromSessions(state.sessions).map((agent) => ({
+        ...agent,
+        // The notch tracks progress, not what was said: never send the last
+        // message text to the helper.
+        preview: "",
+      }));
     agentsRef.current = agents;
     writeAgentSnapshot(agents);
     pushNotchBridge(agents);
@@ -2207,14 +2340,29 @@ export function App() {
     (
       text: string,
       attachments?: Attachment[],
-      options?: { agent?: AgentId; base?: Session; spoken?: boolean; routine?: boolean; voiceCall?: boolean },
+      options?: {
+        agent?: AgentId;
+        base?: Session;
+        spoken?: boolean;
+        routine?: boolean;
+        voiceCall?: boolean;
+        /** Forces the browser-only tool set for this turn (Lantas Browser chat). */
+        browser?: boolean;
+      },
     ) => Promise<void>
   >(async () => {});
   const handleSend = useCallback(
     async (
       raw: string,
       attachments: Attachment[] = [],
-      options: { agent?: AgentId; base?: Session; spoken?: boolean; routine?: boolean; voiceCall?: boolean } = {},
+      options: {
+        agent?: AgentId;
+        base?: Session;
+        spoken?: boolean;
+        routine?: boolean;
+        voiceCall?: boolean;
+        browser?: boolean;
+      } = {},
     ) => {
       let text = raw.trim();
       if (!text && attachments.length === 0) return;
@@ -2222,9 +2370,27 @@ export function App() {
       // A new message cuts off a reply that is still being read aloud.
       void stopVoiceSpeaking();
 
+      // A routine prompt is always a normal agent turn: no slash commands, no
+      // app shortcuts, no instant answers, and never the Browser surface's
+      // browser-only prompt or tool list.
+      const routineTurn = Boolean(options.routine);
+      // The Lantas Browser's own chat always runs in browser mode: only the
+      // browser tool is available, never computer control of the desktop.
+      const browserTurn = !routineTurn && (state.mode === "browser" || options.browser === true);
+      // A browser turn always belongs to the browser thread, never the chat one.
+      const browserThread = browserTurn
+        ? [...state.sessions]
+            .filter((session) => (session.surface ?? "chat") === "browser")
+            .sort((a, b) => b.updated - a.updated)[0] ?? null
+        : null;
+
       // Editing or retrying passes the history up to that point explicitly;
       // the store still holds the untruncated list until the state updates run.
-      const existing = options.base ?? activeSession;
+      const existing =
+        options.base ??
+        (activeSession && (!browserTurn || (activeSession.surface ?? "chat") === "browser")
+          ? activeSession
+          : browserThread);
       if (existing?.messages.some((message) => message.streaming)) {
         // Typing while Lantas works queues the message instead of dropping it.
         // Editing and retrying still wait for the turn to stop.
@@ -2234,10 +2400,6 @@ export function App() {
         return;
       }
 
-      // A routine prompt is always a normal agent turn: no slash commands, no
-      // app shortcuts, no instant answers, and never the Browser surface's
-      // browser-only prompt or tool list.
-      const routineTurn = Boolean(options.routine);
       if (!routineTurn && text.startsWith("/") && runCommand(text)) return;
 
       const [head, ...rest] = text.split(/\s+/);
@@ -2426,13 +2588,14 @@ export function App() {
         (liveModelTurn || looksLikeDesktopCommand(text))
       ) {
         const skyModel = liveModelTurn ? turnModel : skyPreferredModel(state.settings);
-        const skySession = existing
-          ? existing.id
-          : createSession(
-              state.settings.defaultAgent,
-              state.settings.defaultProvider,
-              state.settings.defaultModel,
-            );
+                  const skySession = existing
+            ? existing.id
+            : createSession(
+                state.settings.defaultAgent,
+                state.settings.defaultProvider,
+                state.settings.defaultModel,
+                browserTurn ? { surface: "browser" } : undefined,
+              );
         addMessage(skySession, {
           id: uid("msg"),
           role: "user",
@@ -2452,22 +2615,14 @@ export function App() {
           updated: Date.now(),
           title: !existing || existing.messages.length === 0 ? titleFrom(text) : session.title,
         }));
-        const baseNotch = notchSnapshotRef.current ?? readLocalNotchChat();
-        const skyUserId = newNotchId("u");
-        const skyNotchId = newNotchId("a");
-        let notchSnap: NotchChatSnapshot = {
-          ...baseNotch,
-          messages: [
-            ...baseNotch.messages,
-            { id: skyUserId, role: "user" as const, text },
-            { id: skyNotchId, role: "assistant" as const, text: "", steps: [] },
-          ].slice(-40),
+        // The notch tracks only this turn's progress: its steps and a Done
+        // line. The prompt and the reply stay in this chat.
+        let notchSnap: NotchChatSnapshot = progressNotchSnapshot({
+          steps: [],
           streaming: true,
-          error: "",
           model: skyModel,
           provider: "google",
-          updatedAt: Date.now(),
-        };
+        });
         const publishSnap = (next: NotchChatSnapshot) => {
           notchSnap = next;
           notchSnapshotRef.current = next;
@@ -2484,9 +2639,7 @@ export function App() {
         ) => {
           publishSnap({
             ...notchSnap,
-            messages: notchSnap.messages.map((message) =>
-              message.id === skyNotchId ? change(message) : message,
-            ),
+            messages: notchSnap.messages.map((message) => change(message)),
             updatedAt: Date.now(),
           });
         };
@@ -2498,7 +2651,11 @@ export function App() {
         const skyController = new AbortController();
         runs.current[skySession] = skyController;
         const result = await runSkyCommand(state.settings, text, {
-          onApprove: (request) => requestApproval(skyApprovalCall(request), request.resource),
+          onApprove: (request) =>
+            requestApproval(skyApprovalCall(request), request.resource, {
+              sessionId: skySession,
+              messageId: skyAssistantId,
+            }),
           onTask: (task) =>
             runSkyLantasTask(
               state.settings,
@@ -2549,7 +2706,12 @@ export function App() {
                 onShowcase: (raw) => {
                   const showcase = showcaseForNotch(raw);
                   if (!showcase) return;
-                  publishSnap({ ...notchSnap, showcase, updatedAt: Date.now() });
+                  publishSnap({
+                    ...notchSnap,
+                    showcase,
+                    messages: notchSnap.messages.map((message) => ({ ...message, showcase })),
+                    updatedAt: Date.now(),
+                  });
                   const partId = uid("part");
                   patchSkyMessage((message) => ({
                     ...message,
@@ -2558,10 +2720,12 @@ export function App() {
                 },
               },
               (call) =>
-                requestApproval(call, toolResource(call)),
+                requestApproval(call, toolResource(call), {
+                  sessionId: skySession,
+                  messageId: skyAssistantId,
+                }),
             ),
           onReply: (delta) => {
-            patchNotch((message) => ({ ...message, text: message.text + delta }));
             patchSkyMessage((message) => {
               if (!textPartId) {
                 textPartId = uid("part");
@@ -2660,22 +2824,18 @@ export function App() {
         }));
         publishSnap({
           ...notchSnap,
-          messages: notchSnap.messages.map((message) =>
-            message.id === skyNotchId
-              ? {
-                  ...message,
-                  text: message.text.trim() || skyReply || result.error || "Done",
-                  steps: (message.steps ?? []).map((step) =>
-                    step.state === "run"
-                      ? { ...step, state: result.error ? ("error" as const) : ("done" as const) }
-                      : step,
-                  ),
-                }
-              : message,
-          ),
+          messages: notchSnap.messages.map((message) => ({
+            ...message,
+            text: "",
+            steps: (message.steps ?? []).map((step) =>
+              step.state === "run"
+                ? { ...step, state: result.error ? ("error" as const) : ("done" as const) }
+                : step,
+            ),
+          })),
           streaming: false,
           error: result.error,
-          ...(result.error ? {} : { done: { text: "Done", at: Date.now() } }),
+          done: result.error ? null : { text: "Done", at: Date.now() },
           updatedAt: Date.now(),
         });
         if (state.settings.sound) playChime(state.settings.chimeDone, "done");
@@ -2715,7 +2875,9 @@ export function App() {
       const provider = existing?.provider ?? routed.provider;
       const model = existing?.model || routed.model;
       // A new thread keeps the task model, so the next turn uses it too.
-      const sessionId = existing ? existing.id : createSession(agent, provider, model);
+      const sessionId = existing
+        ? existing.id
+        : createSession(agent, provider, model, browserTurn ? { surface: "browser" } : undefined);
       const providerConfig = state.settings.providers[provider];
       const live = isConfigured(provider, providerConfig);
       const seesImages = canSeeImages(provider, model);
@@ -2786,6 +2948,54 @@ export function App() {
       limitClock.current = { start: started, next: 5 * 60_000 };
       const patch = (updater: (message: Message) => Message) =>
         patchMessage(sessionId, assistantId, updater);
+
+      // The notch follows a typed chat turn by its progress only: the steps in
+      // flight, a Done line and any showcase card. What the user wrote and
+      // what Lantas answers stay in this chat thread.
+      const notchProgressSteps: NotchChatStep[] = [];
+      let notchProgressShowcase: Showcase | null = null;
+      const publishNotchProgress = (
+        streamingNow: boolean,
+        done: string | null = null,
+        error = "",
+      ) => {
+        if (routineTurn || !isMacDesktop()) return;
+        const next = progressNotchSnapshot({
+          steps: notchProgressSteps,
+          streaming: streamingNow,
+          model,
+          provider,
+          showcase: notchProgressShowcase,
+          done,
+          error,
+        });
+        notchSnapshotRef.current = next;
+        void pushNotchChat(next);
+      };
+      const setNotchStep = (
+        id: string,
+        change: Partial<NotchChatStep>,
+        label = "",
+        info: ReturnType<typeof notchStepInfo> | null = null,
+      ) => {
+        const index = notchProgressSteps.findIndex((step) => step.id === id);
+        if (index >= 0) {
+          notchProgressSteps[index] = { ...notchProgressSteps[index], ...change };
+          return;
+        }
+        notchProgressSteps.push({
+          id,
+          label,
+          state: change.state ?? "run",
+          ...(info?.verb ? { verb: info.verb } : {}),
+          ...(info?.target ? { target: info.target } : {}),
+          ...(info?.app ? { app: info.app } : {}),
+          ...(info?.symbol ? { symbol: info.symbol } : {}),
+          ...change,
+        });
+        if (notchProgressSteps.length > 8) notchProgressSteps.splice(0, notchProgressSteps.length - 8);
+      };
+      publishNotchProgress(true);
 
       // Thinking arrives on its own provider channel. Keep it in one collapsed
       // part per stretch so it never crowds the answer or looks like output.
@@ -3007,7 +3217,7 @@ export function App() {
           const runningSummary = smallContext
             ? context.summary.slice(-5_000)
             : context.summary;
-          const browserMode = !routineTurn && state.mode === "browser";
+          const browserMode = browserTurn;
           let system = browserMode
             ? buildBrowserSystemPrompt(
                 snapshot ?? ({ cwd: "~/dev/lantas", branch: "main", agent } as Session),
@@ -3078,15 +3288,19 @@ export function App() {
             // Computer control is on, act on it through the same screen tool.
             // With Screen access off, file and app actions still work, so
             // “open Logi Options” does not need the card first.
-            screen: inTauri()
-              ? state.settings.computerControl
-                ? state.settings.screenAccess
-                  ? "control"
-                  : "input"
-                : state.settings.screenAccess
-                  ? "read"
-                  : "files"
-              : undefined,
+            // Browser mode is its own world: the desktop screen and the
+            // computer pointer are not part of it at all.
+            screen: browserMode
+              ? undefined
+              : inTauri()
+                ? state.settings.computerControl
+                  ? state.settings.screenAccess
+                    ? "control"
+                    : "input"
+                  : state.settings.screenAccess
+                    ? "read"
+                    : "files"
+                : undefined,
             // Outside the browser panel there is no Act switch to read, so the
             // app-wide Computer control grant is what lets a Chat turn act.
             drive: browserMode ? undefined : state.settings.computerControl,
@@ -3494,7 +3708,13 @@ export function App() {
                 }
                 return Promise.resolve(false);
               }
-              return requestApproval(call, resource);
+              if (browserMode && !["browser", "ask_user"].includes(call.name)) {
+                return Promise.resolve(false);
+              }
+              return requestApproval(call, resource, {
+                sessionId,
+                messageId: assistantId,
+              });
             },
             onText: appendText,
             onReasoning: appendReasoning,
@@ -3502,6 +3722,8 @@ export function App() {
               closeReasoning();
               toolStarted.set(id, Date.now());
               toolNames.set(id, call.name);
+              setNotchStep(id, { state: "run" }, label, notchStepInfo(call.name, call.args));
+              publishNotchProgress(true);
               if (call.name === "browser") {
                 browserToolRan = true;
                 browserToolIds.add(id);
@@ -3561,6 +3783,9 @@ export function App() {
               toolStarted.delete(id);
               const finishedTool = toolNames.get(id);
               toolNames.delete(id);
+              setNotchStep(id, { state: stateOfTool === "error" ? "error" : "done" });
+              if (outcome.ok && outcome.showcase) notchProgressShowcase = outcome.showcase;
+              publishNotchProgress(true);
               const editedTool =
                 finishedTool === "write" || finishedTool === "edit" || finishedTool === "apply_patch";
               if (outcome.ok && editedTool) {
@@ -3893,6 +4118,7 @@ export function App() {
             usageEstimated: !usageSeen,
             updated: Date.now(),
           }));
+          publishNotchProgress(false, "Done");
           if (state.settings.sound) playChime(state.settings.chimeDone, "done");
           // A voice chat always reads its answer back and reopens the mic.
           // Spoken dictation follows the Speak replies switch. Typed turns
@@ -3919,6 +4145,7 @@ export function App() {
               },
             ],
           }));
+          publishNotchProgress(false, null, "No model is connected");
           if (voiceMode) voiceBackToListening();
         }
 
@@ -3930,9 +4157,11 @@ export function App() {
       } catch (error) {
         closeReasoning();
         const aborted = error instanceof DOMException && error.name === "AbortError";
+        if (aborted) cancelPendingApproval();
         if (!aborted && state.settings.sound) playChime(state.settings.chimeError, "error");
         const detail =
           error instanceof Error ? error.message.slice(0, 400) : String(error).slice(0, 400);
+        publishNotchProgress(false, aborted ? "Stopped" : null, aborted ? "" : detail);
 
         patch((message) =>
           aborted
@@ -3987,11 +4216,13 @@ export function App() {
       state.workspace,
       state.workspaceRoot,
       state.mode,
+      state.sessions,
       notify,
       requestMoreSteps,
       patchWorkspaceFile,
       stageChange,
       requestApproval,
+      cancelPendingApproval,
       updateSession,
     ],
   );
@@ -4228,7 +4459,8 @@ export function App() {
     if (!activeSession) return;
     setQueuedSend((current) => (current?.sessionId === activeSession.id ? null : current));
     runs.current[activeSession.id]?.abort();
-  }, [activeSession]);
+    cancelPendingApproval();
+  }, [activeSession, cancelPendingApproval]);
 
   // The browser side chat shares this thread and its run. Its stop control, and
   // Escape while it is streaming, reach the same AbortController as the main
@@ -4757,7 +4989,12 @@ export function App() {
         </div>
       )}
 
-      {approval && <ApprovalCard approval={approval} onSettle={settleApproval} />}
+      {approval &&
+        !(
+          approval.sessionId &&
+          approval.messageId &&
+          approval.sessionId === activeSession?.id
+        ) && <ApprovalCard approval={approval} onSettle={settleApproval} />}
 
       {limitAsk && (
         <div className="overlay" onMouseDown={() => settleLimit(false)}>

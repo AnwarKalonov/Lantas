@@ -18,6 +18,7 @@ import "./styles-skills.css";
 import "./styles-studio.css";
 import "./styles-activity.css";
 import "./styles-chat.css";
+import "./styles-intelligent.css";
 import "./styles-permissions.css";
 import "./styles-polish.css";
 import "./styles-screen.css";

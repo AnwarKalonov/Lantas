@@ -197,6 +197,7 @@ export function SessionView({
             if (part.kind === "shell") return `$ ${part.command}\n${part.output.join("\n")}`;
             if (part.kind === "artifact") return `[file] ${part.name} (${part.format})`;
             if (part.kind === "showcase") return `[shown] ${part.showcase.title}`;
+            if (part.kind === "approval") return `[approval] ${part.label}`;
             return part.text;
           })
           .join("\n\n");
@@ -272,6 +273,7 @@ export function SessionView({
         onEditMessage={onEditMessage}
         onRetryMessage={onRetryMessage}
         onDeleteMessage={onDeleteMessage}
+        onFollowUp={(text) => sendFromComposer(text)}
         busy={streaming}
       />
 

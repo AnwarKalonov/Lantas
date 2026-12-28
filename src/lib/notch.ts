@@ -335,7 +335,6 @@ export function agentsFromSessions(sessions: Session[]): NotchAgent[] {
       const todos = session.todos ?? [];
       const files = session.files ?? [];
       const last = messages[messages.length - 1];
-      const lastUser = [...messages].reverse().find((message) => message.role === "user");
       return {
         id: session.id,
         title: session.title,
@@ -344,7 +343,9 @@ export function agentsFromSessions(sessions: Session[]): NotchAgent[] {
         model: session.model,
         running: Boolean(last?.streaming),
         updated: session.updated,
-        preview: (messageText(lastUser) || messageText(last)).slice(0, 220),
+        // What the user typed stays out of the notch bridge. The notch only
+        // shows progress: step labels, a Done line and computer use.
+        preview: "",
         messages: messages.length,
         todosDone: todos.filter((todo) => todo.done).length,
         todosTotal: todos.length,

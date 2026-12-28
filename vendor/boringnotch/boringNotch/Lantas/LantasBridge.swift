@@ -584,39 +584,46 @@ final class LantasBridge: ObservableObject {
         )
     }
 
+    /// Turns the notch microphone on (Sky voice) right away, whatever else is
+    /// streaming. The orb in the notch AI bar calls this when tapped.
+    static func startVoice() {
+        writeJSON(
+            ["action": "start", "at": Date().timeIntervalSince1970],
+            to: folder.appendingPathComponent("sky-request.json")
+        )
+        // Start Lantas in the background when it is closed, so the request
+        // is picked up while the app in front keeps focus.
+        let running = NSWorkspace.shared.runningApplications.contains {
+            $0.bundleIdentifier == "app.lantas.desktop"
+        }
+        if !running {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = false
+            configuration.createsNewApplicationInstance = false
+            if let appURL = lantasAppURL()
+                ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "app.lantas.desktop")
+            {
+                NSWorkspace.shared.openApplication(
+                    at: appURL,
+                    configuration: configuration,
+                    completionHandler: nil
+                )
+            }
+        }
+    }
+
     /// Starts or stops Sky voice control (OpenSky's Gemini Live pipeline) in
-    /// Lantas. Listening shows in the thread as a live turn, so a running
-    /// thread means "stop" and an idle one means "start".
+    /// Lantas. Listening shows as a live turn, so a running voice session
+    /// means "stop" and an idle one means "start".
     static func toggleSkyVoice() {
         let voice = Thread.isMainThread ? (shared.chat.voice ?? false) : false
         let streaming = Thread.isMainThread ? (shared.chat.streaming ?? false) : false
         // A normal notch answer is streaming: the microphone waits until it ends.
         if streaming && !voice { return }
-        let action = voice ? "stop" : "start"
-        writeJSON(
-            ["action": action, "at": Date().timeIntervalSince1970],
-            to: folder.appendingPathComponent("sky-request.json")
-        )
-        if action == "start" {
-            // Start Lantas in the background when it is closed, so the request
-            // is picked up while the app in front keeps focus.
-            let running = NSWorkspace.shared.runningApplications.contains {
-                $0.bundleIdentifier == "app.lantas.desktop"
-            }
-            if !running {
-                let configuration = NSWorkspace.OpenConfiguration()
-                configuration.activates = false
-                configuration.createsNewApplicationInstance = false
-                if let appURL = lantasAppURL()
-                    ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "app.lantas.desktop")
-                {
-                    NSWorkspace.shared.openApplication(
-                        at: appURL,
-                        configuration: configuration,
-                        completionHandler: nil
-                    )
-                }
-            }
+        if voice {
+            stopVoice()
+        } else {
+            startVoice()
         }
     }
 
@@ -1120,7 +1127,10 @@ final class LantasConceal: ObservableObject {
         return false
     }
 
-    /// True when the pointer sits on the top edge, centered on the notch.
+    /// True only when the pointer has reached the very top edge of the
+    /// screen, centered on the notch. Normal hover over the notch area does
+    /// not bring a swallowed notch back: the pointer has to travel all the
+    /// way up.
     private func edgeHit() -> Bool {
         let point = NSEvent.mouseLocation
         let screens: [NSScreen]
@@ -1133,10 +1143,9 @@ final class LantasConceal: ObservableObject {
         }
         for screen in screens {
             let frame = screen.frame
-            // A wide band along the top edge so the notch is easy to bring back.
-            if abs(point.x - frame.midX) <= 420
-                && point.y >= frame.maxY - 28
-                && point.y <= frame.maxY + 2 {
+            if abs(point.x - frame.midX) <= 260
+                && point.y >= frame.maxY - 6
+                && point.y <= frame.maxY + 4 {
                 return true
             }
         }
@@ -1144,8 +1153,9 @@ final class LantasConceal: ObservableObject {
     }
 
     /// The top-centre area where the notch lives. After a top-edge reveal the
-    /// notch stays visible while the pointer is inside this area, and hides as
-    /// soon as the pointer leaves it.
+    /// notch stays visible while the pointer is inside this area (the open
+    /// notch and its approval card included), and is swallowed as soon as the
+    /// pointer leaves it.
     private func pointerInRevealZone() -> Bool {
         let point = NSEvent.mouseLocation
         let screens: [NSScreen]
@@ -1156,9 +1166,11 @@ final class LantasConceal: ObservableObject {
         } else {
             screens = []
         }
+        let tallest = notchWindows().map { $0.frame.height }.max() ?? 0
+        let depth = max(240, tallest + 24)
         return screens.contains { screen in
             let frame = screen.frame
-            return abs(point.x - frame.midX) <= 340 && point.y >= frame.maxY - 240
+            return abs(point.x - frame.midX) <= 340 && point.y >= frame.maxY - depth
         }
     }
 
@@ -1182,50 +1194,114 @@ final class LantasConceal: ObservableObject {
         bubbleHideAt = Date().addingTimeInterval(6)
     }
 
-    /// Remembers a notch window while the notch is hidden, so a window created
-    /// or moved during that time is hidden at once and shown again on reveal.
-    func register(_ window: NSWindow) {
-        guard concealed else { return }
+    /// The screen frame each swallowed window belongs to. AppKit stops
+    /// reporting a window's screen while the window sits above the top edge,
+    /// so the frame is saved when the window goes up.
+    private let hiddenFrames = NSMapTable<NSWindow, NSValue>.weakToStrongObjects()
+
+    private func screenFrame(for window: NSWindow) -> NSRect? {
+        if let value = hiddenFrames.object(forKey: window) { return value.rectValue }
+        return (window.screen ?? notchScreen())?.frame
+    }
+
+    /// The top edge of the display a notch window belongs to, also while the
+    /// window is swallowed above it. A resize uses this to keep a hidden
+    /// window above its own screen instead of jumping to the main display.
+    func screenTop(for window: NSWindow) -> CGFloat? {
+        screenFrame(for: window)?.maxY
+    }
+
+    /// Where a window rests while the notch is on screen.
+    private func restingOrigin(for window: NSWindow) -> NSPoint? {
+        guard let frame = screenFrame(for: window) else { return nil }
+        return NSPoint(
+            x: frame.origin.x + (frame.width - window.frame.width) / 2,
+            y: frame.maxY - window.frame.height
+        )
+    }
+
+    /// Where a window sits fully above the top edge, swallowed by the screen.
+    private func swallowedOrigin(for window: NSWindow) -> NSPoint? {
+        guard let frame = screenFrame(for: window) else { return nil }
+        return NSPoint(
+            x: frame.origin.x + (frame.width - window.frame.width) / 2,
+            y: frame.maxY
+        )
+    }
+
+    /// Slides a window up behind the top edge. It stops taking clicks and
+    /// hover the moment it starts to go.
+    private func swallow(_ window: NSWindow, animated: Bool) {
+        // A window that is still on screen knows which display it belongs to
+        // (a fresh or moved window). Once above the top edge, keep the frame
+        // saved the first time.
+        if let frame = window.screen?.frame {
+            hiddenFrames.setObject(NSValue(rect: frame), forKey: window)
+        } else if hiddenFrames.object(forKey: window) == nil,
+                  let frame = notchScreen()?.frame {
+            hiddenFrames.setObject(NSValue(rect: frame), forKey: window)
+        }
         hiddenWindows.add(window)
         window.ignoresMouseEvents = true
-        if window.alphaValue > 0.01 {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.16
-                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-                window.animator().alphaValue = 0
-            }
+        guard let target = swallowedOrigin(for: window) else { return }
+        guard abs(window.frame.origin.y - target.y) > 0.5 else { return }
+        guard animated else {
+            window.setFrameOrigin(target)
+            return
         }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.26
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            window.animator().setFrameOrigin(target)
+        }
+    }
+
+    /// Drops a window back down from above the top edge to its resting spot.
+    private func dropDown(_ window: NSWindow) {
+        guard let target = restingOrigin(for: window) else { return }
+        hiddenFrames.removeObject(forKey: window)
+        window.ignoresMouseEvents = false
+        window.orderFrontRegardless()
+        if abs(window.frame.origin.y - target.y) <= 0.5 {
+            window.alphaValue = 1
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.3
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            window.animator().setFrameOrigin(target)
+        }
+    }
+
+    /// Calls when the notch is hidden for the app in front: a window built or
+    /// moved during that time stays off screen until the notch drops back.
+    func register(_ window: NSWindow) {
+        guard concealed else { return }
+        swallow(window, animated: false)
     }
 
     /// Called after Lantas or a display change moves a notch window.
     func windowDidMove() {
         guard concealed else { return }
         for window in notchWindows() {
-            register(window)
+            swallow(window, animated: false)
         }
     }
 
-    /// Hides or shows the notch windows with no frame movement at all. The
-    /// original app owns the window position; this only changes visibility.
+    /// Swallows the notch up to the top edge when concealed, or drops it back
+    /// down when the app in front allows it. No fade: the window itself moves.
     private func applyWindows() {
         if concealed {
             for window in notchWindows() {
-                register(window)
+                swallow(window, animated: true)
             }
             return
         }
         let hidden = hiddenWindows.allObjects
         guard !hidden.isEmpty else { return }
+        hiddenWindows.removeAllObjects()
         for window in hidden {
-            window.ignoresMouseEvents = false
-            window.orderFrontRegardless()
-            hiddenWindows.remove(window)
-            // Soft fade so the notch appears and disappears instead of snapping.
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.18
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                window.animator().alphaValue = 1
-            }
+            dropDown(window)
         }
     }
 

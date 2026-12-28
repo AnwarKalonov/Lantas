@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import type { Showcase, ShowcaseChart, ShowcasePlace } from "../lib/types";
+import type { Showcase, ShowcaseChart, ShowcasePlace, ShowcaseSite } from "../lib/types";
 import { notchOpenPath, notchRevealPath, openExternal } from "../lib/native";
-import { brandIconForUrl, hostOf, BRAND_LABELS } from "../lib/brands";
+import { brandIconForUrl, hostOf } from "../lib/brands";
 import { cx } from "../lib/util";
 import { BrandMark } from "./BrandMark";
 import { Icon } from "./Icons";
+import "../styles-cards.css";
 
 interface ShowcaseCardProps {
   showcase: Showcase;
@@ -15,9 +16,10 @@ interface ShowcaseCardProps {
 }
 
 /**
- * A card the assistant shows in the thread: files it found (a click reveals
- * the item in Finder), an image, a small bar chart, a website bubble with
- * open buttons, or a map guide with its places.
+ * A card the assistant shows in the thread, the way Gemini shows what it is
+ * working with: a recommended website as a clickable link card with a live
+ * preview picture, a small map with places, an image in a frame, a compact
+ * file strip or a chart. Nothing here opens the side panel.
  */
 export function ShowcaseCard({ showcase, onOpenInBrowser, onOpenExternal }: ShowcaseCardProps) {
   const openExternalUrl =
@@ -75,41 +77,27 @@ function dirLabel(path: string | undefined): string {
 
 /* ------------------------------------------------------------- files card */
 
-function fileBadge(name: string, kind?: string): { label: string; tone: string } {
-  if (kind === "folder") return { label: "DIR", tone: "folder" };
-  if (kind === "app") return { label: "APP", tone: "app" };
+function fileExt(name: string, kind?: string): string {
+  if (kind === "folder") return "DIR";
+  if (kind === "app") return "APP";
   const ext = (name.split(".").pop() || "").toLowerCase();
-  if (["png", "jpg", "jpeg", "gif", "webp", "heic", "svg", "bmp", "tiff"].includes(ext)) {
-    return { label: ext.toUpperCase().slice(0, 4), tone: "image" };
-  }
-  if (["mp4", "mov", "m4v", "webm", "avi", "mkv"].includes(ext)) return { label: "VIDEO", tone: "video" };
-  if (["mp3", "wav", "m4a", "aiff", "flac", "ogg"].includes(ext)) return { label: "AUDIO", tone: "audio" };
-  if (["pdf"].includes(ext)) return { label: "PDF", tone: "pdf" };
-  if (["doc", "docx", "pages", "rtf", "odt"].includes(ext)) return { label: "DOC", tone: "doc" };
-  if (["xls", "xlsx", "csv", "numbers", "ods"].includes(ext)) return { label: "SHEET", tone: "sheet" };
-  if (["ppt", "pptx", "key", "odp"].includes(ext)) return { label: "SLIDES", tone: "slides" };
-  if (["zip", "rar", "7z", "tar", "gz", "dmg", "pkg"].includes(ext)) return { label: ext.toUpperCase().slice(0, 4), tone: "archive" };
-  if (["txt", "md", "rtf", "log", "json", "xml", "yml", "yaml"].includes(ext)) return { label: ext.toUpperCase().slice(0, 4), tone: "text" };
-  if (["js", "ts", "tsx", "jsx", "py", "rb", "go", "rs", "swift", "java", "c", "cpp", "h", "sh", "html", "css"].includes(ext)) {
-    return { label: ext.toUpperCase().slice(0, 4), tone: "code" };
-  }
-  return { label: ext ? ext.toUpperCase().slice(0, 4) : "FILE", tone: "file" };
+  return ext ? ext.toUpperCase().slice(0, 4) : "FILE";
 }
 
 function FilesShowcase({ showcase }: { showcase: Showcase }) {
-  const files = (showcase.files ?? []).slice(0, 24);
+  const files = (showcase.files ?? []).slice(0, 12);
   if (!files.length) return null;
   const total = Math.max(showcase.total ?? 0, showcase.files?.length ?? 0, files.length);
   const items = `${total} ${total === 1 ? "item" : "items"}`;
   return (
-    <section className="showcase-card is-files" aria-label={showcase.title || items}>
-      <header className="showcase-head showcase-finder-head">
-        <span className="showcase-head-icon showcase-finder-icon" aria-hidden="true">
-          <BrandMark id="finder" size={22} />
+    <section className="lc-card is-files" aria-label={showcase.title || items}>
+      <header className="lc-files-head">
+        <span className="lc-files-icon" aria-hidden="true">
+          <BrandMark id="finder" size={20} />
         </span>
-        <div className="showcase-heading">
-          <h3 className="showcase-title showcase-finder-count">{items}</h3>
-          <span className="showcase-source">
+        <div className="lc-map-head-copy">
+          <h3 className="lc-card-title">{items}</h3>
+          <span className="lc-card-sub">
             {showcase.source
               ? `Found in ${showcase.source}`
               : showcase.title && showcase.title !== items
@@ -117,72 +105,64 @@ function FilesShowcase({ showcase }: { showcase: Showcase }) {
                 : "Files on this Mac"}
           </span>
         </div>
-        <span className="showcase-count">Click to show in Finder</span>
+        <span className="lc-card-sub">Click to show in Finder</span>
       </header>
-      <ul className="showcase-files-strip" aria-label={showcase.title || items}>
-        {files.map((file) => {
-          const badge = fileBadge(file.name, file.kind);
-          return (
-            <li key={file.path}>
-              <button
-                type="button"
-                className="showcase-tile"
-                onClick={() => reveal(file.path)}
-                title={`Show ${file.path} in Finder`}
-              >
-                <span className={cx("showcase-tile-icon", `tone-${badge.tone}`)} aria-hidden="true">
-                  {file.kind === "folder" ? (
-                    <Icon name="folder" size={26} />
-                  ) : (
-                    <BrandMark id="file" size={30} />
-                  )}
-                  <span className="showcase-tile-ext">{badge.label}</span>
+      <ul className="lc-files-grid" aria-label={showcase.title || items}>
+        {files.map((file) => (
+          <li key={file.path}>
+            <button
+              type="button"
+              className="lc-file"
+              onClick={() => reveal(file.path)}
+              title={`Show ${file.path} in Finder`}
+            >
+              <span className="lc-file-icon" aria-hidden="true">
+                {file.kind === "folder" ? (
+                  <Icon name="folder" size={17} />
+                ) : (
+                  <BrandMark id="file" size={20} />
+                )}
+              </span>
+              <span className="lc-file-copy">
+                <span className="lc-file-name">{file.name}</span>
+                <span className="lc-file-dir">
+                  {fileExt(file.name, file.kind)} · {file.dir || dirLabel(file.path)}
                 </span>
-                <span className="showcase-tile-copy">
-                  <span className="showcase-file-name">{file.name}</span>
-                  <span className="showcase-file-dir">{file.dir || dirLabel(file.path)}</span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
+              </span>
+            </button>
+          </li>
+        ))}
       </ul>
       {total > files.length ? (
-        <p className="showcase-more">
+        <p className="lc-files-foot">
           Showing {files.length} of {total}. Ask to narrow the search for the rest.
         </p>
+      ) : showcase.caption ? (
+        <p className="lc-files-foot">{showcase.caption}</p>
       ) : null}
-      {showcase.caption ? <p className="showcase-caption showcase-finder-caption">{showcase.caption}</p> : null}
     </section>
   );
 }
 
 /* -------------------------------------------------------------- site bubble */
 
-function SiteIcon({ site, host }: { site: Showcase["site"]; host: string }) {
-  const [failed, setFailed] = useState(false);
+function faviconUrl(host: string): string {
+  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64`;
+}
+
+function screenshotUrl(url: string): string {
+  return `https://s0.wp.com/mshots/v1/${encodeURIComponent(url)}?w=640&h=400`;
+}
+
+function SiteFavicon({ site, host }: { site: ShowcaseSite | undefined; host: string }) {
   const known = brandIconForUrl(site?.url || host);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [host, site?.icon]);
+  if (known) return <BrandMark id={known} size={16} />;
   const custom = (site?.icon || "").trim();
-  useEffect(() => setFailed(false), [custom]);
-  if (known) {
-    return (
-      <span className="showcase-site-icon" aria-hidden="true">
-        <BrandMark id={known} size={24} />
-      </span>
-    );
-  }
-  if (custom && !failed) {
-    return (
-      <span className="showcase-site-icon" aria-hidden="true">
-        <img src={custom} alt="" onError={() => setFailed(true)} />
-      </span>
-    );
-  }
-  return (
-    <span className="showcase-site-icon is-generic" aria-hidden="true">
-      <BrandMark id="globe" size={22} />
-    </span>
-  );
+  const src = custom || faviconUrl(host);
+  if (failed || !src) return <BrandMark id="globe" size={15} />;
+  return <img src={src} alt="" onError={() => setFailed(true)} loading="lazy" />;
 }
 
 function SiteShowcase({
@@ -195,41 +175,76 @@ function SiteShowcase({
   onOpenExternal: (url: string) => void;
 }) {
   const site = showcase.site;
+  const [shotFailed, setShotFailed] = useState(false);
+  const [shotLoaded, setShotLoaded] = useState(false);
+  const url = site?.url ?? "";
+  useEffect(() => {
+    setShotFailed(false);
+    setShotLoaded(false);
+  }, [url]);
   if (!site?.url) return null;
   const host = (site.host || hostOf(site.url) || site.url).replace(/^www\./i, "");
-  const known = brandIconForUrl(site.url);
   const title = (site.title || showcase.title || host || "Website").trim();
   const summary = (site.summary || showcase.caption || "").trim();
-  const label = known ? BRAND_LABELS[known] : host;
+  const shot = (site.image || "").trim() || screenshotUrl(site.url);
+
   return (
-    <section className={cx("showcase-card", "is-site")} aria-label={`Website: ${title}`}>
-      <div className="showcase-site-main">
-        <SiteIcon site={site} host={host} />
-        <div className="showcase-site-copy">
-          <span className="showcase-site-kicker">{label}</span>
-          <h3 className="showcase-title">{title}</h3>
-          <span className="showcase-site-host">{host}</span>
-          {summary ? <p className="showcase-site-summary">{summary}</p> : null}
-        </div>
-      </div>
-      <div className="showcase-site-actions">
+    <section className="lc-card is-site" aria-label={`Website: ${title}`}>
+      <button
+        type="button"
+        className="lc-site-main"
+        onClick={() => onOpenInBrowser(site.url)}
+        title={`Open ${host} in Lantas Browser`}
+      >
+        <span className="lc-site-preview" aria-hidden="true">
+          <span className="lc-site-preview-fallback is-behind">
+            <BrandMark id={brandIconForUrl(site.url) || "globe"} size={34} />
+          </span>
+          {!shotFailed ? (
+            <img
+              src={shot}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              style={{ opacity: shotLoaded ? 1 : 0, transition: "opacity 220ms ease" }}
+              onLoad={() => setShotLoaded(true)}
+              onError={() => setShotFailed(true)}
+            />
+          ) : null}
+        </span>
+        <span className="lc-site-body">
+          <span className="lc-site-hostrow">
+            <span className="lc-site-fav" aria-hidden="true">
+              <SiteFavicon site={site} host={host} />
+            </span>
+            <span className="lc-site-host">{host}</span>
+            <span className="lc-site-open-mark" aria-hidden="true">
+              <Icon name="chevronRight" size={13} />
+            </span>
+          </span>
+          <span className="lc-site-title">{title}</span>
+          {summary ? <span className="lc-site-summary">{summary}</span> : null}
+        </span>
+      </button>
+      <div className="lc-site-actions">
         <button
           type="button"
-          className="showcase-site-btn is-primary"
+          className="lc-btn is-primary"
           onClick={() => onOpenInBrowser(site.url)}
           title={`Open ${host} in Lantas Browser`}
         >
           <Icon name="compass" size={13} />
           Open in Lantas Browser
         </button>
+        <span className="lc-btn-spacer" />
         <button
           type="button"
-          className="showcase-site-btn"
+          className="lc-btn is-icon"
           onClick={() => onOpenExternal(site.url)}
           title={`Open ${host} in your default browser`}
+          aria-label="Open in default browser"
         >
           <Icon name="external" size={13} />
-          Default browser
         </button>
       </div>
     </section>
@@ -242,14 +257,27 @@ function placeQuery(place: ShowcasePlace): string {
   return [place.name, place.address].filter(Boolean).join(", ");
 }
 
+function mapsQuery(showcase: Showcase): string {
+  const map = showcase.map;
+  const places = map?.places ?? [];
+  if (map?.query) return map.query;
+  if (places.length) return placeQuery(places[0]);
+  return showcase.title || "";
+}
+
 function mapsLink(showcase: Showcase): string {
   const map = showcase.map;
   if (map?.link) return map.link;
-  const query = (map?.query || map?.places?.[0] ? placeQuery(map!.places![0]) : showcase.title) || "";
+  const query = mapsQuery(showcase);
   if (!query) return "https://maps.apple.com/";
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-    map?.query && map?.places?.length ? `${map.query} ${map.places[0].name}` : query,
-  )}`;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+function placeLink(place: ShowcasePlace): string {
+  return (
+    place.url ||
+    `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(placeQuery(place))}`
+  );
 }
 
 function MapShowcase({
@@ -260,52 +288,85 @@ function MapShowcase({
   onOpenExternal: (url: string) => void;
 }) {
   const map = showcase.map;
+  const [mapFailed, setMapFailed] = useState(false);
+  const [mapLoaded, setMapLoaded] = useState(false);
+  const query = showcase.title || mapsQuery(showcase) || "";
+  useEffect(() => {
+    setMapFailed(false);
+    setMapLoaded(false);
+  }, [query]);
   if (!map) return null;
   const places = (map.places ?? []).filter((place) => place && place.name).slice(0, 10);
   const link = mapsLink(showcase);
   const guideUrl = (map.guideUrl || "").trim();
   const title = showcase.title || map.query || "Places";
+  const center = mapsQuery(showcase);
+  const mapImage =
+    (map.image || "").trim() ||
+    (center
+      ? `https://staticmap.openstreetmap.de/staticmap.php?center=${encodeURIComponent(center)}&zoom=13&size=640x320&maptype=mapnik`
+      : "");
+
   return (
-    <section className="showcase-card is-map" aria-label={`Map: ${title}`}>
-      <header className="showcase-head showcase-map-head">
-        <span className="showcase-head-icon showcase-map-icon" aria-hidden="true">
-          <BrandMark id="maps" size={22} />
+    <section className="lc-card is-map" aria-label={`Map: ${title}`}>
+      <button
+        type="button"
+        className="lc-map-hero"
+        onClick={() => onOpenExternal(link)}
+        title="Open these places in Maps"
+      >
+        <span className="lc-map-tile" aria-hidden="true">
+          <span className="lc-map-pin-badge">
+            <Icon name="pin" size={14} />
+            {map.query || (places[0] ? places[0].name : title)}
+          </span>
         </span>
-        <div className="showcase-heading">
-          <h3 className="showcase-title">{title}</h3>
-          <span className="showcase-source">
-            {[map.mode ? `${map.mode}` : "", places.length ? `${places.length} ${places.length === 1 ? "place" : "places"}` : map.query || "Open in Maps"]
+        {mapImage && !mapFailed ? (
+          <img
+            src={mapImage}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            style={{ opacity: mapLoaded ? 1 : 0, transition: "opacity 240ms ease" }}
+            onLoad={() => setMapLoaded(true)}
+            onError={() => setMapFailed(true)}
+          />
+        ) : null}
+        {map.query ? <span className="lc-map-query">{map.query}</span> : null}
+      </button>
+
+      <header className="lc-map-head">
+        <span className="lc-files-icon" aria-hidden="true">
+          <BrandMark id="maps" size={20} />
+        </span>
+        <div className="lc-map-head-copy">
+          <h3 className="lc-card-title">{title}</h3>
+          <span className="lc-card-sub">
+            {[
+              map.mode ? `${map.mode}` : "",
+              places.length ? `${places.length} ${places.length === 1 ? "place" : "places"}` : "",
+            ]
               .filter(Boolean)
-              .join(" · ")}
+              .join(" · ") || "Open in Maps"}
           </span>
         </div>
-        <button
-          type="button"
-          className="showcase-site-btn is-primary is-compact"
-          onClick={() => onOpenExternal(link)}
-          title="Open these places in Maps"
-        >
-          <Icon name="external" size={12} />
-          Open in Maps
-        </button>
       </header>
+
       {places.length > 0 ? (
-        <ol className="showcase-places">
+        <ol className="lc-places">
           {places.map((place, index) => {
-            const href = place.url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(placeQuery(place))}`;
+            const href = placeLink(place);
             return (
-              <li key={`${place.name}-${index}`} className="showcase-place">
-                <span className="showcase-place-pin" aria-hidden="true">
-                  {index + 1}
-                </span>
-                <span className="showcase-place-copy">
-                  <span className="showcase-place-name">{place.name}</span>
-                  {place.address ? <span className="showcase-place-addr">{place.address}</span> : null}
-                  {place.note ? <span className="showcase-place-note">{place.note}</span> : null}
+              <li key={`${place.name}-${index}`} className="lc-place">
+                <span className="lc-place-pin" aria-hidden="true" />
+                <span className="lc-place-copy">
+                  <span className="lc-place-name">{place.name}</span>
+                  {place.address ? <span className="lc-place-addr">{place.address}</span> : null}
+                  {place.note ? <span className="lc-place-note">{place.note}</span> : null}
                 </span>
                 <button
                   type="button"
-                  className="showcase-place-open"
+                  className="lc-place-go"
                   onClick={() => onOpenExternal(href)}
                   title={`Open ${place.name} in Maps`}
                   aria-label={`Open ${place.name} in Maps`}
@@ -317,20 +378,31 @@ function MapShowcase({
           })}
         </ol>
       ) : null}
-      {guideUrl ? (
-        <div className="showcase-map-foot">
+
+      {showcase.caption ? <p className="lc-card-caption">{showcase.caption}</p> : null}
+
+      <div className="lc-card-foot">
+        <button
+          type="button"
+          className="lc-btn is-primary"
+          onClick={() => onOpenExternal(link)}
+          title="Open these places in Maps"
+        >
+          <Icon name="pin" size={13} />
+          Open in Maps
+        </button>
+        {guideUrl ? (
           <button
             type="button"
-            className="showcase-site-btn"
+            className="lc-btn"
             onClick={() => onOpenExternal(guideUrl)}
             title="Open the guide"
           >
             <Icon name="link" size={12} />
             {map.guideTitle || "Open guide"}
           </button>
-        </div>
-      ) : null}
-      {showcase.caption ? <p className="showcase-caption">{showcase.caption}</p> : null}
+        ) : null}
+      </div>
     </section>
   );
 }
@@ -345,20 +417,20 @@ function ImageShowcase({ showcase }: { showcase: Showcase }) {
     if (path) reveal(path);
   };
   return (
-    <section className="showcase-card is-image" aria-label={showcase.title}>
-      <header className="showcase-head">
-        <span className="showcase-head-icon" aria-hidden="true">
+    <section className="lc-card is-image" aria-label={showcase.title}>
+      <header className="lc-image-head">
+        <span className="lc-image-icon" aria-hidden="true">
           <Icon name="camera" size={14} />
         </span>
-        <div className="showcase-heading">
-          <h3 className="showcase-title">{showcase.title}</h3>
-          {showcase.source ? <span className="showcase-source">From {showcase.source}</span> : null}
+        <div className="lc-image-head-copy">
+          <h3 className="lc-card-title">{showcase.title}</h3>
+          {showcase.source ? <span className="lc-card-sub">From {showcase.source}</span> : null}
         </div>
       </header>
       {canShow ? (
         <button
           type="button"
-          className={cx("showcase-figure", !path && "is-static")}
+          className={cx("lc-image-frame", !path && "is-static")}
           onClick={open}
           disabled={!path}
           title={path ? "Show this image in Finder" : showcase.title}
@@ -368,7 +440,7 @@ function ImageShowcase({ showcase }: { showcase: Showcase }) {
       ) : (
         <button
           type="button"
-          className="showcase-figure is-file"
+          className="lc-image-frame lc-image-file"
           onClick={open}
           disabled={!path}
           title={path ? `Show ${path} in Finder` : showcase.title}
@@ -378,7 +450,7 @@ function ImageShowcase({ showcase }: { showcase: Showcase }) {
           {path ? <small>Click to show in Finder</small> : null}
         </button>
       )}
-      {showcase.caption ? <p className="showcase-caption">{showcase.caption}</p> : null}
+      {showcase.caption ? <p className="lc-card-caption">{showcase.caption}</p> : null}
     </section>
   );
 }
@@ -420,7 +492,13 @@ function ChartShowcase({ showcase, chart }: { showcase: Showcase; chart: Showcas
           {unit ? <span className="showcase-source">{unit}</span> : null}
         </div>
       </header>
-      <div className="showcase-chart" role="img" aria-label={`${chart.title || showcase.title}: ${data.map((item) => `${item.label} ${item.value}${unit ? ` ${unit}` : ""}`).join(", ")}`}>
+      <div
+        className="showcase-chart"
+        role="img"
+        aria-label={`${chart.title || showcase.title}: ${data
+          .map((item) => `${item.label} ${item.value}${unit ? ` ${unit}` : ""}`)
+          .join(", ")}`}
+      >
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" className="showcase-chart-svg">
           <line x1={padX} x2={W - padX} y1={zeroY} y2={zeroY} className="showcase-axis" />
           {data.map((item, index) => {

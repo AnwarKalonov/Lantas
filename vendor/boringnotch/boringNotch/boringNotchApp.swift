@@ -290,8 +290,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 y: screenFrame.origin.y + screenFrame.height - window.frame.height
             ))
         if LantasConceal.shared.concealed {
-            // The notch is hidden for the app in front. Keep it off screen
-            // until it is revealed again.
+            // The notch is hidden for the app in front. Keep it above the top
+            // edge, swallowed by the screen, until it drops back down.
             LantasConceal.shared.register(window)
         } else {
             window.alphaValue = 1
@@ -363,7 +363,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self = self, let window = self.window else { return }
             Task { @MainActor in
                 if LantasConceal.shared.concealed {
-                    window.alphaValue = 0
+                    // Swallowed above the top edge, not faded.
+                    LantasConceal.shared.register(window)
                 } else {
                     window.alphaValue = self.coordinator.selectedScreenUUID == self.coordinator.preferredScreenUUID ? 1 : 0
                 }

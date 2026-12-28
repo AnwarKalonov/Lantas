@@ -2,6 +2,25 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.53.0 — 28 December 2026
+
+### Notch
+- **Hidden apps swallow the notch.** When the front window belongs to an app that hides the notch, the notch slides up behind the top edge of the screen instead of fading in and out. Hover does nothing while it is hidden: take the pointer to the very top edge of the display, near the notch, and the notch slides back down. Switch to an app that allows the notch, and it drops back down by itself.
+- **The notch slides in from the top and goes back up.** The Lantas pill, the approval bubble under the closed notch and the open tab content all move in from the top edge and leave upward instead of fading or scaling.
+- **The AI tab is one plain small line.** The Lantas tab opens at 92 px (near the collapsed notch) with the thinking orb, the typing box and a small arrow for the model list. There is no chat history in the notch. Tap the orb to turn the microphone on and off; what you say and what Lantas answers show in the box. Tap the arrow to switch the model.
+- **The AI tab opens every time.** The notch no longer resizes from old chat messages, so tapping the Lantas tab or the collapsed pill just shows the one-line bar. Tabs no longer disappear while Lantas is busy.
+- **Thinking orb from thinking-orbs.** The old liquid orb and mascot are replaced by a SwiftUI port of Jakubantalik/thinking-orbs (MIT): working, searching, solving, listening, connecting, weaving, composing, breathing and shaping.
+- **Collapsed progress.** While Lantas Live thinks, or while a chat from the Lantas window runs, the closed notch shows the thinking orb with "Thinking…" or the current step ("Opening Chrome"). A typed chat turn only sends progress and the Done line to the notch — never your prompt or the full reply. Voice turns still show what you said and what Lantas said back.
+
+### Chat, Gmail and the Mac
+- **Rich answers from OpenUI Intelligent UI.** A chat reply can draw a full answer page in light or dark theme: a title, carousels and rows with real photos from Wikipedia and Wikimedia Commons, a street map with numbered pins, road routes and an expanded view, cards, tables, charts and flashcards (ported from thesysdev/open-intelligent-ui, MIT). The changing controls are Thesys's own: drag sliders with a live value, segmented controls, select and radio choices, checkboxes, pressable tiles, inputs, forms and buttons that reset, copy, open a link or send a follow-up — each changes the page at once. A plain reply stays Markdown; a visual answer that cannot be read shows its code.
+- **Cards inside the chat.** A prepared Gmail email shows as a small email box in the chat thread (To, Subject, Message, Send / Edit / X) and stays there after it is sent. Website recommendations become a clickable link card with a preview image and "Open in Lantas Browser"; places get a small map box; images and files get compact cards.
+- **A better permission card.** Terminal commands show the exact command in a clean code box with "Run command" / "Cancel", inline in the chat and in the notch, instead of the old overlay dialog.
+- **Terminal first, not computer control.** File chores (duplicate, copy, move, rename, delete, open) now use terminal commands with your OK; computer control is only for on-screen UI that has no command.
+- **DigUp file search.** The whole ARahim3/DigUp repository is vendored in `vendor/digup`, and Lantas gets a `digup` tool (`search`, `status`, `index`, `setup`) plus a DigUp-first file search in `computer files`, so models can find files by what is inside them. Setup downloads DigUp's official helper and model on demand.
+- **The browser stays the browser.** A prompt typed in the Lantas Browser only has the browser tools: "open YouTube" navigates the Lantas browser and never uses computer control or a desktop browser.
+- **Gmail connection.** Composio connect keeps its polling after a slow sign-in, reports the real error, falls back to the tool-router link for personal keys, and the prepared-email box handles every send shape (nested, top-level, slug only, edited fields).
+
 ## 1.52.0 — 28 December 2026
 
 ### Notch

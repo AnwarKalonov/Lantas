@@ -6,14 +6,17 @@ import { BrandMark } from "./BrandMark";
 import { ComposioActionCard } from "./ComposioActionCard";
 import { Icon, type IconName } from "./Icons";
 import { cx } from "../lib/util";
+import "../styles-approval.css";
 
 /**
- * The permission card for one tool call.
+ * The permission card for one tool call, shown inside the chat thread as the
+ * assistant reaches the step (and as a centred dialog when the request comes
+ * from outside the thread).
  *
- * It reads like a sentence about the action, not a debug view of the tool:
- * a mark for the app involved, the consequence in plain words, then Deny and
- * one primary button that names what will happen. The quieter choices live
- * behind “Other options”, so the common decision stays two buttons wide.
+ * It reads like a sentence about the action: a mark for the tool, the
+ * consequence in plain words, the exact command or change, then one quiet
+ * choice and one primary button that names what will happen. "Always allow"
+ * lives behind the small "Other options" control.
  */
 
 interface Approval {
@@ -22,6 +25,8 @@ interface Approval {
   label: string;
 }
 
+export type ApprovalState = "pending" | "allowed" | "declined" | "error";
+
 const TOOL_NAMES: Record<string, string> = {
   integrations: "Connected app",
   terminal: "Terminal",
@@ -29,10 +34,13 @@ const TOOL_NAMES: Record<string, string> = {
   git: "Git",
   preview: "Preview",
   browser: "Browser",
-  write: "Workspace file",
-  edit: "Workspace file",
+  write: "File change",
+  edit: "File change",
   read: "Workspace file",
   grep: "Workspace search",
+  computer: "Computer control",
+  screen: "Screen",
+  app_bridge: "App bridge",
 };
 
 const TOOL_ICONS: Record<string, IconName> = {
@@ -46,6 +54,9 @@ const TOOL_ICONS: Record<string, IconName> = {
   edit: "wrench",
   read: "file",
   grep: "search",
+  computer: "cursor",
+  screen: "screen",
+  app_bridge: "layers",
 };
 
 const APP_NAMES: Record<BrandId, string> = {
@@ -75,6 +86,17 @@ function fileName(approval: Approval): string {
   return path.split("/").pop() || path || "this file";
 }
 
+function commandOf(approval: Approval): string {
+  return String(approval.call.args.command ?? approval.call.args.cmd ?? "").trim();
+}
+
+function cwdOf(approval: Approval): string {
+  const raw = String(
+    approval.call.args.cwd ?? approval.call.args.workdir ?? approval.call.args.working_dir ?? "",
+  ).trim();
+  return raw || "";
+}
+
 function appOf(approval: Approval): string {
   const brand = brandFromText(
     approval.label,
@@ -91,6 +113,7 @@ function titleOf(approval: Approval): string {
     case "edit":
       return `Keep changes to ${fileName(approval)}?`;
     case "terminal":
+    case "cli":
       return "Run this command?";
     case "git": {
       const action = actionOf(approval);
@@ -101,6 +124,10 @@ function titleOf(approval: Approval): string {
     }
     case "preview":
       return actionOf(approval) === "start" ? "Run this app?" : "Open this preview?";
+    case "computer":
+      return "Let Lantas control this Mac?";
+    case "screen":
+      return "Act on your screen?";
     case "browser":
       return "Allow this action?";
     case "desktop": {
@@ -130,15 +157,21 @@ function titleOf(approval: Approval): string {
 function subtitleOf(approval: Approval): string {
   switch (approval.call.name) {
     case "terminal":
-      return "Runs in the open workspace and returns its output.";
+      return "Runs this command on your Mac and returns its real output.";
+    case "cli":
+      return "Runs a command-line app on your Mac and returns its output.";
     case "git":
       return "Runs in the open repository. Nothing is forced or reset.";
     case "preview":
       return actionOf(approval) === "start"
         ? "Starts the dev server and opens it in Lantas' browser panel. The process keeps running after this turn."
         : "Opens the address in Lantas' browser panel.";
+    case "computer":
+      return "Moves the real pointer and types in the app in front. You can stop it at any time.";
+    case "screen":
+      return "Acts on your Mac's screen with the real pointer and keyboard.";
     case "browser":
-      return "Acts on the page in front of you. You can take control at any time.";
+      return "Acts on the page in Lantas Browser. You can take control at any time.";
     case "desktop":
       return String(approval.call.args.detail ?? approval.label);
     case "write":
@@ -167,11 +200,15 @@ function primaryLabel(approval: Approval): string {
     case "edit":
       return "Keep changes";
     case "terminal":
+    case "cli":
       return "Run command";
     case "git":
       return actionOf(approval) === "push" ? "Push branch" : "Run git";
     case "preview":
       return actionOf(approval) === "start" ? "Run and open" : "Open preview";
+    case "computer":
+    case "screen":
+      return "Allow control";
     case "browser":
       return "Allow action";
     case "desktop":
@@ -222,13 +259,26 @@ function appAction(approval: Approval): string {
 }
 
 function Preview({ approval }: { approval: Approval }) {
-  const command = String(approval.call.args.command ?? "").trim();
+  const command = commandOf(approval);
+  const cwd = cwdOf(approval);
   const diff = String(approval.call.args.diff ?? "").trim();
   const path = pathOf(approval);
   const action = String(approval.call.args.action ?? "").trim();
   const fields = Object.entries(approval.call.args ?? {}).filter(
     ([key]) =>
-      !["command", "diff", "path", "file_path", "action", "slug", "toolkit"].includes(key),
+      ![
+        "command",
+        "cmd",
+        "cwd",
+        "workdir",
+        "working_dir",
+        "diff",
+        "path",
+        "file_path",
+        "action",
+        "slug",
+        "toolkit",
+      ].includes(key),
   );
 
   if (approval.call.name === "integrations") {
@@ -238,51 +288,69 @@ function Preview({ approval }: { approval: Approval }) {
       String(approval.call.args.slug ?? ""),
     );
     return (
-      <div className="approval-preview is-app">
-        <span className="approval-app-mark" aria-hidden="true">
-          {brand ? <BrandMark id={brand} size={18} /> : <Icon name="plug" size={15} />}
+      <div className="lc-perm-app">
+        <span aria-hidden="true">
+          {brand ? <BrandMark id={brand} size={20} /> : <Icon name="plug" size={16} />}
         </span>
-        <span className="approval-app-copy">
-          <span className="approval-app-name">
-            {appOf(approval) || TOOL_NAMES.integrations}
-          </span>
-          <span className="approval-app-action">{appAction(approval)}</span>
+        <span className="lc-perm-app-copy">
+          <span className="lc-perm-app-name">{appOf(approval) || TOOL_NAMES.integrations}</span>
+          <span className="lc-perm-app-action">{appAction(approval)}</span>
         </span>
       </div>
     );
   }
 
-  if (approval.call.name === "terminal" && command) {
+  if ((approval.call.name === "terminal" || approval.call.name === "cli") && command) {
     return (
-      <div className="approval-preview is-command">
-        <span className="approval-prompt" aria-hidden="true">
-          $
-        </span>
-        <code>{command}</code>
+      <div className="lc-term">
+        <div className="lc-term-head">
+          <span>{approval.call.name === "cli" ? "CLI-Anything" : "Terminal"}</span>
+          {cwd ? (
+            <span className="lc-term-cwd" title={cwd}>
+              {cwd.replace(/^\/Users\/[^/]+/, "~")}
+            </span>
+          ) : null}
+        </div>
+        <div className="lc-term-code">
+          <span className="lc-term-prompt" aria-hidden="true">
+            $
+          </span>
+          <code>{command}</code>
+        </div>
       </div>
     );
   }
 
   if (approval.call.name === "git" && command) {
     return (
-      <div className="approval-preview is-command">
-        <span className="approval-prompt" aria-hidden="true">
-          git
-        </span>
-        <code>{command}</code>
+      <div className="lc-term">
+        <div className="lc-term-head">
+          <span>Git</span>
+          {cwd ? (
+            <span className="lc-term-cwd" title={cwd}>
+              {cwd.replace(/^\/Users\/[^/]+/, "~")}
+            </span>
+          ) : null}
+        </div>
+        <div className="lc-term-code">
+          <span className="lc-term-prompt" aria-hidden="true">
+            git
+          </span>
+          <code>{command}</code>
+        </div>
       </div>
     );
   }
 
   if ((approval.call.name === "write" || approval.call.name === "edit") && (diff || path)) {
     return (
-      <div className="approval-preview is-file">
-        <div className="approval-file-head">
+      <div>
+        <div className="lc-perm-file">
           <Icon name="file" size={13} />
           <span title={path}>{path || TOOL_NAMES[approval.call.name]}</span>
         </div>
         {diff ? (
-          <pre className="approval-diff">
+          <pre className="lc-diff" style={{ marginTop: 8 }}>
             {diff
               .slice(0, 2_400)
               .split("\n")
@@ -309,71 +377,96 @@ function Preview({ approval }: { approval: Approval }) {
   }
 
   return (
-    <div className="approval-preview">
+    <div>
       {path ? (
-        <div className="approval-file-head">
+        <div className="lc-perm-file">
           <Icon name={TOOL_ICONS[approval.call.name] ?? "file"} size={13} />
           <span title={path}>{path}</span>
         </div>
       ) : null}
       {action ? (
-        <div className="approval-action-line">
-          <span className="approval-action-name">{action.replace(/[_-]+/g, " ")}</span>
+        <div className="lc-perm-kv" style={{ marginTop: path ? 8 : 0 }}>
+          <div>
+            <dt>Action</dt>
+            <dd>{action.replace(/[_-]+/g, " ")}</dd>
+          </div>
           {fields.slice(0, 4).map(([key, value]) => (
-            <span className="approval-action-value" key={key}>
-              {key}: {String(value).slice(0, 180)}
-            </span>
+            <div key={key}>
+              <dt>{key.replace(/[_-]+/g, " ")}</dt>
+              <dd title={String(value)}>{String(value).slice(0, 60)}</dd>
+            </div>
           ))}
         </div>
       ) : fields.length ? (
-        <dl className="approval-fields">
+        <dl className="lc-perm-kv">
           {fields.slice(0, 5).map(([key, value]) => (
             <div key={key}>
               <dt>{key.replace(/[_-]+/g, " ")}</dt>
-              <dd>{String(value).slice(0, 360)}</dd>
+              <dd title={String(value)}>{String(value).slice(0, 60)}</dd>
             </div>
           ))}
         </dl>
-      ) : (
-        <div className="approval-action-line">
-          <span className="approval-action-value" title={approval.resource}>
-            {approval.resource || approval.label}
-          </span>
+      ) : !path ? (
+        <div className="lc-perm-file">
+          <span title={approval.resource}>{approval.resource || approval.label}</span>
         </div>
-      )}
+      ) : null}
     </div>
   );
+}
+
+function kindLabel(approval: Approval): string {
+  if (approval.call.name === "terminal" || approval.call.name === "cli") return "Run a command";
+  if (approval.call.name === "write" || approval.call.name === "edit") return "Change a file";
+  if (approval.call.name === "computer" || approval.call.name === "screen") return "Computer use";
+  if (approval.call.name === "git") return "Git";
+  if (approval.call.name === "integrations") return "Connected app";
+  return TOOL_NAMES[approval.call.name] ?? "Permission";
 }
 
 export function ApprovalCard({
   approval,
   onSettle,
+  inline = false,
+  state = "pending",
 }: {
   approval: Approval;
   /** `editedFields` carries changed Composio bubble fields back to the call. */
   onSettle: (allowed: boolean, remember?: boolean, editedFields?: Record<string, string>) => void;
+  /** Render inside the chat thread instead of as a centred dialog. */
+  inline?: boolean;
+  /** After the answer the card stays in the thread, marked allowed or declined. */
+  state?: ApprovalState;
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const pending = state === "pending";
 
   useEffect(() => {
+    if (!pending) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onSettle(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onSettle]);
+  }, [onSettle, pending]);
 
-  // A connected-app action (Composio) gets its own bubble: the app mark, the
-  // message fields, Send and Edit.
+  // A connected-app action (Composio) gets its own prepared-message card:
+  // the app mark, the message fields, Send and Edit.
   const bubble = composioBubble(approval.call, approval.label);
   if (bubble) {
+    const card = (
+      <ComposioActionCard
+        bubble={bubble}
+        inline={inline}
+        state={state === "allowed" ? "allowed" : state === "declined" ? "declined" : state === "error" ? "error" : "pending"}
+        onSend={(edited) => onSettle(true, false, edited)}
+        onDecline={() => onSettle(false)}
+      />
+    );
+    if (inline) return card;
     return (
-      <div className="overlay approval-overlay composio-overlay" onMouseDown={() => onSettle(false)}>
-        <ComposioActionCard
-          bubble={bubble}
-          onSend={(edited) => onSettle(true, false, edited)}
-          onDecline={() => onSettle(false)}
-        />
+      <div className="lc-perm-overlay" onMouseDown={() => onSettle(false)}>
+        {card}
       </div>
     );
   }
@@ -387,62 +480,64 @@ export function ApprovalCard({
   const icon = TOOL_ICONS[approval.call.name] ?? "shield";
   const canRemember = !["read", "grep"].includes(approval.call.name);
   const app = appOf(approval);
+  const isShell = approval.call.name === "terminal" || approval.call.name === "cli";
 
-  return (
-    <div className="overlay approval-overlay" onMouseDown={() => onSettle(false)}>
-      <div
-        className="approval-card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="approval-title"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <div className="approval-head">
-          <span className={cx("approval-icon", brand && "has-brand")} aria-hidden="true">
-            {brand ? <BrandMark id={brand} size={20} /> : <Icon name={icon} size={16} />}
-          </span>
-          <div className="approval-heading">
-            <h2 id="approval-title">{titleOf(approval)}</h2>
-            <p>{subtitleOf(approval)}</p>
-          </div>
+  const card = (
+    <section
+      className={cx("lc-perm", inline && "is-inline", !pending && "is-settled")}
+      role={inline ? "group" : "dialog"}
+      aria-modal={inline ? undefined : "true"}
+      aria-label={titleOf(approval)}
+      onMouseDown={(event) => event.stopPropagation()}
+    >
+      <header className="lc-perm-head">
+        <span
+          className={cx("lc-perm-mark", isShell && "is-terminal", brand && "has-brand")}
+          aria-hidden="true"
+        >
+          {brand ? <BrandMark id={brand} size={22} /> : <Icon name={icon} size={17} />}
+        </span>
+        <div className="lc-perm-heading">
+          <span className="lc-perm-kicker">{kindLabel(approval)}</span>
+          <h2 className="lc-perm-title">{titleOf(approval)}</h2>
+          <p className="lc-perm-sub">{subtitleOf(approval)}</p>
+        </div>
+        {pending ? (
           <button
             type="button"
-            className="approval-close"
+            className="lc-perm-close"
             onClick={() => onSettle(false)}
             aria-label="Close"
+            title="Close"
           >
-            <Icon name="close" size={13} />
+            <Icon name="close" size={14} />
           </button>
-        </div>
+        ) : null}
+      </header>
 
+      <div className="lc-perm-body">
         <Preview approval={approval} />
+      </div>
 
-        <div className="approval-foot">
+      {pending ? (
+        <footer className="lc-perm-foot">
           {canRemember ? (
-            <div className="approval-other-wrap">
+            <div className="lc-perm-more-wrap">
               <button
                 type="button"
-                className={cx("approval-other", optionsOpen && "is-open")}
+                className={cx("lc-perm-more", optionsOpen && "is-open")}
                 onClick={() => setOptionsOpen((value) => !value)}
                 aria-expanded={optionsOpen}
               >
                 Other options
-                <Icon
-                  name="chevronDown"
-                  size={10}
-                  className={cx("approval-other-caret", optionsOpen && "is-open")}
-                />
+                <Icon name="chevronDown" size={10} />
               </button>
               {optionsOpen && (
-                <div className="approval-other-menu" role="menu">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => onSettle(true, true)}
-                  >
-                    <Icon name="check" size={12} />
+                <div className="lc-perm-menu" role="menu">
+                  <button type="button" role="menuitem" onClick={() => onSettle(true, true)}>
+                    <Icon name="check" size={13} />
                     <span>
-                      <strong>Always allow{app ? ` ${app}` : ""}</strong>
+                      <strong>Always allow{app ? ` ${app}` : isShell ? " these commands" : ""}</strong>
                       <small>
                         Runs this action without asking. You can change it in Settings →
                         Permissions.
@@ -453,27 +548,55 @@ export function ApprovalCard({
               )}
             </div>
           ) : (
-            <span className="approval-hint">Esc to close</span>
+            <span className="lc-perm-hint">Esc to close</span>
           )}
-          <span className="approval-spacer" />
-          <button
-            type="button"
-            className="approval-decline"
-            onClick={() => onSettle(false)}
-          >
+          <span className="lc-perm-spacer" />
+          <button type="button" className="lc-perm-btn" onClick={() => onSettle(false)}>
             {declineLabel(approval)}
           </button>
           <button
             type="button"
-            className="approval-allow"
+            className="lc-perm-btn is-primary"
             onClick={() => onSettle(true)}
             autoFocus
           >
             {primaryLabel(approval)}
-            <Icon name="external" size={12} />
+            {isShell ? <span className="lc-perm-key">⏎</span> : <Icon name="chevronRight" size={13} />}
           </button>
-        </div>
-      </div>
+        </footer>
+      ) : (
+        <footer className="lc-perm-foot">
+          <span
+            className={cx(
+              "lc-perm-state",
+              state === "allowed" && "is-allowed",
+              state === "declined" && "is-declined",
+              state === "error" && "is-error",
+            )}
+          >
+            <Icon name={state === "declined" ? "close" : state === "error" ? "alert" : "check"} size={13} />
+            {state === "allowed"
+              ? `${primaryLabel(approval)} — allowed`
+              : state === "error"
+                ? "That step failed"
+                : "Not allowed"}
+          </span>
+          <span className="lc-perm-spacer" />
+          {isShell && commandOf(approval) ? (
+            <span className="lc-perm-hint" title={commandOf(approval)}>
+              {commandOf(approval).slice(0, 42)}
+              {commandOf(approval).length > 42 ? "…" : ""}
+            </span>
+          ) : null}
+        </footer>
+      )}
+    </section>
+  );
+
+  if (inline) return card;
+  return (
+    <div className="lc-perm-overlay" onMouseDown={() => onSettle(false)}>
+      {card}
     </div>
   );
 }

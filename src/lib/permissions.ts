@@ -169,6 +169,13 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "integrations", pattern: "tools*", effect: "allow" },
     { tool: "integrations", pattern: "get_*", effect: "allow" },
     { tool: "integrations", pattern: "list_*", effect: "allow" },
+    // Opening a sign-in page changes nothing by itself: the user still has to
+    // finish the OAuth step in the browser.
+    { tool: "integrations", pattern: "connect*", effect: "allow" },
+    // DigUp search and status only read the local index; indexing and
+    // installing change the Mac and follow the approval mode below.
+    { tool: "digup", pattern: "search*", effect: "allow" },
+    { tool: "digup", pattern: "status*", effect: "allow" },
     // Reading history and diffs changes nothing; committing, pulling and
     // pushing do, so those follow the approval mode below.
     { tool: "git", pattern: "status*", effect: "allow" },
@@ -277,6 +284,10 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
       { tool: "screen", pattern: "search*", effect: "allow" },
       { tool: "screen", pattern: "focus*", effect: "allow" },
       { tool: "integrations", pattern: "run*", effect: "deny" },
+      { tool: "integrations", pattern: "connect*", effect: "allow" },
+      { tool: "digup", pattern: "*", effect: "deny" },
+      { tool: "digup", pattern: "search*", effect: "allow" },
+      { tool: "digup", pattern: "status*", effect: "allow" },
     );
     return rules;
   }
@@ -387,6 +398,11 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     // Running an arbitrary connected-app tool changes the outside world, so it
     // asks even when the app is otherwise on auto.
     { tool: "integrations", pattern: "run", effect: "ask" },
+    // DigUp search and status only read the local index. Indexing folders and
+    // installing the helper change the Mac, so they follow the approval mode.
+    { tool: "digup", pattern: "*", effect: write },
+    { tool: "digup", pattern: "search*", effect: "allow" },
+    { tool: "digup", pattern: "status*", effect: "allow" },
   );
 
   return rules;
@@ -424,6 +440,8 @@ export function describeAction(tool: string, resource: string): string {
       return `Connected app: ${resource}`;
     case "show":
       return `Show ${resource}`;
+    case "digup":
+      return `DigUp: ${resource}`;
     default:
       return `${tool}: ${resource}`;
   }

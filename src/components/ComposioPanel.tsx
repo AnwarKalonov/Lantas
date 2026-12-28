@@ -42,6 +42,7 @@ export function ComposioPanel({ embedded = false }: { embedded?: boolean } = {})
   const [error, setError] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [pendingUrl, setPendingUrl] = useState("");
+  const [pendingTimedOut, setPendingTimedOut] = useState(false);
   const [inbox, setInbox] = useState<InboxItem[]>([]);
   const [inboxCursor, setInboxCursor] = useState<string | null>(null);
   const [inboxError, setInboxError] = useState("");
@@ -105,6 +106,7 @@ export function ComposioPanel({ embedded = false }: { embedded?: boolean } = {})
 
   useEffect(() => {
     if (!pending) return;
+    setPendingTimedOut(false);
     const poll = window.setInterval(async () => {
       try {
         const next = await listConnections();
@@ -112,14 +114,18 @@ export function ComposioPanel({ embedded = false }: { embedded?: boolean } = {})
         if (next.some((item) => item.toolkit === pending && item.status === "ACTIVE")) {
           setPending(null);
           setPendingUrl("");
+          setPendingTimedOut(false);
+          setError("");
           notify(`${pending} connected`);
           void refresh();
         }
       } catch {
-        /* keep waiting */
+        /* keep waiting; the next tick asks again */
       }
     }, 2500);
-    const stop = window.setTimeout(() => setPending(null), 240_000);
+    // After four minutes keep the connect link and Check now button on screen
+    // instead of dropping the whole pending box with no way back.
+    const stop = window.setTimeout(() => setPendingTimedOut(true), 240_000);
     return () => {
       window.clearInterval(poll);
       window.clearTimeout(stop);
@@ -204,6 +210,7 @@ export function ComposioPanel({ embedded = false }: { embedded?: boolean } = {})
     try {
       const url = await connectToolkit(app);
       setPendingUrl(url);
+      setPendingTimedOut(false);
       setPending(app);
       if (tab) {
         tab.location.href = url;
@@ -380,8 +387,9 @@ export function ComposioPanel({ embedded = false }: { embedded?: boolean } = {})
       {pending && (
         <div className="market-pending">
           <span>
-            Waiting for <b>{pending}</b> authorization. Finish the sign-in in your browser,
-            then come back here — it checks again as soon as Lantas is in front.
+            {pendingTimedOut
+              ? `Still waiting for ${pending} authorization. Finish the sign-in in your browser, then press Check now, or open the connect link again.`
+              : `Waiting for ${pending} authorization. Finish the sign-in in your browser, then come back here — it checks again as soon as Lantas is in front.`}
             {pending === "gmail" && (
               <>
                 {" "}
@@ -401,6 +409,8 @@ export function ComposioPanel({ embedded = false }: { embedded?: boolean } = {})
                   if (next.some((item) => item.toolkit === pending && item.status === "ACTIVE")) {
                     setPending(null);
                     setPendingUrl("");
+                    setPendingTimedOut(false);
+                    setError("");
                     notify(`${pending} connected`);
                     return;
                   }

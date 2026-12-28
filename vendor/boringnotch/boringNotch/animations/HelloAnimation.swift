@@ -74,6 +74,8 @@ private let letterDuration = 0.44
 private let gapDuration = 0.14
 
 /// When the write head reaches each column of the whole word, in seconds.
+/// The gap columns between letters get an entry too, because the draw loop
+/// counts them in the same column index it uses to read this list.
 private func columnRevealTimes() -> [Double] {
     var times: [Double] = []
     var time = 0.0
@@ -83,6 +85,9 @@ private func columnRevealTimes() -> [Double] {
         }
         time += letterDuration
         if letter < helloGlyphs.count - 1 {
+            for _ in 0..<gapColumns {
+                times.append(time)
+            }
             time += gapDuration
         }
     }
@@ -155,7 +160,11 @@ private struct PixelHelloArt: View, Animatable {
             var colIndex = 0
             for (letter, glyph) in helloGlyphs.enumerated() {
                 for col in 0..<letterColumns {
-                    let reveal = revealTimes[colIndex]
+                    // The column list includes the gap columns; the guard keeps
+                    // the draw safe even if the glyph table changes later.
+                    let reveal = revealTimes.indices.contains(colIndex)
+                        ? revealTimes[colIndex]
+                        : (revealTimes.last ?? 0)
                     // Stagger rows a hair so each column ripples in smoothly.
                     for row in 0..<pixelRows where glyph[row][col] == 1 {
                         let rowDelay = Double(row) * 0.004

@@ -28,7 +28,9 @@ changes below.
   upstream welcome screen (`components/Onboarding`) and `boring.m4a` are
   removed; there is no onboarding window and no welcome sound. The pixel
   "Hello" animation (`HelloAnimation.swift`) is kept and runs once on first
-  run.
+  run. Its column reveal list includes an entry for every gap column between
+  letters, so the draw loop's index stays in range (the old 25-entry list was
+  read at index 25 and trapped with SIGTRAP on the first draw).
 - The menu-bar item is titled Lantas Notch (icon `sparkles`). Its Settings
   entry opens Lantas on the Notch page, Show Notch reveals the notch, and Quit
   Lantas Notch stops the helper.
@@ -58,7 +60,11 @@ changes below.
     (computer control toggle, synced model picker, command field, voice and
     phase status), the compact live indicator in the collapsed notch, the
     `LantasClosedLayer` (collapsed Lantas bar: orb, mascot, notice) and the
-    Composio approval bubble.
+    Composio approval bubble. `ContentView` shows `LantasClosedLayer` only
+    while the user has collapsed the Lantas tab into the orb bar
+    (`coordinator.lantasAIBar`) or while an approval bubble waits; an idle
+    closed notch is just the notch. Opening the notch clears the collapsed
+    bar (`BoringViewModel.open()`).
   - `LantasBridge.swift`: shared state and file bridge with Lantas. It reads
     `~/.lantas/notch/bridge.json` and `bubble.json` and writes
     `settings-request.json`. It relays model switches, commands and

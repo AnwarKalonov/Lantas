@@ -1082,8 +1082,12 @@ func lantasShortDir(_ dir: String?) -> String {
 }
 
 func lantasChartValue(_ value: Double, unit: String?) -> String {
-    let rounded = value.rounded()
-    let text = abs(value - rounded) < 0.05 ? String(Int(rounded)) : String(format: "%.1f", value)
+    // A broken snapshot must never trap the helper: clamp values that cannot
+    // become an Int.
+    let safe = value.isFinite ? value : 0
+    let rounded = safe.rounded()
+    let whole = abs(safe - rounded) < 0.05 && abs(rounded) < 1_000_000_000_000_000
+    let text = whole ? String(Int(rounded)) : String(format: "%.1f", safe)
     guard let unit, !unit.isEmpty else { return text }
     return unit.hasPrefix(" ") ? text + unit : "\(text) \(unit)"
 }
@@ -2236,9 +2240,9 @@ struct LantasClosedLayer: View {
             if let approval = bridge.approval {
                 LantasApprovalBubbleView(approval: approval)
             } else {
-                // Always draw the Lantas bar under the notch. When it was drawn
-                // only for an active run, an idle notch looked like nothing at
-                // all: the closed shape is black on a black camera housing.
+                // The orb bar is the collapsed Lantas tab. ContentView shows
+                // this layer only after the user collapses the tab, or while
+                // an approval bubble waits; an idle closed notch stays plain.
                 LantasAIBarView()
                 if showcaseFresh, let showcase = chat.showcase {
                     LantasShowcaseChip(showcase: showcase)

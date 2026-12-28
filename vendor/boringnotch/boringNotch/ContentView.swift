@@ -238,10 +238,10 @@ struct ContentView: View {
                         .frame(width: computedChinWidth, height: vm.chinHeight)
                 }
             }
-            if vm.notchState == .closed {
-                // The collapsed Lantas bar: orb with the mascot, a text box or
-                // the current step, and the "Done" line. A Composio approval
-                // bubble takes its place while it waits.
+            if vm.notchState == .closed && (coordinator.lantasAIBar || lantasBridge.approval != nil) {
+                // The closed notch is just the notch. The Lantas orb bar shows
+                // only after the user collapses the Lantas tab into it, and a
+                // Composio approval bubble shows while it waits for an answer.
                 LantasClosedLayer()
                     .padding(.top, max(6, vm.effectiveClosedNotchHeight + 4))
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))

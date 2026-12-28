@@ -2,6 +2,13 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.51.0 — 28 December 2026
+
+### Fixed
+- **The notch helper no longer quits on launch (SIGTRAP).** The pixel “Hello” intro read past the end of its reveal-time list (`revealTimes[25]` in a 25-item list) when it drew the last letter. With the fresh `app.lantas.notch` settings from 1.50.0, the intro always ran on first launch, so the helper quit about a second after it placed the notch and the watchdog restarted it every 20 seconds. The list now includes the gap columns between letters, and the draw checks its index first.
+- **No more stray bar at the top of the screen.** The Lantas orb bar and “Ask Lantas…” field were drawn under the closed notch all the time. An idle closed notch is now just the notch. The orb bar shows only after the Lantas tab is collapsed into it (the down-chevron or the active Lantas tab), and a Composio approval bubble still shows while it waits. Opening the notch clears the collapsed bar.
+- **Bad snapshot data cannot trap the helper.** Chart values and clipboard timestamps are clamped before they turn into integers.
+
 ## 1.50.0 — 27 December 2026
 
 ### Rebuilt

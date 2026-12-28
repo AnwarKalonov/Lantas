@@ -192,6 +192,8 @@ class BoringViewModel: NSObject, ObservableObject {
     func open() {
         // The Lantas tab shows a chat thread and needs more room than Home.
         self.notchSize = coordinator.currentView == .coucou ? lantasNotchSize : openNotchSize
+        // Opening the notch leaves the collapsed orb bar behind.
+        coordinator.lantasAIBar = false
         self.notchState = .open
         
         // Force music information update when notch is opened

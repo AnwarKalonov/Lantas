@@ -58,6 +58,16 @@ case "$(uname -s)" in
       exit 1
     fi
 
+    # Obscura: the headless browser the AI reads the web with. When the build
+    # job fetched it, make sure the .app carries it before signing so the nested
+    # binary is signed and sealed with the rest of the bundle.
+    if [ -d "src-tauri/resources/obscura" ] && [ -n "$(ls -A src-tauri/resources/obscura 2>/dev/null)" ]; then
+      mkdir -p "$APP/Contents/Resources/obscura"
+      cp -R src-tauri/resources/obscura/. "$APP/Contents/Resources/obscura/"
+      chmod +x "$APP/Contents/Resources/obscura/obscura" 2>/dev/null || true
+      echo "Bundled Obscura: $(ls "$APP/Contents/Resources/obscura" | tr '\n' ' ')"
+    fi
+
     # A stable identity keeps the designated requirement (identifier + leaf
     # certificate) the same on every build, so macOS keeps the Screen
     # Recording grant and its child screencapture sessions across updates.

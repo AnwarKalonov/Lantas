@@ -1200,6 +1200,112 @@ export function model3dCallFromText(
   };
 }
 
+/* --------------------------------------------------- goal completion -- */
+
+/** Pulls the likely file query out of “Find my taxes.txt file in my computer”. */
+function fileSearchQueryFromTask(task: string): string {
+  const text = String(task ?? "").trim();
+  if (!text) return "";
+  if (!/\b(find|locate|search|look for|where is|where's)\b/i.test(text)) return "";
+  if (
+    !/\b(file|files|folder|document|doc|pdf|photo|picture|video|app|note|notes|spreadsheet|song|download|movie|image|screenshot|\.\w{2,5})\b/i.test(
+      text,
+    ) ||
+    /\b(website|site|web|online|google|internet|email|e-mail|address|phone|number|meaning|definition|recipe|lyrics)\b/i.test(
+      text,
+    )
+  ) {
+    return "";
+  }
+  // A file name with an extension wins: taxes.txt, report.pdf.
+  const named = text.match(/([A-Za-z0-9_-][A-Za-z0-9_.-]{0,60}\.[A-Za-z0-9]{1,5})\b/);
+  if (named && !/^(https?|www)/i.test(named[1])) return named[1].trim();
+  const match = text.match(
+    /\b(?:find|locate|search for|look for|where is|where's)\s+(?:my\s+|the\s+|a\s+|an\s+)?(.+?)(?:\s+(?:file|files|folder|document|pdf|photo|picture|video|on my computer|on this mac|in my computer|in my mac|on the computer|anywhere|please)\b|[?.!]*$)/i,
+  );
+  let query = (match?.[1] ?? text).replace(/[?.!]+$/g, "").trim();
+  query = query
+    .replace(/\b(in|on)\s+(my|the|this)\s+(computer|mac|macbook|pc|laptop)\b/gi, " ")
+    .replace(/\b(please|for me|thanks)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (/^(computer|mac|files?|folders?|it|them|something|anything)$/i.test(query)) return "";
+  return query.slice(0, 80);
+}
+
+/** What a call opened, when the call only launches something. */
+function openOnlyTarget(call: ToolCall): string {
+  const args = call.args ?? {};
+  const action = String(args.action ?? "").trim().toLowerCase();
+  if (call.name === "screen" || call.name === "computer") {
+    if (["open", "open_app", "launch", "open_url"].includes(action)) {
+      return String(args.app ?? args.name ?? args.url ?? args.text ?? args.path ?? "").trim() || "the app";
+    }
+    if (Array.isArray(args.steps) && args.steps.length) {
+      const steps = args.steps as Array<Record<string, unknown>>;
+      const everyOpen = steps.every((step) =>
+        ["open", "wait"].includes(String(step?.action ?? "").toLowerCase()),
+      );
+      if (everyOpen) {
+        const first = steps.find((step) => String(step?.action ?? "").toLowerCase() === "open");
+        return String(first?.text ?? first?.app ?? first?.url ?? "the app").trim() || "the app";
+      }
+    }
+    return "";
+  }
+  if (call.name === "app_bridge" && ["open", "launch", "activate", "focus"].includes(action)) {
+    return String(args.app ?? args.name ?? args.target ?? "").trim() || "the app";
+  }
+  return "";
+}
+
+function isOpenOnlyCall(call: ToolCall): boolean {
+  return Boolean(openOnlyTarget(call)) && !["terminal", "browser", "write", "edit", "deliver", "integrations"].includes(call.name);
+}
+
+/** A call that does something inside an app or page, not just launch it. */
+function callActsOnSomething(call: ToolCall): boolean {
+  if (isOpenOnlyCall(call)) return false;
+  const action = String(call.args.action ?? "").trim().toLowerCase();
+  if (call.name === "computer" || call.name === "screen") {
+    return (
+      [
+        "click",
+        "double_click",
+        "right_click",
+        "type",
+        "hotkey",
+        "scroll",
+        "drag",
+        "hold",
+        "act",
+        "steps",
+        "run",
+        "do",
+        "open_folder",
+      ].includes(action) || Array.isArray(call.args.steps)
+    );
+  }
+  if (call.name === "app_bridge") {
+    return ["click", "ax_click", "ax_press", "type", "fill", "set_value", "set_text", "press", "key", "hotkey", "action", "ax_action"].includes(action);
+  }
+  if (call.name === "browser") {
+    return !["", "snapshot", "extract", "read", "read_page", "research", "browse", "find", "wait", "screenshot", "tabs", "evaluate", "scroll"].includes(action);
+  }
+  return ["write", "edit", "apply_patch", "terminal", "integrations", "deliver", "pdf", "model3d", "cli"].includes(call.name);
+}
+
+/** True when the request asks for more than launching an app. */
+function taskNeedsActionAfterOpen(task: string): boolean {
+  const text = String(task ?? "").trim();
+  if (!text) return false;
+  if (!/\b(open|launch|start)\b/i.test(text)) return false;
+  const remaining = text.replace(/\b(open|launch|start|up|the|a|an|my|and|then|please|can|could|would|you|for|me|also|app|application)\b/gi, " ");
+  return /\b(search|type|click|play|pause|find|go to|navigate|scroll|fill|send|book|order|buy|download|write|edit|read|check|look|show|turn|set|enable|disable|change|update|create|delete|move|copy|install|pick|choose|select|add|remove|sign|log ?in|reply|watch|listen|follow|enter|submit|compose|call|text|message|print|save|upload|attach|share|post|like|comment|join|leave|mute|unmute|skip|next|previous)\b/i.test(
+    text,
+  ) && remaining.trim().length > 0;
+}
+
 /* -------------------------------------------------------------------- loop */
 
 /**
@@ -1247,7 +1353,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
   // nudge cap: a continuation after a cut is progress, not a stall.
   let truncationNudges = 0;
   let continueAfterCut = false;
-  const MAX_NUDGES = 2;
+  const MAX_NUDGES = 4;
   const takeNudge = (): boolean => {
     if (totalNudges >= MAX_NUDGES) return false;
     totalNudges += 1;
@@ -1256,6 +1362,36 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
   // The previous reply that had no tool call. An identical repeat after a
   // nudge means the model is stuck; stop instead of asking again.
   let lastNoCall = "";
+  // Apps the turn only opened so far, and whether anything happened after.
+  const openedApps: string[] = [];
+  let didFollowUp = false;
+  // If the model only thinks during a file search, search this Mac directly.
+  const runFileSearchFallback = async (): Promise<boolean> => {
+    const query = fileSearchQueryFromTask(options.ctx.task ?? "");
+    if (!query) return false;
+    if (options.only && !options.only.includes("computer")) return false;
+    const fallbackCall: ToolCall = { name: "computer", args: { action: "files", query } };
+    const fbId = uid("tool");
+    options.onToolStart(fbId, fallbackCall, toolLabel(fallbackCall));
+    let outcome: ToolOutcome;
+    try {
+      outcome = await runTool(fallbackCall, options.ctx);
+    } catch (error) {
+      outcome = {
+        ok: false,
+        summary: "File search failed",
+        content: error instanceof Error ? error.message : String(error),
+        resource: "computer",
+      };
+    }
+    toolCalls += 1;
+    actionCalls += 1;
+    options.onToolDone(fbId, outcome, outcome.ok ? "done" : "error");
+    if (!outcome.ok) return false;
+    options.onNote?.("Searched this Mac directly for the file.");
+    options.onText?.(`I searched this Mac for “${query}”.\n\n${outcome.content}`);
+    return true;
+  };
 
   for (let step = 0; step < budget; step += 1) {
     if (options.signal.aborted) throw new DOMException("aborted", "AbortError");
@@ -1392,8 +1528,13 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       // stop before writing an answer or a tool call. The user saw "Thought"
       // and nothing ran, which looked like the app ignored the task. Ask for
       // the next real step instead of ending the turn silently.
-      if (!parsed.text.trim() && !raw.trim() && !repeated && completionNudges < 2 && takeNudge()) {
+      if (!parsed.text.trim() && !raw.trim() && !repeated && completionNudges < 3 && takeNudge()) {
         completionNudges += 1;
+        // A model that stalls twice while asked to find a file gets the real
+        // answer from a direct search here instead of a third empty nudge.
+        if (completionNudges >= 2 && wantsWork && (await runFileSearchFallback())) {
+          return { steps: step + 1, toolCalls, stopped: "answer" };
+        }
         turns.push({
           role: "assistant",
           content: reasoning.trim() ? reasoning.slice(0, 16_000) : "(no visible output)",
@@ -1403,9 +1544,11 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
           content: [
             "You wrote only private reasoning, then stopped. The user saw no answer and no tool ran.",
             wantsWork
-              ? "Do the next real step now. If the task needs the page or the Mac, send one complete <tool_call> block and no prose around it. If it is already done, answer in visible text."
+              ? completionNudges >= 2
+                ? 'Do not think further. Write exactly one complete <tool_call> block now, valid JSON, with no prose around it and no reasoning before it. Example: <tool_call>{"name":"computer","arguments":{"action":"files","query":"taxes.txt"}}</tool_call> Or for a command: <tool_call>{"name":"terminal","arguments":{"command":"ls ~/Desktop"}}</tool_call>.'
+                : "Do the next real step now. If the task needs the page or the Mac, send one complete <tool_call> block and no prose around it. If it is already done, answer in visible text."
               : "Answer in visible text now.",
-            wantsWork
+            wantsWork && completionNudges < 2
               ? 'Example for the Mac: <tool_call>{"name":"screen","arguments":{"action":"open","app":"TextEdit"}}</tool_call> Another app: <tool_call>{"name":"app_bridge","arguments":{"action":"see","app":"TextEdit"}}</tool_call>'
               : "",
             options.ctx.task ? `The user asked: ${options.ctx.task.slice(0, 600)}` : "",
@@ -1413,13 +1556,20 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
             .filter(Boolean)
             .join("\n\n"),
         });
-        options.onNote?.("The model stopped before acting; asking it to continue.");
+        options.onNote?.(
+          completionNudges >= 2
+            ? "The model is only thinking — asking for the tool call in one line."
+            : "The model stopped before acting; asking it to continue.",
+        );
         reasoning = "";
         continue;
       }
-      // Every nudge is spent and the model still wrote no visible text. Show a
-      // short message instead of leaving an empty bubble that looks stuck.
+      // Every nudge is spent and the model still wrote no visible text. Try a
+      // direct file search for the obvious request before giving up.
       if (!parsed.text.trim() && !raw.trim()) {
+        if (wantsWork && (await runFileSearchFallback())) {
+          return { steps: step + 1, toolCalls, stopped: "answer" };
+        }
         options.onText?.("The model stopped after thinking without writing an answer. Ask again, or pick another model.");
         options.onNote?.("The model wrote only private reasoning and stopped.");
         return { steps: step + 1, toolCalls, stopped: "answer" };
@@ -1740,6 +1890,12 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         else if (synthesizedModel3d) autoModel3dFailed = true;
       }
       if (isActionCall(call)) actionCalls += 1;
+      if (outcome.ok && isOpenOnlyCall(call)) {
+        const target = openOnlyTarget(call);
+        if (target && !openedApps.includes(target)) openedApps.push(target);
+      } else if (outcome.ok && callActsOnSomething(call)) {
+        didFollowUp = true;
+      }
       options.onToolDone(id, outcome, outcome.ok ? "done" : "error");
       results.push(encodeResult(call, outcome));
       if (outcome.images?.length && seesImages) images.push(...outcome.images.slice(0, 2));
@@ -1750,6 +1906,13 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       }
     }
 
+    const needsFollowUp =
+      openedApps.length > 0 &&
+      !didFollowUp &&
+      taskNeedsActionAfterOpen(options.ctx.task ?? "") &&
+      completionNudges < 2 &&
+      takeNudge();
+    if (needsFollowUp) completionNudges += 1;
     turns.push({
       role: "user",
       content: [
@@ -1758,7 +1921,12 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
         continueAfterCut
           ? "Your previous reply was cut off by the output limit after these calls. Continue the task from where it stopped. Use the tools for any file content; do not paste files in chat. If the task is truly finished, answer in a few short lines."
           : "Continue the task. If it is finished, answer the user directly with no tool call.",
-      ].join("\n\n"),
+        needsFollowUp
+          ? `You opened ${openedApps.slice(-2).join(" and ")}, but the user asked for an action too, not only to open it: “${(options.ctx.task ?? "").slice(0, 300)}”. Do not stop here. Take the next real step now: look with computer {"action":"context"} or screen {"action":"snapshot"}, then click, type, press keys or use the right tool, and keep going until the visible goal is done.`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
       ...(images.length ? { images: images.slice(-1) } : {}),
     });
     continueAfterCut = false;

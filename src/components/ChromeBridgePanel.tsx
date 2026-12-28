@@ -34,7 +34,8 @@ export function ChromeBridgePanel({
 }: {
   status: ChromeStatus;
   onRefresh: () => void | Promise<void>;
-  onAsk: (text: string) => void;
+  /** Omit where there is no chat to ask from, such as Settings → Browser. */
+  onAsk?: (text: string) => void;
 }) {
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState("");
@@ -293,13 +294,15 @@ export function ChromeBridgePanel({
                   >
                     Read again
                   </button>
-                  <button
-                    type="button"
-                    className="button-quiet"
-                    onClick={() => onAsk("Summarize this page and tell me what matters.")}
-                  >
-                    Ask AI about it
-                  </button>
+                  {onAsk && (
+                    <button
+                      type="button"
+                      className="button-quiet"
+                      onClick={() => onAsk("Summarize this page and tell me what matters.")}
+                    >
+                      Ask AI about it
+                    </button>
+                  )}
                 </div>
               </div>
 

@@ -350,24 +350,81 @@ pub fn file_delete(path: String) -> Result<String, String> {
 /// Output goes to temporary files instead of pipes, so a talkative command
 /// cannot fill a pipe buffer and deadlock while the timeout watches it. The
 /// agent shows the command and the output, so “it ran” always has evidence.
+/// The PATH a login shell normally has. A GUI-launched app starts with a
+/// short PATH, so Homebrew tools (brew, node, python, git-lfs) were invisible.
+fn shell_path_env() -> String {
+    let current = std::env::var("PATH").unwrap_or_default();
+    let mut parts: Vec<String> = vec![
+        "/opt/homebrew/bin".into(),
+        "/opt/homebrew/sbin".into(),
+        "/usr/local/bin".into(),
+        "/usr/local/sbin".into(),
+        "/opt/local/bin".into(),
+    ];
+    if !current.is_empty() {
+        parts.push(current);
+    }
+    for extra in ["/usr/bin", "/bin", "/usr/sbin", "/sbin"] {
+        parts.push(extra.into());
+    }
+    parts.join(":")
+}
+
+/// A unique suffix for temporary files, so two commands running at the same
+/// time never write into the same capture file.
+fn unique_stamp() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_nanos())
+        .unwrap_or(0);
+    format!("{}-{}-{}", std::process::id(), nanos, count)
+}
+
+fn now_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn shell_directory(cwd: Option<&str>) -> PathBuf {
+    cwd.map(expand_home)
+        .filter(|path| path.is_dir())
+        .or_else(home_dir)
+        .unwrap_or_else(|| PathBuf::from("/"))
+}
+
+/// Reads the last `cap` bytes of a capture file as text.
+fn read_tail(path: &Path, cap: usize) -> String {
+    let Ok(bytes) = std::fs::read(path) else {
+        return String::new();
+    };
+    if bytes.len() <= cap {
+        return String::from_utf8_lossy(&bytes).to_string();
+    }
+    String::from_utf8_lossy(&bytes[bytes.len() - cap..]).to_string()
+}
+
+/// Runs one shell command on the Mac and returns its real output.
+///
+/// Output goes to temporary files instead of pipes, so a talkative command
+/// cannot fill a pipe buffer and deadlock while the timeout watches it. The
+/// agent shows the command and the output, so “it ran” always has evidence.
 #[tauri::command]
 pub fn shell_run(
     command: String,
     cwd: Option<String>,
     timeout_ms: Option<u64>,
 ) -> Result<String, String> {
-    use std::io::Read;
     let command = command.trim().to_string();
     if command.is_empty() {
         return Err("A command is required.".into());
     }
-    let directory = cwd
-        .as_deref()
-        .map(expand_home)
-        .filter(|path| path.is_dir())
-        .or_else(home_dir)
-        .unwrap_or_else(|| PathBuf::from("/"));
-    let stamp = std::process::id();
+    let directory = shell_directory(cwd.as_deref());
+    let stamp = unique_stamp();
     let out_path = std::env::temp_dir().join(format!("lantas-shell-{stamp}.out"));
     let err_path = std::env::temp_dir().join(format!("lantas-shell-{stamp}.err"));
     let out_file = std::fs::File::create(&out_path)
@@ -378,13 +435,15 @@ pub fn shell_run(
     let mut child = std::process::Command::new("/bin/zsh")
         .args(["-lc", &command])
         .current_dir(&directory)
+        .env("PATH", shell_path_env())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::from(out_file))
         .stderr(std::process::Stdio::from(err_file))
         .spawn()
         .map_err(|error| format!("Could not start the command: {error}"))?;
 
-    let deadline = std::time::Duration::from_millis(timeout_ms.unwrap_or(30_000).clamp(1_000, 120_000));
+    let deadline =
+        std::time::Duration::from_millis(timeout_ms.unwrap_or(30_000).clamp(1_000, 300_000));
     let started = Instant::now();
     let mut timed_out = false;
     let status = loop {
@@ -402,15 +461,8 @@ pub fn shell_run(
         std::thread::sleep(std::time::Duration::from_millis(80));
     };
 
-    let read_capped = |path: &Path| -> String {
-        let mut text = String::new();
-        if let Ok(file) = std::fs::File::open(path) {
-            let _ = file.take(40_000).read_to_string(&mut text);
-        }
-        text
-    };
-    let stdout = read_capped(&out_path);
-    let stderr = read_capped(&err_path);
+    let stdout = read_tail(&out_path, 60_000);
+    let stderr = read_tail(&err_path, 60_000);
     let _ = std::fs::remove_file(&out_path);
     let _ = std::fs::remove_file(&err_path);
 
@@ -428,6 +480,231 @@ pub fn shell_run(
         "command": command,
     })
     .to_string())
+}
+
+/* ---------------------------------------------------- background commands -- */
+
+/// One long-running command started by the terminal tool. The child runs in
+/// its own process group and writes to capture files, so a server, installer
+/// or download keeps going while the chat answers and polls for more output.
+struct BgJob {
+    command: String,
+    cwd: String,
+    started_at: u64,
+    finished_at: Option<u64>,
+    out_path: PathBuf,
+    err_path: PathBuf,
+    pid: u32,
+    done: std::sync::Arc<std::sync::Mutex<Option<Option<i32>>>>,
+}
+
+type BgDone = std::sync::Arc<std::sync::Mutex<Option<Option<i32>>>>;
+
+fn bg_jobs() -> &'static std::sync::Mutex<std::collections::HashMap<String, BgJob>> {
+    static JOBS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, BgJob>>> =
+        std::sync::OnceLock::new();
+    JOBS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn bg_output(job: &BgJob, cap: usize) -> String {
+    let half = (cap / 2).max(2_000);
+    let stdout = read_tail(&job.out_path, half);
+    let stderr = read_tail(&job.err_path, half);
+    [stdout.trim_end(), stderr.trim_end()]
+        .iter()
+        .filter(|part| !part.is_empty())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn bg_code(job: &BgJob) -> Option<Option<i32>> {
+    job.done.lock().ok().and_then(|guard| *guard)
+}
+
+/// Starts a command in the background and returns its id at once.
+#[tauri::command]
+pub fn shell_bg_start(command: String, cwd: Option<String>) -> Result<String, String> {
+    let command = command.trim().to_string();
+    if command.is_empty() {
+        return Err("A command is required.".into());
+    }
+    let directory = shell_directory(cwd.as_deref());
+    let stamp = unique_stamp();
+    let out_path = std::env::temp_dir().join(format!("lantas-bg-{stamp}.out"));
+    let err_path = std::env::temp_dir().join(format!("lantas-bg-{stamp}.err"));
+    let out_file = std::fs::File::create(&out_path)
+        .map_err(|error| format!("Could not open a temporary file: {error}"))?;
+    let err_file = std::fs::File::create(&err_path)
+        .map_err(|error| format!("Could not open a temporary file: {error}"))?;
+
+    let mut builder = std::process::Command::new("/bin/zsh");
+    builder
+        .args(["-lc", &command])
+        .current_dir(&directory)
+        .env("PATH", shell_path_env())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(out_file))
+        .stderr(std::process::Stdio::from(err_file));
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        builder.process_group(0);
+    }
+    let mut child = builder
+        .spawn()
+        .map_err(|error| format!("Could not start the command: {error}"))?;
+    let pid = child.id();
+    let done: BgDone = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let watcher = done.clone();
+    std::thread::spawn(move || {
+        let code = match child.wait() {
+            Ok(status) => status.code(),
+            Err(_) => None,
+        };
+        if let Ok(mut slot) = watcher.lock() {
+            *slot = Some(code);
+        }
+    });
+
+    let id = format!("bg-{}", &stamp[..stamp.len().min(28)]);
+    let started_at = now_millis();
+    {
+        let mut jobs = bg_jobs()
+            .lock()
+            .map_err(|_| "Background commands are unavailable.".to_string())?;
+        let now = now_millis();
+        jobs.retain(|_, job| {
+            let seen = job.finished_at.unwrap_or(job.started_at);
+            bg_code(job).is_none() || now.saturating_sub(seen) < 600_000
+        });
+        let mut live: Vec<String> = jobs
+            .iter()
+            .filter(|(_, job)| bg_code(job).is_none())
+            .map(|(key, _)| key.clone())
+            .collect();
+        live.sort();
+        while live.len() > 40 {
+            let old = live.remove(0);
+            jobs.remove(&old);
+        }
+        jobs.insert(
+            id.clone(),
+            BgJob {
+                command: command.clone(),
+                cwd: directory.display().to_string(),
+                started_at,
+                finished_at: None,
+                out_path,
+                err_path,
+                pid,
+                done,
+            },
+        );
+    }
+    Ok(serde_json::json!({
+        "id": id,
+        "pid": pid,
+        "command": command,
+        "cwd": directory.display().to_string(),
+        "startedAt": started_at,
+    })
+    .to_string())
+}
+
+/// Reads a background command's state and output so far.
+#[tauri::command]
+pub fn shell_bg_poll(id: String, max_chars: Option<u32>) -> Result<String, String> {
+    let cap = max_chars.unwrap_or(60_000).clamp(1_000, 200_000) as usize;
+    let mut jobs = bg_jobs()
+        .lock()
+        .map_err(|_| "Background commands are unavailable.".to_string())?;
+    let job = jobs
+        .get_mut(&id)
+        .ok_or_else(|| format!("No background command has the id {id}."))?;
+    let code = bg_code(job);
+    if code.is_some() && job.finished_at.is_none() {
+        job.finished_at = Some(now_millis());
+    }
+    let output = bg_output(job, cap);
+    Ok(serde_json::json!({
+        "id": id,
+        "running": code.is_none(),
+        "code": code.flatten(),
+        "output": output,
+        "command": job.command,
+        "cwd": job.cwd,
+        "startedAt": job.started_at,
+        "finishedAt": job.finished_at,
+    })
+    .to_string())
+}
+
+/// Stops a background command and every child process it started.
+#[tauri::command]
+pub fn shell_bg_kill(id: String) -> Result<String, String> {
+    let jobs = bg_jobs()
+        .lock()
+        .map_err(|_| "Background commands are unavailable.".to_string())?;
+    let job = jobs
+        .get(&id)
+        .ok_or_else(|| format!("No background command has the id {id}."))?;
+    let was_running = bg_code(job).is_none();
+    if was_running {
+        #[cfg(unix)]
+        {
+            let group = format!("-{}", job.pid);
+            let _ = std::process::Command::new("/bin/kill")
+                .args(["-TERM", group.as_str()])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+            let single = job.pid.to_string();
+            let _ = std::process::Command::new("/bin/kill")
+                .args(["-TERM", single.as_str()])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+        #[cfg(windows)]
+        {
+            let pid_text = job.pid.to_string();
+            let _ = std::process::Command::new("taskkill")
+                .args(["/PID", pid_text.as_str(), "/T", "/F"])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+    Ok(serde_json::json!({ "id": id, "pid": job.pid, "wasRunning": was_running }).to_string())
+}
+
+/// Lists background commands, newest first.
+#[tauri::command]
+pub fn shell_bg_list() -> Result<String, String> {
+    let jobs = bg_jobs()
+        .lock()
+        .map_err(|_| "Background commands are unavailable.".to_string())?;
+    let mut rows: Vec<Value> = jobs
+        .iter()
+        .map(|(id, job)| {
+            let code = bg_code(job);
+            serde_json::json!({
+                "id": id,
+                "command": job.command,
+                "cwd": job.cwd,
+                "running": code.is_none(),
+                "code": code.flatten(),
+                "startedAt": job.started_at,
+            })
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        let left = a.get("startedAt").and_then(|value| value.as_u64()).unwrap_or(0);
+        let right = b.get("startedAt").and_then(|value| value.as_u64()).unwrap_or(0);
+        right.cmp(&left)
+    });
+    Ok(Value::Array(rows).to_string())
 }
 
 /// Reads a text file so the agent can answer from its contents without
@@ -519,55 +796,348 @@ pub fn clipboard_write(text: String) -> Result<String, String> {
     Ok(format!("{} characters copied to the clipboard.", text.chars().count()))
 }
 
-/// A bounded name walk for when Spotlight is off or has not indexed a folder.
-fn walk_for_names(
+/* ------------------------------------------------------------ file search -- */
+
+/// Words people put around a file name that do not help the search.
+fn is_search_filler(word: &str) -> bool {
+    matches!(
+        word,
+        "find"
+            | "locate"
+            | "search"
+            | "look"
+            | "for"
+            | "up"
+            | "my"
+            | "the"
+            | "a"
+            | "an"
+            | "file"
+            | "files"
+            | "folder"
+            | "folders"
+            | "on"
+            | "in"
+            | "computer"
+            | "mac"
+            | "macbook"
+            | "please"
+            | "me"
+            | "called"
+            | "named"
+            | "of"
+            | "to"
+            | "is"
+            | "are"
+            | "where"
+            | "can"
+            | "you"
+            | "i"
+            | "need"
+            | "want"
+            | "this"
+            | "that"
+            | "with"
+            | "and"
+            | "some"
+            | "any"
+            | "there"
+            | "have"
+            | "got"
+    )
+}
+
+fn clean_query_word(raw: &str) -> String {
+    raw.trim_matches(|c: char| {
+        !(c.is_alphanumeric() || c == '.' || c == '_' || c == '-' || c == '+')
+    })
+    .to_lowercase()
+}
+
+/// Turns “find my taxes.txt file in my computer” into ["taxes.txt"].
+fn query_tokens(query: &str) -> Vec<String> {
+    let cleaned = query
+        .trim()
+        .trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | '“' | '”' | '‘' | '’'));
+    let all: Vec<String> = cleaned
+        .split_whitespace()
+        .map(clean_query_word)
+        .filter(|word| !word.is_empty())
+        .collect();
+    let mut meaningful: Vec<String> = all
+        .iter()
+        .filter(|word| !is_search_filler(word))
+        .cloned()
+        .collect();
+    if meaningful.is_empty() {
+        meaningful = all;
+    }
+    meaningful.retain(|word| word.chars().any(|c| c.is_alphanumeric()));
+    meaningful.truncate(6);
+    meaningful
+}
+
+#[cfg(target_os = "macos")]
+fn spotlight_escape(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Runs mdfind with a hard time limit so a busy Spotlight index never freezes
+/// the chat. Output goes to a file because Spotlight can list thousands of
+/// paths for a short word.
+#[cfg(target_os = "macos")]
+fn run_mdfind(args: &[String], timeout: std::time::Duration) -> Vec<String> {
+    let stamp = unique_stamp();
+    let out_path = std::env::temp_dir().join(format!("lantas-md-{stamp}.out"));
+    let err_path = std::env::temp_dir().join(format!("lantas-md-{stamp}.err"));
+    let Ok(out_file) = std::fs::File::create(&out_path) else {
+        return Vec::new();
+    };
+    let err_file = std::fs::File::create(&err_path).ok();
+    let mut command = std::process::Command::new("/usr/bin/mdfind");
+    for arg in args {
+        command.arg(arg);
+    }
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(out_file));
+    if let Some(file) = err_file {
+        command.stderr(std::process::Stdio::from(file));
+    }
+    let Ok(mut child) = command.spawn() else {
+        let _ = std::fs::remove_file(&out_path);
+        return Vec::new();
+    };
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {}
+            Err(_) => break,
+        }
+        if started.elapsed() > timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let text = std::fs::read_to_string(&out_path).unwrap_or_default();
+    let _ = std::fs::remove_file(&out_path);
+    let _ = std::fs::remove_file(&err_path);
+    text.lines()
+        .map(|line| line.trim().to_string())
+        .filter(|line| !line.is_empty())
+        .collect()
+}
+
+fn text_like_extension(ext: &str) -> bool {
+    matches!(
+        ext,
+        "txt" | "md" | "markdown" | "csv" | "tsv" | "json" | "jsonl" | "log" | "rtf" | "html"
+            | "htm" | "xml" | "yml" | "yaml" | "ini" | "cfg" | "conf" | "toml" | "py" | "js"
+            | "ts" | "tsx" | "jsx" | "css" | "sh" | "sql" | "tex" | "srt" | "vtt" | "org"
+    )
+}
+
+/// Reads a small text file to see whether every search word appears in it.
+fn file_contains_tokens(path: &Path, tokens: &[String]) -> bool {
+    use std::io::Read;
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() || meta.len() == 0 || meta.len() > 512 * 1024 {
+        return false;
+    }
+    let ext = path
+        .extension()
+        .map(|value| value.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if !text_like_extension(&ext) {
+        return false;
+    }
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut buffer = Vec::new();
+    if file.by_ref().take(512 * 1024).read_to_end(&mut buffer).is_err() {
+        return false;
+    }
+    if buffer.iter().take(2_048).any(|byte| *byte == 0) {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&buffer).to_lowercase();
+    tokens.iter().all(|token| text.contains(token.as_str()))
+}
+
+fn score_file(name: &str, path: &str, kind: &str, tokens: &[String], phrase: &str, matched: &str) -> i32 {
+    let lower_name = name.to_lowercase();
+    let lower_path = path.to_lowercase();
+    let mut score = 0_i32;
+    if lower_name == phrase {
+        score += 120;
+    } else if lower_name.starts_with(phrase) {
+        score += 70;
+    } else if lower_name.contains(phrase) {
+        score += 48;
+    }
+    let hits = tokens
+        .iter()
+        .filter(|token| lower_name.contains(token.as_str()) || kind == token.as_str())
+        .count();
+    if !tokens.is_empty() && hits == tokens.len() {
+        score += 36;
+    } else {
+        score += 8 * hits as i32;
+    }
+    if matched == "content" {
+        score += 18;
+    }
+    if tokens.len() == 1 && kind == tokens[0] {
+        score += 14;
+    }
+    if lower_path.contains("/desktop/")
+        || lower_path.contains("/documents/")
+        || lower_path.contains("/downloads/")
+        || lower_path.contains("/movies/")
+    {
+        score += 6;
+    }
+    if lower_path.contains("/library/") {
+        score -= 24;
+    }
+    if lower_path.contains("/node_modules/")
+        || lower_path.contains("/.git/")
+        || lower_path.contains("/site-packages/")
+        || lower_path.contains("/caches/")
+    {
+        score -= 30;
+    }
+    score
+}
+
+/// Builds one result row with the details the UI card shows: real kind, size
+/// and modified time, plus whether the name or the contents matched.
+fn file_item(path: &Path, tokens: &[String], phrase: &str, matched: &str) -> (i32, u64, Value) {
+    let name = path
+        .file_name()
+        .map(|part| part.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let dir = path
+        .parent()
+        .map(|part| part.display().to_string())
+        .unwrap_or_default();
+    let path_text = path.display().to_string();
+    let meta = std::fs::metadata(path).ok();
+    let is_dir = meta.as_ref().map(|value| value.is_dir()).unwrap_or(false);
+    let ext = path
+        .extension()
+        .map(|value| value.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let kind = if ext == "app" {
+        "app".to_string()
+    } else if is_dir {
+        "folder".to_string()
+    } else if ext.is_empty() {
+        "file".to_string()
+    } else {
+        ext.clone()
+    };
+    let size = meta
+        .as_ref()
+        .filter(|value| value.is_file())
+        .map(|value| value.len())
+        .unwrap_or(0);
+    let modified = meta
+        .as_ref()
+        .and_then(|value| value.modified().ok())
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|value| value.as_millis() as u64)
+        .unwrap_or(0);
+    let score = score_file(&name, &path_text, &kind, tokens, phrase, matched);
+    (
+        score,
+        modified,
+        serde_json::json!({
+            "name": name,
+            "path": path_text,
+            "dir": dir,
+            "kind": kind,
+            "size": size,
+            "modified": modified,
+            "matched": matched,
+        }),
+    )
+}
+
+/// A bounded walk for when Spotlight is off or has not indexed a folder. It
+/// matches every word in the name, then checks the contents of small text
+/// files, so “taxes” finds notes.txt that mentions taxes too.
+fn walk_search(
     dir: &Path,
-    needle: &str,
+    tokens: &[String],
+    phrase: &str,
     depth: u32,
     budget: &mut usize,
     deadline: Instant,
-    out: &mut Vec<Value>,
+    out: &mut Vec<(i32, u64, Value)>,
 ) {
-    if *budget == 0 || Instant::now() > deadline || out.len() >= 50 {
+    if *budget == 0 || Instant::now() > deadline || out.len() >= 180 {
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    for entry in entries.flatten() {
-        if *budget == 0 || Instant::now() > deadline || out.len() >= 50 {
+    let mut children: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    children.sort();
+    for path in children {
+        if *budget == 0 || Instant::now() > deadline || out.len() >= 180 {
             return;
         }
         *budget -= 1;
-        let name = entry.file_name().to_string_lossy().to_string();
+        let Some(name) = path
+            .file_name()
+            .map(|part| part.to_string_lossy().to_string())
+        else {
+            continue;
+        };
         if name.starts_with('.') {
             continue;
         }
-        let path = entry.path();
-        if name.to_lowercase().contains(needle) {
-            let parent = path
-                .parent()
-                .map(|value| value.display().to_string())
-                .unwrap_or_default();
-            out.push(serde_json::json!({
-                "name": name,
-                "path": path.display().to_string(),
-                "dir": parent,
-            }));
+        let lower = name.to_lowercase();
+        let is_dir = path.is_dir();
+        let name_hit = !phrase.is_empty()
+            && tokens
+                .iter()
+                .all(|token| lower.contains(token.as_str()) || lower.ends_with(token.as_str()));
+        if name_hit {
+            out.push(file_item(&path, tokens, phrase, "name"));
+        } else if !is_dir && file_contains_tokens(&path, tokens) {
+            out.push(file_item(&path, tokens, phrase, "content"));
         }
-        let is_dir = entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
-        let skip = matches!(
+        let skip_dir = matches!(
             name.as_str(),
-            "Library" | "node_modules" | "Applications" | "System" | "Pictures"
+            "Library"
+                | "node_modules"
+                | "Applications"
+                | "System"
+                | "Caches"
+                | "site-packages"
+                | "target"
+                | "dist"
+                | "build"
+                | ".Trash"
         );
-        if is_dir && depth > 0 && !skip {
-            walk_for_names(&path, needle, depth - 1, budget, deadline, out);
+        if is_dir && depth > 0 && !skip_dir {
+            walk_search(&path, tokens, phrase, depth - 1, budget, deadline, out);
         }
     }
 }
 
-/// Find files by name with Spotlight. The screen assistant can answer "find
-/// my resume" without walking the home folder or knowing where it lives.
+/// Find files anywhere on the Mac by name and by words inside them. Spotlight
+/// answers first; a bounded folder walk fills in when Spotlight is off or the
+/// index has not caught up. The agent gets a ranked list with real paths, so
+/// it never has to click around Finder to find a file.
 #[tauri::command]
 pub fn file_search(query: String, root: Option<String>, limit: Option<u32>) -> Result<String, String> {
     #[cfg(target_os = "macos")]
@@ -576,81 +1146,95 @@ pub fn file_search(query: String, root: Option<String>, limit: Option<u32>) -> R
         if query.is_empty() {
             return Ok("[]".into());
         }
-        let limit = limit.unwrap_or(12).clamp(1, 50) as usize;
-        // Expanded once: mdfind does not expand `~`, and the same folder is
-        // used by the fallback walk when Spotlight returns nothing.
+        let limit = limit.unwrap_or(40).clamp(1, 60) as usize;
         let root_path = root
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(expand_home);
-        let mut command = std::process::Command::new("mdfind");
-        if let Some(value) = &root_path {
-            command.arg("-onlyin").arg(value);
+        let tokens = query_tokens(query);
+        if tokens.is_empty() {
+            return Ok("[]".into());
         }
-        let escaped = query.replace('\\', "\\\\").replace('"', "\\\"");
-        command.arg(format!("kMDItemFSName == \"*{}*\"c", escaped));
-        let output = command
-            .output()
-            .map_err(|error| format!("Spotlight search failed: {error}"))?;
-        if !output.status.success() {
-            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
-        }
-        let mut files = Vec::new();
-        for line in String::from_utf8_lossy(&output.stdout).lines() {
-            let path = line.trim();
-            if path.is_empty() || files.len() >= limit {
-                continue;
-            }
-            let name = std::path::Path::new(path)
-                .file_name()
-                .map(|part| part.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let dir = std::path::Path::new(path)
-                .parent()
-                .map(|part| part.to_string_lossy().to_string())
-                .unwrap_or_default();
-            files.push(serde_json::json!({ "name": name, "path": path, "dir": dir }));
-        }
-        // Spotlight can be switched off, or a folder may not be indexed yet.
-        // Walk the places people keep work in for a moment instead of saying
-        // the file does not exist.
-        if files.is_empty() {
-            let needle = query.to_lowercase();
-            let mut budget = 24_000_usize;
-            let deadline = Instant::now() + std::time::Duration::from_millis(700);
-            if let Some(root) = root_path {
-                walk_for_names(
-                    &root,
-                    &needle,
-                    6,
-                    &mut budget,
-                    deadline,
-                    &mut files,
-                );
-            } else if let Some(home) = home_dir() {
-                for name in [
-                    "Desktop",
-                    "Documents",
-                    "Downloads",
-                    "Movies",
-                    "Music",
-                ] {
-                    walk_for_names(
-                        &home.join(name),
-                        &needle,
-                        4,
-                        &mut budget,
-                        deadline,
-                        &mut files,
-                    );
-                    if files.len() >= limit {
-                        break;
-                    }
+        let phrase = tokens.join(" ");
+        let search_root = root_path.clone().or_else(home_dir);
+        let escaped = spotlight_escape(&phrase);
+
+        let mut best: Vec<(i32, u64, Value)> = Vec::new();
+        let mut seen_paths: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+        let add_paths = |paths: Vec<String>,
+                         matched: &str,
+                         best: &mut Vec<(i32, u64, Value)>,
+                         seen_paths: &mut std::collections::HashSet<String>| {
+            for raw in paths {
+                let path = PathBuf::from(raw.trim());
+                let text = path.display().to_string();
+                if text.is_empty() || !path.exists() || !seen_paths.insert(text) {
+                    continue;
                 }
+                best.push(file_item(&path, &tokens, &phrase, matched));
             }
-            files.truncate(limit);
+        };
+
+        // 1) Spotlight by file name: every word must appear in the name.
+        let name_query = tokens
+            .iter()
+            .map(|token| format!("kMDItemFSName == \"*{}*\"cd", spotlight_escape(token)))
+            .collect::<Vec<_>>()
+            .join(" && ");
+        let mut args: Vec<String> = Vec::new();
+        if let Some(dir) = &search_root {
+            args.push("-onlyin".into());
+            args.push(dir.display().to_string());
         }
+        args.push(name_query);
+        let name_hits = run_mdfind(&args, std::time::Duration::from_millis(2_800));
+        add_paths(name_hits, "name", &mut best, &mut seen_paths);
+
+        // 2) Spotlight by file contents when the name search found little.
+        if best.len() < 3 {
+            let content_terms: Vec<String> = tokens
+                .iter()
+                .take(3)
+                .map(|token| format!("kMDItemTextContent == \"*{}*\"cd", spotlight_escape(token)))
+                .collect();
+            let content_query = format!(
+                "({}) || kMDItemDisplayName == \"*{}*\"cd",
+                content_terms.join(" && "),
+                escaped
+            );
+            let mut cargs: Vec<String> = Vec::new();
+            if let Some(dir) = &search_root {
+                cargs.push("-onlyin".into());
+                cargs.push(dir.display().to_string());
+            }
+            cargs.push(content_query);
+            let content_hits = run_mdfind(&cargs, std::time::Duration::from_millis(2_800));
+            add_paths(
+                content_hits.into_iter().take(120).collect(),
+                "content",
+                &mut best,
+                &mut seen_paths,
+            );
+        }
+
+        // 3) A bounded folder walk when Spotlight is off, still indexing, or
+        // found no file with the words in its name.
+        let name_matches = best
+            .iter()
+            .filter(|(_, _, item)| item.get("matched").and_then(|value| value.as_str()) == Some("name"))
+            .count();
+        if name_matches < 1 {
+            let mut budget = 26_000_usize;
+            let deadline = Instant::now() + std::time::Duration::from_millis(1_400);
+            if let Some(dir) = &search_root {
+                walk_search(dir, &tokens, &phrase, 6, &mut budget, deadline, &mut best);
+            }
+        }
+
+        best.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+        let files: Vec<Value> = best.into_iter().take(limit).map(|(_, _, item)| item).collect();
         Ok(Value::Array(files).to_string())
     }
     #[cfg(not(target_os = "macos"))]

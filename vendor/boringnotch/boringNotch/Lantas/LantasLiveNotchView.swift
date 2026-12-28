@@ -314,19 +314,25 @@ struct LantasLiveNotchView: View {
     private var composer: some View {
         let empty = typedCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return HStack(alignment: .bottom, spacing: 6) {
-            TextField("Message Lantas…", text: $typedCommand, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.system(size: 11.5, weight: .regular))
-                .foregroundStyle(Color.white.opacity(0.95))
-                .lineLimit(1...3)
-                .focused($typingFocused)
-                .simultaneousGesture(
-                    TapGesture().onEnded {
-                        focusNotchWindow()
-                        DispatchQueue.main.async { typingFocused = true }
-                    }
-                )
-                .onSubmit { sendTyped() }
+            ZStack(alignment: .leading) {
+                if empty {
+                    // The typing bar types example prompts slowly while it waits.
+                    LantasTypingText(fontSize: 12, color: Color.white.opacity(0.44))
+                }
+                TextField("", text: $typedCommand, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(Color.white.opacity(0.95))
+                    .lineLimit(1...3)
+                    .focused($typingFocused)
+                    .simultaneousGesture(
+                        TapGesture().onEnded {
+                            focusNotchWindow()
+                            DispatchQueue.main.async { typingFocused = true }
+                        }
+                    )
+                    .onSubmit { sendTyped() }
+            }
             Button {
                 LantasBridge.toggleSkyVoice()
             } label: {
@@ -340,7 +346,7 @@ struct LantasLiveNotchView: View {
             }
             .buttonStyle(.plain)
             .disabled(chatStreaming && !chatVoice)
-            .help(chatVoice ? "Stop Gemini Live" : "Talk to Gemini Live (Sky)")
+            .help(chatVoice ? "Stop Lantas Live" : "Talk to Lantas Live")
             if chatStreaming {
                 Button {
                     LantasBridge.cancelChat()
@@ -403,10 +409,10 @@ struct LantasLiveNotchView: View {
 
     private var chatPane: some View {
         VStack(spacing: 0) {
-            chatHeader
             if chatMessages.isEmpty {
                 chatWelcome
             } else {
+                chatHeader
                 chatThread
             }
             if let showcase = bridge.chat.showcase {
@@ -473,35 +479,44 @@ struct LantasLiveNotchView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .help("Collapse to the orb")
+            .help("Collapse to the notch")
         }
         .padding(.horizontal, 4)
         .padding(.bottom, 6)
     }
 
     private var chatWelcome: some View {
-        VStack(spacing: 9) {
-            Spacer(minLength: 4)
-            LantasOrbView(size: 32, active: false, listening: false, mood: "idle")
-            Text("What should I do?")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.92))
-            Text("Ask a question, or tell Lantas to work on this Mac. It can open apps, use the screen, make files and browse.")
-                .font(.system(size: 10.5, weight: .regular))
-                .foregroundStyle(Color.white.opacity(0.46))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 26)
-            HStack(spacing: 6) {
-                chatSuggestion("What's on my screen?")
-                chatSuggestion("Open TextEdit")
-                chatSuggestion("Make a PDF")
+        // The open AI form is only the orb with the mascot and the typing bar
+        // below it. No headline, no chips, no extra space.
+        ZStack(alignment: .topTrailing) {
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                LantasOrbView(
+                    size: 54,
+                    active: listening || busy,
+                    listening: listening,
+                    mood: listening ? "listening" : "idle"
+                )
+                Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Button {
+                coordinator.lantasAIBar = true
+                vm.close()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.55))
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(Color.white.opacity(0.07)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Collapse to the notch")
             .padding(.top, 1)
-            Spacer(minLength: 4)
+            .padding(.trailing, 4)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, 4)
     }
 
@@ -1187,7 +1202,11 @@ enum LantasAppIconResolver {
         let key = (app ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch key {
         case "gmail":
-            return ([Color(red: 0.93, green: 0.29, blue: 0.24), Color(red: 0.79, green: 0.16, blue: 0.14)], "envelope.fill", .white)
+            return ([Color.white.opacity(0.96), Color.white.opacity(0.86)], "envelope.fill", Color(red: 0.90, green: 0.24, blue: 0.20)])
+        case "youtube":
+            return ([Color(red: 1.0, green: 0.0, blue: 0.0), Color(red: 0.78, green: 0.0, blue: 0.02)], "play.fill", .white)
+        case "maps":
+            return ([Color(red: 0.26, green: 0.70, blue: 0.46), Color(red: 0.16, green: 0.52, blue: 0.88)], "map.fill", .white)
         case "slack":
             return ([Color(red: 0.49, green: 0.25, blue: 0.60), Color(red: 0.31, green: 0.14, blue: 0.42)], "number", .white)
         case "github":
@@ -1229,6 +1248,9 @@ struct LantasAppIcon: View {
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
                     .frame(width: size, height: size)
+            } else if (app ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "gmail" {
+                // The real Gmail mark: white tile, blue + green edges, red M.
+                LantasGmailMark(size: size)
             } else {
                 ZStack {
                     RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
@@ -1244,6 +1266,51 @@ struct LantasAppIcon: View {
                         .foregroundStyle(tile.ink)
                 }
                 .frame(width: size, height: size)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// The Gmail envelope mark drawn with paths, so it is correct even when the
+/// Mail app's icon is not on this Mac.
+struct LantasGmailMark: View {
+    var size: CGFloat
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                .fill(Color.white)
+            GeometryReader { geo in
+                let w = geo.size.width
+                let h = geo.size.height
+                let bar = w * 0.16
+                Path { p in
+                    p.move(to: CGPoint(x: w * 0.16, y: h * 0.80))
+                    p.addLine(to: CGPoint(x: w * 0.16, y: h * 0.32))
+                    p.addLine(to: CGPoint(x: w * 0.16 + bar, y: h * 0.32))
+                    p.addLine(to: CGPoint(x: w * 0.16 + bar, y: h * 0.80))
+                    p.closeSubpath()
+                }
+                .fill(Color(red: 0.26, green: 0.52, blue: 0.96))
+                Path { p in
+                    p.move(to: CGPoint(x: w * 0.84, y: h * 0.80))
+                    p.addLine(to: CGPoint(x: w * 0.84, y: h * 0.32))
+                    p.addLine(to: CGPoint(x: w * 0.84 - bar, y: h * 0.32))
+                    p.addLine(to: CGPoint(x: w * 0.84 - bar, y: h * 0.80))
+                    p.closeSubpath()
+                }
+                .fill(Color(red: 0.20, green: 0.66, blue: 0.33))
+                Path { p in
+                    p.move(to: CGPoint(x: w * 0.16, y: h * 0.34))
+                    p.addLine(to: CGPoint(x: w * 0.50, y: h * 0.60))
+                    p.addLine(to: CGPoint(x: w * 0.84, y: h * 0.34))
+                    p.addLine(to: CGPoint(x: w * 0.84, y: h * 0.50))
+                    p.addLine(to: CGPoint(x: w * 0.50, y: h * 0.76))
+                    p.addLine(to: CGPoint(x: w * 0.16, y: h * 0.50))
+                    p.closeSubpath()
+                }
+                .fill(Color(red: 0.92, green: 0.26, blue: 0.21))
             }
         }
         .frame(width: size, height: size)
@@ -1277,7 +1344,9 @@ struct LantasFileIcon: View {
     }
 }
 
-/// A smooth animated orb with the Lantas mascot inside it.
+/// The liquid glass orb from LerSent001/orb (MIT), drawn with its Metal
+/// shader, with the Lantas mascot sitting on top. A soft gradient circle sits
+/// behind it as a glow and as a fallback when Metal is not available.
 struct LantasOrbView: View {
     @ObservedObject private var bridge = LantasBridge.shared
     var size: CGFloat = 36
@@ -1292,59 +1361,33 @@ struct LantasOrbView: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: active ? 1.0 / 30.0 : 1.0 / 10.0)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let speed = active ? (listening ? 170.0 : 110.0) : 34.0
-            let pulseValue = 0.5 + 0.5 * sin(t * (active ? (listening ? 4.6 : 3.0) : 1.4))
-            let pulse = CGFloat(pulseValue)
-            ZStack {
-                Circle()
-                    .fill(
-                        AngularGradient(
-                            gradient: Gradient(colors: [
-                                Color(red: 0.30, green: 0.58, blue: 1.0),
-                                Color(red: 0.63, green: 0.42, blue: 1.0),
-                                Color(red: 0.24, green: 0.80, blue: 0.96),
-                                Color(red: 0.30, green: 0.58, blue: 1.0),
-                            ]),
-                            center: .center,
-                            angle: .degrees(t * speed)
-                        )
+        let thinking = active || listening
+        let box = size * 1.34
+        ZStack {
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.30, green: 0.58, blue: 1.0).opacity(thinking ? 0.5 : 0.24),
+                            Color(red: 0.49, green: 0.36, blue: 1.0).opacity(thinking ? 0.42 : 0.16),
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
                     )
-                    .frame(width: size + 5 + pulse * 2.5, height: size + 5 + pulse * 2.5)
-                    .blur(radius: 4)
-                    .opacity(active ? 0.9 : 0.55 + 0.15 * pulseValue)
-                Circle()
-                    .fill(Color(red: 0.07, green: 0.08, blue: 0.11))
-                    .frame(width: size, height: size)
-                Circle()
-                    .strokeBorder(
-                        AngularGradient(
-                            gradient: Gradient(colors: [
-                                Color(red: 0.45, green: 0.70, blue: 1.0),
-                                Color(red: 0.78, green: 0.56, blue: 1.0),
-                                Color(red: 0.38, green: 0.90, blue: 1.0),
-                                Color(red: 0.45, green: 0.70, blue: 1.0),
-                            ]),
-                            center: .center,
-                            angle: .degrees(t * speed)
-                        ),
-                        lineWidth: 1.8
-                    )
-                    .frame(width: size - 0.9, height: size - 0.9)
-                Circle()
-                    .fill(Color.white.opacity(0.07))
-                    .frame(width: size - 7, height: size - 7)
-                LantasMascotView(
-                    palette: palette,
-                    characters: bridge.state.characters ?? true,
-                    mood: mood,
-                    size: size * 0.56
                 )
-            }
-            .frame(width: size + 10, height: size + 10)
+                .frame(width: size, height: size)
+                .blur(radius: thinking ? 5 : 2)
+            LiquidOrbView(state: thinking ? .thinking : .idle)
+                .frame(width: box, height: box)
+                .allowsHitTesting(false)
+            LantasMascotView(
+                palette: palette,
+                characters: bridge.state.characters ?? true,
+                mood: listening ? "listening" : mood,
+                size: size * 0.46
+            )
         }
-        .frame(width: size + 10, height: size + 10)
+        .frame(width: box, height: box)
     }
 }
 
@@ -1421,12 +1464,19 @@ struct LantasShowcaseCard: View {
     let showcase: LantasShowcase
 
     private var kind: String { showcase.kind.lowercased() }
-    private var files: [LantasShowcaseFile] { Array((showcase.files ?? []).prefix(4)) }
+    private var allFiles: [LantasShowcaseFile] { showcase.files ?? [] }
+    private var files: [LantasShowcaseFile] { Array(allFiles.prefix(10)) }
+    private var totalItems: Int { max(showcase.total ?? allFiles.count, allFiles.count) }
 
-    private var title: String {
+    private var headerTitle: String {
+        if kind == "files" {
+            return "\(totalItems) item\(totalItems == 1 ? "" : "s")"
+        }
         let raw = (showcase.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !raw.isEmpty { return raw }
         if kind == "image" { return "Image" }
+        if kind == "site" { return siteHost.isEmpty ? "Website" : siteHost }
+        if kind == "map" { return "Map" }
         if kind == "chart" {
             let chart = (showcase.chart?.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return chart.isEmpty ? "Chart" : chart
@@ -1434,10 +1484,13 @@ struct LantasShowcaseCard: View {
         return "Files"
     }
 
-    private var iconName: String {
-        if kind == "image" { return "photo.fill" }
-        if kind == "chart" { return "chart.bar.fill" }
-        return "folder.fill"
+    private var headerSubtitle: String {
+        let raw = (showcase.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if kind == "files" {
+            if !raw.isEmpty, raw.lowercased() != headerTitle.lowercased() { return raw }
+            return (showcase.source ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return (showcase.source ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
@@ -1449,6 +1502,10 @@ struct LantasShowcaseCard: View {
                 imageBody
             } else if kind == "chart" {
                 chartBody
+            } else if kind == "site" {
+                siteBody
+            } else if kind == "map" {
+                mapBody
             }
         }
         .padding(10)
@@ -1465,15 +1522,20 @@ struct LantasShowcaseCard: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: iconName)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.78))
-            Text(title)
+            if kind == "files" {
+                // The real Finder icon from this Mac.
+                LantasAppIcon(app: "finder", symbol: "folder.fill", size: 15)
+            } else {
+                Image(systemName: headerIconName)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.78))
+            }
+            Text(headerTitle)
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.94))
                 .lineLimit(1)
-            if let source = showcase.source, !source.isEmpty {
-                Text(source)
+            if !headerSubtitle.isEmpty {
+                Text(headerSubtitle)
                     .font(.system(size: 9.5, weight: .medium))
                     .foregroundStyle(Color.white.opacity(0.42))
                     .lineLimit(1)
@@ -1482,42 +1544,74 @@ struct LantasShowcaseCard: View {
         }
     }
 
+    private var headerIconName: String {
+        if kind == "image" { return "photo.fill" }
+        if kind == "chart" { return "chart.bar.fill" }
+        if kind == "site" { return "globe" }
+        if kind == "map" { return "map.fill" }
+        return "folder.fill"
+    }
+
+    private func previewImage(_ path: String) -> NSImage? {
+        let ext = (path as NSString).pathExtension.lowercased()
+        guard ["png", "jpg", "jpeg", "heic", "gif", "webp", "bmp", "tiff"].contains(ext) else { return nil }
+        return lantasLoadImage(path)
+    }
+
+    /// Finder-style results: a count, then a horizontal strip of file previews.
     private var filesBody: some View {
-        VStack(spacing: 4) {
-            ForEach(files) { file in
-                Button {
-                    lantasRevealInFinder(file.path)
-                } label: {
-                    HStack(spacing: 8) {
-                        LantasFileIcon(path: file.path, kind: file.kind, size: 22)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(file.name ?? (file.path as NSString).lastPathComponent)
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(Color.white.opacity(0.92))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Text(lantasShortDir(file.dir ?? (file.path as NSString).deletingLastPathComponent))
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(Color.white.opacity(0.42))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+        VStack(alignment: .leading, spacing: 7) {
+            if files.isEmpty {
+                Text("No files to show.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color.white.opacity(0.5))
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(files) { file in
+                            Button {
+                                lantasRevealInFinder(file.path)
+                            } label: {
+                                VStack(spacing: 4) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .fill(Color.white.opacity(0.07))
+                                        if let image = previewImage(file.path) {
+                                            Image(nsImage: image)
+                                                .resizable()
+                                                .interpolation(.high)
+                                                .aspectRatio(contentMode: .fill)
+                                                .frame(width: 96, height: 64)
+                                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                        } else {
+                                            LantasFileIcon(path: file.path, kind: file.kind, size: 34)
+                                        }
+                                    }
+                                    .frame(width: 96, height: 64)
+                                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                    Text(file.name ?? (file.path as NSString).lastPathComponent)
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .foregroundStyle(Color.white.opacity(0.82))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .frame(width: 96)
+                                }
+                                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .help("Show in Finder")
                         }
-                        Spacer(minLength: 4)
-                        Image(systemName: "arrow.up.forward.app")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(0.36))
                     }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(Color.white.opacity(0.045))
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .padding(.vertical, 1)
                 }
-                .buttonStyle(.plain)
-                .help("Show in Finder")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let caption = showcase.caption, !caption.isEmpty {
+                Text(caption)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.white.opacity(0.72))
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -1565,6 +1659,214 @@ struct LantasShowcaseCard: View {
             } else {
                 LantasChartView(points: points, unit: showcase.chart?.unit)
             }
+        }
+    }
+
+    // MARK: - Website bubble
+
+    private var siteURL: String? {
+        let raw = (showcase.site?.url ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? nil : raw
+    }
+
+    private var siteHost: String {
+        let host = (showcase.site?.host ?? showcase.source ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !host.isEmpty { return host }
+        if let raw = siteURL, let parsed = URL(string: raw), let name = parsed.host {
+            return name.hasPrefix("www.") ? String(name.dropFirst(4)) : name
+        }
+        return ""
+    }
+
+    private var siteTitle: String {
+        let title = (showcase.site?.title ?? showcase.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty, title.lowercased() != siteHost.lowercased() { return title }
+        return siteHost.isEmpty ? "Website" : siteHost
+    }
+
+    private var siteBrandKey: String {
+        let host = (siteHost + " " + (showcase.site?.url ?? "")).lowercased()
+        if host.contains("mail.google") || host.contains("gmail") { return "gmail" }
+        if host.contains("github") { return "github" }
+        if host.contains("google") { return "chrome" }
+        if host.contains("youtube") { return "youtube" }
+        if host.contains("maps") { return "maps" }
+        if host.contains("drive.google") { return "drive" }
+        if host.contains("notion") { return "notion" }
+        if host.contains("figma") { return "figma" }
+        if host.contains("slack") { return "slack" }
+        if host.contains("spotify") { return "spotify" }
+        return ""
+    }
+
+    private var siteBody: some View {
+        let summary = (showcase.site?.summary ?? showcase.caption ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 9) {
+                LantasAppIcon(app: siteBrandKey.isEmpty ? nil : siteBrandKey, symbol: "globe", size: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(siteTitle)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.95))
+                        .lineLimit(1)
+                    Text(siteHost.isEmpty ? "Website" : siteHost)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.46))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            if !summary.isEmpty {
+                Text(summary)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color.white.opacity(0.66))
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let raw = siteURL {
+                HStack(spacing: 7) {
+                    Button {
+                        LantasBridge.openInLantasBrowser(raw)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "globe")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text("Open in Lantas Browser")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule().fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.33, green: 0.55, blue: 1.0),
+                                        Color(red: 0.22, green: 0.39, blue: 0.95),
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                        )
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        if let url = URL(string: raw) { NSWorkspace.shared.open(url) }
+                    } label: {
+                        Text("Default browser")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.88))
+                            .lineLimit(1)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(Color.white.opacity(0.10)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    // MARK: - Map card
+
+    private var mapBody: some View {
+        let places = showcase.map?.places ?? []
+        let link = (showcase.map?.link ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = (showcase.map?.query ?? showcase.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: 7) {
+            if places.isEmpty, let caption = showcase.caption, !caption.isEmpty {
+                Text(caption)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color.white.opacity(0.66))
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(Array(places.prefix(5))) { place in
+                let number = (places.firstIndex(of: place) ?? 0) + 1
+                Button {
+                    openMaps(place: place, fallback: link)
+                } label: {
+                    HStack(alignment: .top, spacing: 7) {
+                        Text("\(number)")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Color.white)
+                            .frame(width: 16, height: 16)
+                            .background(Circle().fill(Color(red: 0.90, green: 0.28, blue: 0.24)))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(place.name)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.93))
+                                .lineLimit(1)
+                            let detail = placeDetail(place)
+                            if !detail.isEmpty {
+                                Text(detail)
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(Color.white.opacity(0.5))
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.up.forward")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.35))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            if let url = URL(string: mapsURL(query: query.isEmpty ? "places nearby" : query, fallback: link)) {
+                HStack(spacing: 7) {
+                    Button {
+                        NSWorkspace.shared.open(url)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "map.fill")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text("Open in Maps")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(Color(red: 0.20, green: 0.50, blue: 0.96)))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func placeDetail(_ place: LantasShowcasePlace) -> String {
+        [place.address, place.note]
+            .compactMap { $0 }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
+    private func mapsURL(query: String, fallback: String) -> String {
+        let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !clean.isEmpty, let encoded = clean.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            return "https://maps.apple.com/?q=\(encoded)"
+        }
+        return fallback
+    }
+
+    private func openMaps(place: LantasShowcasePlace, fallback: String) {
+        let raw = (place.url ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !raw.isEmpty, let url = URL(string: raw) {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        let query = [place.name, place.address ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
+        if let url = URL(string: mapsURL(query: query, fallback: fallback)) {
+            NSWorkspace.shared.open(url)
         }
     }
 }
@@ -1615,6 +1917,8 @@ struct LantasShowcaseChip: View {
 }
 
 /// A Composio action bubble: app mark, title, fields and Send / Edit / Cancel.
+/// The same layout is used in the notch and in the chat: Gmail mark, "Send
+/// this message?", To / Subject / Message Preview, Send and Edit, and X.
 struct LantasApprovalBubbleView: View {
     let approval: LantasApproval
     @State private var editing = false
@@ -1635,28 +1939,98 @@ struct LantasApprovalBubbleView: View {
         let raw = (approval.primary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return raw.isEmpty ? "Approve" : raw
     }
+    private var secondary: String {
+        let raw = (approval.secondary ?? "Edit").trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? "Edit" : raw
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            topRow
-            if fields.isEmpty {
-                detailRow
-            } else if editing {
-                editRows
-            } else {
-                valueRows
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .center, spacing: 10) {
+                    LantasAppIcon(app: approval.brand ?? approval.app, symbol: "plug.fill", size: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(appName)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.95))
+                            .lineLimit(1)
+                        Text(headline)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.95))
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                if fields.isEmpty {
+                    detailRow
+                } else if editing {
+                    editRows
+                } else {
+                    valueRows
+                }
             }
-            buttonsRow
+            VStack(alignment: .trailing, spacing: 8) {
+                Button {
+                    decline()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(0.78))
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(Color.white.opacity(0.1)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Cancel")
+                Spacer(minLength: 0)
+                if editing {
+                    Button {
+                        editing = false
+                        focusedField = nil
+                    } label: {
+                        actionLabel("Back", primary: false)
+                    }
+                    .buttonStyle(.plain)
+                } else if !fields.isEmpty {
+                    Button {
+                        loadValues()
+                        editing = true
+                        lantasFocusNotchWindow()
+                        DispatchQueue.main.async { focusedField = fields.first?.key }
+                    } label: {
+                        actionLabel(secondary, primary: false)
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button {
+                    approve()
+                } label: {
+                    actionLabel(primary, primary: true)
+                }
+                .buttonStyle(.plain)
+                .help(primary)
+            }
+            .frame(width: 88)
         }
-        .padding(12)
-        .frame(width: 460, alignment: .leading)
+        .padding(13)
+        .frame(width: 448, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color(red: 0.07, green: 0.075, blue: 0.09).opacity(0.98))
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.13, green: 0.14, blue: 0.18).opacity(0.98),
+                            Color(red: 0.07, green: 0.075, blue: 0.10).opacity(0.98),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.white.opacity(0.10), lineWidth: 0.9)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Color.white.opacity(0.12), lineWidth: 0.9)
         )
         .shadow(color: .black.opacity(0.55), radius: 18, y: 8)
         .onAppear { loadValues() }
@@ -1667,34 +2041,29 @@ struct LantasApprovalBubbleView: View {
         }
     }
 
-    private var topRow: some View {
-        HStack(alignment: .top, spacing: 10) {
-            LantasAppIcon(app: approval.brand ?? approval.app, symbol: "plug.fill", size: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(appName)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.95))
-                    .lineLimit(1)
-                Text(headline)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.9))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 6)
-            Button {
-                decline()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(0.75))
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(Color.white.opacity(0.1)))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .help("Cancel")
-        }
+    private func actionLabel(_ title: String, primary: Bool) -> some View {
+        Text(title)
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(Color.white.opacity(primary ? 1 : 0.88))
+            .lineLimit(1)
+            .frame(width: 88, height: 32)
+            .background(
+                Capsule().fill(
+                    primary
+                        ? AnyShapeStyle(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.36, green: 0.56, blue: 1.0),
+                                    Color(red: 0.22, green: 0.40, blue: 0.95),
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        : AnyShapeStyle(Color.white.opacity(0.12))
+                )
+            )
+            .contentShape(Capsule())
     }
 
     private var detailRow: some View {
@@ -1713,13 +2082,13 @@ struct LantasApprovalBubbleView: View {
             ForEach(fields) { field in
                 HStack(alignment: .top, spacing: 5) {
                     Text(field.label + ":")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.46))
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(Color.white.opacity(0.48))
                         .fixedSize(horizontal: true, vertical: false)
                     Text(field.value)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Color.white.opacity(0.88))
-                        .lineLimit(field.multiline == true ? 2 : 1)
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundStyle(Color.white.opacity(0.9))
+                        .lineLimit(field.multiline == true ? 3 : 1)
                         .truncationMode(.tail)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1762,67 +2131,6 @@ struct LantasApprovalBubbleView: View {
             }
         }
         .frame(maxHeight: 150, alignment: .leading)
-    }
-
-    private var buttonsRow: some View {
-        HStack(spacing: 8) {
-            Spacer(minLength: 0)
-            if editing {
-                Button {
-                    editing = false
-                    focusedField = nil
-                } label: {
-                    Text("Back")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.86))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 7)
-                        .background(Capsule().fill(Color.white.opacity(0.11)))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            } else if !fields.isEmpty {
-                Button {
-                    loadValues()
-                    editing = true
-                    lantasFocusNotchWindow()
-                    DispatchQueue.main.async { focusedField = fields.first?.key }
-                } label: {
-                    Text("Edit")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.86))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 7)
-                        .background(Capsule().fill(Color.white.opacity(0.11)))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-            Button {
-                approve()
-            } label: {
-                Text(primary)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 7)
-                    .background(
-                        Capsule().fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.37, green: 0.57, blue: 1.0),
-                                    Color(red: 0.22, green: 0.39, blue: 0.95),
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                    )
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .help(primary)
-        }
     }
 
     private func binding(for field: LantasApprovalField) -> Binding<String> {
@@ -1869,22 +2177,72 @@ struct LantasApprovalBubbleView: View {
     }
 }
 
-/// The collapsed Lantas pill: orb (click for the microphone), a text box or
-/// the current step, and the "Done" line.
-struct LantasAIBarView: View {
-    @ObservedObject private var bridge = LantasBridge.shared
-    @EnvironmentObject var vm: BoringViewModel
-    @ObservedObject private var coordinator = BoringViewCoordinator.shared
-    @State private var typed = ""
-    @State private var tick = 0
-    @FocusState private var fieldFocused: Bool
+/// Slowly types a few example prompts, one after another. It is the
+/// placeholder in the AI typing bar and the idle text in the collapsed notch.
+struct LantasTypingText: View {
+    var fontSize: CGFloat = 11.5
+    var color: Color = Color.white.opacity(0.42)
+    var phrases: [String] = [
+        "Open Chrome, bruh.",
+        "Find my taxes file",
+        "Send an email to Sam",
+        "What's on my screen?",
+        "Make a PDF of my notes",
+    ]
+    @State private var phraseIndex = 0
+    @State private var shown = 0
+    @State private var deleting = false
+    @State private var heldTicks = 0
 
-    private enum BarMode: Equatable {
-        case listening
-        case working
-        case done
-        case idle
+    private var phrase: String {
+        guard !phrases.isEmpty else { return "" }
+        return phrases[phraseIndex % phrases.count]
     }
+
+    var body: some View {
+        let visible = String(phrase.prefix(min(max(shown, 0), phrase.count)))
+        let caret = deleting || shown < phrase.count ? "▏" : ""
+        HStack(spacing: 0) {
+            Text(visible + caret)
+                .font(.system(size: fontSize, weight: .regular))
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .animation(.easeOut(duration: 0.09), value: visible)
+            Spacer(minLength: 0)
+        }
+        .onReceive(Timer.publish(every: 0.07, on: .main, in: .common).autoconnect()) { _ in
+            guard !phrases.isEmpty else { return }
+            if !deleting {
+                if shown < phrase.count {
+                    shown += 1
+                } else if heldTicks >= 24 {
+                    // Hold the full example for a moment, then erase it.
+                    heldTicks = 0
+                    deleting = true
+                } else {
+                    heldTicks += 1
+                }
+            } else if shown > 0 {
+                shown -= 1
+            } else {
+                deleting = false
+                heldTicks = 0
+                phraseIndex = (phraseIndex + 1) % phrases.count
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// The collapsed Lantas pill, drawn inside the closed notch shape (never in a
+/// separate bar): small liquid orb with the mascot, the live step or a typed
+/// example, and Stop while Lantas works. Tapping it opens the AI tab.
+struct LantasCollapsedNotchView: View {
+    @ObservedObject private var bridge = LantasBridge.shared
+    @ObservedObject private var coordinator = BoringViewCoordinator.shared
+    @EnvironmentObject var vm: BoringViewModel
+    @State private var tick = 0
 
     private var live: LantasLive? { bridge.state.live }
     private var chat: LantasChatState { bridge.chat }
@@ -1895,30 +2253,19 @@ struct LantasAIBarView: View {
         return Date().timeIntervalSince1970 - at < 12
     }
 
-    private var listenFresh: Bool {
+    private var listening: Bool {
+        // Lantas Live voice is reported in chat.json as voice + streaming.
+        if chat.voice == true { return true }
+        guard helperLive, live?.paused != true else { return false }
+        let status = (live?.status ?? "").lowercased()
+        let listeningNow = phase == "listening" || status == "listening" || status == "dictating"
+        guard listeningNow else { return false }
         guard let at = live?.activityAt ?? live?.updatedAt, at > 0 else { return false }
         return Date().timeIntervalSince1970 - at < 10
     }
 
-    private var listening: Bool {
-        // Sky voice starts from the orb in the main app and is reported in
-        // chat.json as voice + streaming; treat it as listening here so the bar
-        // shows “Listening…” and Stop stops the microphone.
-        if chat.voice == true { return true }
-        guard helperLive, live?.paused != true else { return false }
-        if phase == "listening" { return listenFresh }
-        let status = (live?.status ?? "").lowercased()
-        return (status == "listening" || status == "dictating") && listenFresh
-    }
-
-    private var liveRunningStep: LantasStep? {
-        (live?.steps ?? []).last(where: { $0.state == "run" })
-            ?? (bridge.state.agents ?? []).first(where: { $0.running })?.steps?.last(where: { $0.state == "run" })
-    }
-
-    private var chatRunningStep: LantasChatStep? {
-        let messages = chat.messages ?? []
-        for message in messages.reversed() {
+    private var chatStep: LantasChatStep? {
+        for message in (chat.messages ?? []).reversed() {
             if let step = message.steps?.last(where: { $0.state == "run" }) {
                 return step
             }
@@ -1926,17 +2273,18 @@ struct LantasAIBarView: View {
         return nil
     }
 
-    private var agentRunning: Bool {
-        (bridge.state.agents ?? []).contains(where: { $0.running })
+    private var liveStep: LantasStep? {
+        (live?.steps ?? []).last(where: { $0.state == "run" })
+            ?? (bridge.state.agents ?? []).first(where: { $0.running })?.steps?.last(where: { $0.state == "run" })
     }
 
     private var busy: Bool {
         if chat.streaming == true { return true }
-        if agentRunning { return true }
+        if (bridge.state.agents ?? []).contains(where: { $0.running }) { return true }
         if helperLive {
             if live?.streaming == true { return true }
             if ["thinking", "acting"].contains(phase) { return true }
-            if liveRunningStep != nil { return true }
+            if liveStep != nil { return true }
         }
         return false
     }
@@ -1948,98 +2296,6 @@ struct LantasAIBarView: View {
         return text.isEmpty ? "Done" : text
     }
 
-    private var voiceOn: Bool { chat.voice == true || listening }
-
-    private var mode: BarMode {
-        if listening { return .listening }
-        if busy { return .working }
-        if doneText != nil { return .done }
-        return .idle
-    }
-
-    private var mood: String {
-        if mode == .done { return "success" }
-        if mode == .working || mode == .listening { return "working" }
-        return "idle"
-    }
-
-    private var canSend: Bool {
-        !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            orbButton
-            middle
-            trailing
-        }
-        .padding(.leading, 5)
-        .padding(.trailing, 9)
-        .frame(width: 420, height: 48)
-        .background(barBackground)
-        .animation(.easeOut(duration: 0.18), value: mode)
-        .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
-            tick &+= 1
-        }
-    }
-
-    private var barBackground: some View {
-        RoundedRectangle(cornerRadius: 24, style: .continuous)
-            .fill(Color.black.opacity(0.97))
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(Color.white.opacity(0.09), lineWidth: 0.8)
-            )
-            .shadow(color: .black.opacity(0.5), radius: 12, y: 6)
-            .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .onTapGesture { openDeck() }
-    }
-
-    private var orbButton: some View {
-        Button {
-            if listening {
-                LantasBridge.stopVoice()
-            } else {
-                LantasBridge.toggleSkyVoice()
-            }
-        } label: {
-            LantasOrbView(size: 32, active: listening || busy, listening: listening, mood: mood)
-                .overlay(alignment: .bottomTrailing) {
-                    if listening || voiceOn {
-                        Image(systemName: "mic.fill")
-                            .font(.system(size: 6.5, weight: .bold))
-                            .foregroundStyle(Color.black.opacity(0.9))
-                            .frame(width: 14, height: 14)
-                            .background(Circle().fill(Color.white.opacity(0.95)))
-                            .offset(x: 1, y: 1)
-                    } else if busy {
-                        Image(systemName: "waveform")
-                            .font(.system(size: 7, weight: .bold))
-                            .foregroundStyle(Color.black.opacity(0.9))
-                            .frame(width: 14, height: 14)
-                            .background(Circle().fill(Color.white.opacity(0.95)))
-                            .offset(x: 1, y: 1)
-                    }
-                }
-        }
-        .buttonStyle(.plain)
-        .help(voiceOn ? "Stop the microphone" : "Talk to Lantas")
-    }
-
-    @ViewBuilder
-    private var middle: some View {
-        switch mode {
-        case .listening:
-            listeningRow
-        case .working:
-            workingRow
-        case .done:
-            doneRow
-        case .idle:
-            inputRow
-        }
-    }
-
     private var listeningText: String {
         let partial = (live?.partial ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !partial.isEmpty { return partial }
@@ -2049,209 +2305,106 @@ struct LantasAIBarView: View {
         return status == "dictating" ? "Dictating…" : "Listening…"
     }
 
-    private var listeningRow: some View {
-        HStack(spacing: 6) {
-            LantasWaveformMark(active: true, tint: Color.white.opacity(0.75), width: 14, height: 11)
-            Text(listeningText)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.86))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private var mood: String {
+        if listening { return "listening" }
+        if busy { return "working" }
+        if doneText != nil { return "success" }
+        return "idle"
     }
 
-    private var busyLabel: String {
-        if chat.streaming == true { return "Thinking…" }
-        if phase == "acting" { return "Working…" }
-        return "Thinking…"
-    }
-
-    @ViewBuilder
-    private var workingRow: some View {
-        if let step = chatRunningStep {
-            stepLine(
-                app: step.app,
-                symbol: step.symbol,
-                text: lantasStepPhrase(verb: step.verb, target: step.target, fallback: step.label)
-            )
-        } else if let step = liveRunningStep {
-            stepLine(
-                app: step.app,
-                symbol: step.symbol ?? lantasStepIcon(step.kind),
-                text: lantasStepPhrase(verb: step.verb, target: step.target, fallback: step.label)
-            )
-        } else {
-            HStack(spacing: 6) {
-                LantasWaveformMark(active: true, tint: Color.white.opacity(0.75), width: 14, height: 11)
-                Text(busyLabel)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.86))
+    var body: some View {
+        HStack(spacing: 9) {
+            LantasOrbView(size: 24, active: listening || busy, listening: listening, mood: mood)
+                .overlay(alignment: .bottomTrailing) {
+                    if listening {
+                        Image(systemName: "mic.fill")
+                            .font(.system(size: 6.5, weight: .bold))
+                            .foregroundStyle(Color.black.opacity(0.9))
+                            .frame(width: 13, height: 13)
+                            .background(Circle().fill(Color.white.opacity(0.95)))
+                            .offset(x: 1, y: 1)
+                    }
+                }
+            if listening {
+                LantasWaveformMark(active: true, tint: Color.white.opacity(0.8), width: 14, height: 11)
+                Text(listeningText)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.9))
                     .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private func stepLine(app: String?, symbol: String?, text: String) -> some View {
-        HStack(spacing: 6) {
-            LantasAppIcon(app: app, symbol: symbol, size: 16)
-            Text(text)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.92))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var doneRow: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color(red: 0.36, green: 0.92, blue: 0.56))
-            Text(doneText ?? "Done")
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.95))
-                .lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var inputRow: some View {
-        TextField("Ask Lantas…", text: $typed)
-            .textFieldStyle(.plain)
-            .font(.system(size: 12.5, weight: .medium))
-            .foregroundStyle(Color.white.opacity(0.95))
-            .focused($fieldFocused)
-            .onSubmit { send() }
-            .simultaneousGesture(
-                TapGesture().onEnded {
-                    lantasFocusNotchWindow()
-                    DispatchQueue.main.async { fieldFocused = true }
-                }
-            )
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private var trailing: some View {
-        if (busy && !listening) || listening {
-            Button {
-                if listening {
-                    LantasBridge.stopVoice()
+                    .truncationMode(.tail)
+            } else if busy {
+                if let step = chatStep {
+                    LantasAppIcon(app: step.app, symbol: step.symbol, size: 15)
+                    Text(lantasStepPhrase(verb: step.verb, target: step.target, fallback: step.label))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.92))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } else if let step = liveStep {
+                    LantasAppIcon(app: step.app, symbol: step.symbol ?? lantasStepIcon(step.kind), size: 15)
+                    Text(lantasStepPhrase(verb: step.verb, target: step.target, fallback: step.label))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.92))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 } else {
-                    LantasBridge.cancelChat()
+                    LantasWaveformMark(active: true, tint: Color.white.opacity(0.8), width: 14, height: 11)
+                    Text("Thinking…")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.9))
+                        .lineLimit(1)
                 }
-            } label: {
-                Image(systemName: "stop.fill")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(0.88))
-                    .frame(width: 28, height: 28)
-                    .background(Circle().fill(Color.white.opacity(0.12)))
-                    .contentShape(Circle())
+            } else if let done = doneText {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.36, green: 0.92, blue: 0.56))
+                Text(done)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.95))
+                    .lineLimit(1)
+            } else {
+                LantasTypingText(fontSize: 12.5, color: Color.white.opacity(0.62))
             }
-            .buttonStyle(.plain)
-            .help(listening ? "Stop the microphone" : "Stop")
-        } else if mode == .idle {
-            Button {
-                send()
-            } label: {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(canSend ? LantasVoiceStyle.ink : Color.white.opacity(0.35))
-                    .frame(width: 28, height: 28)
-                    .background(Circle().fill(canSend ? Color.white.opacity(0.94) : Color.white.opacity(0.08)))
-                    .contentShape(Circle())
+            Spacer(minLength: 4)
+            if listening || busy {
+                Button {
+                    if listening {
+                        LantasBridge.stopVoice()
+                    } else {
+                        LantasBridge.cancelChat()
+                    }
+                } label: {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(0.9))
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(Color.white.opacity(0.13)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(listening ? "Stop the microphone" : "Stop")
+            } else {
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.4))
+                    .frame(width: 22, height: 22)
             }
-            .buttonStyle(.plain)
-            .disabled(!canSend)
-            .help("Send")
         }
-    }
-
-    private func send() {
-        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        typed = ""
-        LantasBridge.sendChatCommand(text)
+        .padding(.leading, 7)
+        .padding(.trailing, 8)
+        .frame(width: 420, height: 40)
+        .background(
+            Color.clear
+                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .onTapGesture { openDeck() }
+        )
+        .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
+            tick &+= 1
+        }
     }
 
     private func openDeck() {
         coordinator.currentView = .coucou
         vm.open()
-    }
-}
-
-/// Everything the closed notch shows below its black shape: the orb bar with
-/// the text box, a showcase chip, or a Composio approval bubble.
-struct LantasClosedLayer: View {
-    @ObservedObject private var bridge = LantasBridge.shared
-    @ObservedObject private var coordinator = BoringViewCoordinator.shared
-    @State private var tick = 0
-
-    private var live: LantasLive? { bridge.state.live }
-    private var chat: LantasChatState { bridge.chat }
-    private var phase: String { (live?.phase ?? "").lowercased() }
-
-    private var helperLive: Bool {
-        guard let at = live?.updatedAt, at > 0 else { return false }
-        return Date().timeIntervalSince1970 - at < 12
-    }
-
-    private var listening: Bool {
-        guard helperLive, live?.paused != true else { return false }
-        let status = (live?.status ?? "").lowercased()
-        let listeningNow = phase == "listening" || status == "listening" || status == "dictating"
-        guard listeningNow else { return false }
-        guard let at = live?.activityAt ?? live?.updatedAt, at > 0 else { return false }
-        return Date().timeIntervalSince1970 - at < 10
-    }
-
-    private var liveBusy: Bool {
-        guard helperLive else { return false }
-        if live?.streaming == true { return true }
-        if ["thinking", "acting", "confirming", "error"].contains(phase) { return true }
-        if (live?.steps ?? []).contains(where: { $0.state == "run" }) { return true }
-        return false
-    }
-
-    private var agentRunning: Bool {
-        (bridge.state.agents ?? []).contains(where: { $0.running })
-    }
-
-    private var doneFresh: Bool {
-        guard let at = chat.done?.at, at > 0 else { return false }
-        return Date().timeIntervalSince1970 * 1000 - at < 6000
-    }
-
-    private var showcaseFresh: Bool {
-        guard chat.showcase != nil else { return false }
-        guard let at = chat.updatedAt, at > 0 else { return false }
-        return Date().timeIntervalSince1970 * 1000 - at < 25000
-    }
-
-    var body: some View {
-        VStack(spacing: 8) {
-            if let approval = bridge.approval {
-                LantasApprovalBubbleView(approval: approval)
-            } else {
-                // The orb bar is the collapsed Lantas tab. ContentView shows
-                // this layer only after the user collapses the tab, or while
-                // an approval bubble waits; an idle closed notch stays plain.
-                LantasAIBarView()
-                if showcaseFresh, let showcase = chat.showcase {
-                    LantasShowcaseChip(showcase: showcase)
-                }
-            }
-        }
-        .frame(maxWidth: 480)
-        .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
-            tick &+= 1
-        }
     }
 }

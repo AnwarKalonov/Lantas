@@ -56,15 +56,24 @@ changes below.
     tab. Wired into `NotchViews` (`enums/generic.swift`),
     `components/Tabs/TabSelectionView.swift` and `ContentView.swift`. The tab
     is labelled Lantas.
-  - `LantasLiveNotchView.swift`: the Lantas Live panel inside the notch tab
-    (computer control toggle, synced model picker, command field, voice and
-    phase status), the compact live indicator in the collapsed notch, the
-    `LantasClosedLayer` (collapsed Lantas bar: orb, mascot, notice) and the
-    Composio approval bubble. `ContentView` shows `LantasClosedLayer` only
-    while the user has collapsed the Lantas tab into the orb bar
-    (`coordinator.lantasAIBar`) or while an approval bubble waits; an idle
-    closed notch is just the notch. Opening the notch clears the collapsed
-    bar (`BoringViewModel.open()`).
+  - `LantasLiveNotchView.swift`: the Lantas tab (welcome = liquid orb with
+    the mascot + one typing bar that types example prompts; chat thread only
+    when messages exist), the live activity, the Finder-style files card, the
+    website bubble (`Open in Lantas Browser` / `Default browser`), map cards,
+    the Gmail/Composio approval bubble (same layout as the chat) and
+    `LantasCollapsedNotchView`, the collapsed AI pill drawn inside the closed
+    notch shape (no separate bar). `ContentView` shows it while
+    `coordinator.lantasAIBar` is set and draws an approval bubble inside the
+    notch; an idle closed notch is just the notch.
+  - `LantasLiquidOrbView.swift`: generated SwiftUI/Metal port of the Liquid
+    Orb Editor (LerSent001/orb, MIT) using its `effect.metal` shader and
+    parameter snapshots, tinted in Lantas blue/violet. `LantasOrbView` draws
+    the mascot on top and falls back to a gradient circle if Metal is
+    unavailable. Added to the Xcode project Sources.
+  - `LantasBridge.swift` also animates the conceal/reveal fade, decodes
+    `site`, `map` and `total` in showcases and `secondary` in approvals, and
+    writes `open-browser.json` for "Open in Lantas Browser" (watched by
+    `src-tauri/src/boring_notch.rs`).
   - `LantasBridge.swift`: shared state and file bridge with Lantas. It reads
     `~/.lantas/notch/bridge.json` and `bubble.json` and writes
     `settings-request.json`. It relays model switches, commands and
@@ -82,14 +91,16 @@ changes below.
     collapsed bar.
 - `boringNotch/boringNotchApp.swift`: the notch window starts at
   `openNotchSize.height + shadowPadding`; `ContentView` grows it to
-  `lantasNotchSize` while the Lantas tab or an approval bubble needs the tall
-  frame, and reports the opened notch state when hidden. The helper listens for
+  `lantasThreadNotchSize` only while the Lantas tab has a thread, a running
+  turn or an approval card. The Lantas welcome view is smaller than Home
+  (`lantasNotchSize`, 164 px). The helper listens for
   `.lantasNotchOpenRequested` (reveal, switch to the Lantas tab, open) and
   `.lantasNotchCloseRequested` (close).
-- `boringNotch/ContentView.swift`: hosts the Lantas hooks (window resize on tab
-  or notch-state change, approval handling, collapse request, closed Lantas
-  layer, top-edge reveal, hide on concealed) and the Lantas and clipboard tab
-  cases. Hover is blocked only while the Hello animation runs
+- `boringNotch/ContentView.swift`: hosts the Lantas hooks (single window resize
+  per tab or notch-state change, approval handling, collapse request, closed
+  Lantas pill inside the notch, top-edge reveal, hide on concealed) and the
+  Lantas and clipboard tab cases. Open/close springs are 0.24 s / 0.22 s and
+  hover opens with a 30 ms debounce. Hover is blocked only while the Hello animation runs
   (`coordinator.helloAnimationRunning`), not by `firstLaunch`.
 - `boringNotch/components/Settings/SettingsView.swift`: shows the Lantas logo.
 - `boringNotch/models/BoringViewModel.swift`, `Constants.swift`,

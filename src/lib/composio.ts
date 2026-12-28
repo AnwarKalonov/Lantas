@@ -365,13 +365,21 @@ export async function listConnections(): Promise<Connection[]> {
   const query = scoped?.personal && scoped.forYouUserId
     ? `/connected_accounts?limit=100&user_ids=${encodeURIComponent(scoped.forYouUserId)}`
     : `/connected_accounts?limit=100`;
-  const data = await api<any>(query);
+  const raw: any[] = [];
+  let cursor = "";
+  for (let page = 0; page < 3; page += 1) {
+    const data = await api<any>(cursor ? `${query}&cursor=${encodeURIComponent(cursor)}` : query);
+    raw.push(...list<any>(data));
+    const next = String(data?.next_cursor ?? data?.nextCursor ?? data?.next_page_token ?? "");
+    if (!next || next === cursor) break;
+    cursor = next;
+  }
   const seen = new Set<string>();
-  return list<any>(data)
+  return raw
     .map((item) => ({
       id: item.id,
-      toolkit: item.toolkit?.slug ?? item.toolkit_slug ?? "",
-      status: (item.status ?? item.connectionData?.status ?? "").toUpperCase(),
+      toolkit: item.toolkit?.slug ?? item.toolkit_slug ?? item.toolkit?.name ?? "",
+      status: (item.status ?? item.connectionData?.status ?? item.state ?? "").toUpperCase(),
       userId:
         item.user_id ??
         item.userId ??
@@ -391,6 +399,114 @@ export async function listConnections(): Promise<Connection[]> {
       seen.add(key);
       return true;
     });
+}
+
+/** Composio spells the same toolkit several ways (gmail, GMAIL, gmail_oauth). */
+const TOOLKIT_ALIASES: Record<string, string[]> = {
+  gmail: ["gmail", "gmail_oauth", "googlemail"],
+  googledrive: ["googledrive", "drive"],
+  googlecalendar: ["googlecalendar", "calendar"],
+  googledocs: ["googledocs", "docs"],
+  googlesheets: ["googlesheets", "sheets"],
+  github: ["github"],
+  slack: ["slack"],
+  outlook: ["outlook", "microsoftoutlook"],
+  x: ["x", "twitter"],
+};
+
+function normalizedToolkit(value: string): string {
+  return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** Every normalised toolkit name that means the same app as `value`. */
+export function toolkitNames(value: string): string[] {
+  const key = normalizedToolkit(value);
+  if (!key) return [];
+  const names = new Set<string>([key]);
+  for (const [canonical, aliases] of Object.entries(TOOLKIT_ALIASES)) {
+    const family = [canonical, ...aliases].map(normalizedToolkit);
+    if (family.some((name) => key === name || key.startsWith(name) || name.startsWith(key))) {
+      for (const name of family) names.add(name);
+    }
+  }
+  return Array.from(names);
+}
+
+function isUsableConnection(item: Connection): boolean {
+  const status = String(item.status ?? "").toUpperCase();
+  return !["FAILED", "REVOKED", "DELETED", "EXPIRED", "INACTIVE_ERROR"].includes(status);
+}
+
+/**
+ * Finds the connected account for a Composio tool slug or toolkit name. An
+ * ACTIVE account wins; a recent account in another healthy state is better
+ * than refusing a send because the status word is spelled differently.
+ */
+export async function resolveConnection(tool: string): Promise<Connection | undefined> {
+  const wanted = toolkitNames(tool);
+  if (!wanted.length) return undefined;
+  let items: Connection[] = [];
+  try {
+    items = await listConnections();
+  } catch {
+    return undefined;
+  }
+  const matches = (item: Connection) => {
+    const names = toolkitNames(item.toolkit);
+    return names.some((name) => wanted.includes(name));
+  };
+  const active = items.find((item) => String(item.status).toUpperCase() === "ACTIVE" && matches(item));
+  if (active) return active;
+  return items.find((item) => isUsableConnection(item) && matches(item));
+}
+
+/** Short action names an integrations call may use instead of a full slug. */
+const INTEGRATION_ACTIONS: Record<string, Record<string, string>> = {
+  gmail: {
+    send: "GMAIL_SEND_EMAIL",
+    send_email: "GMAIL_SEND_EMAIL",
+    send_message: "GMAIL_SEND_EMAIL",
+    email: "GMAIL_SEND_EMAIL",
+    reply: "GMAIL_REPLY_TO_THREAD",
+    search_email: "GMAIL_FETCH_EMAILS",
+    search_emails: "GMAIL_FETCH_EMAILS",
+    inbox: "GMAIL_FETCH_EMAILS",
+    fetch_emails: "GMAIL_FETCH_EMAILS",
+  },
+  outlook: {
+    send: "OUTLOOK_SEND_EMAIL",
+    send_email: "OUTLOOK_SEND_EMAIL",
+  },
+};
+
+/**
+ * The exact Composio tool slug for an integrations call. Accepts a real slug
+ * (GMAIL_SEND_EMAIL), a short name (gmail_send, or send_email with toolkit
+ * gmail) or a clear action such as send_email. Returns "" when the call does
+ * not name a tool yet.
+ */
+export function resolveIntegrationSlug(args: Record<string, unknown>): string {
+  const rawSlug = String(args.slug ?? args.tool ?? "").trim();
+  const toolkit =
+    normalizedToolkit(String(args.toolkit ?? "")) ||
+    normalizedToolkit(rawSlug.split(/[_\s]/)[0] ?? "");
+  const rawAction = String(args.action ?? "").trim().toLowerCase();
+  const aliases: Record<string, string> = {
+    gmail_send: "GMAIL_SEND_EMAIL",
+    send_email: "GMAIL_SEND_EMAIL",
+    gmail_search: "GMAIL_FETCH_EMAILS",
+    search_email: "GMAIL_FETCH_EMAILS",
+  };
+  if (rawSlug) {
+    const direct = rawSlug.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+    const short = rawSlug.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+    const table = INTEGRATION_ACTIONS[toolkit] ?? {};
+    const known = table[short] ?? aliases[short];
+    if (known) return known;
+    return direct.includes("_") ? direct : "";
+  }
+  const fromAction = aliases[rawAction] ?? INTEGRATION_ACTIONS[toolkit]?.[rawAction];
+  return fromAction ?? "";
 }
 
 function readAuthCache(): Record<string, string> {
@@ -603,11 +719,7 @@ export async function executeTool(
   let account: Connection | undefined;
   if (!accountId) {
     try {
-      const wanted = slug.toLowerCase().replace(/[^a-z0-9]/g, "");
-      account = (await listConnections()).find((item) => {
-        const toolkit = item.toolkit.toLowerCase().replace(/[^a-z0-9]/g, "");
-        return item.status === "ACTIVE" && toolkit && wanted.startsWith(toolkit);
-      });
+      account = await resolveConnection(slug);
     } catch {
       /* fall back to the project user id */
     }
@@ -615,17 +727,30 @@ export async function executeTool(
   const connection = accountId ?? account?.id;
   const userId = account?.userId || config.userId;
 
-  const data = await api<any>(`/tools/execute/${encodeURIComponent(slug)}`, {
-    method: "POST",
-    body: JSON.stringify({
-      user_id: userId,
-      ...(connection ? { connected_account_id: connection } : {}),
-      arguments: args,
-      version: "latest",
-    }),
-  });
-  if (data?.successful === false && data?.error) throw new ComposioError(String(data.error));
-  return data?.data ?? data;
+  const run = async (connected?: string) => {
+    const data = await api<any>(`/tools/execute/${encodeURIComponent(slug)}`, {
+      method: "POST",
+      body: JSON.stringify({
+        user_id: userId,
+        ...(connected ? { connected_account_id: connected } : {}),
+        arguments: args,
+        version: "latest",
+      }),
+    });
+    if (data?.successful === false && data?.error) throw new ComposioError(String(data.error));
+    return data?.data ?? data;
+  };
+  try {
+    return await run(connection);
+  } catch (error) {
+    // A saved account id can point at a revoked or migrated account. Only a
+    // plain rejection falls back to the user id; a timeout or a 5xx does not,
+    // so a send can never run twice.
+    const message = error instanceof Error ? error.message : String(error);
+    const rejected = connection && /^40[04]\b/.test(message);
+    if (!rejected) throw error;
+    return await run(undefined);
+  }
 }
 
 export interface InboxItem {

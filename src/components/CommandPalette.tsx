@@ -1,8 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../lib/store";
+import { searchSessions } from "../lib/chatSearch";
+import type { ViewId } from "../lib/types";
 import { cx } from "../lib/util";
 import { Icon, type IconName } from "./Icons";
 import type { SettingsTab } from "./SettingsModal";
+
+/**
+ * Settings tabs the palette can jump to. The last few are added in 1.52.0;
+ * keeping them as plain strings means an older SettingsModal without one of
+ * these tabs still compiles, and the modal falls back to General.
+ */
+type PaletteTab = SettingsTab | "github" | "google" | "browser" | "keybinds";
 
 interface CommandPaletteProps {
   open: boolean;
@@ -16,6 +25,10 @@ interface Item {
   group: string;
   title: string;
   hint?: string;
+  /** Extra words that should find this row without showing in the title. */
+  keywords?: string;
+  /** One line of context, used for message matches inside chats. */
+  snippet?: string;
   icon: IconName;
   run: () => void;
 }
@@ -26,20 +39,37 @@ export function CommandPalette({
   onOpenSettings,
   onPrompt,
 }: CommandPaletteProps) {
-  const { state, createSession, selectSession, toggleSidebar, togglePanel, setView, setSettings, notify } =
-    useStore();
+  const {
+    state,
+    createSession,
+    selectSession,
+    toggleSidebar,
+    togglePanel,
+    setView,
+    setMode,
+    setSettings,
+    notify,
+  } = useStore();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  const items = useMemo<Item[]>(() => {
+  /** Every navigation goes to a real surface, never back to Home. */
+  const openView = (view: ViewId) => {
+    setMode("chat");
+    setView(view);
+  };
+  const openSettingsTab = (tab: PaletteTab) => onOpenSettings(tab as SettingsTab);
+
+  const actionItems = useMemo<Item[]>(() => {
     const actions: Item[] = [
       {
         id: "new",
         group: "Actions",
-        title: "New session",
+        title: "New chat",
         hint: "⌘N",
+        keywords: "session thread conversation create",
         icon: "plus",
         run: () => createSession(),
       },
@@ -48,6 +78,7 @@ export function CommandPalette({
         group: "Actions",
         title: `Switch theme (now ${state.settings.theme})`,
         hint: "Dark → Light",
+        keywords: "appearance dark light mode",
         icon: state.settings.theme === "light" ? "moon" : "sun",
         run: () =>
           setSettings({
@@ -60,46 +91,49 @@ export function CommandPalette({
           }),
       },
       {
-        id: "providers",
-        group: "Actions",
-        title: "Connect a provider",
-        icon: "key",
-        run: () => onOpenSettings("providers"),
-      },
-      {
-        id: "safety-nav",
-        group: "Actions",
-        title: "Open Safety & Control",
-        icon: "shield",
-        run: () => setView("safety"),
+        id: "skills-nav",
+        group: "Go to",
+        title: "Open Skills",
+        hint: "Skills page",
+        keywords: "skills library plugins",
+        icon: "book",
+        run: () => openView("skills"),
       },
       {
         id: "clipboard-nav",
-        group: "Actions",
-        title: "Open clipboard",
+        group: "Go to",
+        title: "Open Clipboard",
+        hint: "Clipboard history",
+        keywords: "clipboard copy history paste",
         icon: "copy",
-        run: () => setView("clipboard"),
+        run: () => openView("clipboard"),
       },
       {
         id: "routines-nav",
-        group: "Actions",
-        title: "Open routines",
+        group: "Go to",
+        title: "Open Routines",
+        hint: "Scheduled tasks",
+        keywords: "routines scheduled automations tasks",
         icon: "clock",
-        run: () => setView("routines"),
-      },
-      {
-        id: "skills-nav",
-        group: "Actions",
-        title: "Open skills",
-        icon: "book",
-        run: () => setView("skills"),
+        run: () => openView("routines"),
       },
       {
         id: "integrations-nav",
-        group: "Actions",
-        title: "Open integrations",
+        group: "Go to",
+        title: "Open Integrations",
+        hint: "Connected apps",
+        keywords: "integrations apps composio gmail slack",
         icon: "plug",
-        run: () => setView("integrations"),
+        run: () => openView("integrations"),
+      },
+      {
+        id: "safety-nav",
+        group: "Go to",
+        title: "Open Safety & Control",
+        hint: "Permissions and approvals",
+        keywords: "safety control permissions privacy approvals",
+        icon: "shield",
+        run: () => openView("safety"),
       },
       {
         id: "sidebar",
@@ -117,27 +151,109 @@ export function CommandPalette({
         icon: "panelRight",
         run: () => togglePanel(),
       },
-      {
-        id: "settings",
-        group: "Actions",
-        title: "Open settings",
-        hint: "⌘,",
-        icon: "settings",
-        run: () => onOpenSettings("general"),
-      },
     ];
 
-    const sessions: Item[] = state.sessions.slice(0, 8).map((session) => ({
-      id: `s-${session.id}`,
-      group: "Sessions",
-      title: session.title,
-      hint: session.branch,
-      icon: "message",
-      run: () => {
-        setView("chats");
-        selectSession(session.id);
+    const settings: Item[] = [
+      {
+        id: "settings-general",
+        group: "Settings",
+        title: "Open settings",
+        hint: "⌘,",
+        keywords: "preferences general",
+        icon: "settings",
+        run: () => openSettingsTab("general"),
       },
-    }));
+      {
+        id: "settings-github",
+        group: "Settings",
+        title: "Connect GitHub",
+        hint: "Settings → GitHub",
+        keywords: "github git token repo repository clone project sign in",
+        icon: "branch",
+        run: () => openSettingsTab("github"),
+      },
+      {
+        id: "settings-google",
+        group: "Settings",
+        title: "Google account",
+        hint: "Settings → Google",
+        keywords: "google account sign in gmail calendars",
+        icon: "key",
+        run: () => openSettingsTab("google"),
+      },
+      {
+        id: "settings-integrations",
+        group: "Settings",
+        title: "Integrations & Composio",
+        hint: "Settings → Integrations",
+        keywords: "integrations composio gmail connected apps",
+        icon: "plug",
+        run: () => openSettingsTab("integrations"),
+      },
+      {
+        id: "settings-browser",
+        group: "Settings",
+        title: "Browser settings",
+        hint: "Settings → Browser",
+        keywords: "browser chrome extension obscura web engine",
+        icon: "compass",
+        run: () => openSettingsTab("browser"),
+      },
+      {
+        id: "settings-keybinds",
+        group: "Settings",
+        title: "Customize keybinds",
+        hint: "Settings → Keybinds",
+        keywords: "keybinds shortcuts hotkeys keyboard keys accelerator edit lantas live",
+        icon: "keyboard",
+        run: () => openSettingsTab("keybinds"),
+      },
+      {
+        id: "settings-live",
+        group: "Settings",
+        title: "Lantas Live settings",
+        hint: "Settings → Lantas Live",
+        keywords: "live voice push to talk shortcut wake word",
+        icon: "mic",
+        run: () => openSettingsTab("live"),
+      },
+      {
+        id: "settings-voice",
+        group: "Settings",
+        title: "Voice settings",
+        hint: "Settings → Voice",
+        keywords: "voice speech talk speak",
+        icon: "volume",
+        run: () => openSettingsTab("voice"),
+      },
+      {
+        id: "settings-notch",
+        group: "Settings",
+        title: "Notch settings",
+        hint: "Settings → Notch",
+        keywords: "notch bar top of screen helper",
+        icon: "monitor",
+        run: () => openSettingsTab("notch"),
+      },
+      {
+        id: "settings-providers",
+        group: "Settings",
+        title: "Connect a model provider",
+        hint: "Settings → Providers",
+        keywords: "providers api key openai anthropic google model",
+        icon: "key",
+        run: () => openSettingsTab("providers"),
+      },
+      {
+        id: "settings-permissions",
+        group: "Settings",
+        title: "Permissions",
+        hint: "Settings → Permissions",
+        keywords: "permissions access files terminal screen control",
+        icon: "shield",
+        run: () => openSettingsTab("permissions"),
+      },
+    ];
 
     const commands: Item[] = [
       {
@@ -145,6 +261,7 @@ export function CommandPalette({
         group: "Commands",
         title: "/init",
         hint: "Write AGENTS.md",
+        keywords: "init agents.md setup",
         icon: "file",
         run: () =>
           onPrompt(
@@ -156,6 +273,7 @@ export function CommandPalette({
         group: "Commands",
         title: "/review",
         hint: "Review the working tree",
+        keywords: "review diff changes",
         icon: "diff",
         run: () =>
           onPrompt(
@@ -167,6 +285,7 @@ export function CommandPalette({
         group: "Commands",
         title: "/fix",
         hint: "Reproduce and fix a failing check",
+        keywords: "fix bug typecheck error",
         icon: "wrench",
         run: () => onPrompt("The typecheck is failing. Reproduce it, find the cause and fix it."),
       },
@@ -175,6 +294,7 @@ export function CommandPalette({
         group: "Commands",
         title: "/compact",
         hint: "Free context",
+        keywords: "compact summarize context",
         icon: "refresh",
         run: () => notify("Session compacted"),
       },
@@ -183,35 +303,93 @@ export function CommandPalette({
         group: "Commands",
         title: "/clear",
         hint: "Start fresh",
+        keywords: "clear reset new",
         icon: "close",
         run: () => createSession(),
       },
     ];
-
-    return [...actions, ...sessions, ...commands];
+    return [...actions, ...settings, ...commands];
+    // openView / openSettingsTab are recreated each render on purpose; their
+    // dependencies (setters) are stable store callbacks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    state.sessions,
     state.sidebarOpen,
     state.panelOpen,
     state.settings.theme,
     createSession,
-    selectSession,
     toggleSidebar,
     togglePanel,
-    setView,
     setSettings,
     notify,
-    onOpenSettings,
     onPrompt,
+    onOpenSettings,
   ]);
 
-  const filtered = useMemo(() => {
+  // Chats: recent when idle, full-content ranked matches while typing.
+  const sessionItems = useMemo<Item[]>(() => {
+    const term = query.trim();
+    if (!term) {
+      return state.sessions.slice(0, 8).map((session) => ({
+        id: `s-${session.id}`,
+        group: "Chats",
+        title: session.title,
+        hint: session.branch,
+        icon: "message" as IconName,
+        run: () => {
+          openView("chats");
+          selectSession(session.id);
+        },
+      }));
+    }
+    return searchSessions(state.sessions, term, 14).map((hit) => {
+      const session = hit.session;
+      const where =
+        hit.where === "title"
+          ? "Title match"
+          : hit.where === "project"
+            ? "Project match"
+            : hit.snippetRole === "user"
+              ? "You said"
+              : "In this chat";
+      return {
+        id: `s-${session.id}`,
+        group: "Chats",
+        title: session.title,
+        hint: where,
+        snippet: hit.snippet,
+        icon: "message" as IconName,
+        run: () => {
+          openView("chats");
+          selectSession(session.id);
+        },
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.sessions, query, selectSession, setMode, setView]);
+
+  const filteredActions = useMemo(() => {
     const term = query.trim().toLowerCase();
-    if (!term) return items;
-    return items.filter((item) =>
-      `${item.title} ${item.hint ?? ""} ${item.group}`.toLowerCase().includes(term),
-    );
-  }, [items, query]);
+    if (!term) return actionItems;
+    const words = term.split(/\s+/).filter(Boolean);
+    return actionItems.filter((item) => {
+      const haystack = `${item.title} ${item.hint ?? ""} ${item.group} ${item.keywords ?? ""}`.toLowerCase();
+      return words.every((word) => haystack.includes(word));
+    });
+  }, [actionItems, query]);
+
+  const filtered = useMemo(() => {
+    if (!query.trim()) {
+      const sessions = sessionItems.filter((item) => item.group === "Chats");
+      const rest = filteredActions;
+      return [...rest.filter((item) => item.group !== "Commands"), ...sessions, ...rest.filter((item) => item.group === "Commands")];
+    }
+    // While searching, matching chats come first, then actions, then commands.
+    const chats = sessionItems;
+    const rest = filteredActions;
+    const primary = rest.filter((item) => item.group !== "Commands");
+    const commands = rest.filter((item) => item.group === "Commands");
+    return [...chats, ...primary, ...commands];
+  }, [filteredActions, sessionItems, query]);
 
   useEffect(() => {
     if (open) {
@@ -256,7 +434,7 @@ export function CommandPalette({
             ref={inputRef}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search sessions, actions and commands"
+            placeholder="Search chats, messages, settings and actions"
             spellCheck={false}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
@@ -292,14 +470,17 @@ export function CommandPalette({
                   <button
                     key={item.id}
                     type="button"
-                    className={cx("palette-row", isSelected && "is-selected")}
+                    className={cx("palette-row", item.snippet && "has-snippet", isSelected && "is-selected")}
                     onMouseEnter={() => setIndex(flatIndex)}
                     onClick={() => choose(item)}
                   >
                     <span className="palette-icon">
                       <Icon name={item.icon} size={14} />
                     </span>
-                    <span className="palette-title">{item.title}</span>
+                    <span className="palette-copy">
+                      <span className="palette-title">{item.title}</span>
+                      {item.snippet ? <span className="palette-snippet">{item.snippet}</span> : null}
+                    </span>
                     {item.hint && <span className="palette-hint">{item.hint}</span>}
                   </button>
                 );

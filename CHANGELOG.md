@@ -2,6 +2,31 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.52.0 — 28 December 2026
+
+### Notch
+- **Instant open and close.** Opening and closing use short springs (0.22–0.24 s) and one window resize per change instead of three, and hover opens at once with a 30 ms debounce. The notch fades in and out when it hides for chosen apps or returns at the top edge, and the helper's safety timer runs at 0.5 s instead of 0.2 s.
+- **The collapsed AI bar is gone.** Its orb, step or example prompt, and Stop button now live inside the closed notch shape, so nothing floats under the notch. A waiting approval card is drawn inside the notch too.
+- **A smaller AI tab.** The Lantas tab opens at 164 px, smaller than Home (190 px), and only grows to the chat size when a thread, a running turn or an approval card needs it. The welcome view is just the orb with the mascot on top and one typing bar that smoothly types example prompts while it waits.
+- **Liquid glass orb.** The orb is the Liquid Orb Editor shader (LerSent001/orb, MIT) ported to SwiftUI/Metal with the Lantas mascot on top, tinted in Lantas blue and violet.
+- **Correct icons and cards.** The Finder icon heads the files card, which now shows “N items”, a horizontal strip of previews and a caption. Website results show a bubble with the site icon and “Open in Lantas Browser” / “Default browser”. Map results list places with an “Open in Maps” button. The Gmail approval card has the Gmail mark, “Send this message?”, To / Subject / Message Preview, Send, Edit and X, in both the notch and the chat.
+- **Notch settings cleaned up.** The About page and every “Beta” label are removed.
+
+### Settings, keybinds and navigation
+- **Every connection has a place.** Settings has a new Connections group with Integrations, GitHub, Google and Browser pages, and the Integrations page links to them. “Open settings” buttons and deep links open the exact page and section; old tab names are mapped to real pages.
+- **Editable keybinds.** Settings → Keybinds lists 19 actions in five groups (General, Chats, Notch, Lantas Live, Voice & Capture). Record a key, clear it, reset one or all, and conflicts swap automatically. Notch shortcuts stay in sync with the notch settings page, and the “Open Lantas Live” key reaches Lantas Live through the live config.
+- **The top-menu search works again.** Skills, Clipboard, Routines, Integrations and Safety open their real pages instead of Home. The built-in Skills, Clipboard, Integrations, Routines and Safety views are rendered again.
+- **Chat titles and search.** Chats get a short title written by the model after the first answer, keeping manual or AI renames. Chat search covers titles, projects and the text of messages, with a snippet under each matching chat in the sidebar and the command palette.
+
+### Chat, tools and the Mac
+- **Dark and light match.** The run header no longer cuts “Worked for 25s, 4 steps” to “4 st…” in dark mode, and dark chat uses the same neutral ink as light mode without blue-tinted bubbles, buttons or focus rings.
+- **“Sky” is gone.** User-visible text says Lantas everywhere.
+- **File search that finds files.** Search uses Spotlight on file names and file contents across the home folder, with a bounded fallback walk, ranked results with kind, size and modified time, and a Finder-style card. It never drives the Finder UI.
+- **Terminal in every chat.** Commands run in any folder with a 300 s timeout and Homebrew on PATH. Long commands (installs, builds, servers, clones, downloads) run in the background and can be polled, stopped or listed.
+- **Gmail through Composio.** The connection summary no longer says “gmail: not connected” while Composio reports Gmail as active. Composio paginates accounts, accepts toolkit aliases and tool short names with to/subject/body, and the Gmail bubble previews the message before sending.
+- **The agent finishes the job.** Reasoning-only stalls get more recovery attempts and a forced tool-call nudge, with a direct file-search fallback. Opening an app when the request asks for more now sends a goal-completion nudge instead of stopping.
+- **Obscura browsing.** The browser tool reads and researches pages through Obscura (h4ckf0r0day/obscura) when available, with website bubbles, map cards and guides; the release workflow downloads and bundles the Obscura binary for each platform.
+
 ## 1.51.0 — 28 December 2026
 
 ### Fixed

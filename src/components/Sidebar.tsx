@@ -5,6 +5,7 @@ import { isConfigured, prettyModel } from "../lib/providers";
 import type { Session } from "../lib/types";
 import { getLinkedRepo } from "../lib/githubFlow";
 import { clearExtraWorkspaceFolders } from "../lib/workspace";
+import { searchSessions } from "../lib/chatSearch";
 import { cx, timeAgo } from "../lib/util";
 import "../styles-sidebar.css";
 import { Icon, type IconName } from "./Icons";
@@ -34,7 +35,8 @@ export function Sidebar({
   onOpenProject,
   historyCollapsed = false,
 }: {
-  onOpenSettings: () => void;
+  /** Open Settings, optionally on a specific tab such as "github". */
+  onOpenSettings: (tab?: "github") => void;
   /** Pick a folder and make it a new project. */
   onNewProject: () => void;
   /** Make this project's folder the active workspace. */
@@ -71,33 +73,29 @@ export function Sidebar({
   const surfaceSessions = state.sessions;
 
   const wanted = query.trim().toLowerCase();
+  // Search covers titles, project folders and the words written inside each
+  // chat (a snippet from the matching message is shown under the title).
+  const hits = useMemo(
+    () => (query.trim() ? searchSessions(surfaceSessions, query, 200) : []),
+    [surfaceSessions, query],
+  );
+  const hitById = useMemo(() => new Map(hits.map((hit) => [hit.session.id, hit])), [hits]);
   const matched = useMemo(
-    () =>
-      wanted
-        ? surfaceSessions.filter(
-            (session) =>
-              session.title.toLowerCase().includes(wanted) ||
-              (session.cwd ?? "").toLowerCase().includes(wanted),
-          )
-        : surfaceSessions,
-    [surfaceSessions, wanted],
+    () => (query.trim() ? hits.map((hit) => hit.session) : surfaceSessions),
+    [hits, surfaceSessions, query],
   );
 
-  const pinned = useMemo(
-    () =>
-      matched
-        .filter((session) => session.pinned && !session.project)
-        .sort((a, b) => b.updated - a.updated),
-    [matched],
-  );
+  // While searching, keep the relevance order from chat search; otherwise
+  // the newest chat sits first.
+  const pinned = useMemo(() => {
+    const items = matched.filter((session) => session.pinned && !session.project);
+    return query.trim() ? items : items.sort((a, b) => b.updated - a.updated);
+  }, [matched, query]);
 
-  const chats = useMemo(
-    () =>
-      matched
-        .filter((session) => !session.pinned && !session.project)
-        .sort((a, b) => b.updated - a.updated),
-    [matched],
-  );
+  const chats = useMemo(() => {
+    const items = matched.filter((session) => !session.pinned && !session.project);
+    return query.trim() ? items : items.sort((a, b) => b.updated - a.updated);
+  }, [matched, query]);
 
   // A project is its folder. Explicit projects appear even before a thread
   // exists, and a thread's project from an older build still gets a row.
@@ -130,7 +128,9 @@ export function Sidebar({
     return Array.from(map.values())
       .map((project) => ({
         ...project,
-        items: [...project.items].sort((a, b) => b.updated - a.updated),
+        items: query.trim()
+          ? project.items
+          : [...project.items].sort((a, b) => b.updated - a.updated),
       }))
       .filter(
         (project) =>
@@ -143,7 +143,7 @@ export function Sidebar({
         (a, b) =>
           (b.items[0]?.updated ?? b.created) - (a.items[0]?.updated ?? a.created),
       );
-  }, [matched, state.projects, wanted]);
+  }, [matched, state.projects, wanted, query]);
 
   const provider = state.settings.defaultProvider;
   const providerMeta = PROVIDERS.find((item) => item.id === provider);
@@ -165,18 +165,16 @@ export function Sidebar({
     };
   }, [menu]);
 
-  // ⌘F inside the thread view focuses this field instead of the browser's
-  // find bar, which cannot search threads.
+  // The Chat search keybind (default ⌘F) asks the page to focus this field
+  // instead of opening the browser's find bar, which cannot search threads.
   useEffect(() => {
     if (historyCollapsed) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "f") return;
-      event.preventDefault();
+    const focusSearch = () => {
       searchRef.current?.focus();
       searchRef.current?.select();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("lantas:focus-chat-search", focusSearch);
+    return () => window.removeEventListener("lantas:focus-chat-search", focusSearch);
   }, [historyCollapsed]);
 
   const startRename = (id: string) => {
@@ -273,13 +271,17 @@ export function Sidebar({
   const renderRow = (session: Session) => {
     const available = isConfigured(session.provider, state.settings.providers[session.provider]);
     const active = session.id === state.activeId && state.view === "chats";
+    const hit = query.trim() ? hitById.get(session.id) : undefined;
+    const snippet = hit?.snippet;
     return (
       <div
         key={session.id}
+        data-thread-id={session.id}
         className={cx(
           "thread-row",
           active && "is-active",
           renaming === session.id && "is-editing",
+          snippet && "has-snippet",
         )}
         onClick={() => {
           if (session.project) onOpenProject(session.project);
@@ -312,8 +314,18 @@ export function Sidebar({
                 <Icon name="compass" size={11} />
               </span>
             )}
-            <span className="thread-title" title={session.title}>
-              {session.title}
+            <span className="thread-copy">
+              <span className="thread-title" title={session.title}>
+                {session.title}
+              </span>
+              {snippet ? (
+                <span className="thread-snippet" title={snippet}>
+                  <span className="thread-snippet-role">
+                    {hit?.snippetRole === "user" ? "You" : "Lantas"}:
+                  </span>{" "}
+                  {snippet}
+                </span>
+              ) : null}
             </span>
             {!available && <span className="thread-dot" title="Provider not connected" />}
             <span className="thread-time">{timeAgo(session.updated)}</span>
@@ -385,7 +397,7 @@ export function Sidebar({
         <button
           type="button"
           className="rail-button"
-          onClick={onOpenSettings}
+          onClick={() => onOpenSettings()}
           title="Settings (⌘,)"
           aria-label="Settings"
         >
@@ -588,7 +600,7 @@ export function Sidebar({
         </div>
 
         <div className="nav-panel-foot">
-          <button type="button" className="nav-status" onClick={onOpenSettings}>
+          <button type="button" className="nav-status" onClick={() => onOpenSettings()}>
             <span className={cx("status-dot", connected ? "is-ok" : "is-idle")} aria-hidden="true" />
             <span className="nav-status-text">
               <span className="nav-status-title">
@@ -658,7 +670,7 @@ export function Sidebar({
         <NewProjectDialog
           onClose={() => setProjectDialogOpen(false)}
           onChooseFolder={onNewProject}
-          onOpenSettings={onOpenSettings}
+          onOpenSettings={() => onOpenSettings("github")}
           onConnected={connectGitHubProject}
         />
       )}

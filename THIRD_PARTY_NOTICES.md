@@ -17,6 +17,8 @@ Contents:
 - Boring Notch (GPL-3.0)
 - OpenMausBot (Apache-2.0, source vendored in `vendor/openmausbot`)
 - Freebuff (Apache-2.0, source vendored in `vendor/freebuff`)
+- Obscura (Apache-2.0, headless browser engine downloaded or bundled at build time)
+- Liquid Orb (MIT, shader-derived glass orb treatment; see `vendor/boringnotch/VENDOR.md`)
 - Lato font (SIL OFL 1.1)
 - Document libraries: pdf-lib, @pdf-lib/fontkit, docx and pptxgenjs (MIT)
 - PDF.js (Apache-2.0)
@@ -615,6 +617,57 @@ Lantas adapts Fazm's scheduled routines:
 README license statement:
 
 ```text
+## Obscura
+
+- Project: Obscura — https://github.com/h4ckf0r0day/obscura
+- License: Apache License 2.0 (see `## Apache License 2.0` below)
+- Copyright: the Obscura contributors (h4ckf0r0day and contributors)
+
+Obscura is a headless browser engine for AI agents. Lantas uses its command
+line (`obscura fetch <url> --dump markdown|text|links|html`) to read and
+research web pages quickly without starting Chromium (`src/lib/obscura.ts`).
+Release archives are downloaded by the desktop build workflow into
+`src-tauri/resources/obscura/` (bundled as `Resources/obscura/` in the app) and
+on first use into `~/.lantas/bin/` when the bundle does not carry the binary.
+Lantas ships the unmodified Obscura binary as a separate executable and calls
+it as a tool; no Obscura source is modified.
+
+## Liquid Orb
+
+- Project: Liquid Orb Editor — https://aiuxplayground.com/inspirations/liquid-orb-editor
+- Source: LerSent001/orb — https://github.com/LerSent001/orb
+- License: MIT License
+- Copyright: LerSent001 and the orb contributors
+
+The glass orb shown in the Lantas Notch AI panel is derived from the SwiftUI and
+Metal export of the Liquid Orb Editor: the Metal shader (`LiquidOrbShader.metal`
+in `vendor/boringnotch/boringNotch/Lantas/`) and the SwiftUI host
+(`LiquidOrbView.swift`) are adapted from its generated SwiftUI/Metal output,
+with Lantas colors and a smaller parameter set. Configurations used by Lantas
+are its own.
+
+```
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## License
 
 MIT

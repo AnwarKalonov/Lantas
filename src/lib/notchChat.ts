@@ -47,7 +47,7 @@ export interface NotchChatMessage {
 export interface NotchChatSnapshot {
   messages: NotchChatMessage[];
   streaming: boolean;
-  /** True while Sky voice (Gemini Live) is listening from the notch microphone. */
+  /** True while Lantas voice (Gemini Live) is listening from the notch microphone. */
   voice?: boolean;
   error: string;
   model: string;
@@ -84,7 +84,7 @@ const COMPACT_TOOL_GUIDE = TOOL_MANUAL.split("\n")
 
 const NOTCH_SYSTEM = [
   "You are Lantas, a calm, sharp assistant living in the macOS notch.",
-  "The user opened you from a small bar at the top of the screen, over whatever they were doing.",
+  "The user opened you from the notch at the top of the screen, over whatever they were doing.",
   "Be direct and concise. Prefer a short answer over a long one; expand only when asked.",
   "You can act on this Mac by calling tools: open apps, look at and control the screen and apps, open and search files, write and edit documents, make and edit PDFs, make slide decks and spreadsheets, download files, use the browser, work in GitHub repositories and run commands.",
   "When the user asks you to do something, do it with tools instead of describing it or asking them to do it.",
@@ -505,11 +505,14 @@ export async function runNotchTurn(
     '- Open an app or a file: screen {"action":"open","app":"TextEdit"} or screen {"action":"open","path":"~/Desktop/report.pdf"}.',
     '- Look at the screen: screen {"action":"snapshot"}. Look at an app: app_bridge {"action":"see","app":"TextEdit"}.',
     '- Manage Lantas itself: settings {"action":"delete_chat","name":"…"}, rename_chat, open_chat, new_chat, delete_all_chats, list_chats, delete_project, new_project, permission, add_mcp, remove_mcp, toggle_mcp, theme, flag. To connect an MCP server the user asks for, use mcp {"action":"search","query":"…"} then mcp {"action":"connect","name":"…"}. To install a skill, use skill {"action":"search","query":"…"} then skill {"action":"install","query":"…"}; load one with skill {"name":"…"}.',
-    '- Find any file on the Mac: computer {"action":"files","query":"resume"}. List installed apps: computer {"action":"apps"}.',
+    '- Find any file on the Mac directly (never by clicking around Finder): computer {"action":"files","query":"taxes"} searches file names and words inside text files and returns a files card; terminal {"command":"find ~ -iname …"} also works. List installed apps: computer {"action":"apps"}.',
+    '- Terminal: terminal {"command":"…"} runs any shell command, foreground or background, for finding, moving, copying, deleting, installing and opening things; long jobs return an id you check with {"action":"status","id":"bg-…"}.',
+    '- Connected apps such as Gmail: integrations {"action":"run","toolkit":"gmail","slug":"GMAIL_SEND_EMAIL","arguments":{"recipient_email":"…","subject":"…","body":"…"}}. When the connection list shows Gmail connected, call the tool instead of saying it is not connected; the Gmail confirmation card lets the user press Send.',
+    '- Fast web reading uses Obscura: browser {"action":"read","url":"https://…"} or browser {"action":"research","query":"…"}. When you find or recommend a website, show it with show {"kind":"site","url":"https://…","title":"…","summary":"…"} so the user can open it in Lantas Browser or the default browser. For places, trips and guides, use show {"kind":"map","title":"…","places":[{"name":"…","address":"…","note":"why"}]}.',
     '- See what the pointer is on: computer {"action":"pointed"} shows the app, window and control under the cursor plus a picture. Use it when the user asks what they are pointing at or says “see this”.',
     '- Download a GitHub file: github {"action":"download","repo":"owner/name","path":"path/in/repo"} or pass a blob link as "url". It saves to ~/Downloads (or "to") and shows a file card.',
-    '- Show the user files, an image or a chart: show {"kind":"files","paths":["~/Downloads/a.pdf"]}, show {"kind":"image","path":"~/Downloads/shot.png"} or show {"kind":"chart","title":"Sales","data":[{"label":"Mon","value":3}]}. File search results already show a card.',
-    '- Control the Mac with the real mouse and keyboard (Benson engine): computer {"steps":[{"action":"open","text":"Calculator"},{"action":"wait","ms":400},{"action":"type","text":"23*45"},{"action":"press","text":"enter"}]}. Look with computer {"action":"screenshot"} or read the front app and its controls with computer {"action":"context"}; click, type, hotkey and scroll with the same tool. Keep going until the task is done.',
+    '- Show the user a card: show {"kind":"files","paths":["~/Downloads/a.pdf"]}, show {"kind":"image","path":"~/Downloads/shot.png"}, show {"kind":"chart","title":"Sales","data":[{"label":"Mon","value":3}]}, show {"kind":"site","url":"https://…","title":"…"} (website bubble with Open in Lantas Browser / default browser buttons) or show {"kind":"map","title":"…","places":[{"name":"…","address":"…"}]}. File search results already show a card.',
+    '- Control the Mac with the real mouse and keyboard: computer {"steps":[{"action":"open","text":"Calculator"},{"action":"wait","ms":400},{"action":"type","text":"23*45"},{"action":"press","text":"enter"}]}. Look with computer {"action":"screenshot"} or read the front app and its controls with computer {"action":"context"}; click, type, hotkey and scroll with the same tool. A request with more than one step (such as “open Chrome and search …” or “open the app and play …”) is not finished after opening the app: take the next step and keep going until the task is done.',
     '- Open apps and files with ~/... paths. Use absolute paths (like "~/Desktop/notes.txt") for files outside a project.',
     '- Make a document, PDF, spreadsheet or slide deck: deliver {"name":"dogs","format":"pptx","content":"# Title\\n- point\\n\\n# Next slide\\n- point"}. A slideshow is pptx.',
     '- Edit a PDF: pdf {"action":"info","path":"~/Desktop/a.pdf"} then pdf {"action":"edit","path":"~/Desktop/a.pdf","out":"~/Desktop/a-new.pdf","ops":[{"op":"rotate","pages":"all","degrees":90}]}.',

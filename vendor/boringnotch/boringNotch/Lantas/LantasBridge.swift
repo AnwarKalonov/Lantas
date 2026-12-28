@@ -192,8 +192,35 @@ struct LantasShowcaseChart: Codable, Equatable {
     let data: [LantasShowcaseChartPoint]?
 }
 
-/// Something Lantas shows inside the notch: found files, an image or a chart.
-/// `kind` is "files", "image" or "chart".
+/// A website Lantas found: its icon, title and summary, with buttons that open
+/// it in Lantas Browser or the default browser.
+struct LantasShowcaseSite: Codable, Equatable {
+    let url: String?
+    let title: String?
+    let host: String?
+    let summary: String?
+    let icon: String?
+}
+
+struct LantasShowcasePlace: Codable, Equatable, Identifiable {
+    let name: String
+    let address: String?
+    let url: String?
+    let note: String?
+
+    var id: String { name + "|" + (address ?? "") }
+}
+
+/// A map card: places to go, a guide or a maps link.
+struct LantasShowcaseMap: Codable, Equatable {
+    let query: String?
+    let places: [LantasShowcasePlace]?
+    let link: String?
+}
+
+/// Something Lantas shows inside the notch: found files, an image, a chart, a
+/// website bubble or a map. `kind` is "files", "image", "chart", "site" or
+/// "map".
 struct LantasShowcase: Codable, Equatable {
     let kind: String
     let title: String?
@@ -203,6 +230,10 @@ struct LantasShowcase: Codable, Equatable {
     let src: String?
     let caption: String?
     let chart: LantasShowcaseChart?
+    /// How many items the search found, when the list is trimmed.
+    let total: Int?
+    let site: LantasShowcaseSite?
+    let map: LantasShowcaseMap?
 }
 
 /// The "Done" line in the collapsed notch. `at` is epoch milliseconds.
@@ -230,6 +261,8 @@ struct LantasApproval: Codable, Equatable, Identifiable {
     let app: String?
     let title: String?
     let primary: String?
+    /// The quiet second button ("Edit" for Gmail). Optional for older files.
+    let secondary: String?
     let detail: String?
     let fields: [LantasApprovalField]?
 }
@@ -291,6 +324,23 @@ final class LantasBridge: ObservableObject {
         if let data = try? JSONSerialization.data(withJSONObject: payload) {
             try? data.write(
                 to: directory.appendingPathComponent("settings-request.json"),
+                options: .atomic
+            )
+        }
+        openLantasApp()
+    }
+
+    /// Opens a link in Lantas Browser: writes the request the main app polls
+    /// (open-browser.json), then brings Lantas forward.
+    static func openInLantasBrowser(_ raw: String) {
+        let url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !url.isEmpty else { return }
+        let directory = folder
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let payload: [String: Any] = ["url": url, "at": Date().timeIntervalSince1970 * 1000]
+        if let data = try? JSONSerialization.data(withJSONObject: payload) {
+            try? data.write(
+                to: directory.appendingPathComponent("open-browser.json"),
                 options: .atomic
             )
         }
@@ -977,7 +1027,10 @@ final class LantasConceal: ObservableObject {
         // App switches arrive as notifications above. This slower tick is only
         // the safety net; polling faster with disk reads made the helper busy
         // enough to slow the Mac while it ran.
-        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+        // App switches are handled by the notifications above, so this tick is
+        // only a safety net and file check. Half a second keeps the helper off
+        // the CPU while the user types and clicks.
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.poll()
             }
@@ -1130,8 +1183,14 @@ final class LantasConceal: ObservableObject {
     func register(_ window: NSWindow) {
         guard concealed else { return }
         hiddenWindows.add(window)
-        window.alphaValue = 0
         window.ignoresMouseEvents = true
+        if window.alphaValue > 0.01 {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.16
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                window.animator().alphaValue = 0
+            }
+        }
     }
 
     /// Called after Lantas or a display change moves a notch window.
@@ -1151,11 +1210,18 @@ final class LantasConceal: ObservableObject {
             }
             return
         }
-        for window in hiddenWindows.allObjects {
-            window.alphaValue = 1
+        let hidden = hiddenWindows.allObjects
+        guard !hidden.isEmpty else { return }
+        for window in hidden {
             window.ignoresMouseEvents = false
             window.orderFrontRegardless()
             hiddenWindows.remove(window)
+            // Soft fade so the notch appears and disappears instead of snapping.
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                window.animator().alphaValue = 1
+            }
         }
     }
 

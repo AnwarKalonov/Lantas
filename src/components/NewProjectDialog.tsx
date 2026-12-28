@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getGithubToken, GithubError, listRepos, type Repo } from "../lib/github";
 import { cloneRepoToProject } from "../lib/githubFlow";
+import { openExternal } from "../lib/native";
 import type { WorkspaceFile } from "../lib/types";
 import { cx } from "../lib/util";
 import { Icon } from "./Icons";
@@ -198,11 +199,25 @@ export function NewProjectDialog({
             <div className="np-notice">
               <p>
                 GitHub is not connected yet. Add a personal access token with repo access in
-                Settings → Integrations, then come back here.
+                Settings → GitHub, then come back here.
               </p>
-              <button type="button" className="np-primary" onClick={openSettings}>
-                Open Integrations settings
-              </button>
+              <div className="np-notice-actions">
+                <button type="button" className="np-primary" onClick={openSettings}>
+                  Open GitHub settings
+                </button>
+                <button
+                  type="button"
+                  className="np-retry"
+                  onClick={() =>
+                    void openExternal(
+                      "https://github.com/settings/tokens/new?scopes=repo&description=Lantas",
+                      "default",
+                    )
+                  }
+                >
+                  Create a token on GitHub
+                </button>
+              </div>
             </div>
           ) : loading ? (
             <div className="np-loading" role="status" aria-live="polite">

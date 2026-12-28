@@ -11,7 +11,6 @@
  * section as its own entry instead of drawing a second rail inside the page.
  */
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import pkg from "../../package.json";
 import {
   isMacDesktop,
   notchHelperStatus,
@@ -63,8 +62,7 @@ export type NotchSectionId =
   | "battery"
   | "shelf"
   | "shortcuts"
-  | "advanced"
-  | "about";
+  | "advanced";
 
 export const NOTCH_SECTIONS: { id: NotchSectionId; label: string; icon: IconName }[] = [
   { id: "general", label: "General", icon: "settings" },
@@ -76,7 +74,6 @@ export const NOTCH_SECTIONS: { id: NotchSectionId; label: string; icon: IconName
   { id: "shelf", label: "Shelf", icon: "tray" },
   { id: "shortcuts", label: "Shortcuts", icon: "keyboard" },
   { id: "advanced", label: "Advanced", icon: "wrench" },
-  { id: "about", label: "About", icon: "smile" },
 ];
 
 function Switch({ on }: { on: boolean }) {
@@ -749,7 +746,6 @@ export function NotchBoringSettings({
   const { state, setSettings, notify } = useStore();
   const notch = state.settings.notch;
   const boring = notch.boring;
-  const version = pkg.version;
 
   const patch = (next: Partial<BoringNotchSettings>) => {
     setSettings({ notch: { ...notch, boring: { ...boring, ...next } } });
@@ -950,7 +946,6 @@ export function NotchBoringSettings({
 
             <Group
               title="Gesture control"
-              badge="Beta"
               footer="Two-finger swipe up on notch to close, two-finger swipe down on notch to open when Open notch on hover option is disabled."
             >
               <Toggle
@@ -1130,7 +1125,6 @@ export function NotchBoringSettings({
               <label className="bn-row is-select">
                 <span className="bn-row-label">
                   Full screen behavior
-                  <span className="bn-badge">Beta</span>
                 </span>
                 <select
                   className="bn-select"
@@ -1207,7 +1201,6 @@ export function NotchBoringSettings({
               />
               <Toggle
                 label="Show lyrics below artist name"
-                badge="Beta"
                 on={boring.enableLyrics}
                 onClick={() => patch({ enableLyrics: !boring.enableLyrics })}
               />
@@ -1338,7 +1331,7 @@ export function NotchBoringSettings({
               />
             </Group>
 
-            <Group title="Open Notch" badge="Beta">
+            <Group title="Open Notch">
               <Toggle
                 label="Show HUD in open notch"
                 on={boring.showOpenNotchHUD}
@@ -1617,28 +1610,6 @@ export function NotchBoringSettings({
           </>
         )}
 
-        {section === "about" && (
-          <>
-            <Group title="Version info">
-              <div className="bn-row">
-                <span className="bn-row-label">Release name</span>
-                <span className="bn-note">Flying Rabbit</span>
-              </div>
-              <div className="bn-row">
-                <span className="bn-row-label">Version</span>
-                <span className="bn-note">{version}</span>
-              </div>
-            </Group>
-
-            <div className="bn-about">
-              <p className="bn-credit">Lantas Notch</p>
-              <p className="bn-credit is-small">
-                Open-source licences are listed in THIRD_PARTY_NOTICES.md in the Lantas
-                repository.
-              </p>
-            </div>
-          </>
-        )}
       </div>
     </section>
   );

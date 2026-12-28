@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AGENTS, DEFAULT_SETTINGS, KEYBINDS, PROVIDERS, SLASH_COMMANDS } from "../lib/data";
+import { AGENTS, DEFAULT_SETTINGS, PROVIDERS, SLASH_COMMANDS } from "../lib/data";
 import {
   getProvider,
   isConfigured,
@@ -32,8 +32,12 @@ import { Icon, type IconName } from "./Icons";
 import { Mascot } from "./Mascot";
 import { NotchSettings } from "./NotchSettings";
 import type { NotchSectionId } from "./NotchBoringSettings";
-import { shortcutLabel } from "../lib/notch";
+import { useChromeBridge } from "../lib/chrome";
 import { McpManager } from "./McpManager";
+import { GitHubPanel } from "./GitHubPanel";
+import { GooglePanel } from "./GooglePanel";
+import { ChromeBridgePanel } from "./ChromeBridgePanel";
+import { KeybindsPanel } from "./KeybindsPanel";
 import { SkillsView } from "./SkillsView";
 import { ComposioPanel } from "./ComposioPanel";
 import { VoicePanel } from "./VoicePanel";
@@ -43,6 +47,7 @@ import { MacPermissions } from "./MacPermissions";
 import { AgentTeams } from "./AgentTeams";
 import { clearEverything } from "../lib/wipe";
 import "../styles-settings.css";
+import "../styles-keybinds.css";
 import "../styles-live.css";
 import "../styles-local.css";
 
@@ -58,6 +63,9 @@ export type SettingsTab =
   | "skills"
   | "commands"
   | "integrations"
+  | "github"
+  | "google"
+  | "browser"
   | "appearance"
   | "studio"
   | "notch"
@@ -69,7 +77,6 @@ export type SettingsTab =
   | "notch-shelf"
   | "notch-shortcuts"
   | "notch-advanced"
-  | "notch-about"
   | "keybinds"
   | "about";
 
@@ -88,11 +95,11 @@ const NAV_GROUPS: Array<{ label: string; tabs: SettingsTab[] }> = [
       "notch-shelf",
       "notch-shortcuts",
       "notch-advanced",
-      "notch-about",
     ],
   },
   { label: "Models", tabs: ["providers", "local", "models", "agents"] },
-  { label: "Workspace", tabs: ["permissions", "skills", "commands", "integrations"] },
+  { label: "Workspace", tabs: ["permissions", "skills", "commands"] },
+  { label: "Connections", tabs: ["integrations", "github", "google", "browser"] },
   { label: "About", tabs: ["about"] },
 ];
 
@@ -107,8 +114,40 @@ const NOTCH_TAB_SECTIONS: Partial<Record<SettingsTab, NotchSectionId>> = {
   "notch-shelf": "shelf",
   "notch-shortcuts": "shortcuts",
   "notch-advanced": "advanced",
-  "notch-about": "about",
 };
+
+/**
+ * Maps any tab id, including old ones still stored in state or sent by the
+ * native helper, to a page that exists. Unknown ids fall back to General.
+ */
+export function normalizeSettingsTab(raw?: string | null): SettingsTab {
+  const id = String(raw ?? "").trim();
+  if (!id) return "general";
+  const known = TABS.some((entry) => entry.id === id);
+  if (known) return id as SettingsTab;
+  const legacy: Record<string, SettingsTab> = {
+    "notch-about": "notch",
+    notebooks: "skills",
+    library: "skills",
+    routines: "general",
+    safety: "permissions",
+    browser: "browser",
+    chrome: "browser",
+    google: "google",
+    gmail: "google",
+    git: "github",
+    connections: "integrations",
+    shortcuts: "keybinds",
+    keys: "keybinds",
+    models: "models",
+    providers: "providers",
+    voice: "voice",
+    live: "live",
+    appearance: "appearance",
+    about: "about",
+  };
+  return legacy[id] ?? "general";
+}
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
   { id: "general", label: "General", icon: "settings" },
@@ -122,6 +161,9 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
   { id: "skills", label: "Skills", icon: "book" },
   { id: "commands", label: "Commands", icon: "terminal" },
   { id: "integrations", label: "Integrations", icon: "plug" },
+  { id: "github", label: "GitHub", icon: "branch" },
+  { id: "google", label: "Google · Gmail", icon: "message" },
+  { id: "browser", label: "Browser", icon: "compass" },
   { id: "appearance", label: "Appearance", icon: "palette" },
   { id: "studio", label: "Mascot", icon: "smile" },
   { id: "notch", label: "General", icon: "settings" },
@@ -133,7 +175,6 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
   { id: "notch-shelf", label: "Shelf", icon: "tray" },
   { id: "notch-shortcuts", label: "Shortcuts", icon: "keyboard" },
   { id: "notch-advanced", label: "Advanced", icon: "wrench" },
-  { id: "notch-about", label: "About", icon: "smile" },
   { id: "keybinds", label: "Keybinds", icon: "keyboard" },
   { id: "about", label: "About", icon: "frame" },
 ];
@@ -451,6 +492,13 @@ function ProviderCard({ meta }: { meta: ProviderMeta }) {
   );
 }
 
+/** The browser connection page: Chrome bridge status and the extension steps. */
+function BrowserSettingsPanel() {
+  // Polls the desktop bridge only while this page is on screen.
+  const bridge = useChromeBridge(true);
+  return <ChromeBridgePanel status={bridge.status} onRefresh={bridge.refresh} />;
+}
+
 interface SettingsModalProps {
   open: boolean;
   initialTab?: SettingsTab;
@@ -474,7 +522,8 @@ export function SettingsModal({
   onReviewPermissions,
 }: SettingsModalProps) {
   const { state, setSettings, setCommands, recoverSession, notify } = useStore();
-  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [tab, setTab] = useState<SettingsTab>(() => normalizeSettingsTab(initialTab));
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const [navQuery, setNavQuery] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
     // Only the group that holds the open page starts expanded; the rest stay
@@ -484,6 +533,7 @@ export function SettingsModal({
       Notch: true,
       Models: true,
       Workspace: true,
+      Connections: true,
       About: true,
     };
     try {
@@ -667,8 +717,13 @@ export function SettingsModal({
   };
 
   useEffect(() => {
-    if (open) setTab(initialTab);
+    if (open) setTab(normalizeSettingsTab(initialTab));
   }, [open, initialTab]);
+
+  // Every page opens at its top, even when the last page was scrolled far down.
+  useEffect(() => {
+    if (open) bodyRef.current?.scrollTo({ top: 0 });
+  }, [open, tab]);
 
   // The group that owns the active page always opens, so a collapsed rail
   // never hides where you are.
@@ -900,7 +955,7 @@ export function SettingsModal({
           </div>
         </aside>
 
-        <div className="settings-body">
+        <div className="settings-body" ref={bodyRef}>
           <div className="settings-pane" key={tab}>
           {tab === "general" && (
             <section className="settings-section glass-settings">
@@ -1802,8 +1857,53 @@ export function SettingsModal({
               <h2>Integrations</h2>
               <p className="settings-lede">
                 Connect tools and apps once. Every chat can use them while Lantas is open on this
-                Mac. MCP servers add tools; Composio connects your own accounts.
+                Mac. GitHub, Google and the browser each have their own page too.
               </p>
+
+              <div className="settings-subsection">
+                <div className="settings-subhead">
+                  <h3>Accounts and browsers</h3>
+                  <p>Each connection has a home. Open one to sign in, check its status or fix it.</p>
+                </div>
+                <div className="conn-links">
+                  <button type="button" className="conn-link" onClick={() => setTab("github")}>
+                    <span className="conn-link-icon">
+                      <Icon name="branch" size={15} />
+                    </span>
+                    <span className="conn-link-text">
+                      <span className="conn-link-title">GitHub</span>
+                      <span className="conn-link-desc">Sign in, clone repos, push branches</span>
+                    </span>
+                  </button>
+                  <button type="button" className="conn-link" onClick={() => setTab("google")}>
+                    <span className="conn-link-icon">
+                      <Icon name="message" size={15} />
+                    </span>
+                    <span className="conn-link-text">
+                      <span className="conn-link-title">Google · Gmail</span>
+                      <span className="conn-link-desc">Google sign-in and inbox access</span>
+                    </span>
+                  </button>
+                  <button type="button" className="conn-link" onClick={() => setTab("browser")}>
+                    <span className="conn-link-icon">
+                      <Icon name="compass" size={15} />
+                    </span>
+                    <span className="conn-link-text">
+                      <span className="conn-link-title">Browser</span>
+                      <span className="conn-link-desc">Chrome extension and page reading</span>
+                    </span>
+                  </button>
+                  <button type="button" className="conn-link" onClick={() => setTab("permissions")}>
+                    <span className="conn-link-icon">
+                      <Icon name="shield" size={15} />
+                    </span>
+                    <span className="conn-link-text">
+                      <span className="conn-link-title">Permissions</span>
+                      <span className="conn-link-desc">Screen, files, terminal and control</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
 
               <div className="settings-subsection">
                 <div className="settings-subhead">
@@ -1940,28 +2040,32 @@ export function SettingsModal({
             </section>
           )}
 
-          {notchSection && <NotchSettings section={notchSection} />}
-
-          {tab === "keybinds" && (
-            <section className="settings-section">
-              <h2>Keybinds</h2>
-              <p className="settings-lede">Active shortcuts in this build.</p>
-              <div className="keybind-table">
-                {[
-                  ...KEYBINDS,
-                  {
-                    keys: shortcutLabel(settings.notch.shortcut),
-                    action: "Open the side chat",
-                  },
-                ].map((bind) => (
-                  <div className="keybind-row" key={bind.keys + bind.action}>
-                    <span className="keybind-action">{bind.action}</span>
-                    <kbd>{bind.keys}</kbd>
-                  </div>
-                ))}
-              </div>
+          {tab === "github" && (
+            <section className="settings-section settings-connections">
+              <GitHubPanel />
             </section>
           )}
+
+          {tab === "google" && (
+            <section className="settings-section settings-connections">
+              <GooglePanel />
+            </section>
+          )}
+
+          {tab === "browser" && (
+            <section className="settings-section settings-connections">
+              <h2>Browser</h2>
+              <p className="settings-lede">
+                Lantas reads pages with Obscura for speed. Connect the Chrome extension when you
+                want it to click around in your own Chrome window too.
+              </p>
+              <BrowserSettingsPanel />
+            </section>
+          )}
+
+          {notchSection && <NotchSettings section={notchSection} />}
+
+          {tab === "keybinds" && <KeybindsPanel />}
 
           {tab === "about" && (
             <section className="settings-section about">

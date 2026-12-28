@@ -30,5 +30,35 @@ enum LiveSyncRuntime {
         if let control = config.control, control, !state.isWakeListeningEnabled {
             state.isWakeListeningEnabled = true
         }
+        // Keybinds → "Open Lantas Live" maps to one of Lantas Live's Notch Bar
+        // shortcuts when the synced chord is one Lantas Live can register.
+        if let openLive = config.shortcuts?.openLive, let mapped = Self.notchHotkey(for: openLive),
+           state.notchBarHotkey != mapped {
+            state.notchBarHotkey = mapped
+        }
+    }
+
+    /// Maps a synced accelerator ("Alt+Space", "Cmd+Shift+Space", "Ctrl+Space",
+    /// "Alt+J") to a Notch Bar shortcut. Unknown chords keep the current one.
+    static func notchHotkey(for accelerator: String) -> NotchBarHotkey? {
+        let parts = accelerator
+            .lowercased()
+            .split(separator: "+")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard let key = parts.last else { return nil }
+        let mods = Set(parts.dropLast())
+        let option = mods.contains("alt") || mods.contains("option") || mods.contains("opt") || mods.contains("⌥")
+        let cmd = mods.contains("cmd") || mods.contains("command") || mods.contains("meta") || mods.contains("⌘")
+        let shift = mods.contains("shift") || mods.contains("⇧")
+        let ctrl = mods.contains("ctrl") || mods.contains("control") || mods.contains("⌃")
+        if key == "space" {
+            if option && !cmd && !shift && !ctrl { return .optionSpace }
+            if cmd && shift && !option && !ctrl { return .cmdShiftSpace }
+            if ctrl && !option && !cmd && !shift { return .ctrlSpace }
+            return nil
+        }
+        if key == "j", option, !cmd, !shift, !ctrl { return .optionJ }
+        return nil
     }
 }

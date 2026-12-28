@@ -351,21 +351,56 @@ export interface ShowcaseChart {
   data: Array<{ label: string; value: number }>;
 }
 
+/** A website the assistant found, with buttons to open it. */
+export interface ShowcaseSite {
+  url: string;
+  title?: string;
+  host?: string;
+  summary?: string;
+  /** Favicon URL (https or data). Falls back to a known brand mark. */
+  icon?: string;
+}
+
+/** One place on a map card. */
+export interface ShowcasePlace {
+  name: string;
+  address?: string;
+  url?: string;
+  note?: string;
+}
+
+/** A map or route guide: a list of places plus a link to open them in Maps. */
+export interface ShowcaseMap {
+  query?: string;
+  places?: ShowcasePlace[];
+  link?: string;
+  /** Directions or guide URL the assistant put together. */
+  guideUrl?: string;
+  guideTitle?: string;
+  /** Travel mode label, such as "Walk" or "Drive". */
+  mode?: string;
+}
+
 /**
  * Something the assistant shows the user: files it found (click opens the item
- * where it lives), an image, or a chart. The same shape is written to the
- * notch chat snapshot and drawn by the notch helper.
+ * where it lives), an image, a chart, a website bubble, or a map guide. The
+ * same shape is written to the notch chat snapshot and drawn by the notch
+ * helper.
  */
 export interface Showcase {
-  kind: "files" | "image" | "chart";
+  kind: "files" | "image" | "chart" | "site" | "map";
   title: string;
   /** Where it came from, such as "Finder" or "Downloads". */
   source?: string;
   files?: ShowcaseFile[];
+  /** Total number of matches when `files` holds only the first few. */
+  total?: number;
   /** An absolute image path or a data URL. */
   src?: string;
   caption?: string;
   chart?: ShowcaseChart;
+  site?: ShowcaseSite;
+  map?: ShowcaseMap;
 }
 
 export type Part =

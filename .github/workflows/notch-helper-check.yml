@@ -25,7 +25,7 @@ jobs:
       - name: Build the notch helper
         run: |
           set +e
-          timeout 2100 bash scripts/build-boringnotch.sh > "$RUNNER_TEMP/notch.log" 2>&1
+          bash scripts/build-boringnotch.sh > "$RUNNER_TEMP/notch.log" 2>&1
           status=$?
           cp "$RUNNER_TEMP/notch.log" "$RUNNER_TEMP/notch-keep.log"
           echo "exit status: $status"

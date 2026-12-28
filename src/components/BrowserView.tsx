@@ -60,6 +60,17 @@ import { Icon } from "./Icons";
 import { Transcript } from "./Transcript";
 import { getActiveUserAsk, skipUserAsk, subscribeUserAsk } from "../lib/userAsk";
 import { TrustPalette, TrustPanelHead } from "./TrustPanelHead";
+import { FileIconDisplay, FileName, FileSize } from "./assistant-ui";
+
+function attachmentMime(file: Attachment): string {
+  if (file.kind === "image") return "image/png";
+  if (file.kind === "text") return "text/plain";
+  const name = file.name.toLowerCase();
+  if (/\.(mp3|wav|m4a|ogg|aac|flac)$/.test(name)) return "audio/mpeg";
+  if (/\.(mp4|mov|webm|m4v)$/.test(name)) return "video/mp4";
+  if (/\.pdf$/.test(name)) return "application/pdf";
+  return "application/octet-stream";
+}
 
 const SUGGEST_SYSTEM = [
   "You write the three quick suggestions shown under a browser assistant's chat.",
@@ -960,10 +971,10 @@ export function BrowserView({
   const toggleControl = () => {
     const next = !driving;
     setDriving(next);
+    // This switch belongs to Lantas Browser only. It never changes the app's
+    // Computer control grant, so a browser request can never turn on desktop
+    // control, and turning desktop control off never locks the browser.
     setAiDriving(next);
-    // The browser switch is the same grant as the composer cursor and the
-    // screen card, so flipping it here updates them too.
-    setSettings({ computerControl: next });
     notify(next ? "Agent can drive the browser" : "You have control of the browser");
   };
 
@@ -1566,8 +1577,13 @@ export function BrowserView({
                 <div className="attach-row">
                   {aiFiles.map((file) => (
                     <span className={cx("attach-chip", file.kind === "image" && "is-image")} key={file.id}>
-                      {file.kind === "image" ? <img src={file.body} alt="" /> : <Icon name="file" size={12} />}
-                      <span className="attach-name">{file.name}</span>
+                      {file.kind === "image" ? (
+                        <img src={file.body} alt="" />
+                      ) : (
+                        <FileIconDisplay mimeType={attachmentMime(file)} />
+                      )}
+                      <FileName>{file.name}</FileName>
+                      {file.kind !== "image" && file.size > 0 ? <FileSize bytes={file.size} /> : null}
                       <button
                         type="button"
                         className="attach-remove"

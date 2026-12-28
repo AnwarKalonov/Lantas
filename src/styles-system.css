@@ -10,11 +10,11 @@
 [data-theme="dark"] {
   /* Neutral graphite, like Google AI Studio: near-black fields, grey cards,
      one soft blue accent. No brown or warm tint anywhere in the dark ramp. */
-  --bg: #0f0f10;
-  --surface: #131314;
-  --raised: #1c1d1f;
-  --raised-2: #25272a;
-  --overlay: #17181a;
+  --bg: #171717;
+  --surface: #171717;
+  --raised: #1e1e1e;
+  --raised-2: #242424;
+  --overlay: #1e1e1e;
 
   --line: rgba(255, 255, 255, 0.07);
   --line-strong: rgba(255, 255, 255, 0.14);
@@ -51,14 +51,14 @@
   --shadow-float: 0 24px 60px -18px rgba(0, 0, 0, 0.7), 0 2px 10px rgba(0, 0, 0, 0.28);
   --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
 
-  --rail-bg: #121213;
-  --nav-bg: #131314;
-  --chat-bg: #0f0f10;
-  --card-bg: #17181a;
+  --rail-bg: #171717;
+  --nav-bg: #171717;
+  --chat-bg: #171717;
+  --card-bg: #1e1e1e;
   --card-line: rgba(255, 255, 255, 0.08);
-  --pill-bg: #1f2124;
+  --pill-bg: #1e1e1e;
   --pill-line: rgba(255, 255, 255, 0.12);
-  --thread-active: #1e2023;
+  --thread-active: #242424;
 
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
     system-ui, sans-serif;

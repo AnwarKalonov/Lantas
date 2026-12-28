@@ -37,5 +37,25 @@ export default defineConfig({
   build: {
     target: "safari15",
     sourcemap: false,
+    // Split the big vendor libraries so a reload parses several smaller
+    // chunks (and the browser can cache them across app updates).
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "vendor-react";
+          if (/node_modules\/(motion|motion-dom|motion-utils|framer-motion)\//.test(id)) {
+            return "vendor-motion";
+          }
+          if (/node_modules\/lucide-react\//.test(id)) return "vendor-icons";
+          if (/node_modules\/(katex|rehype-katex|remark-math)\//.test(id)) return "vendor-katex";
+          if (/node_modules\/@assistant-ui\//.test(id)) return "vendor-assistant-ui";
+          if (/node_modules\/(radix-ui|@radix-ui|cmdk|class-variance-authority|tailwind-merge|clsx)\//.test(id)) {
+            return "vendor-ui";
+          }
+          return undefined;
+        },
+      },
+    },
   },
 });

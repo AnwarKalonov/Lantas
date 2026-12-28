@@ -55,7 +55,8 @@ export function decide(
  * Defaults. Reads are safe and cheap, so they run. Anything that writes to the
  * workspace, drives a browser or spends money on an integration asks first
  * while the app is in ask mode; auto mode is the same list with the asks
- * relaxed, except for actions with external side effects, which always ask.
+ * relaxed, except for actions with external side effects and terminal
+ * commands, which always ask.
  */
 export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): PermissionRule[] {
   const rules: PermissionRule[] = [
@@ -300,9 +301,10 @@ export function defaultRules(mode: "auto" | "ask", buildAgent: boolean): Permiss
     { tool: "pdf", pattern: "edit*", effect: write },
     { tool: "model3d", pattern: "trellis*", effect: mode === "auto" ? "allow" : "ask" },
     { tool: "model3d", pattern: "image*", effect: mode === "auto" ? "allow" : "ask" },
-    // A command can touch anything the app can reach, so it follows the same
-    // approval mode as writes rather than silently running on Auto.
-    { tool: "terminal", pattern: "*", effect: mode === "auto" ? "allow" : "ask" },
+    // A command can touch anything the app can reach. It always asks first,
+    // in every mode, so the user sees Run command / Deny for each terminal
+    // command. A saved "Always allow" rule is added after this list and wins.
+    { tool: "terminal", pattern: "*", effect: "ask" },
     // Pressing a control, typing, clicking, focusing a window, running a
     // Shortcut or AppleScript changes the app.
     { tool: "app_bridge", pattern: "click*", effect: write },

@@ -85,7 +85,14 @@
 :root[data-theme="dark"] .ointel,
 [data-theme="dark"] .ointel {
   color-scheme: dark;
-  --iui-canvas: #1c1d1f;
+  /* Same card step as the chat (#1e1e1e on the #171717 base). */
+  --iui-canvas: #1e1e1e;
+  /* The OpenUI library reads --openui-intelligent-canvas first for cards,
+     popovers, quotes and code blocks. Set it here so an answer's cards match
+     the app's cards instead of falling back to the library's own dark value. */
+  --openui-intelligent-canvas: #1e1e1e;
+  --openui-intelligent-surface: rgba(245, 245, 245, 0.04);
+  --openui-intelligent-surface-strong: rgba(245, 245, 245, 0.08);
   --iui-ink: #ececee;
   --iui-on-ink: #101012;
   --iui-muted: rgb(236 236 238 / 62%);
@@ -114,8 +121,8 @@
   --iui-badge-purple-soft: rgb(160 130 240 / 14%);
   --iui-badge-pink: #eeaacb;
   --iui-badge-pink-soft: rgb(230 130 180 / 14%);
-  --iui-glass: rgb(28 28 30 / 70%);
-  --iui-glass-hover: rgb(40 40 42 / 82%);
+  --iui-glass: rgb(30 30 30 / 70%);
+  --iui-glass-hover: rgb(36 36 36 / 82%);
   --iui-glass-ring: rgb(255 255 255 / 12%);
   --iui-glass-ring-hover: rgb(255 255 255 / 18%);
   --iui-chart-1: #3d9dff;
@@ -128,4 +135,16 @@
   --iui-ring: var(--iui-ink);
   --iui-photo-empty: var(--iui-surface);
   --iui-photo-empty-icon: var(--iui-border-strong);
+}
+
+/* OpenUI's ThemeProvider writes its variables on generated single-class
+   scopes (.openui-theme-<id> and .openui-intelligent-theme-<id>), injected into
+   <head> at runtime. These selectors are more specific, so cards, popovers and
+   chart backgrounds inside a dark answer stay on the app's ramp. */
+:root[data-theme="dark"] .ointel [class*="openui-theme"],
+:root[data-theme="dark"] .ointel [class*="openui-intelligent-theme"] {
+  --openui-foreground: #1e1e1e;
+  --openui-background: #1e1e1e;
+  --openui-popover-background: #242424;
+  --openui-intelligent-canvas: #1e1e1e;
 }

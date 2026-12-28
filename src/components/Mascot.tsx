@@ -10,6 +10,7 @@ import {
 } from "../lib/mascot";
 import { useStore } from "../lib/store";
 import { cx } from "../lib/util";
+import { isAppIdle, subscribeAppWake } from "../lib/windowActivity";
 
 interface MascotProps {
   /** The state to hold. One-shot moods (think, success, poke…) settle to idle. */
@@ -103,6 +104,7 @@ export function Mascot({
     let blinkAt = started + 2200;
     let blinkUntil = 0;
     let raf = 0;
+    let lastFrame = 0;
     let pokes: number[] = [];
     const rub = { lastX: null as number | null, dir: 0, flips: 0, last: 0 };
     const cur = { ex: 0, ey: 0, exR: 0, eyR: 0, hx: 0, hy: 0, rot: 0, sx: 1, sy: 1 };
@@ -210,6 +212,17 @@ export function Mascot({
     /* ------------------------------------------------------------- render */
 
     const render = (now: number) => {
+      raf = 0;
+      // Do not draw while Lantas is hidden or in the background.
+      if (isAppIdle()) return;
+      // Cap cosmetic drawing at ~30 fps instead of every display frame.
+      const dt = lastFrame ? Math.min(64, Math.max(8, now - lastFrame)) : 16.667;
+      if (lastFrame && dt < 30) {
+        raf = requestAnimationFrame(render);
+        return;
+      }
+      lastFrame = now;
+      const step = dt / 16.667;
       measure(now);
       if (pendingRef.current) {
         const next = pendingRef.current;
@@ -244,13 +257,17 @@ export function Mascot({
         sy: pose.sy ?? 1,
       };
 
+      // Scale the easing by the real frame time so 30 fps matches the old
+      // 60 fps feel instead of settling twice as slowly.
       for (const key of Object.keys(cur) as Array<keyof typeof cur>) {
         const rate = key === "sx" || key === "sy" ? 0.3 : 0.22;
-        cur[key] += (target[key] - cur[key]) * rate;
+        const eased = 1 - Math.pow(1 - rate, step);
+        cur[key] += (target[key] - cur[key]) * eased;
       }
       if (!still) {
-        gaze.x += (gaze.tx - gaze.x) * 0.14;
-        gaze.y += (gaze.ty - gaze.y) * 0.14;
+        const followRate = 1 - Math.pow(1 - 0.14, step);
+        gaze.x += (gaze.tx - gaze.x) * followRate;
+        gaze.y += (gaze.ty - gaze.y) * followRate;
         if (now > blinkAt) {
           blinkUntil = now + 130;
           blinkAt = now + 2600 + Math.random() * 3000;
@@ -319,9 +336,14 @@ export function Mascot({
       raf = requestAnimationFrame(render);
     };
 
+    const kick = () => {
+      if (!raf && !isAppIdle()) raf = requestAnimationFrame(render);
+    };
+    const stopWake = subscribeAppWake(kick);
     raf = requestAnimationFrame(render);
 
     return () => {
+      stopWake();
       cancelAnimationFrame(raf);
       svg.removeEventListener("pointerdown", onPoke);
       svg.removeEventListener("pointerenter", onWake);

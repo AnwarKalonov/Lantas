@@ -1859,7 +1859,7 @@ struct LantasCollapsedNotchView: View {
             Button {
                 openDeck()
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 0) {
                     LantasOrbView(size: 22, state: orbState)
                         .overlay(alignment: .bottomTrailing) {
                             if voiceOn && !thinking {
@@ -1873,24 +1873,30 @@ struct LantasCollapsedNotchView: View {
                         }
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, 10)
-                .frame(width: 95, height: max(vm.effectiveClosedNotchHeight, 34), alignment: .leading)
+                .padding(.leading, 8)
+                .frame(width: 42, height: max(vm.effectiveClosedNotchHeight, 34), alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help("Open Lantas")
 
-            // The camera notch area: keep it black and empty.
+            // The camera notch area: keep it black and empty, and let a click
+            // here open the AI notch like the orb does.
             Rectangle()
                 .fill(Color.black)
                 .frame(width: vm.closedNotchSize.width)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    openDeck()
+                }
 
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 Button {
                     openDeck()
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
                         if thinking && !voiceOn, let step = runningStep {
-                            LantasAppIcon(app: step.app, symbol: step.symbol ?? lantasStepIcon(step.kind), size: 15)
+                            LantasAppIcon(app: step.app, symbol: step.symbol ?? lantasStepIcon(step.kind), size: 14)
                         }
                         if let line = lineText {
                             Text(line)
@@ -1901,12 +1907,13 @@ struct LantasCollapsedNotchView: View {
                         } else {
                             LantasTypingText(fontSize: 12, color: Color.white.opacity(0.66))
                         }
-                        Spacer(minLength: 2)
+                        Spacer(minLength: 0)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("Open Lantas")
 
                 if voiceOn || thinking {
                     Button {
@@ -1939,10 +1946,20 @@ struct LantasCollapsedNotchView: View {
                     .help("Open Lantas")
                 }
             }
-            .padding(.trailing, 10)
-            .frame(width: 235, alignment: .leading)
+            .padding(.trailing, 8)
+            .frame(width: 136, alignment: .leading)
         }
-        .frame(width: vm.closedNotchSize.width + 330, height: max(vm.effectiveClosedNotchHeight, 34))
+        .frame(width: vm.closedNotchSize.width + 178, height: max(vm.effectiveClosedNotchHeight, 34))
+        // Empty parts of the pill (the margins around the buttons) open the AI
+        // notch too. The background layer sits behind the buttons, so the Stop
+        // button keeps its own click and never expands the notch by mistake.
+        .background(
+            Color.black
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    openDeck()
+                }
+        )
         .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
             tick &+= 1
         }

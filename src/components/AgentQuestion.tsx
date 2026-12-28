@@ -8,6 +8,13 @@ import {
   type UserAskField,
 } from "../lib/userAsk";
 import { Icon } from "./Icons";
+import {
+  ElicitationForm,
+  OptionList,
+  QuestionFlow,
+  type ElicitationField,
+  type ElicitationState,
+} from "./assistant-ui";
 import { MarkGlyph } from "./Brand";
 
 /**
@@ -31,8 +38,8 @@ export function AgentQuestion({ inline = false }: { inline?: boolean }) {
   const [choice, setChoice] = useState("");
   const [choices, setChoices] = useState<string[]>([]);
   const [other, setOther] = useState("");
+  const [elicitState, setElicitState] = useState<ElicitationState>("request");
   const inputRef = useRef<HTMLInputElement>(null);
-  const firstOptionRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => subscribeUserAsk(setAsk), []);
 
@@ -45,11 +52,10 @@ export function AgentQuestion({ inline = false }: { inline?: boolean }) {
     setChoice("");
     setChoices([]);
     setOther("");
+    setElicitState("request");
     if (!ask) return;
-    const timer = window.setTimeout(() => {
-      if (ask.options?.length && !ask.fields?.length) firstOptionRef.current?.focus();
-      else inputRef.current?.focus();
-    }, 40);
+    if (ask.fields?.length || ask.options?.length) return;
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 40);
     return () => window.clearTimeout(timer);
   }, [ask?.id]);
 
@@ -106,18 +112,102 @@ export function AgentQuestion({ inline = false }: { inline?: boolean }) {
     answerUserAsk(ask.id, answer);
   };
 
-  const toggleChoice = (option: string) => {
-    if (!ask.multiple) {
-      setChoice(option);
-      setOther("");
-      return;
+  // Booking, sign-up and checkout details: the assistant-ui ElicitationForm
+  // collects the contacts and info in both the main chat and the browser rail.
+  // Password fields keep the masked form below.
+  const elicitOnly =
+    hasFields && !hasOptions && fields.every((field) => field.type !== "password");
+  const elicitFields: ElicitationField[] = fields.map((field) => {
+    const fieldOptions = field.options ?? [];
+    return {
+      name: field.label,
+      label: field.label,
+      value: fieldValue(field),
+      kind: fieldOptions.length > 0 || field.type === "select" ? "choice" : "text",
+      ...(fieldOptions.length > 0 ? { options: fieldOptions } : {}),
+      required: !field.optional,
+    };
+  });
+  const acceptElicitation = () => {
+    const lines: string[] = [];
+    for (const field of fields) {
+      const value = fieldValue(field).trim();
+      if (!value && !field.optional) return;
+      if (value || field.optional) lines.push(`${field.label}: ${value || "(left blank)"}`);
     }
-    setChoices((current) =>
-      current.includes(option)
-        ? current.filter((item) => item !== option)
-        : [...current, option],
-    );
+    setElicitState("accepted");
+    answerUserAsk(ask.id, lines.join("\n"));
   };
+
+  if (elicitOnly) {
+    return (
+      <div
+        className={inline ? "ask-elicit is-inline" : "ask-elicit ask-pop"}
+        role={inline ? "group" : "dialog"}
+        aria-label="Lantas needs a detail"
+        data-slot="ask-elicit"
+      >
+        <ElicitationForm
+          className="ask-elicitation-form"
+          server="Lantas"
+          message={ask.question || "Fill in these details so I can continue."}
+          fields={elicitFields}
+          state={elicitState}
+          onFieldChange={(name, value) =>
+            setValues((current) => ({ ...current, [name]: value }))
+          }
+          onAccept={acceptElicitation}
+          onDecline={() => {
+            setElicitState("declined");
+            skipUserAsk(ask.id);
+          }}
+        />
+      </div>
+    );
+  }
+
+  // Pick several answers: the assistant-ui QuestionFlow walks the question and
+  // confirms the whole selection.
+  if (hasOptions && !hasFields && ask.multiple) {
+    return (
+      <div
+        className={inline ? "ask-elicit is-inline" : "ask-elicit ask-pop"}
+        role={inline ? "group" : "dialog"}
+        aria-label="Lantas needs a detail"
+        data-slot="ask-question-flow"
+      >
+        <QuestionFlow
+          className="ask-question-flow"
+          steps={[
+            {
+              id: "choices",
+              question: ask.question,
+              options: options.map((option) => ({ id: option, label: option })),
+              selectionMode: "multiple",
+              minSelections: 1,
+              maxSelections: options.length,
+            },
+          ]}
+          onComplete={(answers) => {
+            const picked = answers.choices ?? [];
+            if (!picked.length) return;
+            answerUserAsk(
+              ask.id,
+              picked.length > 1 ? `Choices: ${picked.join(", ")}` : picked[0],
+            );
+          }}
+          completeLabel="Continue"
+        />
+        <button
+          type="button"
+          className="trust-question-skip ask-qflow-skip"
+          onClick={() => skipUserAsk(ask.id)}
+        >
+          Skip
+        </button>
+      </div>
+    );
+  }
 
   return (
     <form
@@ -210,30 +300,24 @@ export function AgentQuestion({ inline = false }: { inline?: boolean }) {
           ))}
 
         {hasOptions && (
-          <div
-            className="trust-question-choice"
-            role={ask.multiple ? "group" : "radiogroup"}
-            aria-label={ask.question}
-          >
-            {options.map((option, index) => {
-              const picked = ask.multiple ? choices.includes(option) : choice === option;
-              return (
-                <button
-                  key={option}
-                  ref={index === 0 ? firstOptionRef : undefined}
-                  type="button"
-                  className={picked ? "is-picked" : undefined}
-                  role={ask.multiple ? "checkbox" : "radio"}
-                  aria-checked={picked}
-                  onClick={() => toggleChoice(option)}
-                >
-                  <span className="trust-question-choice-mark" aria-hidden="true">
-                    {picked && <Icon name="check" size={10} />}
-                  </span>
-                  <span>{option}</span>
-                </button>
-              );
-            })}
+          <div className="trust-question-choice" aria-label={ask.question}>
+            <OptionList
+              className="ask-option-list"
+              options={options.map((option) => ({ id: option, label: option }))}
+              selectionMode={ask.multiple ? "multiple" : "single"}
+              defaultValue={ask.multiple ? choices : choice ? [choice] : []}
+              onConfirm={(ids) => {
+                setOther("");
+                if (ask.multiple) {
+                  setChoices(ids);
+                  return;
+                }
+                const picked = ids[0] ?? "";
+                setChoice(picked);
+                if (picked) answerUserAsk(ask.id, picked);
+              }}
+              confirmLabel={ask.multiple ? "Use these choices" : "Continue"}
+            />
             <label className="trust-question-other">
               <span>Something else</span>
               <input

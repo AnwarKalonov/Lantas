@@ -6,11 +6,11 @@
 
 :root,
 [data-theme="dark"] {
-  --bg: #0f0f10;
-  --surface: #131314;
-  --raised: #1c1d1f;
-  --raised-2: #25272a;
-  --overlay: #17181a;
+  --bg: #171717;
+  --surface: #171717;
+  --raised: #1e1e1e;
+  --raised-2: #242424;
+  --overlay: #1e1e1e;
 
   --line: rgba(255, 255, 255, 0.07);
   --line-strong: rgba(255, 255, 255, 0.14);
@@ -3320,14 +3320,14 @@ html.reduce-motion *::after {
 
 :root,
 [data-theme="dark"] {
-  --rail-bg: #080808;
-  --nav-bg: #0c0c0b;
-  --chat-bg: #0b0b0a;
-  --card-bg: #141413;
+  --rail-bg: #171717;
+  --nav-bg: #171717;
+  --chat-bg: #171717;
+  --card-bg: #1e1e1e;
   --card-line: rgba(240, 238, 230, 0.09);
-  --pill-bg: #151514;
+  --pill-bg: #1e1e1e;
   --pill-line: rgba(240, 238, 230, 0.1);
-  --thread-active: #1b1b19;
+  --thread-active: #242424;
 }
 
 [data-theme="light"] {

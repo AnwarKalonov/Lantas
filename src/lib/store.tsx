@@ -28,7 +28,6 @@ import type {
 } from "./types";
 import { DEFAULT_SETTINGS, PROVIDERS, SKILL_SEEDS, seedState } from "./data";
 import { normalizeBoringNotch } from "./notchBoring";
-import { setAiDriving } from "./el";
 import { uid } from "./util";
 import { deleteWorkspacePath, writeWorkspacePath } from "./workspace";
 
@@ -590,6 +589,63 @@ export function LantasProvider({ children }: { children: ReactNode }) {
   stagedRef.current = staged;
   const diskWarned = useRef(false);
   const wasStreaming = useRef(false);
+  // Saving is debounced and has a hard max wait so a streaming reply never
+  // rewrites the whole store on every token. Leaving the window flushes early.
+  const saveDebounce = useRef<number | undefined>(undefined);
+  const saveMaxWait = useRef<number | undefined>(undefined);
+  const hydratedRef = useRef(hydrated);
+  hydratedRef.current = hydrated;
+
+  const flushSave = useCallback(() => {
+    if (!hydratedRef.current) return;
+    window.clearTimeout(saveDebounce.current);
+    window.clearTimeout(saveMaxWait.current);
+    saveDebounce.current = undefined;
+    saveMaxWait.current = undefined;
+    const snapshot = stateForDisk(stateRef.current);
+    const streamingNow = stateRef.current.sessions.some(
+      (session) => session.messages[session.messages.length - 1]?.streaming === true,
+    );
+    // The browser mirror is a synchronous JSON copy on the main thread. Skip
+    // it while a reply streams on desktop, where the disk copy is the real
+    // save; the web build keeps the trimmed fallback up to date.
+    if (!streamingNow || !isDesktop()) {
+      const candidates = isDesktop()
+        ? [compactForStorage(snapshot), minimalForStorage(snapshot)]
+        : [snapshot, compactForStorage(snapshot), minimalForStorage(snapshot)];
+      let mirrored = false;
+      for (const candidate of candidates) {
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(candidate));
+          mirrored = true;
+          break;
+        } catch {
+          // The next candidate is smaller; try it.
+        }
+      }
+      if (!mirrored && !isDesktop() && !diskWarned.current) {
+        diskWarned.current = true;
+        setToast({
+          id: uid("toast"),
+          text: "Browser storage is full; this tab will keep the conversation until it closes.",
+          tone: "error",
+        });
+      }
+    }
+
+    void writeDiskState(snapshot).catch((error) => {
+      if (diskWarned.current) return;
+      diskWarned.current = true;
+      setToast({
+        id: uid("toast"),
+        text: `Could not save to disk: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        tone: "error",
+      });
+    });
+  }, []);
 
   // Desktop boots from the last disk write. localStorage is the fallback for
   // the browser build and for a first launch where no file exists yet.
@@ -623,49 +679,29 @@ export function LantasProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hydrated) return;
-    const timer = window.setTimeout(() => {
-      const snapshot = stateForDisk(state);
-      // Desktop has the full JSON on disk, so the mirror only needs to be a
-      // recent, trimmed copy. Always replacing the old value frees whatever
-      // the oversized snapshot was holding. Fall back once more to the open
-      // conversation, and never interrupt a desktop turn over a mirror.
-      const candidates = isDesktop()
-        ? [compactForStorage(snapshot), minimalForStorage(snapshot)]
-        : [snapshot, compactForStorage(snapshot), minimalForStorage(snapshot)];
-      let mirrored = false;
-      for (const candidate of candidates) {
-        try {
-          localStorage.removeItem(STORAGE_KEY);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(candidate));
-          mirrored = true;
-          break;
-        } catch {
-          // The next candidate is smaller; try it.
-        }
-      }
-      if (!mirrored && !isDesktop() && !diskWarned.current) {
-        diskWarned.current = true;
-        setToast({
-          id: uid("toast"),
-          text: "Browser storage is full; this tab will keep the conversation until it closes.",
-          tone: "error",
-        });
-      }
+    // Trailing debounce: a burst of token updates writes once after it settles.
+    window.clearTimeout(saveDebounce.current);
+    saveDebounce.current = window.setTimeout(flushSave, 800);
+    // Hard ceiling: even a very long streaming turn saves at most every 4.5 s.
+    if (saveMaxWait.current === undefined) {
+      saveMaxWait.current = window.setTimeout(flushSave, 4500);
+    }
+  }, [state, hydrated, flushSave]);
 
-      void writeDiskState(snapshot).catch((error) => {
-        if (diskWarned.current) return;
-        diskWarned.current = true;
-        setToast({
-          id: uid("toast"),
-          text: `Could not save to disk: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-          tone: "error",
-        });
-      });
-    }, 400);
-    return () => window.clearTimeout(timer);
-  }, [state, hydrated]);
+  // Closing, reloading or hiding the window flushes any pending save at once.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flushSave();
+    };
+    window.addEventListener("pagehide", flushSave);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flushSave);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearTimeout(saveDebounce.current);
+      window.clearTimeout(saveMaxWait.current);
+    };
+  }, [flushSave]);
 
   const notify = useCallback((text: string, tone: "default" | "error" = "default") => {
     window.clearTimeout(toastTimer.current);
@@ -870,12 +906,8 @@ export function LantasProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setSettings = useCallback<Store["setSettings"]>((patch) => {
-    // Computer control is one grant, not two. The composer button, Settings,
-    // the permission sheet, the screen card and the browser's Act switch all
-    // write this field; syncing the browser switch here keeps them honest.
-    if (typeof patch.computerControl === "boolean") {
-      setAiDriving(patch.computerControl);
-    }
+    // Lantas Browser's Act switch has its own browser-scoped state; computer
+    // control for desktop apps never crosses into it.
     setState((prev) => ({ ...prev, settings: { ...prev.settings, ...patch } }));
   }, []);
 

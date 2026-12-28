@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useReducedMotion } from "motion/react";
 import { useStore } from "../lib/store";
 import type { Attachment } from "../lib/types";
-import { SUGGESTIONS } from "../lib/data";
+import { LANTAS_STARTER_PROMPTS } from "../lib/assistant-ui/suggestions";
 import { isConfigured, prettyModel } from "../lib/providers";
 import { Composer } from "./Composer";
 import type { CompareSetupProps } from "./CompareSetup";
@@ -14,12 +14,14 @@ import Magnet from "./bits/Magnet";
 import ShinyText from "./bits/ShinyText";
 import SpotlightCard from "./bits/SpotlightCard";
 
-const SUGGESTION_ICONS: Record<string, IconName> = {
-  compass: "compass",
-  wrench: "wrench",
-  diff: "diff",
-  clock: "clock",
-};
+/** guides/suggestions — starter prompts for an empty thread. */
+const SUGGESTION_ICONS: IconName[] = ["compass", "wrench", "diff", "clock", "file", "folder"];
+const SUGGESTIONS = LANTAS_STARTER_PROMPTS.map((item, index) => ({
+  title: item.title,
+  body: item.label,
+  prompt: item.prompt,
+  icon: SUGGESTION_ICONS[index % SUGGESTION_ICONS.length],
+}));
 
 interface HomeProps {
   onSend: (
@@ -116,7 +118,7 @@ export function Home({ onSend, onOpenSettings, compare }: HomeProps) {
                   title={item.body}
                 >
                   <span className="suggestion-icon">
-                    <Icon name={SUGGESTION_ICONS[item.icon]} size={15} />
+                    <Icon name={item.icon} size={15} />
                   </span>
                   <span className="suggestion-title">{item.title}</span>
                 </button>

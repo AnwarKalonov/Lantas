@@ -136,8 +136,13 @@ struct ContentView: View {
                     .onHover { hovering in
                         handleHover(hovering)
                     }
-                    .onTapGesture {
-                        doOpen()
+                    .conditionalModifier(!(vm.notchState == .closed && collapsedActive)) { view in
+                        // While the collapsed Lantas pill is up, the pill itself
+                        // handles clicks (orb, text, Stop and empty space), so
+                        // this outer tap must not swallow the Stop button.
+                        view.onTapGesture {
+                            doOpen()
+                        }
                     }
                     .conditionalModifier(Defaults[.enableGestures]) { view in
                         view
@@ -568,6 +573,13 @@ struct ContentView: View {
     }
 
     private func doOpen() {
+        // Expanding the collapsed Lantas pill always lands on the AI tab, no
+        // matter which area was clicked or hovered (the camera gap, an empty
+        // margin, the orb, swipe or hover).
+        if vm.notchState == .closed && collapsedActive {
+            coordinator.lantasAIBar = false
+            coordinator.currentView = .coucou
+        }
         withAnimation(animationSpring) {
             vm.open()
         }

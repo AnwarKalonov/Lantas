@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../lib/store";
 import { searchSessions } from "../lib/chatSearch";
 import type { ViewId } from "../lib/types";
-import { cx } from "../lib/util";
-import { Icon, type IconName } from "./Icons";
+import type { IconName } from "./Icons";
 import type { SettingsTab } from "./SettingsModal";
+import { CommandPalette as AuiCommandPalette, type PaletteCommand } from "./assistant-ui";
 
 /**
  * Settings tabs the palette can jump to. The last few are added in 1.52.0;
@@ -52,8 +52,7 @@ export function CommandPalette({
   } = useStore();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   /** Every navigation goes to a real surface, never back to Home. */
   const openView = (view: ViewId) => {
@@ -392,117 +391,93 @@ export function CommandPalette({
   }, [filteredActions, sessionItems, query]);
 
   useEffect(() => {
-    if (open) {
-      setQuery("");
-      setIndex(0);
-      requestAnimationFrame(() => inputRef.current?.focus());
-    }
+    if (!open) return;
+    setQuery("");
+    setIndex(0);
+    const frame = requestAnimationFrame(() => {
+      rootRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
   }, [open]);
 
   useEffect(() => setIndex(0), [query]);
 
   useEffect(() => {
-    const el = listRef.current?.querySelector<HTMLElement>(".palette-row.is-selected");
-    el?.scrollIntoView({ block: "nearest" });
-  }, [index]);
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
 
   if (!open) return null;
-
-  const groups = filtered.reduce<Record<string, Item[]>>((acc, item) => {
-    (acc[item.group] ??= []).push(item);
-    return acc;
-  }, {});
-
-  let flatIndex = -1;
 
   const choose = (item: Item) => {
     onClose();
     item.run();
   };
 
+  // The assistant-ui CommandPalette renders the search box and the grouped
+  // list. Lantas still finds chats, messages and actions; every row that
+  // matched through keywords carries the search term so the element keeps it.
+  const commands: PaletteCommand[] = filtered.map((item) => {
+    const term = query.trim();
+    let label = item.snippet ? `${item.title} — ${item.snippet}` : item.title;
+    if (term && !label.toLowerCase().includes(term.toLowerCase())) {
+      label = `${label} · ${term}`;
+    }
+    return {
+      id: item.id,
+      label,
+      group: item.group,
+      keys: item.hint ? [item.hint] : [],
+    };
+  });
+  const activeItem = filtered[Math.min(index, Math.max(0, filtered.length - 1))];
+  const activeId = activeItem?.id ?? "";
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).tagName === "INPUT") return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setIndex((value) => Math.min(value + 1, Math.max(0, filtered.length - 1)));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setIndex((value) => Math.max(value - 1, 0));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (activeItem) choose(activeItem);
+    }
+  };
+
   return (
     <div className="overlay" onMouseDown={onClose}>
       <div
-        className="palette"
+        ref={rootRef}
+        className="palette palette-aui"
         onMouseDown={(event) => event.stopPropagation()}
+        onKeyDown={onKeyDown}
         role="dialog"
         aria-label="Command palette"
       >
-        <div className="palette-input">
-          <Icon name="search" size={15} />
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search chats, messages, settings and actions"
-            spellCheck={false}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                onClose();
-              }
-              if (event.key === "ArrowDown") {
-                event.preventDefault();
-                setIndex((value) => Math.min(value + 1, filtered.length - 1));
-              }
-              if (event.key === "ArrowUp") {
-                event.preventDefault();
-                setIndex((value) => Math.max(value - 1, 0));
-              }
-              if (event.key === "Enter") {
-                event.preventDefault();
-                const item = filtered[index];
-                if (item) choose(item);
-              }
-            }}
-          />
-          <kbd>esc</kbd>
-        </div>
-
-        <div className="palette-list" ref={listRef}>
-          {Object.entries(groups).map(([group, groupItems]) => (
-            <div className="palette-group" key={group}>
-              <div className="palette-group-label">{group}</div>
-              {groupItems.map((item) => {
-                flatIndex += 1;
-                const isSelected = flatIndex === index;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={cx("palette-row", item.snippet && "has-snippet", isSelected && "is-selected")}
-                    onMouseEnter={() => setIndex(flatIndex)}
-                    onClick={() => choose(item)}
-                  >
-                    <span className="palette-icon">
-                      <Icon name={item.icon} size={14} />
-                    </span>
-                    <span className="palette-copy">
-                      <span className="palette-title">{item.title}</span>
-                      {item.snippet ? <span className="palette-snippet">{item.snippet}</span> : null}
-                    </span>
-                    {item.hint && <span className="palette-hint">{item.hint}</span>}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-
-          {filtered.length === 0 && (
-            <div className="palette-empty">Nothing matches “{query}”</div>
-          )}
-        </div>
-
-        <div className="palette-foot">
-          <span>
-            <kbd>↑</kbd>
-            <kbd>↓</kbd> navigate
-          </span>
-          <span>
-            <kbd>↵</kbd> open
-          </span>
-          <span className="palette-foot-right">Lantas commands</span>
-        </div>
+        <AuiCommandPalette
+          commands={commands}
+          query={query}
+          activeId={activeId}
+          onQueryChange={(next) => setQuery(next)}
+          onActiveChange={(id) => {
+            const at = filtered.findIndex((item) => item.id === id);
+            if (at >= 0) setIndex(at);
+          }}
+          onRun={(id) => {
+            const item = filtered.find((entry) => entry.id === id);
+            if (item) choose(item);
+          }}
+        />
       </div>
     </div>
   );

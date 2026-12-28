@@ -407,19 +407,38 @@ export async function notchAirDrop(): Promise<boolean> {
   return lastNativeOk;
 }
 
+/**
+ * Calls a native command that only reports success or failure. It returns its
+ * own result instead of the shared `lastNativeOk` flag, so another native call
+ * running at the same time (media, stats, the notch bridge) cannot make a
+ * successful Finder reveal look like a failure.
+ */
+async function commandOk(name: string, args: Record<string, unknown>): Promise<boolean> {
+  if (!inTauri()) {
+    lastNativeError = "This is the web preview, not the desktop build.";
+    return false;
+  }
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke<unknown>(name, args);
+    lastNativeError = "";
+    return true;
+  } catch (error) {
+    lastNativeError = error instanceof Error ? error.message : String(error);
+    return false;
+  }
+}
+
 export async function notchOpenPath(path: string): Promise<boolean> {
-  await command("notch_open_path", { path });
-  return lastNativeOk;
+  return commandOk("notch_open_path", { path });
 }
 
 export async function notchRevealPath(path: string): Promise<boolean> {
-  await command("notch_reveal_path", { path });
-  return lastNativeOk;
+  return commandOk("notch_reveal_path", { path });
 }
 
 export async function notchQuickLook(path: string): Promise<boolean> {
-  await command("notch_quick_look", { path });
-  return lastNativeOk;
+  return commandOk("notch_quick_look", { path });
 }
 
 export async function notchVolume(): Promise<number | null> {

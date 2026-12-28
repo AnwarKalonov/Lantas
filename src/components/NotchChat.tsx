@@ -190,7 +190,39 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
     });
   };
 
-  const answerApproval = (allowed: boolean, edited?: Record<string, string>) => {
+  const answerApproval = (allowed: boolean, edited?: Record<string, string>, remember = false) => {
+    const current = pendingApproval;
+    if (allowed && remember && current) {
+      const source = settingsRef.current;
+      if (source) {
+        const rule = {
+          tool: current.call.name,
+          pattern: current.resource,
+          effect: "allow" as const,
+          literal: true,
+        };
+        const nextRules = [
+          ...(source.allowedRules ?? []).filter(
+            (entry) =>
+              !(entry.tool === rule.tool && entry.pattern === rule.pattern && entry.literal === rule.literal),
+          ),
+          rule,
+        ];
+        const nextSettings = { ...source, allowedRules: nextRules };
+        settingsRef.current = nextSettings;
+        setSettings(nextSettings);
+        try {
+          const raw = localStorage.getItem("lantas.app.v2");
+          const stored = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+          localStorage.setItem(
+            "lantas.app.v2",
+            JSON.stringify({ ...stored, settings: nextSettings }),
+          );
+        } catch {
+          /* a full store must not block the decision */
+        }
+      }
+    }
     const resolve = approvalResolve.current;
     approvalResolve.current = null;
     setPendingApproval(null);
@@ -519,7 +551,7 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
               <ApprovalCard
                 approval={pendingApproval}
                 inline
-                onSettle={(allowed, _remember, edited) => answerApproval(allowed, edited)}
+                onSettle={(allowed, remember, edited) => answerApproval(allowed, edited, remember)}
               />
             ))}
           <div className="notch-chat-input">

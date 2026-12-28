@@ -18,9 +18,27 @@ import { cx, uid } from "../lib/util";
 import { CompareSetup, type CompareSetupProps } from "./CompareSetup";
 import { Icon } from "./Icons";
 import ClickSpark from "./bits/ClickSpark";
+import {
+  ContextBreakdown,
+  FileIconDisplay,
+  FileName,
+  FileSize,
+  VoiceConversation,
+  type ContextSegment,
+} from "./assistant-ui";
 
 const IMAGE_LIMIT = 4_000_000;
 const TEXT_LIMIT = 400_000;
+
+function attachmentMime(file: Attachment): string {
+  if (file.kind === "image") return "image/png";
+  if (file.kind === "text") return "text/plain";
+  const name = file.name.toLowerCase();
+  if (/\.(mp3|wav|m4a|ogg|aac|flac)$/.test(name)) return "audio/mpeg";
+  if (/\.(mp4|mov|webm|m4v)$/.test(name)) return "video/mp4";
+  if (/\.pdf$/.test(name)) return "application/pdf";
+  return "application/octet-stream";
+}
 
 interface ComposerProps {
   variant: "home" | "session";
@@ -33,6 +51,8 @@ interface ComposerProps {
   onCancelQueued?: () => void;
   contextUsed?: number;
   contextWindow?: number;
+  /** Token segments for the assistant-ui ContextBreakdown popover. */
+  contextSegments?: ContextSegment[];
   onSend: (
     text: string,
     attachments: Attachment[],
@@ -58,6 +78,7 @@ export function Composer({
   onCancelQueued,
   contextUsed = 0,
   contextWindow = 200_000,
+  contextSegments = [],
   onSend,
   onStop,
   onAgentChange,
@@ -70,12 +91,14 @@ export function Composer({
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [menu, setMenu] = useState<"agent" | "model" | null>(null);
+  const [contextOpen, setContextOpen] = useState(false);
   const [modelQuery, setModelQuery] = useState("");
   const [slashIndex, setSlashIndex] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
   const call = useSyncExternalStore(subscribeVoiceCall, getVoiceCall, getVoiceCall);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const contextWrapRef = useRef<HTMLSpanElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // A highlight from the side Workbench lands in the draft as quoted context,
@@ -171,6 +194,15 @@ export function Composer({
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [menu]);
+
+  useEffect(() => {
+    if (!contextOpen) return;
+    const close = (event: MouseEvent) => {
+      if (!contextWrapRef.current?.contains(event.target as Node)) setContextOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [contextOpen]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -282,26 +314,14 @@ export function Composer({
     textareaRef.current?.focus();
   };
 
-  const voiceStatus =
+  const voiceMode =
     call.phase === "listening"
-      ? "Listening"
+      ? "listening"
       : call.phase === "thinking"
-        ? "Thinking"
+        ? "thinking"
         : call.phase === "speaking"
-          ? "Speaking"
-          : "";
-  const voiceCaption =
-    call.phase === "listening"
-      ? call.heard || "Say something. I answer when you stop talking."
-      : call.phase === "thinking"
-        ? call.heard
-          ? `“${call.heard}”`
-          : "Working on it…"
-        : call.phase === "speaking"
-          ? call.heard
-            ? `“${call.heard}”`
-            : "Answering out loud…"
-          : "";
+          ? "speaking"
+          : "connecting";
 
   // While Compare is armed the text box is the compare box: no floating card,
   // no second input, no lost draft. Closing it brings the draft back.
@@ -319,36 +339,14 @@ export function Composer({
     <div className={cx("composer-wrap", `composer-${variant}`)}>
       <div className={cx("composer", streaming && "is-streaming", call.active && "is-voice")}>
         {call.active && (
-          <div className={cx("voice-stage", `is-${call.phase}`)} role="status" aria-live="polite">
-            <div className="voice-stage-top">
-              <span className="voice-live-dot" />
-              <span className="voice-status">{voiceStatus}</span>
-              <span className="voice-model">{prettyModel(model)}</span>
-              <button
-                type="button"
-                className="voice-end"
-                onClick={() => stopVoiceCall()}
-                aria-label="End voice chat"
-                title="End voice chat"
-              >
-                <Icon name="close" size={12} />
-              </button>
-            </div>
-            <div
-              className="voice-glyph"
-              style={{ "--rms": Math.max(0.08, Math.min(1, call.rms * 7)) } as CSSProperties}
-              aria-hidden="true"
-            >
-              {Array.from({ length: 29 }, (_, index) => (
-                <span
-                  key={index}
-                  className="voice-glyph-bar"
-                  style={{ "--i": index } as CSSProperties}
-                />
-              ))}
-            </div>
-            <div className="voice-caption">{voiceCaption}</div>
-          </div>
+          <VoiceConversation
+            className="voice-stage voice-stage-aui"
+            mode={voiceMode}
+            amplitude={Math.max(0.08, Math.min(1, call.rms * 7))}
+            transcript={call.heard ? [{ id: "voice-heard", role: "user", text: call.heard }] : []}
+            muted={false}
+            onEnd={() => stopVoiceCall()}
+          />
         )}
         {queued && (
           <div className="queued-row" role="status">
@@ -374,9 +372,10 @@ export function Composer({
                 {file.kind === "image" ? (
                   <img src={file.body} alt="" />
                 ) : (
-                  <Icon name="file" size={12} />
+                  <FileIconDisplay mimeType={attachmentMime(file)} />
                 )}
-                <span className="attach-name">{file.name}</span>
+                <FileName>{file.name}</FileName>
+                {file.kind !== "image" && file.size > 0 ? <FileSize bytes={file.size} /> : null}
                 <button
                   type="button"
                   className="attach-remove"
@@ -567,8 +566,21 @@ export function Composer({
           <div className="composer-end">
             {/* One small spark on send. It sits on the button, not the field. */}
             {variant === "session" && (
-              <span className={cx("context-pct", percent > 80 && "is-high")} title="Context used">
-                {percent}%
+              <span className="context-wrap" ref={contextWrapRef}>
+                <button
+                  type="button"
+                  className={cx("context-pct", percent > 80 && "is-high")}
+                  title="Context used"
+                  aria-expanded={contextOpen}
+                  onClick={() => setContextOpen((value) => !value)}
+                >
+                  {percent}%
+                </button>
+                {contextOpen && contextSegments.length > 0 && (
+                  <div className="popover context-popover">
+                    <ContextBreakdown segments={contextSegments} limit={contextWindow} />
+                  </div>
+                )}
               </span>
             )}
             {streaming ? (

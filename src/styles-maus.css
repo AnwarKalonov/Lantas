@@ -8,10 +8,10 @@
    ========================================================================== */
 
 [data-theme="dark"] {
-  --m-app: var(--color-app);
-  --m-panel: var(--color-panel);
-  --m-card: var(--color-card);
-  --m-raised: #262626;
+  --m-app: #171717;
+  --m-panel: #171717;
+  --m-card: #1e1e1e;
+  --m-raised: #242424;
   --m-line: var(--color-hairline);
   --m-edge: rgba(245, 245, 245, 0.08);
   --m-ink: var(--color-ink);
@@ -20,28 +20,33 @@
   --m-accent: var(--color-accent);
   --m-accent-text: var(--color-accent-text);
   --m-accent-soft: rgba(16, 132, 254, 0.14);
-  --m-bubble-user: var(--color-bubble-user);
-  --m-bubble-bot: var(--color-card);
+  --m-bubble-user: #242424;
+  --m-bubble-bot: #1e1e1e;
 
-  /* The system ramp becomes the same flat Midnight surfaces. */
+  /* One dark ramp for the whole app (1.54.0).
+     Base #171717 is the window, sidebar, chat, transcript and composer dock.
+     Card step #1e1e1e is every card, the composer and the assistant bubble.
+     Raised step #242424 is the user bubble, hovers and active rows.
+     OpenUI answers use the same base and card step (see
+     src/lib/intelligent/components/theme.css). */
   --bg: #171717;
   --surface: #171717;
   --chat-bg: #171717;
-  --nav-bg: #0e0e0e;
-  --rail-bg: #0e0e0e;
-  --raised: #1f1f1f;
-  --raised-2: #262626;
-  --overlay: #1a1a1a;
-  --card-bg: #1c1c1c;
-  --card-line: #383838;
+  --nav-bg: #171717;
+  --rail-bg: #171717;
+  --raised: #1e1e1e;
+  --raised-2: #242424;
+  --overlay: #1e1e1e;
+  --card-bg: #1e1e1e;
+  --card-line: #2c2c2c;
   --line: rgba(245, 245, 245, 0.08);
   --line-strong: rgba(245, 245, 245, 0.14);
   --text: #f5f5f5;
   --text-2: rgba(245, 245, 245, 0.66);
   --text-3: rgba(245, 245, 245, 0.57);
   --text-4: rgba(245, 245, 245, 0.4);
-  --thread-active: #262626;
-  --pill-bg: #202020;
+  --thread-active: #242424;
+  --pill-bg: #1e1e1e;
   --pill-line: rgba(245, 245, 245, 0.12);
   --sel: rgba(245, 245, 245, 0.06);
 }
@@ -58,7 +63,7 @@
 
 [data-theme="dark"] #root .shell-nav .thread.is-active,
 [data-theme="dark"] #root .shell-nav .thread-row.is-active {
-  background: #262626;
+  background: var(--raised-2);
 }
 
 /* ── Chat: OpenMausBot bubbles ──────────────────────────────────────────── */
@@ -200,6 +205,83 @@
 [data-theme="dark"] .session.chat .send-button:not(.is-stop):not(:disabled):hover {
   background: color-mix(in srgb, var(--accent) 86%, var(--bg));
   color: var(--accent-ink);
+}
+
+/* ── 1.54.0: one flat dark ramp for the whole chat ─────────────────────────
+   The ReUI sheet (imported early) hard-codes several dark tones on
+   .session.chat selectors with a higher specificity than a plain theme rule,
+   e.g. `.session.chat .composer { background: #161616 }`. That left the
+   composer, chips, artifact cards, stop button and hovers on different
+   blacks from the #171717 page and the #1e1e1e card step. These selectors
+   carry one more class, so the dark ramp wins everywhere and nothing in the
+   chat shifts tone while a turn streams. */
+
+[data-theme="dark"] .session.chat,
+[data-theme="dark"] .session.chat .transcript,
+[data-theme="dark"] .session.chat .composer-dock,
+[data-theme="dark"] .home,
+[data-theme="dark"] .workspace {
+  background-color: var(--bg);
+}
+
+[data-theme="dark"] .session.chat .composer {
+  border-color: var(--line-strong);
+  background: var(--raised);
+  /* No background-color transition: the input never fades between tones. */
+  transition:
+    border-color var(--motion-mid, 240ms) var(--ease-out, ease),
+    box-shadow var(--motion-mid, 240ms) var(--ease-out, ease);
+}
+
+[data-theme="dark"] .session.chat .send-button.is-stop {
+  border-color: var(--line-strong);
+  background: var(--raised);
+}
+
+[data-theme="dark"] .session.chat .source-chip,
+[data-theme="dark"] .session.chat .attach-chip,
+[data-theme="dark"] .session.chat .msg-file {
+  border-color: var(--line);
+  background: var(--raised);
+}
+
+[data-theme="dark"] .session.chat .source-chip:hover {
+  border-color: var(--line-strong);
+  background: var(--raised-2);
+}
+
+[data-theme="dark"] .session.chat .run-head:hover {
+  background: var(--raised);
+}
+
+[data-theme="dark"] .session.chat .lc-card {
+  border-color: var(--line-strong);
+  background: var(--card-bg);
+}
+
+[data-theme="dark"] .session.chat .artifact-card,
+[data-theme="dark"] .artifact-card {
+  background: var(--card-bg);
+}
+
+[data-theme="dark"] .slash-menu,
+[data-theme="dark"] .popover {
+  border-color: var(--line-strong);
+  background: var(--overlay);
+}
+
+/* Dark surfaces stay flat. The entrance fades (surface-in on .session.chat and
+   .home, surface-swap on .workspace) started at opacity 0, so the window
+   behind showed through and the chat's black changed tone as a turn or panel
+   arrived. Light mode keeps the motion; in dark the surface is already there. */
+[data-theme="dark"] .workspace,
+[data-theme="dark"] .home,
+[data-theme="dark"] .session.chat,
+[data-theme="dark"] .skills-view,
+[data-theme="dark"] .integrations-view,
+[data-theme="dark"] .code-shell,
+[data-theme="dark"] .browser-shell {
+  animation: none !important;
 }
 
 /* ── Side chat window (separate notch-chat webview) ─────────────────────── */
@@ -719,4 +801,59 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+/* ==========================================================================
+   Performance: background pause + flat dark chrome
+   ========================================================================== */
+
+/*
+ * When Lantas is hidden or another app is in front, stop CSS animations.
+ * They resume by themselves when the window is focused again (main.tsx sets
+ * data-window-idle through lib/windowActivity.ts).
+ */
+html[data-window-idle="true"] *,
+html[data-window-idle="true"] *::before,
+html[data-window-idle="true"] *::after {
+  animation-play-state: paused !important;
+}
+
+/*
+ * Dark mode uses solid surfaces instead of live backdrop blur. Blurring the
+ * whole window behind overlays and settings is expensive on the GPU and can
+ * slow other apps on the same Mac. Light mode keeps its glass look.
+ */
+[data-theme="dark"] .overlay,
+[data-theme="dark"] .overlay:has(> .settings),
+[data-theme="dark"] .overlay:has(> .perm-sheet),
+[data-theme="dark"] .compare-overlay,
+[data-theme="dark"] .lc-perm-overlay,
+[data-theme="dark"] .pe-overlay,
+[data-theme="dark"] .np-overlay,
+[data-theme="dark"] .tools-backdrop,
+[data-theme="dark"] #root .settings.settings,
+[data-theme="dark"] #root .settings .settings-nav,
+[data-theme="dark"] #root .settings .glass-block,
+[data-theme="dark"] .browser-dock,
+[data-theme="dark"] .wb-picker,
+[data-theme="dark"] .wb-selection,
+[data-theme="dark"] .wb-mini-btn,
+[data-theme="dark"] .wb-stl-hint,
+[data-theme="dark"] .screen-share,
+[data-theme="dark"] .pdfv-bar,
+[data-theme="dark"] .pdfv-page-num,
+[data-theme="dark"] .lc-map-query,
+[data-theme="dark"] .el-viewport-note,
+[data-theme="dark"] .nav-projects-toggle,
+[data-theme="dark"] .ask-pop {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+[data-theme="dark"] .overlay {
+  background: rgba(8, 9, 11, 0.8);
+}
+
+[data-theme="dark"] .compare-overlay {
+  background: rgba(0, 0, 0, 0.84);
 }

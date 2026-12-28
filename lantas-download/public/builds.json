@@ -1,6 +1,102 @@
 {
   "builds": [
     {
+      "version": "1.54.0",
+      "label": "Lantas 1.54.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-28T21:11:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.54.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.54.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.54.0-arm64.dmg",
+          "size": null,
+          "sha256": null
+        },
+        "macos-x64": {
+          "label": "macOS (Intel)",
+          "arch": "Intel",
+          "format": "dmg",
+          "file": "Lantas-1.54.0-x64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.54.0-x64.dmg",
+          "size": null,
+          "sha256": null
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.54.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.54.0-x64-setup.exe",
+          "size": null,
+          "sha256": null
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.54.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.54.0-amd64.AppImage",
+          "size": null,
+          "sha256": null
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.54.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.54.0-amd64.deb",
+          "size": null,
+          "sha256": null
+        }
+      },
+      "sections": [
+        {
+          "title": "Chat UI",
+          "items": [
+            "The chat now uses assistant-ui for its cards: tool timeline, reasoning, approval card, code diff, file tree, web search, artifact card, todo list, file cards, message actions, context breakdown, command palette, model selector, voice conversation and more.",
+            "A built-in UI demo chat shows every assistant-ui product in one thread: timeline, diffs, file tree, approvals, permission grant, guardrail notice, question flow, booking form, voice, command palette and MCP settings.",
+            "LaTeX math in replies (KaTeX), code diffs with Keep, Discard and Open file, a changed-files tree under replies, and a model switcher in the thread header.",
+            "The context % button in the composer opens the context breakdown, and the thread header has a day overview and a recap card."
+          ]
+        },
+        {
+          "title": "Forms in chat and browser",
+          "items": [
+            "Contact and booking details are asked with a form right inside the AI chat and inside the Lantas Browser AI panel: name, email, phone, party size and notes.",
+            "Choices such as a date, a time or a table use the question flow and option list instead of plain text questions."
+          ]
+        },
+        {
+          "title": "Notch, approvals and browser",
+          "items": [
+            "Apps on the hide list hide the notch right away: the reveal lock cancels on app switch, and hide takes 0.16 s and reveal 0.2 s.",
+            "The collapsed thinking pill is much narrower, and clicking its body expands the AI notch while Stop still stops without expanding.",
+            "Terminal commands always show Run command, Always allow and Deny in chat and in the notch.",
+            "Clicking a file in a results card reveals it in Finder, including ~ and file:// paths.",
+            "Lantas Browser is separate from computer use: the Act switch is browser-only, and web tasks use only the browser tool.",
+            "Dark-mode chat uses one flat black ramp with no tone shifts while a reply streams."
+          ]
+        },
+        {
+          "title": "Smoother",
+          "items": [
+            "Less background work: lighter animations, batched saves, fewer timers and smaller startup chunks, so Lantas stays smooth with other apps open."
+          ]
+        },
+        {
+          "title": "Notes",
+          "items": [
+            "The Mac notch and Rust changes are compiled by CI and need a check on a real Mac."
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.53.0",
       "label": "Lantas 1.53.0 development build",
       "dev": true,

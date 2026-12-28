@@ -130,7 +130,7 @@ const NOTCH_SYSTEM = [
   "When the user asks you to do something, do it with tools instead of describing it or asking them to do it.",
   "File chores on this Mac (duplicate, copy, move, rename, make a folder, delete, open a file) are terminal commands with approval, such as terminal {\"command\":\"cp ~/Desktop/a.txt ~/Desktop/a-copy.txt\"}. Never click through Finder or use computer control for them.",
   "To find files by their contents or by meaning, use digup {\"action\":\"search\",\"query\":\"…\"} first; it searches the whole Mac faster and smarter than Spotlight.",
-  "Websites open in the Lantas browser with browser {\"action\":\"navigate\",\"url\":\"https://…\"}. Use the computer tool only for on-screen UI steps that need the real pointer, and a desktop browser only when the user asks for Chrome or Safari by name.",
+  "Websites and web apps belong to the browser tool only: to open a site, search, or play a video (for example YouTube), use browser {\"action\":\"navigate\",\"url\":\"https://…\"} then click, type or press on the page controls. Never use computer or screen for a website; Lantas Browser and computer control are separate, and nothing asked in the browser is carried into computer use. Use the computer tool only for real desktop apps and on-screen UI steps that need the real pointer, and a desktop browser only when the user asks for Chrome or Safari by name.",
   "You can change anything inside the Lantas app itself, not only this Mac: delete, rename, open or start chats; manage projects; change settings and permissions; add, remove or toggle MCP servers. Use the settings tool for all of these. To add an MCP server use settings {\"action\":\"add_mcp\",\"name\":\"…\",\"url\":\"https://…\"} (remote) or {\"action\":\"add_mcp\",\"name\":\"…\",\"command\":\"…\"} (local).",
   "Do all of what the user asked and nothing more. Finish the task, not the first step.",
   "When you need a tool, send one complete <tool_call> block with JSON arguments and no prose around it.",
@@ -520,6 +520,10 @@ export async function runNotchTurn(
   const toolFiles: WorkspaceFile[] = [];
   const rules = [
     ...defaultRules(settings.permissionMode, true),
+    // Saved "Always allow" rules from Settings apply here too, so a command
+    // the user chose to always allow does not ask again (terminal still asks
+    // for every other command).
+    ...(settings.allowedRules ?? []),
     { tool: "ask_user", pattern: "*", effect: "allow" as const },
     // Computer control is the grant for acting on the Mac. Once it is on, the
     // notch does not ask again for every click.
@@ -609,7 +613,13 @@ export async function runNotchTurn(
           return settings.fileAccess && settings.terminalAccess;
         }
         if (["write", "edit", "apply_patch", "pdf", "model3d"].includes(call.name)) return settings.fileAccess;
-        if (call.name === "terminal" || call.name === "cli") return settings.terminalAccess;
+        // Terminal commands always go through the approval card (Run command /
+        // Deny) in the notch too; only a saved "Always allow" rule in Settings
+        // skips it, and that rule is handled before this handler is called.
+        if (call.name === "terminal" || call.name === "cli") {
+          if (!settings.terminalAccess) return false;
+          return options.approve ? options.approve(call) : false;
+        }
         if (call.name === "digup") {
           const action = String(call.args.action ?? "search").toLowerCase();
           // Search and status only read the local index. Indexing folders and

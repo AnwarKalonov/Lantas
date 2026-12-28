@@ -22,6 +22,7 @@ Contents:
 - thinking-orbs (MIT, dotted thinking orb; source vendored in `vendor/thinking-orbs`)
 - DigUp (MIT, on-device semantic file search; source vendored in `vendor/digup`)
 - OpenUI Intelligent UI and the OpenUI packages (MIT, chat answer components adapted in `src/lib/intelligent`)
+- assistant-ui chat components and their MIT support libraries (chat cards, forms and composer in `src/components/assistant-ui`, `src/components/ui` and `src/lib/assistant-ui`)
 - maplibre-gl (BSD-3-Clause), lucide (ISC), OpenFreeMap tiles and OpenStreetMap data (ODbL)
 - Lato font (SIL OFL 1.1)
 - Document libraries: pdf-lib, @pdf-lib/fontkit, docx and pptxgenjs (MIT)
@@ -1090,3 +1091,59 @@ are held by Lucide Contributors 2025. Map tiles come from OpenFreeMap
 Road routes come from the public OSRM demo server. Photos and their
 thumbnails come from Wikipedia and Wikimedia Commons under their own
 licenses.
+
+## assistant-ui chat components
+
+- Project: assistant-ui — https://github.com/assistant-ui/assistant-ui
+- Copyright (c) 2026 AgentbaseAI Inc.
+- License: MIT
+
+Lantas renders its chat cards, forms and composer pieces with assistant-ui
+(MIT): `@assistant-ui/react` 0.16.0, `@assistant-ui/react-markdown` 0.14.31,
+`@assistant-ui/react-mcp` 0.1.33, `@assistant-ui/generative-ui` 0.0.20,
+`@assistant-ui/store` 0.3.26 and `tw-shimmer` 0.4.16. The files under
+`src/components/assistant-ui/` come from the assistant-ui registry (MIT);
+`assistant-ui.css` maps the Tailwind theme tokens to Lantas colours;
+`src/lib/assistant-ui/` connects the starter suggestions and the MCP
+settings to Lantas.
+
+```
+MIT License
+
+Copyright (c) 2026 AgentbaseAI Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+Supporting chat UI libraries used with assistant-ui:
+
+- radix-ui 1.10.1 (MIT, Copyright (c) 2022 WorkOS) — https://github.com/radix-ui/primitives
+- cmdk 1.1.1 (MIT, Copyright (c) 2022 Paco Coursey) — https://github.com/pacocoursey/cmdk
+- katex 0.16.11 (MIT, Copyright (c) 2013-2020 Khan Academy and other contributors) — https://github.com/KaTeX/KaTeX
+- remark-gfm 4.0.1, remark-math 6.0.0, rehype-katex 7.0.1 (MIT, Copyright (c) Titus Wormer) — https://github.com/remarkjs
+- react-markdown 10.1.0 (MIT, Copyright (c) Espen Hovlandsdal) — https://github.com/remarkjs/react-markdown
+- zustand 5.1.1 (MIT, Copyright (c) 2019 Paul Henschel) — https://github.com/pmndrs/zustand
+- clsx 2.1.1 (MIT, Copyright (c) Luke Edwards) — https://github.com/lukeed/clsx
+- tailwind-merge 3.7.3 (MIT, Copyright (c) 2021 Dany Castillo) — https://github.com/dcastil/tailwind-merge
+- tailwindcss 4.3.5 and @tailwindcss/postcss 4.3.5 (MIT, Copyright (c) Tailwind Labs, Inc.) — https://github.com/tailwindlabs/tailwindcss
+- tw-animate-css 1.5.0 (MIT, Copyright (c) 2025 Wombosvideo) — https://github.com/Wombosvideo/tw-animate-css
+- cn 0.5.2 (MIT, Copyright (c) 2026 shadcn) — https://github.com/shadcn-ui/cn
+- class-variance-authority 0.7.1 (Apache-2.0, Copyright (c) Joe Bell) — https://github.com/joe-bell/cva
+
+Each package keeps its own licence text in `node_modules/<package>/LICENSE`.

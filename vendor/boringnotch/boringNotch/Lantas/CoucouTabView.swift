@@ -85,7 +85,8 @@ struct LantasClipboardView: View {
     }
 
     private func ago(_ milliseconds: Double) -> String {
-        let seconds = max(0, Date().timeIntervalSince1970 - milliseconds / 1000)
+        let raw = Date().timeIntervalSince1970 - milliseconds / 1000
+        let seconds = raw.isFinite ? max(0, min(raw, 31_536_000)) : 0
         if seconds < 45 { return "just now" }
         if seconds < 3600 { return "\(Int(seconds / 60))m ago" }
         if seconds < 86400 { return "\(Int(seconds / 3600))h ago" }

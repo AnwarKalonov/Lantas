@@ -197,8 +197,8 @@ struct LantasLiveNotchView: View {
     /// A turn touched the notch in the last few seconds, so its reply line is
     /// still fresh enough to read before the typed examples return.
     private var recentChat: Bool {
-        guard chat.updatedAt > 0 else { return false }
-        let stamp = chat.updatedAt > 1_000_000_000_000 ? chat.updatedAt : chat.updatedAt * 1000
+        guard let updated = chat.updatedAt, updated > 0 else { return false }
+        let stamp = updated > 1_000_000_000_000 ? updated : updated * 1000
         return Date().timeIntervalSince1970 * 1000 - stamp < 25_000
     }
 

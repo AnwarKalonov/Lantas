@@ -2095,7 +2095,8 @@ private final class LiquidOrbRenderer: NSObject, MTKViewDelegate {
         view.device = device
         view.colorPixelFormat = .bgra8Unorm
         view.framebufferOnly = true
-        view.preferredFramesPerSecond = 60
+        // 30 fps is smooth for the orb and halves its GPU and battery cost.
+        view.preferredFramesPerSecond = 30
         view.enableSetNeedsDisplay = false
         view.isPaused = false
         #if os(iOS)
@@ -2110,7 +2111,7 @@ private final class LiquidOrbRenderer: NSObject, MTKViewDelegate {
             alpha: 0
         )
 
-        let library = try device.makeLibrary(source: orbMetalSource, options: nil)
+        let library = try OrbLibraryStore.library(for: device)
         guard let vertex = library.makeFunction(name: "vs_main") else {
             throw LiquidOrbError.shaderFunctionMissing("vs_main")
         }
@@ -2336,6 +2337,29 @@ private struct LiquidOrbSurface: NSViewRepresentable {
     func updateNSView(_ view: MTKView, context: Context) { context.coordinator.setState(state); context.coordinator.setAudio(audio) }
 }
 #endif
+
+/// Compiles the orb shader once per Metal device and reuses the library. The
+/// shader is about 2,000 lines of MSL; compiling it again for every orb view
+/// (closed pill, welcome orb, chat header) stalled the notch opening.
+private enum OrbLibraryStore {
+    private static let lock = NSLock()
+    private static var libraries: [ObjectIdentifier: MTLLibrary] = [:]
+
+    static func library(for device: MTLDevice) throws -> MTLLibrary {
+        let key = ObjectIdentifier(device)
+        lock.lock()
+        if let cached = libraries[key] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+        let library = try device.makeLibrary(source: orbMetalSource, options: nil)
+        lock.lock()
+        libraries[key] = library
+        lock.unlock()
+        return library
+    }
+}
 
 public struct LiquidOrbView: View {
     private let state: LiquidOrbState

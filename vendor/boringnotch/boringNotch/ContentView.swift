@@ -299,10 +299,14 @@ struct ContentView: View {
                     Spacer()
                 } else {
                     if vm.notchState == .closed, let approval = lantasBridge.approval {
-                        // A waiting approval lives inside the notch shape, never
-                        // in a second floating bar.
+                        // A waiting approval hangs from the notch, below the
+                        // camera cutout, inside the notch window. It never
+                        // covers the hardware notch and never floats in a
+                        // second window.
                         LantasApprovalBubbleView(approval: approval)
+                            .padding(.top, vm.effectiveClosedNotchHeight + 8)
                             .padding(.bottom, 6)
+                            .frame(maxWidth: .infinity, alignment: .center)
                             .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
                     } else if vm.notchState == .closed && coordinator.lantasAIBar {
                         // The collapsed AI pill is part of the notch: orb, current
@@ -606,6 +610,9 @@ struct ContentView: View {
         let height: CGFloat
         if vm.notchState == .open, coordinator.currentView == .coucou {
             height = (lantasNeedsChatSize ? lantasThreadNotchSize.height : lantasNotchSize.height) + shadowPadding
+        } else if vm.notchState == .closed, lantasBridge.approval != nil {
+            // Room for the approval card and its edit fields below the notch.
+            height = 380
         } else {
             height = openNotchSize.height + shadowPadding
         }

@@ -14,7 +14,7 @@ Every public version of Lantas, and the changes a person using it will notice. N
 
 ### Settings, keybinds and navigation
 - **Every connection has a place.** Settings has a new Connections group with Integrations, GitHub, Google and Browser pages, and the Integrations page links to them. “Open settings” buttons and deep links open the exact page and section; old tab names are mapped to real pages.
-- **Editable keybinds.** Settings → Keybinds lists 19 actions in five groups (General, Chats, Notch, Lantas Live, Voice & Capture). Record a key, clear it, reset one or all, and conflicts swap automatically. Notch shortcuts stay in sync with the notch settings page, and the “Open Lantas Live” key reaches Lantas Live through the live config.
+- **Editable keybinds.** Settings → Keybinds lists 16 actions in five groups (General, Chats, Notch, Lantas Live, Voice & Capture). Record a key, clear it, reset one or all, and conflicts swap automatically. Notch shortcuts stay in sync with the notch settings page, and the “Open Lantas Live” key reaches Lantas Live through the live config.
 - **The top-menu search works again.** Skills, Clipboard, Routines, Integrations and Safety open their real pages instead of Home. The built-in Skills, Clipboard, Integrations, Routines and Safety views are rendered again.
 - **Chat titles and search.** Chats get a short title written by the model after the first answer, keeping manual or AI renames. Chat search covers titles, projects and the text of messages, with a snippet under each matching chat in the sidebar and the command palette.
 

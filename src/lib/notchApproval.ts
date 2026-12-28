@@ -18,6 +18,8 @@ export interface NotchApprovalField {
   multiline?: boolean;
   /** A short preview of a longer value (a mail body): show 2 lines, not a box. */
   preview?: boolean;
+  /** The full, untruncated value behind a preview. Edit starts from this. */
+  fullValue?: string;
 }
 
 export interface NotchApprovalBubble {
@@ -233,7 +235,14 @@ export function composioBubble(call: ToolCall, label?: string): NotchApprovalBub
     const fields: NotchApprovalField[] = [
       { key: toKey, label: "To", value: valueText(rawArgs[toKey]) },
       { key: "subject", label: "Subject", value: valueText(rawArgs.subject) },
-      { key: bodyKey, label: "Message Preview", value: preview, preview: true },
+      {
+        key: bodyKey,
+        label: "Message Preview",
+        value: preview,
+        preview: true,
+        multiline: true,
+        fullValue: fullBody,
+      },
     ];
     previewFullText.set(call, { [bodyKey]: fullBody });
     return {
@@ -266,7 +275,14 @@ export function composioBubble(call: ToolCall, label?: string): NotchApprovalBub
     if (isBody && flat.length > 160) {
       const shown = `${flat.slice(0, 139).trimEnd()}…`;
       previewFullText.set(call, { ...(previewFullText.get(call) ?? {}), [key]: value });
-      return { key, label: /gmail/.test(toolkit) ? "Message Preview" : labelOf(key), value: shown, preview: true };
+      return {
+        key,
+        label: /gmail/.test(toolkit) ? "Message Preview" : labelOf(key),
+        value: shown,
+        preview: true,
+        multiline: true,
+        fullValue: value,
+      };
     }
     return {
       key,
@@ -306,7 +322,12 @@ export function applyBubbleEdits(call: ToolCall, fields: Record<string, string>)
       args[key] = previews[key];
       continue;
     }
-    args[key] = value;
+    // Keep the argument's original JSON type (number, true/false, list,
+    // object) when an edited text box sends a string back.
+    const original = call.args.arguments && typeof call.args.arguments === "object"
+      ? args[key]
+      : call.args[key] ?? args[key];
+    args[key] = coerceArg(original, value);
   }
   // Short Gmail calls carry to/subject/body at the top level too; keep both in
   // sync so the executed tool receives the edited values.

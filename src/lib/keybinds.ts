@@ -149,22 +149,6 @@ export const KEYBIND_ACTIONS: KeybindAction[] = [
     defaultAccelerator: "Alt+Shift+Space",
   },
   {
-    id: "notch.open",
-    label: "Open or close the notch panel",
-    description: "Expands the notch to its Home view, or folds it back.",
-    group: "Notch",
-    scope: "notch",
-    defaultAccelerator: "Cmd+Shift+I",
-  },
-  {
-    id: "notch.peek",
-    label: "Sneak peek the notch",
-    description: "Drops a small preview under the notch for a second.",
-    group: "Notch",
-    scope: "notch",
-    defaultAccelerator: "Cmd+Shift+H",
-  },
-  {
     id: "live.pushToTalk",
     label: "Hold to talk to Lantas Live",
     description: "Hold the keys, speak, then release. Sent to Lantas Live.",
@@ -190,14 +174,6 @@ export const KEYBIND_ACTIONS: KeybindAction[] = [
     scope: "live",
     defaultAccelerator: "Cmd+Shift+Space",
     liveSyncKey: "openLive",
-  },
-  {
-    id: "live.voiceCall",
-    label: "Toggle the voice call",
-    description: "Start or end a hands-free voice call with Lantas.",
-    group: "Lantas Live",
-    scope: "live",
-    defaultAccelerator: "",
   },
   {
     id: "capture.draw",

@@ -36,7 +36,7 @@ export function Sidebar({
   historyCollapsed = false,
 }: {
   /** Open Settings, optionally on a specific tab such as "github". */
-  onOpenSettings: (tab?: "github") => void;
+  onOpenSettings: (tab?: "github" | "providers") => void;
   /** Pick a folder and make it a new project. */
   onNewProject: () => void;
   /** Make this project's folder the active workspace. */
@@ -600,7 +600,7 @@ export function Sidebar({
         </div>
 
         <div className="nav-panel-foot">
-          <button type="button" className="nav-status" onClick={() => onOpenSettings()}>
+          <button type="button" className="nav-status" onClick={() => onOpenSettings(connected ? undefined : "providers")}>
             <span className={cx("status-dot", connected ? "is-ok" : "is-idle")} aria-hidden="true" />
             <span className="nav-status-text">
               <span className="nav-status-title">

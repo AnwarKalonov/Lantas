@@ -32,7 +32,10 @@ enum LiveSyncRuntime {
         }
         // Keybinds → "Open Lantas Live" maps to one of Lantas Live's Notch Bar
         // shortcuts when the synced chord is one Lantas Live can register.
-        if let openLive = config.shortcuts?.openLive, let mapped = Self.notchHotkey(for: openLive),
+        // "Open Lantas Live" wins; "Hold to talk" is the fallback when the open
+        // shortcut is a chord Lantas Live cannot register.
+        if let mapped = config.shortcuts?.openLive.flatMap(Self.notchHotkey(for:))
+            ?? config.shortcuts?.pushToTalk.flatMap(Self.notchHotkey(for:)),
            state.notchBarHotkey != mapped {
             state.notchBarHotkey = mapped
         }

@@ -2088,7 +2088,7 @@ struct LantasApprovalBubbleView: View {
                     Text(field.value)
                         .font(.system(size: 11.5, weight: .regular))
                         .foregroundStyle(Color.white.opacity(0.9))
-                        .lineLimit(field.multiline == true ? 3 : 1)
+                        .lineLimit((field.multiline == true || field.preview == true) ? 3 : 1)
                         .truncationMode(.tail)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -2106,11 +2106,15 @@ struct LantasApprovalBubbleView: View {
                         Text(field.label)
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(Color.white.opacity(0.46))
-                        TextField(field.label, text: binding(for: field), axis: field.multiline == true ? .vertical : .horizontal)
+                        TextField(
+                            field.label,
+                            text: binding(for: field),
+                            axis: (field.multiline == true || field.preview == true) ? .vertical : .horizontal
+                        )
                             .textFieldStyle(.plain)
                             .font(.system(size: 11.5))
                             .foregroundStyle(Color.white.opacity(0.93))
-                            .lineLimit(field.multiline == true ? 2...4 : 1...1)
+                            .lineLimit((field.multiline == true || field.preview == true) ? 2...4 : 1...1)
                             .focused($focusedField, equals: field.key)
                             .simultaneousGesture(
                                 TapGesture().onEnded {
@@ -2135,7 +2139,7 @@ struct LantasApprovalBubbleView: View {
 
     private func binding(for field: LantasApprovalField) -> Binding<String> {
         Binding(
-            get: { values[field.key] ?? field.value },
+            get: { values[field.key] ?? field.fullValue ?? field.value },
             set: { values[field.key] = $0 }
         )
     }
@@ -2143,7 +2147,9 @@ struct LantasApprovalBubbleView: View {
     private func loadValues() {
         var next: [String: String] = [:]
         for field in fields {
-            next[field.key] = field.value
+            // Edit starts from the full value (the whole mail body), not from
+            // the shortened preview shown on the card.
+            next[field.key] = field.fullValue ?? field.value
         }
         values = next
         loadedId = approval.id
@@ -2156,8 +2162,9 @@ struct LantasApprovalBubbleView: View {
         // messages).
         var changed: [String: String] = [:]
         for field in fields {
-            let next = values[field.key] ?? field.value
-            if next != field.value {
+            let initial = field.fullValue ?? field.value
+            let next = values[field.key] ?? initial
+            if next != initial {
                 changed[field.key] = next
             }
         }
@@ -2313,91 +2320,108 @@ struct LantasCollapsedNotchView: View {
     }
 
     var body: some View {
-        HStack(spacing: 9) {
-            LantasOrbView(size: 24, active: listening || busy, listening: listening, mood: mood)
-                .overlay(alignment: .bottomTrailing) {
-                    if listening {
-                        Image(systemName: "mic.fill")
-                            .font(.system(size: 6.5, weight: .bold))
-                            .foregroundStyle(Color.black.opacity(0.9))
-                            .frame(width: 13, height: 13)
-                            .background(Circle().fill(Color.white.opacity(0.95)))
-                            .offset(x: 1, y: 1)
+        // A live activity inside the closed notch: the orb sits on the left
+        // side of the camera cutout, the step (or typed example) and Stop sit
+        // on the right side, and the middle stays clear for the hardware
+        // notch. The helper's black background makes the three parts read as
+        // one notch; there is no separate bar under it.
+        HStack(spacing: 0) {
+            HStack(spacing: 6) {
+                LantasOrbView(size: 24, active: listening || busy, listening: listening, mood: mood)
+                    .overlay(alignment: .bottomTrailing) {
+                        if listening {
+                            Image(systemName: "mic.fill")
+                                .font(.system(size: 6.5, weight: .bold))
+                                .foregroundStyle(Color.black.opacity(0.9))
+                                .frame(width: 13, height: 13)
+                                .background(Circle().fill(Color.white.opacity(0.95)))
+                                .offset(x: 1, y: 1)
+                        }
                     }
+                if listening || (busy && chatStep == nil && liveStep == nil) {
+                    LantasWaveformMark(active: true, tint: Color.white.opacity(0.8), width: 14, height: 11)
                 }
-            if listening {
-                LantasWaveformMark(active: true, tint: Color.white.opacity(0.8), width: 14, height: 11)
-                Text(listeningText)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.9))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            } else if busy {
-                if let step = chatStep {
-                    LantasAppIcon(app: step.app, symbol: step.symbol, size: 15)
-                    Text(lantasStepPhrase(verb: step.verb, target: step.target, fallback: step.label))
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.92))
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 10)
+            .frame(width: 95, alignment: .leading)
+
+            // The camera notch area: keep it black and empty.
+            Rectangle()
+                .fill(Color.black)
+                .frame(width: vm.closedNotchSize.width)
+
+            HStack(spacing: 6) {
+                if listening {
+                    Text(listeningText)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.9))
                         .lineLimit(1)
                         .truncationMode(.tail)
-                } else if let step = liveStep {
-                    LantasAppIcon(app: step.app, symbol: step.symbol ?? lantasStepIcon(step.kind), size: 15)
-                    Text(lantasStepPhrase(verb: step.verb, target: step.target, fallback: step.label))
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.92))
+                } else if busy {
+                    if let step = chatStep {
+                        LantasAppIcon(app: step.app, symbol: step.symbol, size: 15)
+                        Text(lantasStepPhrase(verb: step.verb, target: step.target, fallback: step.label))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.92))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    } else if let step = liveStep {
+                        LantasAppIcon(app: step.app, symbol: step.symbol ?? lantasStepIcon(step.kind), size: 15)
+                        Text(lantasStepPhrase(verb: step.verb, target: step.target, fallback: step.label))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.92))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    } else {
+                        Text("Thinking…")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.9))
+                            .lineLimit(1)
+                    }
+                } else if let done = doneText {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.36, green: 0.92, blue: 0.56))
+                    Text(done)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.95))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 } else {
-                    LantasWaveformMark(active: true, tint: Color.white.opacity(0.8), width: 14, height: 11)
-                    Text("Thinking…")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.9))
-                        .lineLimit(1)
+                    LantasTypingText(fontSize: 12, color: Color.white.opacity(0.66))
                 }
-            } else if let done = doneText {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.36, green: 0.92, blue: 0.56))
-                Text(done)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.95))
-                    .lineLimit(1)
-            } else {
-                LantasTypingText(fontSize: 12.5, color: Color.white.opacity(0.62))
-            }
-            Spacer(minLength: 4)
-            if listening || busy {
-                Button {
-                    if listening {
-                        LantasBridge.stopVoice()
-                    } else {
-                        LantasBridge.cancelChat()
+                Spacer(minLength: 2)
+                if listening || busy {
+                    Button {
+                        if listening {
+                            LantasBridge.stopVoice()
+                        } else {
+                            LantasBridge.cancelChat()
+                        }
+                    } label: {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(Color.white.opacity(0.9))
+                            .frame(width: 24, height: 24)
+                            .background(Circle().fill(Color.white.opacity(0.14)))
+                            .contentShape(Circle())
                     }
-                } label: {
-                    Image(systemName: "stop.fill")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Color.white.opacity(0.9))
-                        .frame(width: 26, height: 26)
-                        .background(Circle().fill(Color.white.opacity(0.13)))
-                        .contentShape(Circle())
+                    .buttonStyle(.plain)
+                    .help(listening ? "Stop the microphone" : "Stop")
+                } else {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(0.4))
+                        .frame(width: 20, height: 20)
                 }
-                .buttonStyle(.plain)
-                .help(listening ? "Stop the microphone" : "Stop")
-            } else {
-                Image(systemName: "chevron.up")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(0.4))
-                    .frame(width: 22, height: 22)
             }
+            .padding(.trailing, 10)
+            .frame(width: 235, alignment: .leading)
         }
-        .padding(.leading, 7)
-        .padding(.trailing, 8)
-        .frame(width: 420, height: 40)
-        .background(
-            Color.clear
-                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .onTapGesture { openDeck() }
-        )
+        .frame(width: vm.closedNotchSize.width + 330, height: max(vm.effectiveClosedNotchHeight, 34))
+        .contentShape(Rectangle())
+        .onTapGesture { openDeck() }
         .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
             tick &+= 1
         }

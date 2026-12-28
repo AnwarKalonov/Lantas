@@ -248,6 +248,10 @@ struct LantasApprovalField: Codable, Equatable, Identifiable {
     let label: String
     let value: String
     let multiline: Bool?
+    /// The untruncated value (a full mail body) used when the user edits.
+    let fullValue: String?
+    /// True for a shortened body preview: shown on a few lines, edited in full.
+    let preview: Bool?
 
     var id: String { key }
 }

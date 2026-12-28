@@ -72,10 +72,50 @@ export function showcaseForNotch(showcase: Showcase | null | undefined): Showcas
   return showcase;
 }
 
+/** The single entry a main-chat turn keeps in the notch: progress only. */
+export const NOTCH_PROGRESS_ID = "lantas-progress";
+
+/**
+ * Builds the progress-only snapshot for a turn typed in the main chat. What the
+ * user wrote and what Lantas answers stay in the main chat; the notch sees only
+ * the steps, the done line and any showcase card.
+ */
+export function progressNotchSnapshot(input: {
+  steps: NotchChatStep[];
+  streaming: boolean;
+  model?: string;
+  provider?: string;
+  showcase?: Showcase | null;
+  done?: string | null;
+  error?: string;
+}): NotchChatSnapshot {
+  const showcase = showcaseForNotch(input.showcase ?? null);
+  const steps = input.steps.slice(-8).map((step) => ({ ...step }));
+  return {
+    messages: [
+      {
+        id: NOTCH_PROGRESS_ID,
+        role: "assistant",
+        text: "",
+        ...(steps.length ? { steps } : {}),
+        ...(showcase ? { showcase } : {}),
+      },
+    ],
+    streaming: input.streaming,
+    voice: false,
+    error: input.error ?? "",
+    model: input.model ?? "",
+    provider: input.provider ?? "",
+    updatedAt: Date.now(),
+    done: input.done ? { text: input.done, at: Date.now() } : null,
+    showcase: showcase ?? null,
+  };
+}
+
 const COMPACT_TOOL_GUIDE = TOOL_MANUAL.split("\n")
   .filter(
     (line) =>
-      /^- (read|list|glob|grep|write|edit|terminal|cli|show|computer|screen|deliver|model3d|pdf|app_bridge|sandbox|browser|github|routine|skill|settings|mcp|todo) /.test(
+      /^- (read|list|glob|grep|write|edit|terminal|cli|show|computer|screen|deliver|model3d|pdf|app_bridge|sandbox|browser|github|routine|skill|settings|mcp|todo|digup|integrations) /.test(
         line,
       ) ||
       /^- (For a 3D model|You can create ANY file) /.test(line),
@@ -88,6 +128,9 @@ const NOTCH_SYSTEM = [
   "Be direct and concise. Prefer a short answer over a long one; expand only when asked.",
   "You can act on this Mac by calling tools: open apps, look at and control the screen and apps, open and search files, write and edit documents, make and edit PDFs, make slide decks and spreadsheets, download files, use the browser, work in GitHub repositories and run commands.",
   "When the user asks you to do something, do it with tools instead of describing it or asking them to do it.",
+  "File chores on this Mac (duplicate, copy, move, rename, make a folder, delete, open a file) are terminal commands with approval, such as terminal {\"command\":\"cp ~/Desktop/a.txt ~/Desktop/a-copy.txt\"}. Never click through Finder or use computer control for them.",
+  "To find files by their contents or by meaning, use digup {\"action\":\"search\",\"query\":\"…\"} first; it searches the whole Mac faster and smarter than Spotlight.",
+  "Websites open in the Lantas browser with browser {\"action\":\"navigate\",\"url\":\"https://…\"}. Use the computer tool only for on-screen UI steps that need the real pointer, and a desktop browser only when the user asks for Chrome or Safari by name.",
   "You can change anything inside the Lantas app itself, not only this Mac: delete, rename, open or start chats; manage projects; change settings and permissions; add, remove or toggle MCP servers. Use the settings tool for all of these. To add an MCP server use settings {\"action\":\"add_mcp\",\"name\":\"…\",\"url\":\"https://…\"} (remote) or {\"action\":\"add_mcp\",\"name\":\"…\",\"command\":\"…\"} (local).",
   "Do all of what the user asked and nothing more. Finish the task, not the first step.",
   "When you need a tool, send one complete <tool_call> block with JSON arguments and no prose around it.",
@@ -505,14 +548,14 @@ export async function runNotchTurn(
     '- Open an app or a file: screen {"action":"open","app":"TextEdit"} or screen {"action":"open","path":"~/Desktop/report.pdf"}.',
     '- Look at the screen: screen {"action":"snapshot"}. Look at an app: app_bridge {"action":"see","app":"TextEdit"}.',
     '- Manage Lantas itself: settings {"action":"delete_chat","name":"…"}, rename_chat, open_chat, new_chat, delete_all_chats, list_chats, delete_project, new_project, permission, add_mcp, remove_mcp, toggle_mcp, theme, flag. To connect an MCP server the user asks for, use mcp {"action":"search","query":"…"} then mcp {"action":"connect","name":"…"}. To install a skill, use skill {"action":"search","query":"…"} then skill {"action":"install","query":"…"}; load one with skill {"name":"…"}.',
-    '- Find any file on the Mac directly (never by clicking around Finder): computer {"action":"files","query":"taxes"} searches file names and words inside text files and returns a files card; terminal {"command":"find ~ -iname …"} also works. List installed apps: computer {"action":"apps"}.',
-    '- Terminal: terminal {"command":"…"} runs any shell command, foreground or background, for finding, moving, copying, deleting, installing and opening things; long jobs return an id you check with {"action":"status","id":"bg-…"}.',
+    '- Find files on the Mac directly (never by clicking around Finder): digup {"action":"search","query":"the lease clause about pets"} searches by meaning and returns a files card; computer {"action":"files","query":"taxes"} searches file names and words inside text files when DigUp is not set up. List installed apps: computer {"action":"apps"}.',
+    '- Terminal: terminal {"command":"…"} runs any shell command, foreground or background, for finding, moving, copying, duplicating, renaming, deleting, installing and opening things; long jobs return an id you check with {"action":"status","id":"bg-…"}. Duplicate a file with terminal cp, never with computer control or Finder clicks.',
     '- Connected apps such as Gmail: integrations {"action":"run","toolkit":"gmail","slug":"GMAIL_SEND_EMAIL","arguments":{"recipient_email":"…","subject":"…","body":"…"}}. When the connection list shows Gmail connected, call the tool instead of saying it is not connected; the Gmail confirmation card lets the user press Send.',
     '- Fast web reading uses Obscura: browser {"action":"read","url":"https://…"} or browser {"action":"research","query":"…"}. When you find or recommend a website, show it with show {"kind":"site","url":"https://…","title":"…","summary":"…"} so the user can open it in Lantas Browser or the default browser. For places, trips and guides, use show {"kind":"map","title":"…","places":[{"name":"…","address":"…","note":"why"}]}.',
     '- See what the pointer is on: computer {"action":"pointed"} shows the app, window and control under the cursor plus a picture. Use it when the user asks what they are pointing at or says “see this”.',
     '- Download a GitHub file: github {"action":"download","repo":"owner/name","path":"path/in/repo"} or pass a blob link as "url". It saves to ~/Downloads (or "to") and shows a file card.',
     '- Show the user a card: show {"kind":"files","paths":["~/Downloads/a.pdf"]}, show {"kind":"image","path":"~/Downloads/shot.png"}, show {"kind":"chart","title":"Sales","data":[{"label":"Mon","value":3}]}, show {"kind":"site","url":"https://…","title":"…"} (website bubble with Open in Lantas Browser / default browser buttons) or show {"kind":"map","title":"…","places":[{"name":"…","address":"…"}]}. File search results already show a card.',
-    '- Control the Mac with the real mouse and keyboard: computer {"steps":[{"action":"open","text":"Calculator"},{"action":"wait","ms":400},{"action":"type","text":"23*45"},{"action":"press","text":"enter"}]}. Look with computer {"action":"screenshot"} or read the front app and its controls with computer {"action":"context"}; click, type, hotkey and scroll with the same tool. A request with more than one step (such as “open Chrome and search …” or “open the app and play …”) is not finished after opening the app: take the next step and keep going until the task is done.',
+    '- Control the Mac with the real mouse and keyboard only for on-screen UI that has no command: computer {"steps":[{"action":"open","text":"Calculator"},{"action":"wait","ms":400},{"action":"type","text":"23*45"},{"action":"press","text":"enter"}]}. Look with computer {"action":"screenshot"} or read the front app and its controls with computer {"action":"context"}; click, type, hotkey and scroll with the same tool. File operations are terminal commands (with your OK) and websites open in the Lantas browser with the browser tool; use a desktop browser only when the user names Chrome or Safari. A request with more than one step is not finished after opening the app: take the next step and keep going until the task is done.',
     '- Open apps and files with ~/... paths. Use absolute paths (like "~/Desktop/notes.txt") for files outside a project.',
     '- Make a document, PDF, spreadsheet or slide deck: deliver {"name":"dogs","format":"pptx","content":"# Title\\n- point\\n\\n# Next slide\\n- point"}. A slideshow is pptx.',
     '- Edit a PDF: pdf {"action":"info","path":"~/Desktop/a.pdf"} then pdf {"action":"edit","path":"~/Desktop/a.pdf","out":"~/Desktop/a-new.pdf","ops":[{"op":"rotate","pages":"all","degrees":90}]}.',
@@ -550,7 +593,12 @@ export async function runNotchTurn(
         if (call.name === "ask_user") return true;
         if (call.name === "integrations") {
           const action = String(call.args.action ?? "").toLowerCase();
-          if (action === "run") return options.approve ? options.approve(call) : true;
+          // Sends (Gmail, Slack, …) and runs act outside the Mac, so they ask
+          // the user first. Without an approval handler the answer is no; a
+          // send never runs unconfirmed.
+          if (["run", "send", "send_email", "send_message", "reply"].includes(action)) {
+            return options.approve ? options.approve(call) : false;
+          }
           return true;
         }
         if (call.name === "github") {
@@ -562,6 +610,12 @@ export async function runNotchTurn(
         }
         if (["write", "edit", "apply_patch", "pdf", "model3d"].includes(call.name)) return settings.fileAccess;
         if (call.name === "terminal" || call.name === "cli") return settings.terminalAccess;
+        if (call.name === "digup") {
+          const action = String(call.args.action ?? "search").toLowerCase();
+          // Search and status only read the local index. Indexing folders and
+          // installing the helper change the Mac and need terminal access.
+          return ["search", "status"].includes(action) || settings.terminalAccess;
+        }
         if (["screen", "app_bridge", "browser", "sandbox", "computer"].includes(call.name)) {
           const action = String(call.args.action ?? "").toLowerCase();
           if (call.name === "browser" && ["snapshot", "extract", "find", "screenshot", "wait", "tabs"].includes(action)) {

@@ -128,6 +128,7 @@ import { runTerminalCommand } from "./terminal";
 import {
   gmailQuery,
   activeToolkits,
+  connectToolkit,
   executeTool,
   fetchInbox,
   keyPresent,
@@ -136,6 +137,8 @@ import {
   searchEmails,
 } from "./composio";
 import { obscuraFetch, obscuraResearch } from "./obscura";
+import { DIGUP_INDEX_DIR, digupIndex, digupSearch, digupStatus, installDigup, type DigupHit } from "./digup";
+import { appNameFor } from "./notchApproval";
 
 /**
  * Lantas' tool registry.
@@ -314,6 +317,7 @@ export const TOOL_NAMES = [
   "skill",
   "settings",
   "terminal",
+  "digup",
   "git",
   "preview",
   "browser",
@@ -351,6 +355,7 @@ export const TOOL_LABELS: Record<string, string> = {
   skill: "Load skill",
   settings: "Settings",
   terminal: "Terminal",
+  digup: "DigUp",
   git: "Run git",
   preview: "Preview",
   browser: "Browser",
@@ -552,6 +557,11 @@ export function toolLabel(call: ToolCall): string {
     }
     return (`Screen · ${action}${target ? ` · ${target}` : ""}`).slice(0, 100);
   }
+  if (call.name === "digup") {
+    const action = String(call.args.action ?? "search").trim().toLowerCase();
+    const target = String(call.args.query ?? "").trim();
+    return `DigUp · ${action}${target ? ` · ${target.slice(0, 70)}` : ""}`.slice(0, 100);
+  }
   if (call.name === "show") {
     const kind = String(call.args.kind ?? call.args.type ?? "files").toLowerCase();
     const title = String(call.args.title ?? call.args.query ?? "").trim();
@@ -603,6 +613,12 @@ export function toolResource(call: ToolCall): string {
     return slug ? `${action} ${String(slug)}` : action;
   }
   if (call.name === "git") return `git ${String(call.args.action ?? "status")}`;
+  if (call.name === "digup") {
+    const action = String(call.args.action ?? "search").trim().toLowerCase();
+    const folders = Array.isArray(call.args.folders) ? (call.args.folders as unknown[]).join(" ") : "";
+    const target = String(call.args.query ?? folders).trim();
+    return `${action} ${target}`.trim().slice(0, 180);
+  }
   if (call.name === "pdf") {
     const action = String(call.args.action ?? "info");
     const target = call.args.out ?? call.args.path ?? "";
@@ -2157,6 +2173,9 @@ export async function runTool(
       case "terminal":
         return await runTerminalTool(call.args, context);
 
+      case "digup":
+        return await runDigupTool(call.args);
+
       case "cli":
         return await runCliAnything(call.args, context);
 
@@ -2556,6 +2575,12 @@ export async function runTool(
               resource: "computer",
             };
           }
+          const viaDigup = await tryDigupFiles(query, {
+            ...(typeof call.args.root === "string" && call.args.root.trim() ? { root: call.args.root } : {}),
+            ...(call.args.limit !== undefined ? { limit: call.args.limit } : {}),
+            ...(call.args.kind !== undefined ? { kind: call.args.kind } : {}),
+          });
+          if (viaDigup) return viaDigup;
           return await runScreenAction(
             {
               action: "files",
@@ -2939,6 +2964,22 @@ export async function runTool(
         // folder or app are read-only navigation: they stay available, so
         // “open my invoices folder” works even with File access off.
         const screenAction = normalizeScreenAction(String(call.args.action ?? "snapshot"));
+        // Finding a file is read-only and never needs the screen engine: let
+        // DigUp search by what is inside files first, then fall back to the
+        // Spotlight and folder-walk search below.
+        if (screenAction === "files" || screenAction === "find_files" || screenAction === "search_files") {
+          const query = String(
+            call.args.query ?? call.args.name ?? call.args.text ?? call.args.folder ?? call.args.dir ?? call.args.target ?? "",
+          ).trim();
+          if (query) {
+            const viaDigup = await tryDigupFiles(query, {
+              ...(typeof call.args.root === "string" && call.args.root.trim() ? { root: call.args.root } : {}),
+              ...(call.args.limit !== undefined ? { limit: call.args.limit } : {}),
+              ...(call.args.kind !== undefined ? { kind: call.args.kind } : {}),
+            });
+            if (viaDigup) return viaDigup;
+          }
+        }
         const readOnlyActions = new Set([
           "snapshot", "see", "look", "view", "peek", "windows", "wait", "info", "zoom", "desktop",
           "screens", "all_windows", "files", "find_files", "search_files", "apps", "list_apps",
@@ -3619,6 +3660,173 @@ interface BgPollResult {
   cwd: string;
   startedAt: number;
   finishedAt?: number | null;
+}
+
+/* ── digup: find files by what is inside them ───────────────────────────── */
+
+function digupKindsFrom(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item ?? "").trim().toLowerCase()).filter(Boolean);
+  }
+  return String(value ?? "")
+    .split(/[,\s]+/)
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+/** The files card for DigUp hits (same shape as the Finder search card). */
+function digupFilesOutcome(query: string, hits: DigupHit[], source = "DigUp"): ToolOutcome | null {
+  if (!hits.length) return null;
+  const files = hits.slice(0, 24).map((hit) => ({
+    path: hit.path,
+    name: hit.name,
+    dir: hit.dir,
+    kind: hit.kind && hit.kind !== "dir" && hit.kind !== "file" ? hit.kind : "file",
+  }));
+  const lines = hits.map((hit, index) => {
+    const where = hit.loc ? ` (at ${hit.loc})` : "";
+    const why = hit.snippet ? `\n   ${hit.snippet}` : "";
+    return `${index + 1}. ${hit.path}${where}${why}`;
+  });
+  return {
+    ok: true,
+    summary: `DigUp · ${hits.length} match${hits.length === 1 ? "" : "es"} for “${query.slice(0, 48)}”`,
+    content: [
+      `DigUp found ${hits.length} file${hits.length === 1 ? "" : "s"} for “${query}” (matched by content, not only the name):`,
+      ...lines,
+      'Clicking the card opens an item. To open one, call screen {"action":"open","path":"<path>"}.',
+    ].join("\n"),
+    resource: query.slice(0, 180),
+    showcase: {
+      kind: "files",
+      title: `${hits.length} item${hits.length === 1 ? "" : "s"}`,
+      source,
+      caption: `DigUp matched these for “${query}”.`,
+      files,
+      total: hits.length,
+    } as unknown as Showcase,
+  };
+}
+
+/**
+ * Tries DigUp first for a file search (by meaning, not only the name). Returns
+ * null when DigUp is not installed or has no hit, so the caller falls back to
+ * the Spotlight and folder-walk search.
+ */
+async function tryDigupFiles(
+  query: string,
+  options: { limit?: unknown; kind?: unknown; code?: boolean } = {},
+): Promise<ToolOutcome | null> {
+  try {
+    const limit = Math.min(24, Math.max(1, Number(options.limit ?? 10) || 10));
+    const result = await digupSearch(query, {
+      limit,
+      kinds: digupKindsFrom(options.kind),
+      code: options.code === true,
+    });
+    if (result.missing || !result.hits.length) return null;
+    return digupFilesOutcome(query, result.hits);
+  } catch {
+    return null;
+  }
+}
+
+/** The `digup` tool: meaning search over the files on this Mac. */
+async function runDigupTool(args: Record<string, unknown>): Promise<ToolOutcome> {
+  const action = String(args.action ?? "search").trim().toLowerCase();
+  const resource = toolResource({ name: "digup", args });
+  const fail = (summary: string, content: string): ToolOutcome => ({ ok: false, summary, content, resource });
+  try {
+    if (["search", "find", "files", "query"].includes(action)) {
+      const query = String(args.query ?? args.q ?? args.text ?? args.name ?? args.target ?? "").trim();
+      if (!query) {
+        return fail(
+          "DigUp search needs a query",
+          'Say what to look for: digup {"action":"search","query":"a photo of a dog on a beach"} or {"query":"the lease clause about parking"}.',
+        );
+      }
+      const limit = Math.min(24, Math.max(1, Number(args.limit ?? 10) || 10));
+      const result = await digupSearch(query, {
+        limit,
+        kinds: digupKindsFrom(args.kind ?? args.kinds),
+        code: args.code === true || args.code === "true",
+      });
+      if (result.missing) return fail("DigUp is not installed yet", result.error);
+      if (!result.hits.length) {
+        if (!result.ok) {
+          return fail(
+            "DigUp search failed",
+            `${result.error || result.output.slice(-800) || "DigUp returned no result."} The index may be empty or the model may not be downloaded yet. Run digup {"action":"setup"} once, then digup {"action":"index","folders":["~/Documents"]} for the folders to search (or open the DigUp app and pick folders).`,
+          );
+        }
+        return {
+          ok: true,
+          summary: `DigUp · no match for “${query.slice(0, 40)}”`,
+          content: `DigUp found no file for “${query}” in its index. Try different words, or index more folders with digup {"action":"index","folders":["~/Documents"]}.`,
+          resource,
+        };
+      }
+      return digupFilesOutcome(query, result.hits) ?? fail("DigUp search failed", result.error || "No hits.");
+    }
+    if (action === "status" || action === "info") {
+      const status = await digupStatus();
+      if (!status.installed) {
+        return {
+          ok: true,
+          summary: "DigUp is not installed yet",
+          content: 'DigUp is not installed on this Mac yet. Run digup {"action":"setup"} once to install its helper and download the model (about 900 MB).',
+          resource,
+        };
+      }
+      return {
+        ok: true,
+        summary: status.indexReady ? "DigUp index ready" : "DigUp installed, index empty",
+        content: [
+          `DigUp helper: ${status.path}`,
+          `Index: ${DIGUP_INDEX_DIR}`,
+          status.indexReady
+            ? "The index has vectors and is ready to search."
+            : 'The index is empty. Index folders with digup {"action":"index","folders":["~/Documents"]} or pick them in the DigUp app.',
+          "",
+          status.raw || "(no status output)",
+        ].join("\n"),
+        resource,
+      };
+    }
+    if (["index", "index_folders", "sync"].includes(action)) {
+      const folders = Array.isArray(args.folders)
+        ? args.folders.map((item) => String(item))
+        : typeof args.folders === "string"
+          ? [args.folders]
+          : Array.isArray(args.paths)
+            ? args.paths.map((item) => String(item))
+            : typeof args.folder === "string" || typeof args.path === "string"
+              ? [String(args.folder ?? args.path)]
+              : [];
+      const started = await digupIndex(folders);
+      return {
+        ok: started.ok,
+        summary: started.ok ? "DigUp indexing started" : "DigUp index failed",
+        content: started.message,
+        resource,
+      };
+    }
+    if (["setup", "install"].includes(action)) {
+      const installed = await installDigup();
+      return {
+        ok: installed.ok,
+        summary: installed.ok ? "DigUp is ready" : "DigUp setup failed",
+        content: installed.message,
+        resource,
+      };
+    }
+    return fail(
+      `Unknown DigUp action ${action || "(none)"}`,
+      'Use digup {"action":"search","query":"…"}, {"action":"status"}, {"action":"index","folders":["~/Documents"]} or {"action":"setup"}.',
+    );
+  } catch (error) {
+    return fail("DigUp failed", error instanceof Error ? error.message : String(error));
+  }
 }
 
 /**
@@ -5258,6 +5466,37 @@ async function runIntegrationTool(args: Record<string, unknown>): Promise<ToolOu
         };
       }
 
+      case "connect":
+      case "connect_app": {
+        const toolkit = String(args.toolkit ?? args.app ?? args.name ?? args.slug ?? "")
+          .trim()
+          .toLowerCase();
+        if (!toolkit) {
+          return {
+            ok: false,
+            summary: "An app is required",
+            content: 'Say which app to connect: integrations {"action":"connect","toolkit":"gmail"}.',
+            resource,
+          };
+        }
+        const url = await connectToolkit(toolkit);
+        let opened = false;
+        try {
+          const { openExternal } = await import("./native");
+          opened = await openExternal(url);
+        } catch {
+          opened = false;
+        }
+        return {
+          ok: true,
+          summary: `Connect ${appNameFor(toolkit)}`,
+          content: opened
+            ? `Opened the ${appNameFor(toolkit)} sign-in page in the browser. Ask the user to finish signing in there, then check the connection with integrations {"action":"apps"} before using the app. Connect link: ${url}`
+            : `Open this link to connect ${appNameFor(toolkit)}, then finish signing in: ${url}. After that, check the connection with integrations {"action":"apps"}.`,
+          resource,
+        };
+      }
+
       case "tools": {
         const toolkit = String(args.toolkit ?? "");
         if (!toolkit) {
@@ -5295,10 +5534,23 @@ async function runIntegrationTool(args: Record<string, unknown>): Promise<ToolOu
           };
         }
         const toolkit = String(args.toolkit ?? slug.split("_")[0] ?? "").toLowerCase();
-        const nested =
-          args.arguments && typeof args.arguments === "object"
-            ? { ...(args.arguments as Record<string, unknown>) }
-            : {};
+        // A stringified `arguments` object (a common model slip) is parsed so
+        // the action still runs, and so bubble edits land in the same place.
+        let argumentSource: Record<string, unknown> = {};
+        if (args.arguments && typeof args.arguments === "object") {
+          argumentSource = { ...(args.arguments as Record<string, unknown>) };
+        } else if (typeof args.arguments === "string" && args.arguments.trim().startsWith("{")) {
+          try {
+            const parsedArgs = JSON.parse(args.arguments);
+            if (parsedArgs && typeof parsedArgs === "object") {
+              argumentSource = { ...(parsedArgs as Record<string, unknown>) };
+            }
+          } catch {
+            /* leave empty; the error below explains what is missing */
+          }
+        }
+        for (const helper of ["action", "toolkit", "slug", "tool"]) delete argumentSource[helper];
+        const nested = argumentSource;
         const payload: Record<string, unknown> = { ...nested };
         // Short Gmail calls keep to/subject/body at the top level.
         if (/^(gmail|outlook|email|mail)$/.test(toolkit)) {
@@ -5313,11 +5565,31 @@ async function runIntegrationTool(args: Record<string, unknown>): Promise<ToolOu
             bcc: "bcc",
           };
           for (const [top, target] of Object.entries(aliases)) {
-            if (payload[target] === undefined && args[top] !== undefined) payload[target] = args[top];
+            if (payload[target] !== undefined) continue;
+            // The alias may sit inside `arguments` or at the top level of the
+            // call; an edited bubble keeps both in sync, so either works.
+            const value = payload[top] !== undefined ? payload[top] : args[top];
+            if (value !== undefined) payload[target] = value;
           }
           if (slug === "GMAIL_SEND_EMAIL") {
             const first = payload.recipient_email ?? payload.recipients ?? payload.to;
             if (Array.isArray(first)) payload.recipient_email = first[0] ?? "";
+            // Gmail's schema takes recipient_email, subject and body only. A
+            // call that used the short alias names must not forward those as
+            // unknown arguments, or Composio rejects the send.
+            for (const alias of [
+              "to",
+              "recipient",
+              "recipients",
+              "recipient_emails",
+              "message",
+              "message_body",
+              "text",
+              "content",
+              "title",
+            ]) {
+              delete payload[alias];
+            }
             if (typeof payload.recipient_email === "string" && !payload.recipient_email.trim()) {
               return {
                 ok: false,
@@ -5351,7 +5623,7 @@ async function runIntegrationTool(args: Record<string, unknown>): Promise<ToolOu
           ok: false,
           summary: `Unknown integration action ${action || "(none)"}`,
           content:
-            "Use apps, tools, inbox, search_email or run. Never guess a tool slug; list tools for the app first.",
+            "Use apps, connect, tools, inbox, search_email or run. Never guess a tool slug; list tools for the app first.",
           resource,
         };
     }
@@ -6869,8 +7141,10 @@ export const TOOL_MANUAL = [
   "Lantas interface guide (for every model, including local ones):",
   "- Lantas is a desktop assistant. The chat is the main thread; the side Workbench shows previews: PDFs, HTML pages, images, 3D models and code diffs open there automatically. Do not paste a whole document or page into chat when it opens on the side.",
   "- Coding is a real loop: read before editing, make minimal edits, then run the smallest check (typecheck, build or one focused test) with terminal. Never claim code works without a check. Use deliver for any file the user wants to download, and preview plus browser to show a running web app inside Lantas.",
-  "- Browser control uses the browser tool. Reading and research run on Obscura, a fast headless browser made for AI: browser {\"action\":\"read\",\"url\":\"https://…\"} returns one page as clean Markdown, and browser {\"action\":\"research\",\"query\":\"…\"} (or {\"urls\":[\"https://…\",\"https://…\"]}) reads several pages in one call with no Chromium window. Use it to browse continuously: read sources, compare them, recommend the best links with show kind site, write short guides and show places with show kind map. For pages that need real clicking or a visual tab, use the Lantas Browser actions: snapshot first, then click by ref; click_at only with a fresh screenshot grid, and steps for a known sequence. Use browser task for multi-step page jobs and desktop browser only when the user asks for Chrome.",
-  "- For ANYTHING on the user's Mac, use the computer tool. It drives the Mac with Lantas's own native pointer and keyboard: the real cursor moves, keys are real macOS key events, and controls come from the accessibility tree. It runs steps: computer {\"steps\":[{\"action\":\"open\",\"text\":\"Calculator\"},{\"action\":\"wait\",\"ms\":400},{\"action\":\"type\",\"text\":\"23*45\"},{\"action\":\"press\",\"text\":\"enter\"}]}. Steps (1-8, in one call): open {text: app name or URL}, wait {ms}, press {text: one key or chord like primary+n, return, cmd+space}, type {text}, click / double_click / right_click {x,y} (0-1000 across the whole screen; leave x,y out to click where the pointer is), scroll {dy}. A URL in open goes to the browser; an app name opens that app. To see the screen use computer {\"action\":\"screenshot\"} (a real picture of the front window) and computer {\"action\":\"context\"} (the front app and window, its accessibility controls with ax_id refs, the visible text and the cursor position); context is how you read an app fast and click a control by ax_id or by its visible text. Take a screenshot or context before acting on an app you do not know, then act, then look again to check the result. Refs from context (for example ref 12 or 3.2) and visible text work as click targets: computer {\"action\":\"click\",\"ref\":\"12\"} or {\"action\":\"click\",\"text\":\"Send\"}. computer {\"action\":\"apps\"} lists the installed apps, and computer {\"action\":\"files\",\"query\":\"taxes\"} searches this Mac directly (Spotlight plus a folder walk, by file name and by words inside text files) and returns a files card with real paths; never drive Finder or the screen to look for a file. Use terminal (mdfind, find, ls) when you need to filter further. When the user names an app or a task you do not know, list apps, open it, read its context, then click, type, scroll and read until the job is done. For recommendations, read what the app actually shows and answer from it. Single actions: computer {\"action\":\"click\",\"x\":500,\"y\":420} (or \"text\":\"Send\" to click a visible label), {\"action\":\"double_click\"...}, {\"action\":\"right_click\"...}, {\"action\":\"type\",\"text\":\"...\"}, {\"action\":\"hotkey\",\"key\":\"return\"} or {\"action\":\"hotkey\",\"keys\":[\"cmd\",\"c\"]}, {\"action\":\"scroll\",\"dy\":-600}, {\"action\":\"open_app\",\"app\":\"Safari\"}, {\"action\":\"open_url\",\"url\":\"https://...\"}. It can do any task on the Mac this way: open apps, move between windows, click, type, press keys, scroll, play or pause a video. Do not stop after opening an app; continue until the task is done. Use screenshot to check the result. The bubble follows the real cursor. If computer says Accessibility permission is off, tell the user to turn Lantas on in System Settings › Privacy & Security › Accessibility. The screen and desktop tools use the same native engine. A request with more than one step (for example “open Chrome and search …” or “open the file and edit it”) is not finished after opening the app: keep acting with screen or computer steps until the action is actually done.",
+  "- Browser control uses the browser tool. Reading and research run on Obscura, a fast headless browser made for AI: browser {\"action\":\"read\",\"url\":\"https://…\"} returns one page as clean Markdown, and browser {\"action\":\"research\",\"query\":\"…\"} (or {\"urls\":[\"https://…\",\"https://…\"]}) reads several pages in one call with no Chromium window. Use it to browse continuously: read sources, compare them, recommend the best links with show kind site, write short guides and show places with show kind map. For pages that need real clicking or a visual tab, use the Lantas Browser actions: snapshot first, then click by ref; click_at only with a fresh screenshot grid, and steps for a known sequence. Use browser task for multi-step page jobs and a desktop browser (open_in_chrome) only when the user explicitly asks for Chrome or another app. When the user is in Lantas Browser or Browser mode, an open request (\"open YouTube\") means browser {\"action\":\"navigate\",\"url\":\"https://…\"} on the Lantas browser tab (new_tab first if the current tab must stay): never computer or screen, and never a desktop browser — Lantas Browser is separate from the desktop.",
+  "- File chores on the Mac are terminal commands, not clicking. Duplicate or copy a file with cp (ditto for a folder): terminal {\"command\":\"cp ~/Desktop/a.txt ~/Desktop/a-copy.txt\"}; move or rename with mv; mkdir -p; find with mdfind, find or digup; open a file, folder or app with open; take a screenshot with screencapture -x ~/Desktop/shot.png; delete only what the user named. Never drag, right-click or click around Finder with computer control to copy, move, rename or find a file.",
+  "- Finding files: use digup {\"action\":\"search\",\"query\":\"…\"} first — it searches inside files by meaning (PDFs, documents, photos, audio, video, code) and returns a files card; digup {\"action\":\"setup\"} installs its helper and model once, digup {\"action\":\"index\",\"folders\":[\"~/Documents\"]} indexes folders. If DigUp is not installed, computer {\"action\":\"files\",\"query\":\"taxes\"} or screen {\"action\":\"files\",\"query\":\"taxes\"} searches by name (Spotlight plus a folder walk). Never drive Finder or the screen to look for a file.",
+  "- The computer tool is for on-screen GUI work: it drives the Mac with Lantas's own native pointer and keyboard (the real cursor moves, keys are real macOS key events, and controls come from the accessibility tree). It runs steps: computer {\"steps\":[{\"action\":\"open\",\"text\":\"Calculator\"},{\"action\":\"wait\",\"ms\":400},{\"action\":\"type\",\"text\":\"23*45\"},{\"action\":\"press\",\"text\":\"enter\"}]}. Steps (1-8, in one call): open {text: app name or URL}, wait {ms}, press {text: one key or chord like primary+n, return, cmd+space}, type {text}, click / double_click / right_click {x,y} (0-1000 across the whole screen; leave x,y out to click where the pointer is), scroll {dy}. To see the screen use computer {\"action\":\"screenshot\"} (a real picture of the front window) and computer {\"action\":\"context\"} (the front app and window, its accessibility controls with ax_id refs, the visible text and the cursor position); context is how you read an app fast and click a control by ax_id or by its visible text. Take a screenshot or context before acting on an app you do not know, then act, then look again to check the result. Refs from context (for example ref 12 or 3.2) and visible text work as click targets: computer {\"action\":\"click\",\"ref\":\"12\"} or {\"action\":\"click\",\"text\":\"Send\"}. computer {\"action\":\"apps\"} lists the installed apps. When the user names an app or a task you do not know, list apps, open it, read its context, then click, type, scroll and read until the job is done. For recommendations, read what the app actually shows and answer from it. Single actions: computer {\"action\":\"click\",\"x\":500,\"y\":420} (or \"text\":\"Send\" to click a visible label), {\"action\":\"double_click\"...}, {\"action\":\"right_click\"...}, {\"action\":\"type\",\"text\":\"...\"}, {\"action\":\"hotkey\",\"key\":\"return\"} or {\"action\":\"hotkey\",\"keys\":[\"cmd\",\"c\"]}, {\"action\":\"scroll\",\"dy\":-600}, {\"action\":\"open_app\",\"app\":\"Safari\"}, {\"action\":\"open_url\",\"url\":\"https://...\"}. Do not stop after opening an app; continue with clicks, keys and typing until the GUI task is done. Use screenshot to check the result. The bubble follows the real cursor. If computer says Accessibility permission is off, tell the user to turn Lantas on in System Settings › Privacy & Security › Accessibility. The screen and desktop tools use the same native engine. A request with more than one GUI step (for example “open Chrome and search …”) is not finished after opening the app: keep acting with screen or computer steps until the action is actually done.",
   "- Computer control is CUA-style and accessibility-first for speed: call screen snapshot or app_bridge see to get fresh refs, press controls by ref (AXPress) before falling back to x/y clicks, and use screen {\"action\":\"sky\"} to run several steps in one call. Prefer highlight/point to show a spot without clicking. If you are unsure where a target is, call screen {\"action\":\"lasso\"} and let the user circle it instead of guessing coordinates.",
   "- Other desktop apps use app_bridge: tools, see {\"app?\",\"window?\"}, click {\"ref\"|\"title\"|\"x\",\"y\"}, type {\"ref\",\"text\"}, set_value, press {\"key\",\"modifiers?\"}, action {\"ref\",\"actionName?\"}, window {\"app\",\"window?\"}; macOS adds shortcut and applescript, Windows uses UI Automation. Every acting call returns a receipt (confirmed, sent or unverifiable); re-read with see after acting.",
   "- Routines, skills, GitHub, apps, clipboard and safety live in one Tools sheet, opened from the composer Tools button, the /tools command, or just by asking. When the user asks to schedule recurring work, use the routine tool directly; when they ask what is connected or how to set something up, do it for them with tools or open the right sheet with settings.",
@@ -6886,6 +7160,7 @@ export const TOOL_MANUAL = [
   '- skill {"action"?,"name"?,"query"?,"id"?,"url"?,"instructions"?} — skills. With just {"name"} it loads the full instructions of an enabled skill when the task matches it. action:"list" shows the library; action:"search" {"query"} searches skills.sh; action:"install" {"query"|"id"|"url"} downloads and turns on a skill (id is owner/repo/skill, url is a SKILL.md or GitHub link); action:"add" {"name","instructions"} writes a custom skill; action:"enable"|"disable"|"toggle"|"remove" {"name"} manages one. When the user asks for a skill Lantas does not have ("install the pdf skill", "get a react skill"), search and install it yourself, then load it.',
   '- settings {"action","value"?,"flag"?,"panel"?,"name"?} — the app itself: get, theme {"value":"light|dark|system"}, flag {"flag":"reduceMotion|notifications|sendOnEnter|sound|telemetry","value":true|false}, accent {"flag":"accent","value":"blue|violet|green|amber|rose|mono"}, chatSize {"flag":"chatSize","value":"small|default|large"}, open {"panel":"appearance|providers|models|agents|permissions|general|notch|live|voice|local|skills|commands|integrations|studio"}, permission {"permission":"files|terminal|screen|control","value":true|false}, list_chats {}, delete_chat {"name"|"id"}, delete_all_chats {}, rename_chat {"name","to"}, open_chat {"name"}, new_chat {"title"?}, list_projects {}, delete_project {"name"}, new_project {"name","parent"?}, list_mcp {}, search_mcp {"query"}, add_mcp {"name","url"?|"command"?,"headers"?,"env"?} (a catalog or registry name alone works), remove_mcp {"name"}, toggle_mcp {"name","value":true|false}, update_mcp {"name","url"|"command"?}, list_skills {}, search_skills {"query"}, install_skill {"query"|"id"|"url"}, add_skill {"name","instructions"}, enable_skill|disable_skill|remove_skill {"name"}. Use it when the user asks for any change inside Lantas: look, behaviour, permissions, projects, chats (delete, rename, open, start), MCP servers or skills; it applies at once, so confirm in one line instead of telling them to open Settings.',
   '- todo {"action","items?","text?","id?","done?"} — the shared checklist in the Context panel that both the user and the assistant follow. Actions: list, set {"items":[{"text":"…","done":false}]}, add {"text":"…"} or {"items":[…]}, complete {"text"|"id","done"?}, remove {"text"|"id"}, clear. When the user asks for a plan, checklist or to-do list, or gives you several steps, write them with todo add or todo set (concise, one action per item). Mark an item complete as soon as it is done and split a new step out when you discover one. The user sees this list live and can tick or add items themselves; check todo list when the user says something is missing.',
+  '- digup {"action","query?","folders?","kind?","code?","limit?"} — DigUp searches the files on this Mac by what is inside them (PDFs, documents, images, audio, video, code) with a local AI model, faster and smarter than name search. search {"query":"a photo of a dog on the beach"} uses the local index; add "code":true to search code; status shows the index; index {"folders":["~/Documents"]} indexes folders in the background; setup installs the helper and the model (about 900 MB) once. Prefer digup search whenever the user asks to find a file; it returns a files card.',
   '- terminal {"command","timeoutMs?"} — run a command in the open workspace and return its real stdout and stderr. Use this for tests, builds and shell commands. Never claim a command ran without a terminal result.',
   '- git {"action","message?","path?","branch?","name?","url?","create?","staged?","all?","limit?"} — real git in the open repository: status, diff, log, show, branch/branches, add, commit {"message"}, pull (fast-forward only), push, checkout {"name","create?"}, init, remote {"url"}. In the desktop app git commands run through Lantas git and push/pull use the connected GitHub token without putting it in the URL. Every call returns real git output. Commit, pull and push change the repository, so they ask first unless the user is on Auto. Never force push, never reset, and never claim a push landed without a successful result.',
   '- preview {"action":"start|open|extensions","command?","url?","port?","id?","enabled?"} — run the project (default `npm run dev`), wait for the port, and open it in Lantas\' own browser panel so the user sees the app inside the app. Use this after building a web app: start it, then check the page with the browser tool at the same URL. extensions lists the Preview extensions (HTML, PDF, DOCX, XLSX, PPTX, audio, video, images, SVG, GLB, ZIP, notebooks and more); pass id and enabled to turn one on or off. Opening any file from the workspace (index.html, a PDF, an image, a video, a notebook) in the Workbench needs no server; for a static multi-file HTML site use preview start with a simple command such as `python3 -m http.server 5173`.',
@@ -6901,12 +7176,12 @@ export const TOOL_MANUAL = [
   "- CLI-Anything harnesses print JSON when given --json: prefer that over scraping their human tables, and check the exit status before reporting success.",
   "",
   BROWSER_GUIDE,
-  '- integrations {"action",...} — apps (connected apps), tools {"toolkit"}, inbox {"limit","query"}, search_email {"query","limit"}, run {"slug","arguments"}. To send email through the connected Gmail account use integrations {"action":"run","toolkit":"gmail","slug":"GMAIL_SEND_EMAIL","arguments":{"recipient_email":"name@example.com","subject":"…","body":"…"}} (or {"action":"send_email","to":"…","subject":"…","body":"…"}). A connected Gmail account is ready to use: call the tool instead of telling the user it is not connected. The app shows a Gmail confirmation card with To, Subject and a message preview; wait for the Send answer and then report the real result.',
+  '- integrations {"action",...} — apps (connected apps), connect {"toolkit"} (opens the OAuth sign-in page for Gmail or another app that is not connected yet), tools {"toolkit"}, inbox {"limit","query"}, search_email {"query","limit"}, run {"slug","arguments"}. To send email through the connected Gmail account use integrations {"action":"run","toolkit":"gmail","slug":"GMAIL_SEND_EMAIL","arguments":{"recipient_email":"name@example.com","subject":"…","body":"…"}} (or {"action":"send_email","to":"…","subject":"…","body":"…"}). A connected Gmail account is ready to use: call the tool instead of telling the user it is not connected. The app shows a Gmail confirmation card with To, Subject and a message preview; wait for the Send answer and then report the real result.',
   '- github {"action","repo?","branch?","path?","content?","message?","title?","head?","base?","body?","from?","text?","paths?","staged?","limit?"} — the user\'s connected GitHub account and the Freebuff-style coding loop. Remote reads: whoami, repos, branches {\"repo\"}, tree {\"repo\",\"branch?\"}, read {\"repo\",\"path\",\"branch?\"}, issues {\"repo\",\"state?\"}, issue {\"repo\",\"number\"}, search {\"repo\",\"query\"}. Remote writes: create_branch, write {\"repo\",\"path\",\"content\",\"message\"}, create_repo {\"name\",\"private?\",\"description?\"}, clone {\"repo\"} (clones to ~/Lantas/<name>, opens and links it), link {\"repo\"} (connects the open folder), push, pr. Local project actions: status (branch, ahead/behind, changed files), diff {\"path?\",\"staged?\"}, log {\"limit?\"}, commit {\"message\",\"paths?\"} (stages and commits locally, does not push), pull (fast-forward from GitHub). For coding work: clone or link, edit local files, status/diff, commit, push to the lantas/… branch, then pr. Every remote write, clone, push, pull request and apply asks first.',
   '- show {"kind":"files"|"image"|"chart"|"site"|"map",...} — show the user a card right in the chat and in the notch. Files: {"kind":"files","title":"…","paths":["~/Downloads/a.pdf"]}. Image: {"kind":"image","path":"~/Downloads/shot.png"}. Chart: {"kind":"chart","title":"Sales","data":[{"label":"Mon","value":3}]}. Website: {"kind":"site","url":"https://…","title":"…","summary":"one line on why it helps"} — the user gets a bubble with the site icon and buttons to open it in Lantas Browser or the default browser; always use it when you find or recommend a website. Places, maps and guides: {"kind":"map","title":"…","query":"coffee in Austin","places":[{"name":"…","address":"…","note":"why"}],"link":"https://www.google.com/maps/…"} — the card lists the places with a guide and a directions link. File search results already arrive as a files card.',
   '- github download {"repo","path","branch?","url?","to?"} — download one file from GitHub (a repo path or a blob link such as https://github.com/owner/repo/blob/main/assets/logo.png) and save it to ~/Downloads (or "to", a path or folder). Text and binary both work. Returns a file card the user can click. Use terminal commands to move or open it after.',
   '- computer {"action":"pointed"} — see what the user\'s pointer is on right now: cursor position, the app and window under it, the accessibility element under the pointer, and a fresh picture of the screen. Use it when the user asks what they are pointing at, says “look at this” or “see this thing”.',
-  '- terminal handles file chores faster than dragging on screen: screencapture -x ~/Desktop/shot.png, mkdir -p, mv, cp, rm, open, ls, mdfind, find, defaults write, brew install. Use it instead of dragging a screenshot to a folder or clicking around Finder; ask before deleting or overwriting anything the user did not name.',
+  '- terminal does ALL file chores: duplicate/copy (cp ~/Desktop/a.txt ~/Desktop/a-copy.txt; ditto for folders), move/rename (mv), mkdir -p, find (mdfind, find), open, screencapture -x ~/Desktop/shot.png, defaults write, brew install. To duplicate a file use terminal instead of dragging it or clicking around Finder; ask before deleting or overwriting anything the user did not name.',
   '- routine {"action","id?","name?","prompt?","schedule?","paused?","notify?","newName?"} — scheduled tasks the app runs by itself while it is open. Actions: list, create {"name","prompt","schedule"} (schedule is a 5-field cron rule like 0 9 * * * or a preset label from CRON_PRESETS), update {"id","prompt?","schedule?","newName?"}, pause {"id"}, resume {"id"}, run {"id"} (starts it now in a new thread), delete {"id"}. When the user asks for something to happen on a schedule or every day, create the routine without sending them to a form.',
   '- subagent {"task","kind?":"explore|review"} — a read-only helper agent for broad codebase exploration or an independent review. It has its own context and can only read, glob, grep and semantic_search, so it cannot edit files. Give a self-contained task with the change or question to inspect; it returns findings with file paths and line numbers. Use it when a question spans many files or when a fresh review of an edit is useful, not for a single obvious read.',
   '- mcp {"action",...} — the MCP servers the user connected. servers lists them, tools {"server?"} lists the tools a server publishes (name, description, JSON schema), call {"server","tool","arguments"} runs one and returns its real result. search {"query"} finds servers in the MCP market and connect {"name","url"?,"command"?} adds and turns on one (a catalog name like "GitHub" or "Notion" is enough). When the user asks to connect an MCP server, search and connect it yourself. Read a server\'s tool list before calling it, and pass arguments exactly as its schema asks. A local (stdio) server needs the desktop app; a remote one works here. Never say an MCP server has no tools without asking for its list first.',
@@ -6932,7 +7207,7 @@ export const TOOL_MANUAL = [
   '- You can create ANY file: when the user asks for a document, spreadsheet, slide deck, image, code file, archive, data file or any name with an extension, call deliver with that exact name and extension. It shows a side preview and a download card. Never reply that you cannot make files or downloads, and never open a browser for a file request. To change a PDF that already exists, call pdf with action edit (and action info first when unsure). To create project files use write, deliver or model3d; use screen create/list/rename/copy/move only for files in Mac apps or folders such as ~/Desktop/notes.md. For G-code or any other text file in the workspace, call write directly with the full file content.',
   "- Never paste a page's whole contents into the chat as a code block. Code the user asked for belongs on disk: call write to create it, then edit to change it, and tell them which file you wrote. A wall of code in the reply is not a saved change.",
   "- If there is no workspace folder open, you can still read or create an absolute path the user names. Otherwise say in one line that a folder is needed; do not dump a file into the chat as a substitute.",
-  "- To find a file anywhere on the computer, call screen {\"action\":\"files\",\"query\":\"…\"} or computer {\"action\":\"files\",\"query\":\"…\"}. glob and grep only search the open folder; never say a file is not on the Mac until a file search ran.",
+  "- To find a file anywhere on the computer, call digup {\"action\":\"search\",\"query\":\"…\"} first (meaning search, returns a files card); then screen {\"action\":\"files\",\"query\":\"…\"} or computer {\"action\":\"files\",\"query\":\"…\"} (Spotlight and a folder walk). glob and grep only search the open folder; never say a file is not on the Mac until a file search ran.",
   "- For a 3D model or STL request, call model3d with action openscad (write real OpenSCAD code and compile it). Local OpenSCAD is allowed in every agent and needs no approval. Never reply that you cannot create files or paste the STL in chat. Only if a rule truly blocks it, name the blocked action; do not fall back to pasting the file.",
   "- Finish with a short answer that states what you changed and what you verified. If you could not verify something, say so.",
 ].join("\n");

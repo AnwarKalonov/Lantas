@@ -11,6 +11,9 @@ import {
   type NotchChatMessage,
 } from "../lib/notch";
 import { requestAppControl } from "../lib/notchBridge";
+import { applyBubbleEdits, composioBubble, type NotchApprovalBubble } from "../lib/notchApproval";
+import { describeAction } from "../lib/permissions";
+import { toolResource, type ToolCall } from "../lib/tools";
 import { newNotchId, runNotchTurn } from "../lib/notchChat";
 import { getProvider, isConfigured, prettyModel } from "../lib/providers";
 import { resolveTaskModel } from "../lib/taskModels";
@@ -18,6 +21,8 @@ import type { Settings } from "../lib/types";
 import { cx } from "../lib/util";
 import { Icon } from "./Icons";
 import { NotchCharacter } from "./NotchCharacter";
+import { ApprovalCard } from "./ApprovalCard";
+import { ComposioActionCard } from "./ComposioActionCard";
 
 function loadChat(): NotchChatMessage[] {
   try {
@@ -75,6 +80,15 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
     return inTauri() ? [] : DEMO_AGENTS;
   });
   const abortRef = useRef<AbortController | null>(null);
+  const [pendingApproval, setPendingApproval] = useState<{
+    call: ToolCall;
+    resource: string;
+    label: string;
+    bubble: NotchApprovalBubble | null;
+  } | null>(null);
+  const approvalResolve = useRef<
+    ((allowed: boolean, edited?: Record<string, string>) => void) | null
+  >(null);
   const settingsRef = useRef<Settings | null>(settings);
   settingsRef.current = settings;
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -163,6 +177,26 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
       .join("; ")}.`;
   }, [agents]);
 
+  /** Asks the user in this chat before a tool changes anything or sends. */
+  const askApproval = (call: ToolCall): Promise<boolean> => {
+    const resource = toolResource(call);
+    const label = describeAction(call.name, resource);
+    return new Promise<boolean>((resolve) => {
+      approvalResolve.current = (allowed, edited) => {
+        if (allowed && edited && Object.keys(edited).length) applyBubbleEdits(call, edited);
+        resolve(allowed);
+      };
+      setPendingApproval({ call, resource, label, bubble: composioBubble(call, label) });
+    });
+  };
+
+  const answerApproval = (allowed: boolean, edited?: Record<string, string>) => {
+    const resolve = approvalResolve.current;
+    approvalResolve.current = null;
+    setPendingApproval(null);
+    resolve?.(allowed, edited);
+  };
+
   const close = () => {
     if (onClose) {
       onClose();
@@ -173,6 +207,7 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
   };
 
   const reset = () => {
+    answerApproval(false);
     abortRef.current?.abort();
     abortRef.current = null;
     setStreaming(false);
@@ -183,6 +218,7 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
   };
 
   const stop = () => {
+    answerApproval(false);
     abortRef.current?.abort();
     abortRef.current = null;
     setStreaming(false);
@@ -270,6 +306,7 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
               }
             );
           },
+          approve: askApproval,
         },
       );
       if (result.error) {
@@ -289,6 +326,7 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
         }));
       }
     } finally {
+      answerApproval(false);
       if (abortRef.current === controller) abortRef.current = null;
       setStreaming(false);
       setMessages((current) =>
@@ -469,6 +507,21 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
         )}
 
         <div className="notch-chat-composer">
+          {pendingApproval &&
+            (pendingApproval.bubble ? (
+              <ComposioActionCard
+                bubble={pendingApproval.bubble}
+                inline
+                onSend={(edited) => answerApproval(true, edited)}
+                onDecline={() => answerApproval(false)}
+              />
+            ) : (
+              <ApprovalCard
+                approval={pendingApproval}
+                inline
+                onSettle={(allowed, _remember, edited) => answerApproval(allowed, edited)}
+              />
+            ))}
           <div className="notch-chat-input">
             <textarea
               ref={inputRef}

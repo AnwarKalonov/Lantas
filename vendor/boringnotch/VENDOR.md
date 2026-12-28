@@ -56,20 +56,26 @@ changes below.
     tab. Wired into `NotchViews` (`enums/generic.swift`),
     `components/Tabs/TabSelectionView.swift` and `ContentView.swift`. The tab
     is labelled Lantas.
-  - `LantasLiveNotchView.swift`: the Lantas tab (welcome = liquid orb with
-    the mascot + one typing bar that types example prompts; chat thread only
-    when messages exist), the live activity, the Finder-style files card, the
-    website bubble (`Open in Lantas Browser` / `Default browser`), map cards,
-    the Gmail/Composio approval bubble (same layout as the chat) and
-    `LantasCollapsedNotchView`, the collapsed AI pill drawn inside the closed
-    notch shape (no separate bar). `ContentView` shows it while
-    `coordinator.lantasAIBar` is set and draws an approval bubble inside the
-    notch; an idle closed notch is just the notch.
-  - `LantasLiquidOrbView.swift`: generated SwiftUI/Metal port of the Liquid
-    Orb Editor (LerSent001/orb, MIT) using its `effect.metal` shader and
-    parameter snapshots, tinted in Lantas blue/violet. `LantasOrbView` draws
-    the mascot on top and falls back to a gradient circle if Metal is
-    unavailable. Added to the Xcode project Sources.
+  - `LantasLiveNotchView.swift`: the Lantas tab as one plain small line —
+    thinking orb (tap = microphone on/off), typing box, model arrow — with no
+    chat history. The box shows what the user says and what Lantas answers in
+    a voice turn, the current step while it works, or the last reply. A
+    waiting Gmail/Composio (or other) approval shows its card in the same tab
+    (`lantasApprovalNotchSize`, 380 px); every other state uses
+    `lantasNotchSize` (92 px). `LantasCollapsedNotchView` is the collapsed
+    pill inside the closed notch: the thinking orb and one line — what the
+    user says, the current step ("Opening Chrome"), "Thinking…", or a fresh
+    "Done". It shows while a voice turn, a chat or computer-use turn runs
+    (from the notch or from the Lantas chat window), collapses with the AI
+    tab, and slides down from the top edge and back up when it leaves.
+  - `LantasThinkingOrbView.swift`: SwiftUI `Canvas` port of thinking-orbs
+    (Jakubantalik/thinking-orbs, MIT; source in `vendor/thinking-orbs`), all
+    nine states (working, searching, solving, listening, connecting, weaving,
+    composing, breathing, shaping). `LantasOrbView` wraps it and picks the
+    state from what Lantas is doing. Added to the Xcode project Sources.
+  - The 1.52.0 liquid orb (`LantasLiquidOrbView.swift`) and mascot
+    (`LantasMascot.swift`, `LantasMascotData.swift`) files and their Xcode
+    project entries were removed. The notch no longer uses them.
   - `LantasBridge.swift` also animates the conceal/reveal fade, decodes
     `site`, `map` and `total` in showcases and `secondary` in approvals, and
     writes `open-browser.json` for "Open in Lantas Browser" (watched by
@@ -90,10 +96,10 @@ changes below.
     `scripts/generate-lantas-mascot.mjs`. Used in the Lantas tab and the
     collapsed bar.
 - `boringNotch/boringNotchApp.swift`: the notch window starts at
-  `openNotchSize.height + shadowPadding`; `ContentView` grows it to
-  `lantasThreadNotchSize` only while the Lantas tab has a thread, a running
-  turn or an approval card. The Lantas welcome view is smaller than Home
-  (`lantasNotchSize`, 164 px). The helper listens for
+  `openNotchSize.height + shadowPadding`; `ContentView` grows it only for a
+  waiting approval card (`lantasApprovalNotchSize`, 380 px; the closed
+  approval bubble uses the same height). The Lantas tab itself is one line,
+  `lantasNotchSize` 92 px. The helper listens for
   `.lantasNotchOpenRequested` (reveal, switch to the Lantas tab, open) and
   `.lantasNotchCloseRequested` (close).
 - `boringNotch/ContentView.swift`: hosts the Lantas hooks (single window resize

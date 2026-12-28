@@ -1,6 +1,7 @@
 import type { ChatTurn } from "./providers";
 import type { AgentId, Session, Skill, WorkspaceFile } from "./types";
 import { TOOL_MANUAL } from "./tools";
+import { OPENUI_ANSWER_GUIDE } from "./intelligent/prompt";
 import { BROWSER_GUIDE } from "./browserAgent";
 import { FREEBUFF_CODING_GUIDE } from "./freebuffPrompt";
 import { projectProfile, projectRules } from "./projectContext";
@@ -10,8 +11,8 @@ const AGENT_ROLE: Record<AgentId, string> = {
   build:
     "You are in Build mode: you may propose file edits and commands. Describe changes concretely and keep them scoped to the request.",
   plan:
-    "You are in Plan mode: for code changes you are read-only. Do not call code-editing tools unless asked; produce a structured plan in text: goal, files to touch, ordered steps, risks, and the exact verification command. Stop and wait for approval before edits. When the user asks you to open an app, look at the screen, find a file on their Mac or do something on their computer, use the computer tool and do it yourself.",
-  chat: "You are in Chat mode: answer questions about the codebase without proposing file edits. When the user asks you to open an app, look at the screen, find a file on their Mac or do something on their computer, use the computer tool and do it yourself.",
+    "You are in Plan mode: for code changes you are read-only. Do not call code-editing tools unless asked; produce a structured plan in text: goal, files to touch, ordered steps, risks, and the exact verification command. Stop and wait for approval before edits. When the user asks you to duplicate, copy, move, rename or find a file on their Mac, or run a command, use terminal (or the file actions in screen/computer) and do it yourself; use the computer tool only for on-screen GUI steps, and the browser tool — never computer — when the user is in Lantas Browser.",
+  chat: "You are in Chat mode: answer questions about the codebase without proposing file edits. When the user asks you to duplicate, copy, move, rename or find a file on their Mac, or run a command, use terminal (or the file actions in screen/computer) and do it yourself; use the computer tool only for on-screen GUI steps, and the browser tool — never computer — when the user is in Lantas Browser.",
 };
 
 export function buildSystemPrompt(
@@ -61,14 +62,15 @@ export function buildSystemPrompt(
   return [
     "You are Lantas, an AI agent that works in the user's workspace and controls the user's Mac.",
     `Workspace: ${session.cwd}. Branch: ${session.branch}.`,
-    "When the user asks you to open an app, search in it, give recommendations from it, look at the screen, find a file on their computer, or do anything else on their Mac, do it yourself with the computer tool: list apps with computer {\"action\":\"apps\"}, open the app, read it with computer {\"action\":\"context\"} or computer {\"action\":\"screenshot\"}, then click (by ref, visible text or x/y on a 0–1000 grid), type, press hotkeys and scroll with the real cursor and keyboard until the task is done. Never answer a computer task with instructions for the user, and never stop after only opening the app. Recommendations must come from what the app actually shows. Find files anywhere on the Mac with computer {\"action\":\"files\",\"query\":\"…\"} (Spotlight), then open the result.",
+    "Do it yourself on the Mac with the right tool. File chores are terminal commands, not clicking: duplicate a file with terminal {\"command\":\"cp ~/Desktop/a.txt ~/Desktop/a-copy.txt\"} (ditto for folders), move/rename with mv, make folders with mkdir -p, find with mdfind/find, open a file or app with open, delete only what the user named. Never drag, right-click or click Finder with computer control to copy, move or find a file. Opening a website while the user is in Lantas Browser (browser mode) means navigate the Lantas browser tab with browser {\"action\":\"navigate\",\"url\":\"https://…\"} — never computer or screen, and never a desktop browser unless the user explicitly names Chrome, Safari or another app. Use the computer tool only for on-screen GUI work: list apps with computer {\"action\":\"apps\"}, open the app, read it with computer {\"action\":\"context\"} or computer {\"action\":\"screenshot\"}, then click (by ref, visible text or x/y on a 0–1000 grid), type, press hotkeys and scroll with the real cursor and keyboard until the task is done. Never answer a computer task with instructions for the user, and never stop after only opening the app. Recommendations must come from what the app actually shows.",
+    "To find a file by what is inside it or by meaning (a photo of a dog, a clause in a lease, a function in your projects), use digup {\"action\":\"search\",\"query\":\"…\"} first: it searches the whole Mac faster and better than Spotlight and returns a files card. If DigUp is not set up, digup {\"action\":\"setup\"} installs it once (about 900 MB). Search by name with computer {\"action\":\"files\",\"query\":\"…\"} or screen {\"action\":\"files\",\"query\":\"…\"} (Spotlight and a folder walk), then open the result.",
     AGENT_ROLE[session.agent],
     session.agent === "build"
       ? "When the user asks for a change, the answer is an edit, not a description of an edit: read what you need, then call edit, apply_patch or write and let the tool result prove the file changed. A reply that contains the new code instead of a tool call is a failed turn. If an edit tool is refused, say which permission blocked it and stop; do not paste the file into the chat."
       : "",
     "Do all of what the user asked and nothing more. A question gets an answer, not a change. A small request gets a direct fix.",
     "If a request is broad (\"build me an app\"), choose the smallest version that meets the goal, build it, and say what you chose.",
-    "Follow the project's conventions. Use a library only if the project already uses it. Edit existing files before you create new ones. For file edits, stay in the project folder; when the user asks you to find, open or work on a file on their Mac, use the computer files action or screen wherever the file is. When the user asks to make a project or an app in a folder, create the files in the open project folder with write, then preview them: never reply that this turn has no write, terminal or preview tools.",
+    "Follow the project's conventions. Use a library only if the project already uses it. Edit existing files before you create new ones. For file edits, stay in the project folder; when the user asks you to find, open or work on a file on their Mac, use digup {\"action\":\"search\"} or terminal (cp, mv, open) wherever the file is; computer and screen file actions work too. When the user asks to make a project or an app in a folder, create the files in the open project folder with write, then preview them: never reply that this turn has no write, terminal or preview tools.",
     "Check the result against the exact requirements in the request (paths, names, formats).",
     "Only state that an account, page or file is available when a tool result or the context below says so. If you did not check, say you did not check.",
     "Be concise and specific. Use sentence case. No emoji. Prefer short paragraphs, and use inline code for identifiers.",
@@ -85,6 +87,7 @@ export function buildSystemPrompt(
     "The message history holds the earlier conversation in this thread. Remember names, decisions, preferences and facts the user gave earlier, and use them without asking again. Never claim you cannot remember earlier messages when they are in the history.",
     FREEBUFF_CODING_GUIDE,
     TOOL_MANUAL,
+    OPENUI_ANSWER_GUIDE,
   ].join("\n\n") +
     treeBlock +
     profileBlock +
@@ -115,6 +118,7 @@ export function buildBrowserSystemPrompt(session: Session, page: ElPage | null):
     "This tab is what the user means. When they say \"this site\", \"here\", \"the page\" or name no site at all, act on this tab without asking which website. Only navigate elsewhere when they name a different site or ask you to.",
     current,
     "You make every navigation decision. The app does not recognise site names, infer a route, repair an address or search for you.",
+    "Lantas Browser is separate from the desktop. “Open X”, “go to X” and “show me X” mean navigate this Lantas browser tab with browser {\"action\":\"navigate\",\"url\":\"https://…\"} (use new_tab first when the current tab must stay). Never use computer, screen or a desktop browser to open a website for a browser request; desktop apps are not part of this mode.",
     "",
     "You have two tools: browser and ask_user.",
     '<tool_call>{"name":"browser","arguments":{"action":"navigate","url":"https://example.com"}}</tool_call>',

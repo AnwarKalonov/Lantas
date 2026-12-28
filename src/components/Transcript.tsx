@@ -4,6 +4,7 @@ import katex from "katex";
 import "katex/dist/katex.min.css";
 import { EASE, timing, useStill } from "../lib/motion";
 import type { Message, Part, Session, StagedChange } from "../lib/types";
+import type { ToolCall } from "../lib/tools";
 import { cx } from "../lib/util";
 import { PATH_RE, looksLikePath, maskUrls, pathFrom } from "../lib/paths";
 import { formatBytes, saveArtifact } from "../lib/artifacts";
@@ -13,6 +14,9 @@ import { Icon, type IconName } from "./Icons";
 import { BrandMark } from "./BrandMark";
 import { Mascot } from "./Mascot";
 import { ShowcaseCard } from "./ShowcaseCard";
+import { ApprovalCard } from "./ApprovalCard";
+import { ComposioActionCard } from "./ComposioActionCard";
+import { IntelligentAnswer, splitOpenUI } from "./IntelligentAnswer";
 import { brandFromText, type BrandId } from "../lib/brands";
 
 const TOOL_ICONS: Record<string, IconName> = {
@@ -896,6 +900,8 @@ function AssistantPart({
   onKeepChange,
   onDiscardChange,
   busyPath,
+  streaming,
+  onFollowUp,
 }: {
   part: Part;
   onOpenFile?: (path: string, line?: number) => void;
@@ -903,10 +909,22 @@ function AssistantPart({
   onKeepChange?: (path: string) => void;
   onDiscardChange?: (path: string) => void;
   busyPath?: string | null;
+  streaming?: boolean;
+  onFollowUp?: (text: string) => void;
 }) {
   switch (part.kind) {
-    case "text":
-      return <Markdown text={part.text} onOpenFile={onOpenFile} />;
+    case "text": {
+      // A visual answer (OpenUI Lang) renders as an interactive page; plain
+      // replies stay Markdown. See lib/intelligent.
+      const reply = splitOpenUI(part.text);
+      if (!reply.code) return <Markdown text={part.text} onOpenFile={onOpenFile} />;
+      return (
+        <>
+          {reply.prose ? <Markdown text={reply.prose} onOpenFile={onOpenFile} /> : null}
+          <IntelligentAnswer code={reply.code} streaming={streaming} onFollowUp={onFollowUp} />
+        </>
+      );
+    }
     case "reasoning":
       return <ReasoningBlock part={part} />;
     case "tool":
@@ -934,9 +952,49 @@ function AssistantPart({
       );
     case "showcase":
       return <ShowcaseCard showcase={part.showcase} />;
+    case "approval":
+      return <ApprovalPart part={part} />;
     default:
       return null;
   }
+}
+
+/**
+ * A permission card that lives in the thread: the prepared Gmail message, a
+ * terminal command or another step waiting for the user's OK. The answer
+ * travels to the waiting tool call through one window event; the card stays
+ * in the thread afterwards, marked allowed or declined.
+ */
+function ApprovalPart({ part }: { part: Extract<Part, { kind: "approval" }> }) {
+  const settle = (allowed: boolean, remember = false, edited?: Record<string, string>) => {
+    if (part.state !== "pending") return;
+    window.dispatchEvent(
+      new CustomEvent("lantas:approval-decision", {
+        detail: { id: part.approvalId, allowed, remember, edited },
+      }),
+    );
+  };
+  const state = part.state === "pending" ? "pending" : part.state === "allowed" ? "allowed" : "declined";
+  if (part.bubble) {
+    return (
+      <ComposioActionCard
+        bubble={part.bubble}
+        inline
+        state={state}
+        edited={part.edited}
+        onSend={(edited) => settle(true, false, edited)}
+        onDecline={() => settle(false)}
+      />
+    );
+  }
+  return (
+    <ApprovalCard
+      approval={{ call: part.call as ToolCall, resource: part.resource, label: part.label }}
+      inline
+      state={state}
+      onSettle={(allowed, remember, editedFields) => settle(allowed, remember, editedFields)}
+    />
+  );
 }
 
 const previewedArtifacts = new Set<string>();
@@ -1194,6 +1252,7 @@ function AssistantMessage({
   onDiscardChange,
   busyPath,
   busy,
+  onFollowUp,
   onRetry,
   onDelete,
 }: {
@@ -1205,6 +1264,7 @@ function AssistantMessage({
   onDiscardChange?: (path: string) => void;
   busyPath?: string | null;
   busy?: boolean;
+  onFollowUp?: (text: string) => void;
   onRetry?: (messageId: string) => void;
   onDelete?: (messageId: string) => void;
 }) {
@@ -1230,6 +1290,8 @@ function AssistantMessage({
                   ? `[file] ${part.name}`
                   : part.kind === "showcase"
                     ? `[shown] ${part.showcase.title}`
+                  : part.kind === "approval"
+                    ? `[approval] ${part.label}`
                   : part.kind === "reasoning"
                     ? ""
                     : `$ ${part.command}\n${part.output.join("\n")}`,
@@ -1255,7 +1317,13 @@ function AssistantMessage({
         busyPath={busyPath}
       />
     ) : (
-      <AssistantPart key={block.part.id} part={block.part} onOpenFile={onOpenFile} />
+      <AssistantPart
+        key={block.part.id}
+        part={block.part}
+        onOpenFile={onOpenFile}
+        streaming={message.streaming}
+        onFollowUp={onFollowUp}
+      />
     );
 
   return (
@@ -1326,6 +1394,7 @@ export function Transcript({
   onEditMessage,
   onRetryMessage,
   onDeleteMessage,
+  onFollowUp,
   busy = false,
 }: {
   session?: Session | null;
@@ -1338,6 +1407,7 @@ export function Transcript({
   onKeepChange?: (path: string) => void;
   onDiscardChange?: (path: string) => void;
   busyPath?: string | null;
+  onFollowUp?: (text: string) => void;
   onEditMessage?: (messageId: string, text: string) => void;
   onRetryMessage?: (messageId: string) => void;
   onDeleteMessage?: (messageId: string) => void;
@@ -1383,6 +1453,7 @@ export function Transcript({
                     onDiscardChange={onDiscardChange}
                     busyPath={busyPath}
                     busy={busy}
+                    onFollowUp={onFollowUp}
                     onRetry={onRetryMessage}
                     onDelete={onDeleteMessage}
                   />

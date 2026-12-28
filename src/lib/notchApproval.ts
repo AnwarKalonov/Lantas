@@ -156,12 +156,69 @@ function valueText(value: unknown): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => valueText(item).trim())
+      .filter(Boolean)
+      .join(", ");
+  }
   try {
     return JSON.stringify(value);
   } catch {
     return String(value);
   }
 }
+
+/** Argument keys Gmail calls use for the same meaning at the top level. */
+const TOP_LEVEL_ARG_KEYS = [
+  "to",
+  "recipient",
+  "recipient_email",
+  "recipients",
+  "recipient_emails",
+  "cc",
+  "bcc",
+  "subject",
+  "title",
+  "body",
+  "message",
+  "message_body",
+  "text",
+  "content",
+];
+
+/**
+ * The call's arguments as one object. Models write them under `arguments`,
+ * at the top level, or as a stringified JSON object; a Gmail send arrives in
+ * all three shapes, and the bubble and the executor must read the same one.
+ */
+export function callArgumentSource(args: Record<string, unknown>): Record<string, unknown> {
+  const source: Record<string, unknown> = {};
+  const nested = args.arguments;
+  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+    Object.assign(source, nested as Record<string, unknown>);
+  } else if (typeof nested === "string" && nested.trim().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(nested);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        Object.assign(source, parsed as Record<string, unknown>);
+      }
+    } catch {
+      /* not JSON: the top-level fields below still carry the message */
+    }
+  }
+  // Short calls put the app's own fields at the top level alongside the
+  // routing keys. Copy every one (not only the Gmail names) so Slack,
+  // Calendar and other apps show all their fields in the card.
+  for (const [key, value] of Object.entries(args)) {
+    if (TOP_LEVEL_META_KEYS.has(key)) continue;
+    if (source[key] === undefined && value !== undefined) source[key] = value;
+  }
+  return source;
+}
+
+/** Top-level keys that route an integrations call, not its arguments. */
+const TOP_LEVEL_META_KEYS = new Set(["action", "toolkit", "app", "name", "slug", "tool", "arguments"]);
 
 /** The verb in the tool slug, after the app prefix. */
 function actionOfSlug(slug: string): string {
@@ -210,40 +267,48 @@ export function composioBubble(call: ToolCall, label?: string): NotchApprovalBub
   if (!["run", "send", "send_email", "send_message", "reply"].includes(action)) return null;
   const slug = resolveIntegrationSlug(call.args);
   if (!slug) return null;
-  const toolkit = String(call.args.toolkit ?? "").toLowerCase() || toolkitOfSlug(slug);
+  const toolkit =
+    String(call.args.toolkit ?? call.args.app ?? call.args.name ?? "").trim().toLowerCase() ||
+    toolkitOfSlug(slug);
   const brand = brandFromText(slug, toolkit, label);
   const app = appNameFor(toolkit || brand || "app");
   const { title, primary, detail } = verbTitle(actionOfSlug(slug), app);
-  const rawArgs = {
-    ...(call.args.arguments && typeof call.args.arguments === "object"
-      ? (call.args.arguments as Record<string, unknown>)
-      : {}),
-  };
-  // Short Gmail calls pass to/subject/body at the top level instead of in
-  // arguments; bring them into one shape for the bubble and the tool call.
-  const topLevel = call.args.arguments && typeof call.args.arguments === "object" ? [] : ["to", "recipient", "recipient_email", "subject", "body", "message", "text", "cc", "bcc"];
-  for (const key of topLevel) {
-    if (rawArgs[key] === undefined && call.args[key] !== undefined) rawArgs[key] = call.args[key];
-  }
-  const gmailSend = /gmail/.test(toolkit) && /(send|reply)/.test(slug.toLowerCase());
+  // Short Gmail calls pass to/subject/body at the top level, or as a JSON
+  // string; bring every shape into one object for the bubble and the call.
+  const rawArgs = callArgumentSource(call.args);
+  const gmailSend =
+    /gmail/i.test(`${slug} ${toolkit}`) && /(send|reply)/i.test(`${slug} ${action}`);
   if (gmailSend) {
-    const toKey = ["recipient_email", "to", "recipient", "recipients"].find((key) => valueText(rawArgs[key]).trim()) ?? "recipient_email";
-    const bodyKey = ["body", "message", "message_body", "text"].find((key) => valueText(rawArgs[key]).trim()) ?? "body";
+    const toKey =
+      ["recipient_email", "to", "recipient", "recipients", "recipient_emails"].find((key) =>
+        valueText(rawArgs[key]).trim(),
+      ) ?? "recipient_email";
+    const subjectKey =
+      rawArgs.subject !== undefined ? "subject" : rawArgs.title !== undefined ? "title" : "subject";
+    const bodyKey =
+      ["body", "message", "message_body", "text", "content"].find((key) =>
+        valueText(rawArgs[key]).trim(),
+      ) ?? "body";
     const fullBody = valueText(rawArgs[bodyKey]);
     const flat = fullBody.replace(/\s+/g, " ").trim();
     const preview = flat.length > 140 ? `${flat.slice(0, 139).trimEnd()}…` : flat;
     const fields: NotchApprovalField[] = [
       { key: toKey, label: "To", value: valueText(rawArgs[toKey]) },
-      { key: "subject", label: "Subject", value: valueText(rawArgs.subject) },
-      {
-        key: bodyKey,
-        label: "Message Preview",
-        value: preview,
-        preview: true,
-        multiline: true,
-        fullValue: fullBody,
-      },
     ];
+    for (const extra of ["cc", "bcc"] as const) {
+      if (valueText(rawArgs[extra]).trim()) {
+        fields.push({ key: extra, label: extra === "cc" ? "Cc" : "Bcc", value: valueText(rawArgs[extra]) });
+      }
+    }
+    fields.push({ key: subjectKey, label: "Subject", value: valueText(rawArgs[subjectKey]) });
+    fields.push({
+      key: bodyKey,
+      label: "Message Preview",
+      value: preview,
+      preview: true,
+      multiline: true,
+      fullValue: fullBody,
+    });
     previewFullText.set(call, { [bodyKey]: fullBody });
     return {
       id: "",
@@ -310,10 +375,7 @@ export function composioBubble(call: ToolCall, label?: string): NotchApprovalBub
  * original argument names, so this works for every Composio app.
  */
 export function applyBubbleEdits(call: ToolCall, fields: Record<string, string>): void {
-  const args =
-    call.args.arguments && typeof call.args.arguments === "object"
-      ? { ...(call.args.arguments as Record<string, unknown>) }
-      : {};
+  const args = callArgumentSource(call.args);
   const previews = previewFullText.get(call) ?? {};
   for (const [key, value] of Object.entries(fields)) {
     if (value === undefined) continue;
@@ -324,19 +386,15 @@ export function applyBubbleEdits(call: ToolCall, fields: Record<string, string>)
     }
     // Keep the argument's original JSON type (number, true/false, list,
     // object) when an edited text box sends a string back.
-    const original = call.args.arguments && typeof call.args.arguments === "object"
-      ? args[key]
-      : call.args[key] ?? args[key];
+    const original = args[key] ?? call.args[key];
     args[key] = coerceArg(original, value);
   }
-  // Short Gmail calls carry to/subject/body at the top level too; keep both in
-  // sync so the executed tool receives the edited values.
-  const hasNested = call.args.arguments && typeof call.args.arguments === "object";
+  // A Gmail call may carry the recipient, subject and body at the top level,
+  // inside `arguments`, or as a stringified `arguments`. Keep every place in
+  // sync so the executor reads the edited value whichever shape was used.
   const next: Record<string, unknown> = { ...call.args, arguments: args };
-  if (hasNested) {
-    for (const key of ["to", "recipient", "recipient_email", "subject", "body", "message", "text"]) {
-      if (call.args[key] !== undefined) next[key] = args[key] ?? call.args[key];
-    }
+  for (const key of TOP_LEVEL_ARG_KEYS) {
+    if (call.args[key] !== undefined) next[key] = args[key] ?? call.args[key];
   }
   call.args = next;
 }
@@ -562,6 +620,15 @@ export function notchStepInfo(name: string, rawArgs: Record<string, unknown> = {
       const command = String(args.command ?? "").trim();
       return { verb: "Running in", target: command ? shortCommand(command) : "Terminal", app: "terminal", symbol: "terminal" };
     }
+    case "digup": {
+      if (["", "search", "find", "files", "query"].includes(action)) {
+        return { verb: "Searching in", target: "DigUp", app: "finder", symbol: "magnifyingglass" };
+      }
+      if (["index", "index_folders", "sync"].includes(action)) {
+        return { verb: "Indexing", target: "files", app: "finder", symbol: "folder" };
+      }
+      return { verb: "Setting up", target: "DigUp", app: "finder", symbol: "wrench.and.screwdriver" };
+    }
     case "read":
     case "glob":
     case "grep":
@@ -597,6 +664,9 @@ export function notchStepInfo(name: string, rawArgs: Record<string, unknown> = {
     case "integrations": {
       const toolkit = toolkitOfSlug(String(args.slug ?? "")) || String(args.toolkit ?? "").toLowerCase();
       const app = appNameFor(toolkit || "app");
+      if (action === "connect" || action === "connect_app") {
+        return { verb: "Connecting", target: app, app: appIdFor(app), symbol: "plug" };
+      }
       return { verb: "Using", target: app, app: appIdFor(app), symbol: "plug" };
     }
     case "settings":

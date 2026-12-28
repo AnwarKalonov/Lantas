@@ -277,6 +277,19 @@ export async function saveComposioKey(apiKey: string, orgId?: string): Promise<C
     throw new ComposioError("Composio keys start with ak_ (project) or uak_ (personal).");
   }
   if (!isPersonalKey(value)) {
+    // Check a project key once with the connected-accounts endpoint, so a
+    // wrong or expired key is refused now with Composio's own reason instead
+    // of being saved and failing later on every call. A network error (no
+    // internet) does not block saving: the key may well be right.
+    try {
+      await rawComposio("/connected_accounts?limit=1", {
+        headers: { "x-api-key": value, accept: "application/json" },
+      });
+    } catch (error) {
+      if (error instanceof ComposioError) {
+        throw new ComposioError(`Composio refused this key: ${error.message}`);
+      }
+    }
     writeStored({ apiKey: value });
     clearConnectionCache();
     return getComposio()!;
@@ -362,17 +375,26 @@ export async function listConnections(): Promise<Connection[]> {
   // theirs. Filtering by user id used to hide connections created before a
   // profile change (or by an older build with a different id rule). A personal
   // key reads the accounts of its Composio For You user.
-  const query = scoped?.personal && scoped.forYouUserId
-    ? `/connected_accounts?limit=100&user_ids=${encodeURIComponent(scoped.forYouUserId)}`
-    : `/connected_accounts?limit=100`;
-  const raw: any[] = [];
-  let cursor = "";
-  for (let page = 0; page < 3; page += 1) {
-    const data = await api<any>(cursor ? `${query}&cursor=${encodeURIComponent(cursor)}` : query);
-    raw.push(...list<any>(data));
-    const next = String(data?.next_cursor ?? data?.nextCursor ?? data?.next_page_token ?? "");
-    if (!next || next === cursor) break;
-    cursor = next;
+  const read = async (base: string): Promise<any[]> => {
+    const rows: any[] = [];
+    let cursor = "";
+    for (let page = 0; page < 3; page += 1) {
+      const data = await api<any>(cursor ? `${base}&cursor=${encodeURIComponent(cursor)}` : base);
+      rows.push(...list<any>(data));
+      const next = String(data?.next_cursor ?? data?.nextCursor ?? data?.next_page_token ?? "");
+      if (!next || next === cursor) break;
+      cursor = next;
+    }
+    return rows;
+  };
+  const raw: any[] = scoped?.personal && scoped.forYouUserId
+    ? await read(`/connected_accounts?limit=100&user_ids=${encodeURIComponent(scoped.forYouUserId)}`)
+    : await read("/connected_accounts?limit=100");
+  // Some For You users hold connections under another user id (an older
+  // sign-in or the web app). If the filtered list is empty, look at the whole
+  // project once so a real, active Gmail account is never reported missing.
+  if (!raw.length && scoped?.personal) {
+    raw.push(...(await read("/connected_accounts?limit=100")));
   }
   const seen = new Set<string>();
   return raw
@@ -678,24 +700,33 @@ export async function connectToolkit(app: string): Promise<string> {
     }
   };
 
-  const cached = readAuthCache()[app];
-  if (cached) {
-    try {
-      return await withAuthConfig(cached);
-    } catch (first) {
-      // A saved auth config can belong to an older project or have been deleted
-      // in Composio. Make a current one and try the whole flow once more.
-      forgetAuthConfig(app);
-      const firstError = first instanceof Error ? first.message : String(first);
+  const tryAuthConfig = async (): Promise<string> => {
+    const cached = readAuthCache()[app];
+    if (cached) {
       try {
-        return await withAuthConfig(await authConfigId(app));
-      } catch (second) {
-        const message = second instanceof Error ? second.message : String(second);
-        throw new ComposioError(message === firstError ? message : `${message} · first attempt: ${firstError}`);
+        return await withAuthConfig(cached);
+      } catch {
+        // A saved auth config can belong to an older project or have been
+        // deleted in Composio. Make a current one and try once more.
+        forgetAuthConfig(app);
       }
     }
+    return withAuthConfig(await authConfigId(app));
+  };
+  try {
+    return await tryAuthConfig();
+  } catch (first) {
+    const firstError = first instanceof Error ? first.message : String(first);
+    // The project may not allow a managed auth config for this app. A tool
+    // router session still returns a hosted OAuth link for the same toolkit,
+    // so try that once before giving up and report both reasons.
+    try {
+      return await personalConnect(app, callback);
+    } catch (second) {
+      const message = second instanceof Error ? second.message : String(second);
+      throw new ComposioError(message === firstError ? message : `${message} · auth config: ${firstError}`);
+    }
   }
-  return withAuthConfig(await authConfigId(app));
 }
 
 export async function revokeConnection(id: string): Promise<void> {

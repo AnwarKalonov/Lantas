@@ -14,14 +14,15 @@ let batterySneakSize: CGSize = .init(width: 160, height: 1)
 
 let shadowPadding: CGFloat = 20
 let openNotchSize: CGSize = .init(width: 640, height: 190)
-/// The Lantas tab is only the orb and one typing bar when it opens, so it is
-/// smaller than Home. A chat thread or an approval card needs the chat size.
-let lantasNotchSize: CGSize = .init(width: openNotchSize.width, height: 164)
-/// The Lantas tab with a chat thread, approval card or live steps.
-let lantasThreadNotchSize: CGSize = .init(width: openNotchSize.width, height: 336)
+/// The Lantas tab is one plain line — orb, typing box and model arrow — so it
+/// stays near the collapsed notch height instead of opening a big panel.
+let lantasNotchSize: CGSize = .init(width: openNotchSize.width, height: 92)
+/// The Lantas tab only grows for a waiting approval card (a prepared email,
+/// a command that needs an OK).
+let lantasApprovalNotchSize: CGSize = .init(width: openNotchSize.width, height: 380)
 let windowSize: CGSize = .init(
     width: openNotchSize.width,
-    height: max(openNotchSize.height, lantasThreadNotchSize.height) + shadowPadding
+    height: max(openNotchSize.height, lantasApprovalNotchSize.height) + shadowPadding
 )
 let cornerRadiusInsets: (opened: (top: CGFloat, bottom: CGFloat), closed: (top: CGFloat, bottom: CGFloat)) = (opened: (top: 19, bottom: 24), closed: (top: 6, bottom: 14))
 

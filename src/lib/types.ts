@@ -359,6 +359,8 @@ export interface ShowcaseSite {
   summary?: string;
   /** Favicon URL (https or data). Falls back to a known brand mark. */
   icon?: string;
+  /** Optional preview picture (https or data). A live thumbnail is tried first. */
+  image?: string;
 }
 
 /** One place on a map card. */
@@ -374,6 +376,8 @@ export interface ShowcaseMap {
   query?: string;
   places?: ShowcasePlace[];
   link?: string;
+  /** Optional map picture (https or data). A live map tile is tried first. */
+  image?: string;
   /** Directions or guide URL the assistant put together. */
   guideUrl?: string;
   guideTitle?: string;
@@ -406,6 +410,22 @@ export interface Showcase {
 export type Part =
   | { id: string; kind: "text"; text: string }
   | { id: string; kind: "showcase"; showcase: Showcase }
+  | {
+      id: string;
+      kind: "approval";
+      /** The request id shared with the notch helper. */
+      approvalId: string;
+      /** The tool call waiting for the user's OK. */
+      call: { name: string; args: Record<string, unknown> };
+      resource: string;
+      label: string;
+      /** The connected-app card (Gmail, Slack…), when the call has one. */
+      bubble?: import("./notchApproval").NotchApprovalBubble | null;
+      /** The card stays in the thread after the answer, marked allowed or declined. */
+      state: "pending" | "allowed" | "declined";
+      /** Fields changed in the card before the action ran. */
+      edited?: Record<string, string>;
+    }
   | {
       id: string;
       kind: "reasoning";

@@ -357,7 +357,7 @@ export function parseToolCalls(
   // only knew the browser and screen spellings, so the JSON became the reply.
   {
     const gluedTool =
-      /\b(app[ _-]?bridge|computer|sandbox|pdf|deliver|model3d|terminal|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*(\{)/gi;
+      /\b(app[ _-]?bridge|computer|sandbox|pdf|deliver|model3d|terminal|digup|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*(\{)/gi;
     let hit: RegExpExecArray | null;
     while ((hit = gluedTool.exec(raw))) {
       const nameStart = hit.index;
@@ -754,12 +754,12 @@ function canonicalToolName(raw: string): string | null {
 
 /** Any tool name followed by its JSON arguments, for glued calls in a stream. */
 const GLUED_TOOL_HOLD =
-  /\b(?:brows(?:er|e)?[a-z0-9_.]{0,20}|scre(?:en)?[a-z0-9_.]{0,20}|app[ _-]?bridge|computer|sandbox|pdf|deliver|model3d|terminal|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*\{/i;
+  /\b(?:brows(?:er|e)?[a-z0-9_.]{0,20}|scre(?:en)?[a-z0-9_.]{0,20}|app[ _-]?bridge|computer|sandbox|pdf|deliver|model3d|terminal|digup|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*\{/i;
 /** A bare action object with no tool name: `{"action":"see",...}`. */
 const JSON_ACTION_HOLD = /\{[ \t]*"(?:action|type)"[ \t]*:/;
 /** A tool name split at the end of a stream chunk, waiting for its `{`. */
 const GLUED_TOOL_PARTIAL =
-  /\b(?:brows(?:er|e)?[a-z0-9_.]{0,20}|scre(?:en)?[a-z0-9_.]{0,20}|app[ _-]?bridge|computer|sandbox|pdf|deliver|model3d|terminal|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*$/i;
+  /\b(?:brows(?:er|e)?[a-z0-9_.]{0,20}|scre(?:en)?[a-z0-9_.]{0,20}|app[ _-]?bridge|computer|sandbox|pdf|deliver|model3d|terminal|digup|integrations|github|mcp|subagent|ask_user|todo|apply_patch|write|edit|read|list|glob|grep|skill|settings|cli|preview)[ \t]*$/i;
 
 /** JSON with one common model slip repaired: a trailing comma. */
 function safeParse(text: string): unknown {
@@ -1260,7 +1260,7 @@ function openOnlyTarget(call: ToolCall): string {
 }
 
 function isOpenOnlyCall(call: ToolCall): boolean {
-  return Boolean(openOnlyTarget(call)) && !["terminal", "browser", "write", "edit", "deliver", "integrations"].includes(call.name);
+  return Boolean(openOnlyTarget(call)) && !["terminal", "digup", "browser", "write", "edit", "deliver", "integrations"].includes(call.name);
 }
 
 /** A call that does something inside an app or page, not just launch it. */
@@ -1292,7 +1292,7 @@ function callActsOnSomething(call: ToolCall): boolean {
   if (call.name === "browser") {
     return !["", "snapshot", "extract", "read", "read_page", "research", "browse", "find", "wait", "screenshot", "tabs", "evaluate", "scroll"].includes(action);
   }
-  return ["write", "edit", "apply_patch", "terminal", "integrations", "deliver", "pdf", "model3d", "cli"].includes(call.name);
+  return ["write", "edit", "apply_patch", "terminal", "digup", "integrations", "deliver", "pdf", "model3d", "cli"].includes(call.name);
 }
 
 /** True when the request asks for more than launching an app. */
@@ -1866,7 +1866,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<ToolLoopRes
       seen.set(signature, { outcome, step });
       if (
         outcome.ok &&
-        ["browser", "screen", "computer", "model3d", "deliver", "write", "edit", "apply_patch", "terminal", "cli"].includes(call.name)
+        ["browser", "screen", "computer", "model3d", "deliver", "write", "edit", "apply_patch", "terminal", "digup", "cli"].includes(call.name)
       ) {
         const actionArgs = JSON.stringify(call.args).slice(0, 420);
         const capture = call.name === "screen" || call.name === "browser";

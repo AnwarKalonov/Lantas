@@ -1,55 +1,55 @@
 {
-  "version": "1.51.0",
-  "label": "Lantas 1.51.0 development build",
+  "version": "1.52.0",
+  "label": "Lantas 1.52.0 development build",
   "dev": true,
-  "builtAt": "2026-12-28T02:06:11Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.51.0-arm64.dmg",
+  "builtAt": "2026-12-28T05:40:22Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.52.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.51.0-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.51.0-arm64.dmg",
-      "size": 139192255,
-      "sha256": "c5af68d6f62a746bf5a01054d57d7b5172db4eba1e803bd02141d60312795618"
+      "file": "Lantas-1.52.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.52.0-arm64.dmg",
+      "size": 211764539,
+      "sha256": "23f1fbf0caaebb149d2c8a5c15eb928c72cf63f50448b8878c540c990a3cbc0a"
     },
     "macos-x64": {
       "label": "macOS (Intel)",
       "arch": "Intel",
       "format": "dmg",
-      "file": "Lantas-1.51.0-x64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.51.0-x64.dmg",
-      "size": 139756413,
-      "sha256": "8f2bf7f035a062a7660326c6dfa7d305580d706fdab2c55b5970e8308417bc3d"
+      "file": "Lantas-1.52.0-x64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.52.0-x64.dmg",
+      "size": 216318670,
+      "sha256": "98a5999698c318ea231aeee38803d6703b47f947e410bda14004442c4ff811fc"
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.51.0-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.51.0-x64-setup.exe",
-      "size": 94349366,
-      "sha256": "04689fd6d479b4a5d4fd3571439bf84d06aef6cf773cda1c4c043ccb77fb3618"
+      "file": "Lantas-1.52.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.52.0-x64-setup.exe",
+      "size": 94433899,
+      "sha256": "8d641b1adfefe6f2ab51733f445516e49abc9071e74eb943c0ebd90237d6786e"
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.51.0-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.51.0-amd64.AppImage",
-      "size": 174418424,
-      "sha256": "addea655852ff18633b445b74f70c2bb76c5a3664e388d2a8e90c5e9f1ed94ed"
+      "file": "Lantas-1.52.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.52.0-amd64.AppImage",
+      "size": 242702840,
+      "sha256": "aec93aef9d4b9c43fb91686f9760abf6cc47c6f1e3c45a16975fa79b853d09de"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.51.0-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.51.0-amd64.deb",
-      "size": 96583940,
-      "sha256": "53108effe741d2896b5c4a588a39705a5b717e57bcc5bb678bc907d869ad04d1"
+      "file": "Lantas-1.52.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.52.0-amd64.deb",
+      "size": 171087440,
+      "sha256": "58a3cabaa2f25e77c1d358966aded124bf07f412deb29367b3ae822f34ecf838"
     }
   },
   "sections": [
@@ -80,6 +80,6 @@
       ]
     }
   ],
-  "size": 139192255,
-  "sha256": "c5af68d6f62a746bf5a01054d57d7b5172db4eba1e803bd02141d60312795618"
+  "size": 211764539,
+  "sha256": "23f1fbf0caaebb149d2c8a5c15eb928c72cf63f50448b8878c540c990a3cbc0a"
 }

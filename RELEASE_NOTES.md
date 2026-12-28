@@ -1,29 +1,18 @@
-# Lantas 1.49.0
+# Lantas 1.50.0
 
-This build fixes the two problems on this Mac: the notch that never showed, and the keyboard that lagged or dropped keys while Lantas was open. It also starts existing installs from clean data.
+This build rebuilds the macOS notch helper from clean upstream code. The old copy had been patched many times and stopped showing the notch on this Mac, while the official Boring Notch app showed. The helper is now a fresh copy of [TheBoredTeam/boring.notch](https://github.com/TheBoredTeam/boring.notch) at commit `b7611bb`, with the Lantas features applied again on top.
 
-## Typing and the keyboard
+## What changed
 
-- The Show Me Once recorder used an active keyboard-and-mouse event tap. After recording stopped, the tap stayed installed and every later keypress and click in every app went through Lantas. That is the "slow keyboard, some keys missing" feeling.
-- The tap is now listen-only: macOS never waits for it, so recording cannot slow or eat a key.
-- Stopping the recording switches the tap off, invalidates its port and throws it away.
-- If macOS pauses the tap while recording, it turns itself back on.
-- The notch helper now reads its files only when they changed (by modification time), polls four times slower, and stops redrawing the clipboard file every 0.6 s.
-- A notch helper that exits right away is restarted with a growing delay (3 s, 6 s, 12 s, up to 20 s) instead of every 1.5 s, so a crash loop cannot keep the CPU busy.
-
-## The notch
-
-- The closed notch always shows the Lantas bar under the camera housing: the orb, the "Ask Lantas…" field and the live/Done line. Before, it was drawn only during a run, and the closed shape alone is black on a black bezel, so it looked like no notch at all.
-- A reveal request from Lantas is honoured for 20 seconds instead of 10.
-- Settings → Notch → General now has a **Show notch log** fold-out with the last lines of `~/.lantas/notch/helper.log`. If the notch still does not show, that log says whether the helper started, where it placed the window and whether it exited.
-
-## Clean start
-
-- **Existing installs start fresh once.** On the first launch of 1.49.0, Lantas removes its old data on this computer (settings, chats, API keys, IndexedDB, caches, `~/.lantas`, the notch helper's sandbox container and preferences) and restarts into a clean first-launch state. You will need to enter provider keys again.
-- **Erase everything now removes the helper container too.** Earlier erases missed `~/Library/Containers/theboringteam.boringnotch`, where the sandboxed notch helper kept its real settings. Settings → General → Erase everything now removes it, with the helper's saved state and HTTP storage.
-- New installs start clean and are not reset.
+- **Clean upstream base.** Every upstream file in `vendor/boringnotch` is the unmodified upstream commit, then Lantas's changes are applied. There are no leftover local patches. `VENDOR.md` lists every change.
+- **New helper identity.** The helper bundle is `app.lantas.notch` and its XPC service is `app.lantas.notch.xpchelper`. It no longer shares preferences, saved state or its sandbox container with the official Boring Notch app, and broken settings from earlier Lantas builds cannot reach it. Notch settings start at their defaults once.
+- **Lantas features kept.** The Lantas tab (Lantas Live panel, agent steps, diff cards, model picker, chat), the clipboard tab, the collapsed orb bar, the Lantas widgets, Composio approval bubbles, and the full Lantas settings page inside Settings → Notch are all back.
+- **Boring Notch branding removed.** The welcome screen and welcome sound are deleted. Boring Notch's logos, icons and visible names are gone. The app icon and Settings logo are Lantas's. The menu-bar item is **Lantas Notch** with Settings, Show Notch and Quit. The pixel "Hello" animation is kept and runs once on first run.
+- **Safer hide and reveal.** The helper hides and shows the notch only by changing window visibility (alpha and pointer events). It never moves or resizes windows to hide them. It hides only when the hidden-apps rule matches the app in front, and never while a notice, a reveal request or a confirmation is on screen. A pointer at the top edge reveals the notch and opens it.
+- **The notch appears from a background launch.** When macOS reports no main screen for the helper, it picks the primary screen, saves it and logs the screen, frame and visibility to `~/.lantas/notch/helper.log`.
+- **Erase everything cleans the new container.** Settings → General → Erase everything removes the helper's `app.lantas.notch` container and preferences, and still removes the old `theboringteam.boringnotch` files from earlier installs.
 
 ## Notes
 
-- The Rust and Swift changes are compiled by the macOS and desktop CI builds; check the notch and typing on a real Mac.
-- The 1.49.0 download manifest is filled by `scripts/sync-build-manifest.mjs` after the CI build is published.
+- The Rust and Swift changes are compiled by the macOS and desktop CI builds. They have not been run on a real Mac from this environment. Install 1.50.0, open the notch once, and if it still does not show, share Settings → Notch → General → Show notch log.
+- The 1.50.0 download manifest is filled by `scripts/sync-build-manifest.mjs` after the CI build is published.

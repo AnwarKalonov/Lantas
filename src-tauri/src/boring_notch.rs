@@ -326,7 +326,7 @@ mod mac {
     use tauri::Manager;
 
     static HELPER: Mutex<Option<Child>> = Mutex::new(None);
-    const DOMAIN: &str = "theboringteam.boringnotch";
+    const DOMAIN: &str = "app.lantas.notch";
     const EXECUTABLE: &str = "Lantas Notch";
 
     fn helper_candidates(app: &AppHandle) -> Vec<PathBuf> {

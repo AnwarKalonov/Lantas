@@ -2,6 +2,16 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.50.0 — 27 December 2026
+
+### Rebuilt
+- **The notch helper is rebuilt from clean upstream Boring Notch code.** The vendored macOS helper is a fresh copy of [TheBoredTeam/boring.notch](https://github.com/TheBoredTeam/boring.notch) at commit `b7611bb`, with the Lantas tab and Lantas Live panel, the clipboard tab, the Lantas widgets and settings, the Hello animation and the collapsed orb bar put back on top. This replaces the old, patched vendor tree that stopped showing the notch.
+- **New helper identity: `app.lantas.notch`.** The XPC service is `app.lantas.notch.xpchelper`. The helper no longer shares preferences or its sandbox container with the official Boring Notch app, and broken settings from earlier Lantas builds cannot reach it. Notch settings start at their defaults once.
+- **Boring Notch branding removed.** The welcome screen, welcome sound, Boring Notch logos, icons and visible Boring Notch names are gone. The app icon and the Settings logo are Lantas's. The menu-bar item is **Lantas Notch** with Settings, Show Notch and Quit.
+- **Safer hide and reveal.** Showing and hiding the notch only changes window visibility (alpha and pointer events); it never moves or resizes the window. The notch hides only when the user's hidden-apps rule matches the app in front. A pointer at the top edge reveals it and opens it.
+- **The notch appears from a background launch.** When macOS gives the helper no main screen, it picks a real screen for the window and remembers it. The helper logs the chosen screen, frame and visibility to `~/.lantas/notch/helper.log`.
+- **Erase everything cleans the new helper container.** Settings → General → Erase everything removes `app.lantas.notch` and still removes the old `theboringteam.boringnotch` files from earlier installs.
+
 ## 1.49.0 — 27 December 2026
 
 ### Fixed

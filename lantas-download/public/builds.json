@@ -1,6 +1,90 @@
 {
   "builds": [
     {
+      "version": "1.53.0",
+      "label": "Lantas 1.53.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-28T18:19:36Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.53.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.53.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.53.0-arm64.dmg",
+          "size": 212820449,
+          "sha256": "f028f54b8738851d9662298b0c3814432088fa27a2dab00aa8bbc2746ffcfbd8"
+        },
+        "macos-x64": {
+          "label": "macOS (Intel)",
+          "arch": "Intel",
+          "format": "dmg",
+          "file": "Lantas-1.53.0-x64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.53.0-x64.dmg",
+          "size": 217346531,
+          "sha256": "52e0e7e0a46ab2117b55c0a33ae51725c67955f072ad196780acb8d281268eaf"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.53.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.53.0-x64-setup.exe",
+          "size": 95808085,
+          "sha256": "4369bb0a061de4e2db2a42361a3e3e0ab6c79671eeaa36dc19a8cc6057f1f75e"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.53.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.53.0-amd64.AppImage",
+          "size": 244107768,
+          "sha256": "2553827a511e36c9ee37dd89b32dae7590c04e49ea9cd1ba0b4af100ada968f9"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.53.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.53.0-amd64.deb",
+          "size": 172509362,
+          "sha256": "ce01f06b2dc7c5b6882968d81220b7698edc5fd3ae6063afea7a91589524e49b"
+        }
+      },
+      "sections": [
+        {
+          "title": "Notch",
+          "items": [
+            "Hidden apps swallow the notch. When the front window is from an app that hides it, the notch slides up behind the top edge of the screen instead of fading. Take the pointer to the very top edge near the notch to bring it back; switch to an app that allows the notch and it drops back down by itself.",
+            "The notch slides down from the top edge and leaves upward: the Lantas pill, the approval card under the closed notch and the open tab content.",
+            "The AI tab is one small line: the thinking orb, the typing box and a small arrow for the model list. There is no chat history in the notch. Tap the orb for the microphone; tap the arrow to switch the model.",
+            "The thinking orb is a SwiftUI port of Jakubantalik/thinking-orbs (MIT). The closed notch shows the orb with the current step while Lantas works."
+          ]
+        },
+        {
+          "title": "Chat, Gmail and the Mac",
+          "items": [
+            "Rich answers from OpenUI Intelligent UI (ported from thesysdev/open-intelligent-ui, MIT): light or dark answer pages with real photos, street maps with pins and routes, cards, tables, charts and flashcards.",
+            "The changing controls are Thesys's own: drag sliders with a live value, segmented controls, select and radio choices, checkboxes, pressable tiles, inputs, forms and buttons that reset, copy, open a link or send a follow-up. Each one changes the page at once.",
+            "A prepared Gmail email, website links, places, images and files show as cards inside the chat thread.",
+            "Terminal commands show the exact command in a code box with Run command / Cancel. File chores use terminal commands with your OK first.",
+            "DigUp file search is built in, so Lantas can find files by what is inside them."
+          ]
+        },
+        {
+          "title": "Notes",
+          "items": [
+            "The Mac notch changes still need a check on a real Mac."
+          ]
+        }
+      ],
+      "size": 212820449,
+      "sha256": "f028f54b8738851d9662298b0c3814432088fa27a2dab00aa8bbc2746ffcfbd8"
+    },
+    {
       "version": "1.52.0",
       "label": "Lantas 1.52.0 development build",
       "dev": true,

@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantas — prototype B — ink dark</title>
+<style>
+  :root {
+    --bg: #0c1310; --bg-2: #111a16; --panel: #131e19; --panel-2: #18241e; --panel-3: #1e2c25;
+    --line: rgba(232,245,237,.11); --line-soft: rgba(232,245,237,.07); --line-strong: rgba(232,245,237,.20);
+    --text: #edf4ee; --muted: #b9c7be; --faint: #8a9a90; --code-bg: #0f1714;
+    --accent: #74cfa2; --accent-ink: #0c1310; --accent-soft: rgba(116,207,162,.14);
+    --primary-bg: #edf4ee; --primary-ink: #0c1310; --primary-hover: #d9e6dc;
+    --ok: #74cfa2; --ok-wash: rgba(116,207,162,.12); --ok-line: rgba(116,207,162,.34);
+    --critical: #e79070; --critical-wash: rgba(231,144,112,.12); --critical-line: rgba(231,144,112,.36);
+    --warning: #e0b060; --warning-wash: rgba(224,176,96,.12); --warning-line: rgba(224,176,96,.36);
+    --info: #8fb6e0; --info-wash: rgba(143,182,224,.12); --info-line: rgba(143,182,224,.34);
+    --chart-text: #8a9a90; --chart-grid: rgba(232,245,237,.08); --chart-axis: rgba(232,245,237,.20);
+    --chart-loss: #74cfa2; --chart-loss-val: #e0a36a;
+    --serif: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif;
+    --sans: "Instrument Sans", ui-sans-serif, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 16px 32px -22px rgba(0,0,0,.75);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+  h1, h2, h3, h4 { margin: 0; font-weight: 500; }
+  h1 { font-family: var(--serif); font-weight: 400; font-size: 30px; line-height: 1.15; letter-spacing: -.01em; }
+  p { margin: 0; }
+  code, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .proto-tag { position: fixed; left: 12px; bottom: 12px; z-index: 20; font: 500 11px var(--mono); color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+  #app { display: flex; min-height: 100vh; }
+  #sidebar { width: 244px; flex: 0 0 244px; height: 100vh; position: sticky; top: 0; display: flex; flex-direction: column; gap: 16px; padding: 20px 12px 16px; background: var(--bg-2); border-right: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 8px; padding: 0 8px 4px; }
+  .brand-name { font-family: var(--serif); font-size: 26px; line-height: 1; letter-spacing: -.01em; }
+  .brand-ver { font: 11px var(--mono); color: var(--faint); margin-left: auto; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+  .btn.primary { background: var(--primary-bg); color: var(--primary-ink); border-color: transparent; }
+  .btn.wide { width: 100%; }
+  .btn.sm { padding: 4px 10px; font-size: 12.5px; }
+  .btn.ghost { background: transparent; }
+  nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav-item { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 8px; color: var(--muted); font-weight: 500; font-size: 13.5px; border: 1px solid transparent; }
+  .nav-item.active { background: var(--panel); color: var(--text); border-color: var(--line); }
+  .nav-item.active svg { color: var(--accent); }
+  .side-label { font-size: 12px; color: var(--faint); padding: 8px 10px 4px; }
+  .demo { display: flex; gap: 8px; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
+  .demo svg { color: var(--accent); margin-top: 4px; flex: 0 0 auto; }
+  .demo small { display: block; font-size: 12px; color: var(--faint); line-height: 1.4; }
+  .side-foot { margin-top: auto; border-top: 1px solid var(--line-soft); padding: 12px 10px 0; font-size: 12px; color: var(--faint); display: flex; flex-direction: column; gap: 4px; }
+  .ai-line { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); display: inline-block; }
+  main { flex: 1 1 auto; min-width: 0; }
+  .view { max-width: 1240px; margin: 0 auto; padding: 28px 36px 80px; }
+  .crumbs { font-size: 12.5px; color: var(--faint); margin-bottom: 8px; }
+  .run-title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .run-id { font: 12px var(--mono); color: var(--faint); }
+  .run-meta { font: 12px var(--mono); color: var(--muted); margin-top: 8px; }
+  .pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 500; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .pill.finished { color: var(--ok); background: var(--ok-wash); border-color: var(--ok-line); }
+  .pill.critical { color: var(--critical); background: var(--critical-wash); border-color: var(--critical-line); }
+  .verdict { display: flex; gap: 12px; align-items: flex-start; margin-top: 16px; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--critical-line); background: var(--critical-wash); }
+  .verdict svg { color: var(--critical); flex: 0 0 auto; margin-top: 1px; }
+  .verdict .v-title { font-weight: 500; color: var(--critical); }
+  .verdict .v-detail { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .tabs { display: flex; gap: 4px; margin-top: 16px; border-bottom: 1px solid var(--line); }
+  .tab { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; color: var(--muted); font-size: 13px; font-weight: 500; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .tab .count { font: 500 11px var(--mono); background: var(--panel-2); color: var(--muted); border-radius: 6px; padding: 0 6px; }
+  .tab.active .count { color: var(--text); }
+  .tab-body { margin-top: 16px; }
+  .cols { display: grid; grid-template-columns: 1.15fr .85fr; gap: 16px; align-items: start; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+  .panel + .panel { margin-top: 16px; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap; }
+  .panel-title { font-size: 14px; font-weight: 500; }
+  .panel-sub { font-size: 12px; color: var(--muted); margin-top: 4px; font-family: var(--mono); }
+  .panel-body { padding: 20px; }
+  .chart-box { padding: 12px 12px 8px; }
+  .chart-box canvas { display: block; width: 100%; height: 230px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); padding: 0 12px 12px; }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .swatch.dash { background: repeating-linear-gradient(90deg, var(--chart-loss-val) 0 4px, transparent 4px 7px); }
+  .finding { background: var(--panel); border: 1px solid var(--line); border-left: 2px solid var(--faint); border-radius: 14px; padding: 16px 20px; }
+  .finding + .finding { margin-top: 12px; }
+  .finding.critical { border-left-color: var(--critical); }
+  .finding.warning { border-left-color: var(--warning); }
+  .finding.cleared { opacity: .8; border-left-color: var(--faint); padding: 12px 16px; }
+  .f-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .f-head h3 { font-size: 15px; font-weight: 500; }
+  .sev-tag { font: 500 11px var(--mono); padding: 2px 8px; border-radius: 6px; }
+  .sev-tag.critical { color: var(--critical); background: var(--critical-wash); }
+  .sev-tag.warning { color: var(--warning); background: var(--warning-wash); }
+  .sev-tag.info { color: var(--info); background: var(--info-wash); }
+  .f-step { font: 12px var(--mono); color: var(--faint); margin-left: auto; }
+  .f-msg { margin-top: 8px; font-size: 13.5px; line-height: 1.55; }
+  .f-ev { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; font: 12px var(--mono); }
+  .f-ev span { color: var(--faint); } .f-ev b { font-weight: 500; }
+  .f-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+  .f-cols h4 { margin: 0 0 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .f-cols ul { margin: 0; padding-left: 16px; font-size: 13px; line-height: 1.5; }
+  .f-cols li { margin-bottom: 4px; }
+  .section-title { font-size: 13px; font-weight: 500; color: var(--muted); margin: 24px 0 8px; display: flex; align-items: center; gap: 8px; }
+  .section-title .count { font: 500 11px var(--mono); color: var(--faint); background: var(--panel-2); padding: 0 6px; border-radius: 6px; }
+  .fix-title { font-weight: 500; }
+  .fix-why { color: var(--muted); font-size: 13px; margin-top: 4px; line-height: 1.5; }
+  .fix-meta { font: 12px var(--mono); color: var(--faint); margin-top: 4px; }
+  .diff { margin-top: 12px; background: var(--code-bg); border: 1px solid var(--line-soft); border-radius: 8px; padding: 8px 0; overflow-x: auto; font: 12.5px/1.55 var(--mono); }
+  .diff-line { padding: 1px 12px; white-space: pre; min-width: max-content; }
+  .diff-line.add { background: var(--ok-wash); color: var(--ok); }
+  .diff-line.del { background: var(--critical-wash); color: var(--critical); }
+  .diff-line.hunk { color: var(--faint); }
+  .fix-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .verify-panel { border: 1px solid var(--ok-line); border-radius: 14px; background: var(--panel); overflow: hidden; margin-top: 16px; }
+  .verify-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; flex-wrap: wrap; }
+  .verify-head .v-verdict { font: 500 13px var(--mono); letter-spacing: .02em; color: var(--ok); }
+  .verify-body { padding: 0 16px 16px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+  .verify-col h4 { font-size: 12px; color: var(--muted); margin-bottom: 8px; font-weight: 500; }
+  .verify-col ul { margin: 0; padding-left: 16px; font-size: 12.5px; display: flex; flex-direction: column; gap: 4px; }
+  .verify-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 16px 16px; }
+  .verify-side { background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 8px; padding: 12px; font-size: 12.5px; }
+  .verify-side .vs-id { font: 12px var(--mono); color: var(--muted); }
+  .verify-side .vs-line { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; }
+  .hint { font-size: 12px; color: var(--faint); line-height: 1.5; }
+  .muted { color: var(--muted); }
+  @media (max-width: 1000px) { #sidebar { display: none; } .view { padding: 20px 16px 64px; } .cols { grid-template-columns: 1fr; } .verify-body { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="proto-tag">prototype B / ink dark</div>
+<div id="app">
+  <aside id="sidebar">
+    <a class="brand" href="#">
+      <svg viewBox="0 0 32 40" width="16" height="20" aria-hidden="true"><path d="M5 4h7v22h11v7H5z" fill="currentColor"/><path d="M15 4h7v7h-7z" fill="currentColor" opacity=".35"/></svg>
+      <span class="brand-name">Lantas</span><span class="brand-ver">v3.0.0</span>
+    </a>
+    <button class="btn primary wide" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New run</button>
+    <nav>
+      <a class="nav-item active" href="#"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 19V9m5 10V5m5 14v-7m5 7V8"/></svg>Runs</a>
+      <a class="nav-item" href="#"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l-5 6 5 6M15 6l5 6-5 6"/></svg>Lint</a>
+      <a class="nav-item" href="#"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v11H9l-5 3V6z"/><path d="M8.5 10.5h7M8.5 13.5h4.5"/></svg>Assistant</a>
+      <a class="nav-item" href="#"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2.4"/><circle cx="8" cy="17" r="2.4"/></svg>Settings</a>
+    </nav>
+    <div class="side-label">Demos</div>
+    <button class="demo" type="button"><svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M7 5.5l11 6.5-11 6.5v-13z"/></svg><span>healthy<small>a clean run, zero findings</small></span></button>
+    <button class="demo" type="button"><svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M7 5.5l11 6.5-11 6.5v-13z"/></svg><span>diverging<small>loss climbs, LR too high</small></span></button>
+    <button class="demo" type="button"><svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M7 5.5l11 6.5-11 6.5v-13z"/></svg><span>silent_bug<small>perfect numbers, broken model</small></span></button>
+    <div class="side-foot"><div class="ai-line"><span class="dot" style="background:var(--ok)"></span>AI: offline mode</div><div class="mono">~/.pulse</div></div>
+  </aside>
+  <main>
+    <div class="view">
+      <div class="crumbs">Runs / train_resnet18.py</div>
+      <div class="run-title-row"><h1>train_resnet18.py</h1><span class="pill finished">Finished</span><span class="pill critical">2 critical</span><span class="run-id">20261228-104212-7c1f0a</span></div>
+      <div class="run-meta">python train_resnet18.py / ~/projects/vision / cuda:0 / 300 steps / 48.2 s</div>
+      <div class="verdict">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M12 4l9.5 16h-19L12 4z"/><path d="M12 10v4.5M12 17.2v.3" stroke-linecap="round"/></svg>
+        <div><div class="v-title">Loss is diverging</div><div class="v-detail">Two critical findings, two warnings. The loss left its range after step 170.</div></div>
+      </div>
+      <div class="tabs">
+        <span class="tab">Overview</span>
+        <span class="tab active">Findings <span class="count">4</span></span>
+        <span class="tab">Layers <span class="count">12</span></span>
+        <span class="tab">Code &amp; fixes <span class="count">2</span></span>
+        <span class="tab">Output</span>
+        <span class="tab">Assistant</span>
+      </div>
+      <div class="tab-body">
+        <div class="cols">
+          <div>
+            <div class="panel">
+              <div class="panel-head"><div><div class="panel-title">Loss</div><div class="panel-sub">loss 2.29 → 14.72 / val_loss 2.34 → 15.9</div></div><button class="btn sm ghost" type="button">log scale</button></div>
+              <div class="chart-box"><canvas id="lossChart"></canvas></div>
+              <div class="legend"><span><i class="swatch" style="background:var(--chart-loss)"></i>loss</span><span><i class="swatch dash"></i>val_loss</span></div>
+            </div>
+            <div style="height:16px"></div>
+            <div class="finding critical">
+              <div class="f-head"><span class="sev-tag critical">critical</span><h3>Diverging loss</h3><span class="f-step">step 287</span></div>
+              <div class="f-msg">loss is climbing, not falling: 0.41 over its first 75 readings, 14.7 over its last 75.</div>
+              <div class="f-ev"><span>first<b>0.41</b></span><span>last<b>14.7</b></span><span>confidence<b>0.90</b></span></div>
+              <div class="f-cols">
+                <div><h4>Likely cause</h4><ul><li>Learning rate too high for this model</li><li>No gradient clipping</li><li>Targets or inputs at the wrong scale</li></ul></div>
+                <div><h4>Try first</h4><ul><li>Reduce the learning rate and add warmup</li><li>Add gradient clipping at 1.0</li><li>Verify the loss is computed on the logits</li></ul></div>
+              </div>
+            </div>
+            <div class="finding warning">
+              <div class="f-head"><span class="sev-tag warning">warning</span><h3>Loss spike</h3><span class="f-step">step 264</span></div>
+              <div class="f-msg">loss spiked to 3.81, 5.9x its recent floor of 0.64.</div>
+              <div class="f-ev"><span>latest<b>3.81</b></span><span>floor<b>0.64</b></span><span>confidence<b>0.78</b></span></div>
+              <div class="f-cols">
+                <div><h4>Likely cause</h4><ul><li>One bad or unnormalised batch</li><li>Learning rate too high</li></ul></div>
+                <div><h4>Try first</h4><ul><li>Clip gradients</li><li>Inspect the batch at step 264</li></ul></div>
+              </div>
+            </div>
+            <div class="section-title">Earlier in this run <span class="count">1</span></div>
+            <div class="finding cleared">
+              <div class="f-head"><span class="sev-tag info">info</span><h3>Exploding gradients</h3><span class="f-step">step 170</span></div>
+              <div class="f-msg">grad_norm jumped to 41.2, 12x its recent average of 3.4.</div>
+            </div>
+          </div>
+          <div>
+            <div class="panel">
+              <div class="panel-head"><div><div class="panel-title">Code &amp; fixes</div><div class="panel-sub">train_resnet18.py:18</div></div><span class="hint">1 safe fix</span></div>
+              <div class="panel-body">
+                <div class="fix-title">Set LR to 0.05</div>
+                <div class="fix-why">The learning rate is 2.4, far above the stable range for this network. Lower it before changing anything else.</div>
+                <div class="fix-meta">fix-180f87b4be / warning / suspicious_lr</div>
+                <div class="diff">
+                  <div class="diff-line hunk">@@ train_resnet18.py:18 @@</div>
+                  <div class="diff-line del">-LR = 2.4   # BUG: far above the stable range for this network</div>
+                  <div class="diff-line add">+LR = 0.05  # BUG: far above the stable range for this network</div>
+                </div>
+                <div class="fix-foot"><button class="btn primary" type="button">Apply fix</button><button class="btn" type="button">Re-run &amp; verify</button><button class="btn ghost" type="button">Revert</button></div>
+              </div>
+            </div>
+            <div class="verify-panel">
+              <div class="verify-head">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="var(--ok)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg>
+                <span class="v-verdict">RECOVERED</span>
+                <span class="hint">The problem is fixed</span>
+              </div>
+              <div class="verify-body">
+                <div class="verify-col"><h4 style="color:var(--ok)">Resolved (4)</h4><ul><li>Diverging loss</li><li>Loss spike</li><li>Score regression</li><li>Non-finite value</li></ul></div>
+                <div class="verify-col"><h4>Still present (0)</h4><ul class="muted"><li>none</li></ul></div>
+                <div class="verify-col"><h4>New (0)</h4><ul class="muted"><li>none</li></ul></div>
+              </div>
+              <div class="verify-cols">
+                <div class="verify-side"><div class="vs-id">before / 20261228-104212-7c1f0a</div><div class="vs-line"><span>loss</span><b>not finite</b></div><div class="vs-line"><span>val accuracy</span><b>0.284</b></div></div>
+                <div class="verify-side"><div class="vs-id">after / 20261228-105107-a91c2e</div><div class="vs-line"><span>loss</span><b>0.1025</b></div><div class="vs-line"><span>val accuracy</span><b>0.912</b></div></div>
+              </div>
+            </div>
+            <div class="hint" style="margin-top:12px">Lantas stores every edit with a backup, so <span class="mono">pulse fix --revert all</span> puts the file back.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+(function () {
+  function rng(seed) { var s = seed >>> 0; return function () { s = (1664525 * s + 1013904223) >>> 0; return s / 4294967296; }; }
+  function css(name, fb) { var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim(); return v || fb; }
+  function series(kind, n, seed) {
+    var r = rng(seed), out = [], i, v, g;
+    function noise(scale) { g = r() + r() + r() - 1.5; return g * scale; }
+    for (i = 0; i < n; i++) {
+      if (kind === 'div') { v = 2.3 * Math.exp(-i / 55) + 0.05; if (i > 170) v += 0.0011 * Math.pow(i - 170, 1.9); v += noise(0.06); v = Math.min(v, 19.4); }
+      else { v = 2.34 * Math.exp(-i / 58) + 0.06; if (i > 165) v += 0.0013 * Math.pow(i - 165, 1.85); v += noise(0.1); v = Math.min(v, 19.4); }
+      out.push([i, v]);
+    }
+    return out;
+  }
+  function draw(canvas, cfg) {
+    var dpr = window.devicePixelRatio || 1;
+    var rect = canvas.getBoundingClientRect();
+    var W = Math.max(240, Math.round(rect.width || 900)), H = cfg.height || 230;
+    canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.height = H + 'px';
+    var ctx = canvas.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    var pad = { l: 56, r: 16, t: 20, b: 30 }, xmax = cfg.xmax, ymax = cfg.ymax;
+    function px(x) { return pad.l + (x / xmax) * (W - pad.l - pad.r); }
+    function py(y) { return pad.t + (1 - y / ymax) * (H - pad.t - pad.b); }
+    var text = css('--chart-text', '#8a9a90'), grid = css('--chart-grid', 'rgba(232,245,237,.08)'), axis = css('--chart-axis', 'rgba(232,245,237,.2)');
+    var mono = css('--mono', 'monospace');
+    ctx.lineWidth = 1; ctx.font = '11px ' + mono;
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    cfg.yticks.forEach(function (t) { var y = py(t); if (y < pad.t - 1 || y > H - pad.b + 1) return; ctx.strokeStyle = grid; ctx.beginPath(); ctx.moveTo(pad.l, Math.round(y) + .5); ctx.lineTo(W - pad.r, Math.round(y) + .5); ctx.stroke(); ctx.fillStyle = text; ctx.fillText(String(t), pad.l - 8, y); });
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    cfg.xticks.forEach(function (t) { var x = px(t); ctx.strokeStyle = grid; ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, pad.t); ctx.lineTo(Math.round(x) + .5, H - pad.b); ctx.stroke(); ctx.fillStyle = text; ctx.fillText(String(t), x, H - pad.b + 8); });
+    ctx.strokeStyle = axis; ctx.beginPath(); ctx.moveTo(pad.l, H - pad.b + .5); ctx.lineTo(W - pad.r, H - pad.b + .5); ctx.stroke();
+    (cfg.markers || []).forEach(function (m) { var x = px(m.x); ctx.save(); ctx.strokeStyle = m.color; ctx.globalAlpha = .55; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, pad.t); ctx.lineTo(Math.round(x) + .5, H - pad.b); ctx.stroke(); ctx.restore(); });
+    cfg.series.forEach(function (s) { ctx.save(); ctx.strokeStyle = s.color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; if (s.dash) ctx.setLineDash([6, 4]); ctx.beginPath(); s.pts.forEach(function (p, i) { var X = px(p[0]), Y = py(p[1]); if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y); }); ctx.stroke(); ctx.restore(); var last = s.pts[s.pts.length - 1]; ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(px(last[0]), py(last[1]), 3, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = css('--panel', '#131e19'); ctx.lineWidth = 1.5; ctx.stroke(); });
+  }
+  function paint() {
+    draw(document.getElementById('lossChart'), {
+      height: 230, xmax: 300, ymax: 20, yticks: [0, 5, 10, 15, 20], xticks: [0, 50, 100, 150, 200, 250, 300],
+      series: [
+        { pts: series('div', 301, 7), color: css('--chart-loss', '#74cfa2') },
+        { pts: series('divval', 301, 9), color: css('--chart-loss-val', '#e0a36a'), dash: true }
+      ],
+      markers: [{ x: 264, color: css('--warning', '#e0b060') }, { x: 287, color: css('--critical', '#e79070') }, { x: 292, color: css('--critical', '#e79070') }]
+    });
+  }
+  paint();
+  var t; window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(paint, 140); });
+})();
+</script>
+</body>
+</html>

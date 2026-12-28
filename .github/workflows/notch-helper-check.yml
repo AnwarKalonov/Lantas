@@ -1,0 +1,30 @@
+name: Notch helper compile check
+
+# Temporary: compiles the vendored notch helper alone and turns Xcode errors
+# into check-run annotations so they can be read without opening the log.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  notch:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the notch helper
+        run: |
+          set +e
+          bash scripts/build-boringnotch.sh > "$RUNNER_TEMP/notch.log" 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            grep -E "error:|fatal error|BUILD FAILED|The following build commands failed" "$RUNNER_TEMP/notch.log" | head -60 | while IFS= read -r line; do
+              clean=$(printf '%s' "$line" | cut -c1-1000 | tr '\n' ' ' | sed 's/%/%25/g')
+              echo "::error title=Notch helper::$clean"
+            done
+            tail -80 "$RUNNER_TEMP/notch.log"
+          fi
+          exit "$status"

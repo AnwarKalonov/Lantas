@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lantas"
+version = "3.0.0"
+description = "Lantas - a live ML training debugger. Track, diagnose, verify, patch. CLI and local app."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Anwar Kalonov" }]
+keywords = ["machine-learning", "debugging", "training", "observability"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = []
+
+[project.optional-dependencies]
+numpy = ["numpy>=1.21"]
+all = ["numpy>=1.21"]
+
+[project.scripts]
+lantas = "pulse.cli:main"
+pulse = "pulse.cli:main"
+
+[tool.setuptools]
+packages = ["pulse", "pulse.core", "pulse.app"]
+
+[tool.setuptools.package-data]
+"pulse" = ["demos/*.py"]
+"pulse.app" = ["static/*"]

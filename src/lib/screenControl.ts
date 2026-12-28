@@ -478,13 +478,23 @@ export interface FoundFile {
   path: string;
   name: string;
   dir: string;
+  /** File extension, "folder", "app" or "file". */
+  kind?: string;
+  size?: number;
+  /** Epoch milliseconds. */
+  modified?: number;
+  /** "name" or "content". */
+  matched?: string;
 }
 
-/** Spotlight by file name, so "find my resume" is a search, not a guess. */
+/**
+ * Searches this Mac directly for files: Spotlight by name and by words inside
+ * text files, then a bounded folder walk. It never opens or drives Finder.
+ */
 export async function searchScreenFiles(
   query: string,
   root?: string,
-  limit = 12,
+  limit = 24,
 ): Promise<FoundFile[]> {
   const raw = await invoke<string>("file_search", {
     query,
@@ -2376,48 +2386,76 @@ export async function runScreenAction(
         args.query ?? args.name ?? args.text ?? args.folder ?? args.dir ?? args.target ?? "",
       ).trim();
       if (!query) throw new Error("A file name or part of one is required.");
-      const limit = Math.min(30, Math.max(1, num(args.limit) ?? 12));
+      const limit = Math.min(40, Math.max(1, num(args.limit) ?? 24));
       const root = args.root ? String(args.root) : undefined;
       const found = await searchScreenFiles(query, root, limit);
-      // Mark folders so a model that was asked to “open X folder” picks the
-      // folder instead of a file with a similar name.
+      const shownFiles: Array<{ path: string; name: string; dir: string; kind: string; size?: number }> = [];
       const labelled: string[] = [];
-      const shownFiles: Array<{ path: string; name: string; dir: string; kind: string }> = [];
       for (const file of found) {
-        const kind = await pathKind(file.path);
         const parts = file.path.split("/").filter(Boolean);
         const name = parts.pop() ?? file.name;
+        const dir = parts.length ? `/${parts.join("/")}` : "/";
+        let kind = file.kind ?? "";
+        if (!kind) {
+          const detected = await pathKind(file.path);
+          kind = detected === "dir" ? "folder" : detected === "file" ? "file" : "item";
+        }
         shownFiles.push({
           path: file.path,
           name,
-          dir: parts.length ? `/${parts.join("/")}` : "/",
-          kind: kind === "dir" ? "folder" : kind === "file" ? "file" : "item",
+          dir,
+          kind,
+          ...(typeof file.size === "number" ? { size: file.size } : {}),
         });
-        labelled.push(`${kind === "dir" ? "folder" : kind === "file" ? "file" : "item"} ${file.name} — ${file.path}`);
+        labelled.push(
+          `${kind === "app" ? "app" : kind === "folder" ? "folder" : "file"} ${file.name} — ${file.path}${file.matched === "content" ? " (matched inside the file)" : ""}`,
+        );
       }
+      const words =
+        query
+          .replace(
+            /\b(find|locate|search|look|for|my|the|a|an|file|files|folder|on|in|computer|mac|please|me|this|that)\b/gi,
+            " ",
+          )
+          .replace(/\s+/g, " ")
+          .trim() || query;
+      const caption = found.length
+        ? `Found ${found.length} item${found.length === 1 ? "" : "s"} matching “${words}”${
+            shownFiles.some(
+              (item) =>
+                item.dir.startsWith("/Users") &&
+                (item.dir.endsWith("/Documents") || item.dir.endsWith("/Downloads")),
+            )
+              ? ", including in Documents and Downloads"
+              : ""
+          }.`
+        : undefined;
       return {
         ok: true,
         summary: found.length
-          ? `Searched in Finder for “${query}” · ${found.length} item${found.length === 1 ? "" : "s"}`
-          : `Searched in Finder for “${query}” · no match`,
+          ? `Searched this Mac for “${query}” · ${found.length} item${found.length === 1 ? "" : "s"}`
+          : `Searched this Mac for “${query}” · no match`,
         content: found.length
           ? [
-              `Items matching “${query}” (searching in Finder):`,
+              `Items matching “${query}” (searched this Mac directly; no Finder window was opened):`,
               ...labelled,
-              'To open a folder in Finder, call screen with {"action":"open_folder","folder":"<full path or name>"} or {"action":"open","path":"<path>"}. Ask before deleting or moving one.',
+              'Clicking the card opens an item. To open one, call screen with {"action":"open","path":"<path>"}. Ask before deleting or moving one.',
             ].join("\n")
-          : "Spotlight and a folder walk found nothing. Try a shorter part of the name, check Desktop, Documents and Downloads, or ask the user where it lives.",
+          : "Spotlight and a folder walk found nothing. Try a shorter word, a different part of the name, or leave out root to search the whole home folder.",
         resource,
         showcase: found.length
-          ? {
+          ? ({
               kind: "files",
-              title: `${found.length} file${found.length === 1 ? "" : "s"} found for “${query}”`,
-              source: root ? root.split("/").filter(Boolean).pop() || "Finder" : "Finder",
-              files: shownFiles.slice(0, 12),
-            }
+              title: `${found.length} item${found.length === 1 ? "" : "s"}`,
+              source: root ? root.split("/").filter(Boolean).pop() || "This Mac" : "This Mac",
+              caption,
+              files: shownFiles.slice(0, 24),
+              total: found.length,
+            } as unknown as Showcase)
           : undefined,
       };
     }
+
 
     if (action === "cursor" || action === "cursor_motion" || action === "set_cursor") {
       const next = setCursorMotion(parseCursorMotionArgs(args));
@@ -2896,12 +2934,12 @@ export async function runScreenAction(
         : String(args.steps ?? args.command ?? args.script ?? "").trim();
       if (!raw) {
         throw new Error(
-          'Sky needs steps, e.g. {"action":"sky","steps":["click(cell=\\"G4\\")","type(content=\\"hello\\n\\")"]} or ["click(start_box=\'[480,120,560,150]\')"].',
+          'Lantas needs steps, e.g. {"action":"sky","steps":["click(cell=\\"G4\\")","type(content=\\"hello\\n\\")"]} or ["click(start_box=\'[480,120,560,150]\')"].',
         );
       }
       const parsed = parseSky(raw);
       if (!parsed.actions.length) {
-        throw new Error(`No Sky step could be read: ${parsed.errors[0] ?? "empty list"}.`);
+        throw new Error(`No Lantas step could be read: ${parsed.errors[0] ?? "empty list"}.`);
       }
 
       // Agent S's expectation check: take a cheap fingerprint before the run
@@ -3049,13 +3087,13 @@ export async function runScreenAction(
       return {
         ok: !failed,
         summary: failed
-          ? "Sky stopped on a step"
+          ? "Lantas stopped on a step"
           : calledUser
-            ? "Sky needs the user"
+            ? "Lantas needs the user"
             : finished
-              ? "Sky finished the task"
-              : `Sky ran ${log.length} step${log.length === 1 ? "" : "s"}`,
-        content: ["Sky steps:", ...log, ...notes, outcome, "", seen.content].join("\n"),
+              ? "Lantas finished the task"
+              : `Lantas ran ${log.length} step${log.length === 1 ? "" : "s"}`,
+        content: ["Lantas steps:", ...log, ...notes, outcome, "", seen.content].join("\n"),
         resource,
         ...(seen.images ? { images: seen.images } : {}),
       };

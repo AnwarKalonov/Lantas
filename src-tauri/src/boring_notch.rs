@@ -40,13 +40,38 @@ pub fn watch_settings(app: AppHandle) {
         let Ok(home) = std::env::var("HOME") else {
             return;
         };
-        let file = std::path::PathBuf::from(home)
+        let file = std::path::PathBuf::from(&home)
             .join(".lantas")
             .join("notch")
             .join("settings-request.json");
+        // The notch helper writes this when the user picks "Open in Lantas
+        // Browser" on a website bubble.
+        let browser_file = std::path::PathBuf::from(&home)
+            .join(".lantas")
+            .join("notch")
+            .join("open-browser.json");
         let mut last = String::new();
+        let mut last_browser = String::new();
         loop {
             std::thread::sleep(Duration::from_millis(400));
+            if let Ok(browser_text) = std::fs::read_to_string(&browser_file) {
+                if !browser_text.is_empty() && browser_text != last_browser {
+                    last_browser = browser_text.clone();
+                    let _ = std::fs::remove_file(&browser_file);
+                    let url = serde_json::from_str::<Value>(&browser_text)
+                        .ok()
+                        .and_then(|value| value.get("url").and_then(Value::as_str).map(str::to_string))
+                        .filter(|url| !url.is_empty());
+                    if let Some(url) = url {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.unminimize();
+                            let _ = window.set_focus();
+                        }
+                        let _ = app.emit_to("main", "lantas:open-browser", url);
+                    }
+                }
+            }
             let Ok(text) = std::fs::read_to_string(&file) else {
                 continue;
             };

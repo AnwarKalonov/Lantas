@@ -39,8 +39,11 @@ export function ComposioActionCard({
   onDecline: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  // Edit starts from the full value behind a preview (the whole mail body),
+  // so a shortened preview is never sent back as the message.
+  const initialValue = (field: NotchApprovalBubble["fields"][number]) => field.fullValue ?? field.value;
   const [draft, setDraft] = useState<Record<string, string>>(() =>
-    Object.fromEntries(bubble.fields.map((field) => [field.key, field.value])),
+    Object.fromEntries(bubble.fields.map((field) => [field.key, initialValue(field)])),
   );
   const brand = knownBrand(bubble.brand);
   const fields = bubble.fields;
@@ -53,7 +56,7 @@ export function ComposioActionCard({
     const changed: Record<string, string> = {};
     for (const field of fields) {
       const next = draft[field.key] ?? "";
-      if (next !== field.value) changed[field.key] = next;
+      if (next !== initialValue(field)) changed[field.key] = next;
     }
     onSend(Object.keys(changed).length ? changed : undefined);
   };

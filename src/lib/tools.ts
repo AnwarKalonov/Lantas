@@ -132,8 +132,10 @@ import {
   fetchInbox,
   keyPresent,
   listToolkitTools,
+  resolveIntegrationSlug,
   searchEmails,
 } from "./composio";
+import { obscuraFetch, obscuraResearch } from "./obscura";
 
 /**
  * Lantas' tool registry.
@@ -1057,7 +1059,7 @@ export async function runTool(
     }
     if (
       call.name === "browser" &&
-      !["snapshot", "extract", "find", "screenshot", "wait", "tabs"].includes(action) &&
+      !["snapshot", "extract", "read", "research", "find", "screenshot", "wait", "tabs"].includes(action) &&
       !grants.control
     ) {
       return denied(
@@ -2635,7 +2637,7 @@ export async function runTool(
             return {
               ok: false,
               summary: "Computer steps need a fix",
-              content: `${normalized.error} Steps are OpenSky-style actions: open, wait, press, type, click, double_click, right_click, drag, hold, scroll. click x/y use a 0–1000 grid across the whole screen; leave them out to click where the pointer is. drag takes x,y (start, optional) and toX,toY with optional ms; hold takes optional x,y and ms.`,
+              content: `${normalized.error} Steps are actions: open, wait, press, type, click, double_click, right_click, drag, hold, scroll. click x/y use a 0–1000 grid across the whole screen; leave them out to click where the pointer is. drag takes x,y (start, optional) and toX,toY with optional ms; hold takes optional x,y and ms.`,
               resource: "computer",
             };
           }
@@ -2808,7 +2810,7 @@ export async function runTool(
           return {
             ok: false,
             summary: `Unknown computer action: ${action}`,
-            content: 'Actions: act (OpenSky-style steps), screenshot, context, files, apps, click, double_click, right_click, type, hotkey, scroll, open_app, open_url, web_search, fetch_url.',
+            content: 'Actions: act (multi-step), screenshot, context, files, apps, click, double_click, right_click, type, hotkey, scroll, open_app, open_url, web_search, fetch_url.',
             resource: "computer",
           };
         }
@@ -3587,58 +3589,222 @@ async function runSettingsTool(
   };
 }
 
+/** Native helper for the shell commands in control.rs. */
+async function invokeNative<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return await invoke<T>(name, args);
+}
+
+/** Long jobs belong in the background so the chat can keep working. */
+function looksLongRunning(command: string): boolean {
+  const clean = command.replace(/\s+/g, " ").trim();
+  if (/(^|[;&|]\s*)(npm|pnpm|yarn|bun)\s+(install|i|ci|add|update|upgrade|run\s+(dev|start|watch|build|serve)|build)\b/.test(clean)) return true;
+  if (/\b(pip|pip3|pipx|brew|apt|apt-get|dnf|yum|apk|winget|choco|scoop|cargo|go|gem|composer|pod)\s+(install|add|update|upgrade|tap|get)\b/.test(clean)) return true;
+  if (/\b(brew|apt|apt-get|dnf|winget|choco|scoop)\b/.test(clean)) return true;
+  if (/(^|[;&|]\s*)(make|cmake|ninja|gradle|mvn)\b/.test(clean)) return true;
+  if (/\b(python3?\s+-m\s+(http\.server|pip|venv|build)|uvicorn|gunicorn|flask\s+run|next\s+dev|vite|webpack(\s+serve)?|nodemon|docker\s+(run|build|compose))\b/.test(clean)) return true;
+  if (/\b(npx\s+(create-|serve|vite|next|expo|playwright\s+install))\b/.test(clean)) return true;
+  if (/\b(curl|wget)\b[^|;&]*\s(-o|-O|--output|-c)\b/.test(clean)) return true;
+  if (/\b(git\s+clone|gh\s+repo\s+clone|tar\s+-?xzf?|unzip|ditto\s+-x)\b/.test(clean)) return true;
+  if (/(--watch|--serve|\btail\s+-f\b|\bserve\b|\bwatch\b|\bdaemon\b)/.test(clean)) return true;
+  return false;
+}
+
+interface BgPollResult {
+  id: string;
+  running: boolean;
+  code: number | null;
+  output: string;
+  command: string;
+  cwd: string;
+  startedAt: number;
+  finishedAt?: number | null;
+}
+
+/**
+ * The Mac shell: any command, anywhere in the home folder, foreground or in
+ * the background. Installs, servers, builds, downloads and file chores
+ * (find, mv, cp, rm, mkdir, open) all run here for every chat agent.
+ */
 async function runTerminalTool(
   args: Record<string, unknown>,
   context: ToolContext,
 ): Promise<ToolOutcome> {
-  const command = String(args.command ?? "").trim();
-  const resource = command.slice(0, 180);
-  if (!command) {
-    return { ok: false, summary: "A command is required", content: "Pass command, for example {\"command\":\"npm test\"}.", resource };
-  }
-  if (context.agent !== "build") {
+  const action = String(args.action ?? "").trim().toLowerCase();
+  const resource = toolResource({ name: "terminal", args });
+  try {
+    if (["status", "poll", "output", "check"].includes(action)) {
+      const id = String(args.id ?? "").trim();
+      if (!id) {
+        return {
+          ok: false,
+          summary: "A background id is required",
+          content: 'Pass the id from a background command: terminal {"action":"status","id":"bg-…"}.',
+          resource,
+        };
+      }
+      const raw = await invokeNative<string>("shell_bg_poll", { id, maxChars: 140_000 });
+      const job = JSON.parse(raw) as BgPollResult;
+      const output = (job.output || "(no output yet)").slice(-40_000);
+      return {
+        ok: true,
+        summary: job.running
+          ? `Background command still running · ${job.command.slice(0, 48)}`
+          : `Background command finished · exit ${job.code === null || job.code === undefined ? "?" : job.code}`,
+        content: [
+          `$ ${job.command}`,
+          job.running
+            ? `Status: running (id ${job.id}). It keeps running while you do other work.`
+            : `Status: finished, exit code ${job.code === null ? "unknown" : job.code}.`,
+          output,
+          job.running
+            ? `Check again with terminal {"action":"status","id":"${job.id}"}, or stop it with {"action":"stop","id":"${job.id}"}.`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        shell: {
+          command: job.command,
+          output: output.split("\n").slice(-20),
+          state: job.running || job.code === 0 ? "done" : "error",
+        },
+        resource,
+      };
+    }
+    if (["stop", "kill", "cancel"].includes(action)) {
+      const id = String(args.id ?? "").trim();
+      if (!id) {
+        return {
+          ok: false,
+          summary: "A background id is required",
+          content: 'Pass the id: terminal {"action":"stop","id":"bg-…"}.',
+          resource,
+        };
+      }
+      const raw = await invokeNative<string>("shell_bg_kill", { id });
+      return {
+        ok: true,
+        summary: "Stopped the background command",
+        content: `Stop signal sent: ${raw}`,
+        resource,
+      };
+    }
+    if (["list", "jobs"].includes(action)) {
+      const raw = await invokeNative<string>("shell_bg_list", {});
+      return {
+        ok: true,
+        summary: "Background commands",
+        content: raw === "[]" ? "No background commands are running." : raw,
+        resource,
+      };
+    }
+  } catch (error) {
     return {
       ok: false,
-      summary: "Read-only agent",
-      content: "This agent is read-only. Switch to Build to run commands.",
+      summary: "Background command lookup failed",
+      content: error instanceof Error ? error.message : String(error),
       resource,
     };
   }
 
-  const timeoutMs = Math.min(
-    600_000,
-    Math.max(5_000, Number(args.timeoutMs ?? 120_000) || 120_000),
-  );
+  const command = String(args.command ?? "").trim();
+  if (!command) {
+    return {
+      ok: false,
+      summary: "A command is required",
+      content:
+        'Pass command, for example {"command":"ls ~/Desktop"}. Long jobs (installs, servers, builds, downloads) run in the background with {"command":"…","background":true}; check one with {"action":"status","id":"bg-…"}, stop it with {"action":"stop","id":"bg-…"}.',
+      resource,
+    };
+  }
+  const cwdArg = [args.cwd, args.dir, args.folder].find(
+    (value): value is string => typeof value === "string" && value.trim() !== "",
+  )?.trim();
+  const directory = cwdArg || context.root || "~";
+  const wantBackground =
+    args.background === true || args.background === "true" || looksLongRunning(command);
   try {
-    const result = await runTerminalCommand(
-      context.root,
-      command,
-      timeoutMs,
-      context.onShellLine,
+    if (wantBackground) {
+      const rawStart = await invokeNative<string>("shell_bg_start", {
+        command,
+        cwd: directory,
+      });
+      const started = JSON.parse(rawStart) as { id: string; pid: number; cwd: string };
+      // Give quick failures a moment, then report what happened so far.
+      await sleep(1_400);
+      let job: BgPollResult | null = null;
+      try {
+        job = JSON.parse(
+          await invokeNative<string>("shell_bg_poll", { id: started.id, maxChars: 16_000 }),
+        ) as BgPollResult;
+      } catch {
+        /* the job is still starting */
+      }
+      const output = (job?.output || "").slice(-16_000);
+      const running = job ? job.running : true;
+      return {
+        ok: true,
+        summary: running
+          ? `Started in background · ${command.slice(0, 60)}`
+          : `Ran \`${command.slice(0, 60)}\` · exit ${job?.code ?? "?"}`,
+        content: [
+          `$ ${command}`,
+          `Started in the background (id ${started.id}, pid ${started.pid}) in ${started.cwd}. It keeps running while you continue.`,
+          output ? `Output so far:\n${output}` : "No output yet.",
+          running
+            ? `Check it with <tool_call>{"name":"terminal","arguments":{"action":"status","id":"${started.id}"}}</tool_call> or stop it with {"action":"stop","id":"${started.id}"}.`
+            : `It already finished with exit code ${job?.code ?? "unknown"}.`,
+        ].join("\n"),
+        shell: {
+          command,
+          output: output ? output.split("\n").slice(-20) : [],
+          state: running || job?.code === 0 ? "done" : "error",
+        },
+        resource,
+      };
+    }
+    const timeoutMs = Math.min(
+      300_000,
+      Math.max(5_000, Number(args.timeoutMs ?? args.timeout_ms ?? 120_000) || 120_000),
     );
-    const output = result.output.slice(-240);
+    const raw = await invokeNative<string>("shell_run", {
+      command,
+      cwd: directory,
+      timeoutMs,
+    });
+    const result = JSON.parse(raw) as {
+      code: number | null;
+      output: string;
+      timedOut: boolean;
+      cwd: string;
+    };
+    const output = (result.output || "").slice(-30_000);
     const body = [
       `$ ${command}`,
-      ...output,
+      output,
       result.timedOut
-        ? `Stopped after ${Math.round(timeoutMs / 1000)}s; the command may still be running. Hint: split long jobs into shorter commands; for a dev server use the preview tool.`
+        ? `Stopped after ${Math.round(timeoutMs / 1000)}s. For long jobs use background:true or the preview tool for a dev server.`
         : `Exit code: ${result.code === null ? "unknown" : result.code}`,
     ].join("\n");
     return {
       ok: !result.timedOut && result.code === 0,
       summary: result.timedOut
         ? "Command timed out"
-        : `Ran \`${command}\` · exit ${result.code === null ? "?" : result.code}`,
-      content: truncate(body, 20_000),
-      shell: { command, output, state: !result.timedOut && result.code === 0 ? "done" : "error" },
-      resource,
+        : `Ran \`${command.slice(0, 80)}\` · exit ${result.code === null ? "?" : result.code}`,
+      content: truncate(body, 24_000),
+      shell: {
+        command,
+        output: output.split("\n").slice(-20),
+        state: !result.timedOut && result.code === 0 ? "done" : "error",
+      },
+      resource: command.slice(0, 180),
     };
   } catch (error) {
     return {
       ok: false,
       summary: "Terminal is unavailable",
       content: error instanceof Error ? error.message : String(error),
-      resource,
+      resource: command.slice(0, 180),
     };
   }
 }
@@ -4138,8 +4304,6 @@ async function runBrowserTool(
     ? rawRequested.slice("agent_browser_".length)
     : rawRequested;
   const aliases: Record<string, string> = {
-    read: "extract",
-    read_page: "extract",
     status: "snapshot",
     eval: "evaluate",
     open: "navigate",
@@ -4161,6 +4325,11 @@ async function runBrowserTool(
   const readOnly = [
     "snapshot",
     "extract",
+    "read",
+    "read_page",
+    "research",
+    "browse",
+    "deep_research",
     "text",
     "read_all",
     "full_text",
@@ -4294,6 +4463,87 @@ async function runBrowserTool(
             ? "\n\nNo DOM controls were exposed. This page is canvas or a closed widget: take screenshot {\"grid\":true}, read the cell with the control, then use click_at or type_at {\"cell\":\"G4\",\"text\":\"...\"}."
             : ""),
         resource,
+      };
+    }
+
+    case "read":
+    case "read_page": {
+      const url = String(args.url ?? args.target ?? args.link ?? "").trim();
+      if (url) {
+        const page = await obscuraFetch(url, {
+          dump: args.dump === "text" ? "text" : args.dump === "links" ? "links" : "markdown",
+          maxChars: Math.min(40_000, Math.max(2_000, Number(args.maxChars ?? 14_000) || 14_000)),
+        });
+        if (page.ok) {
+          return {
+            ok: true,
+            summary: `Read ${url.replace(/^https?:\/\//, "").slice(0, 60)} · Obscura`,
+            content: truncate(`URL: ${page.url}\n\n${page.text}`, 24_000),
+            resource: page.url,
+          };
+        }
+        // Fall back to the open visual tab only when there is one to read.
+        const open = await agentSnapshot().catch(() => null);
+        if (!open?.page) return fail(page.error ?? `Could not read ${url}.`);
+      }
+      const snapshot = await agentSnapshot();
+      if (!snapshot.page) {
+        return fail("No page is open. Pass a url to read: browser {\"action\":\"read\",\"url\":\"https://example.com\"}.");
+      }
+      return {
+        ok: true,
+        summary: `Extracted ${snapshot.page.words} words`,
+        content: truncate(
+          `URL: ${snapshot.page.url}\nTitle: ${snapshot.page.title}\n\n${snapshot.page.text}`,
+          20_000,
+        ),
+        resource,
+      };
+    }
+
+    case "research":
+    case "browse":
+    case "deep_research": {
+      const urls = Array.isArray(args.urls)
+        ? args.urls.map((value) => String(value))
+        : typeof args.urls === "string"
+          ? args.urls.split(/[\s,]+/).filter(Boolean)
+          : [];
+      const url = typeof args.url === "string" ? args.url : typeof args.target === "string" ? args.target : "";
+      const query = String(args.query ?? args.q ?? "").trim();
+      const maxPages = Math.min(
+        5,
+        Math.max(1, Number(args.maxPages ?? args.max_pages ?? args.pages ?? 3) || 3),
+      );
+      const research = await obscuraResearch({
+        url,
+        urls,
+        query,
+        maxPages,
+        maxCharsPerPage: Math.min(12_000, Math.max(2_500, Number(args.maxChars ?? 6_000) || 6_000)),
+      });
+      if (!research.ok) return fail(research.error ?? "Could not read those pages.");
+      const pages = research.pages
+        .map((page, index) =>
+          page.error
+            ? `${index + 1}. ${page.url}\n   (could not read: ${page.error})`
+            : `${index + 1}. ${page.url}\n${page.text}`,
+        )
+        .join("\n\n---\n\n");
+      const readCount = research.pages.filter((page) => !page.error).length;
+      return {
+        ok: true,
+        summary: `Read ${readCount} page${readCount === 1 ? "" : "s"} · Obscura`,
+        content: truncate(
+          [
+            `Research notes (${readCount} of ${research.pages.length} page${research.pages.length === 1 ? "" : "s"} read with Obscura, a fast headless browser).`,
+            'Cite the URLs you use. When you recommend a site, show it with show {"kind":"site","url":"…","title":"…","summary":"…"}. For places or trips, use show {"kind":"map","title":"…","places":[…]}.',
+            "",
+            pages,
+          ].join("\n"),
+          28_000,
+        ),
+        resource: query || url || urls[0] || "research",
       };
     }
 
@@ -4928,7 +5178,7 @@ async function runBrowserTool(
 
     default:
       return fail(
-        `Unknown browser action ${action || "(none)"}. Use snapshot, extract, find, wait, click, click_at, hover, type, fill, select, check, evaluate, press, scroll, steps, tabs, switch_tab, new_tab, close_tab, navigate, task, open_in_chrome, back, forward or reload.`,
+        `Unknown browser action ${action || "(none)"}. Use read {"url"} or research {"query"|"urls"} (Obscura), snapshot, extract, find, wait, click, click_at, hover, type, fill, select, check, evaluate, press, scroll, steps, tabs, switch_tab, new_tab, close_tab, navigate, task, open_in_chrome, back, forward or reload.`,
       );
   }
 }
@@ -5029,20 +5279,64 @@ async function runIntegrationTool(args: Record<string, unknown>): Promise<ToolOu
         };
       }
 
-      case "run": {
-        const slug = String(args.slug ?? "");
+      case "run":
+      case "send":
+      case "send_email":
+      case "send_message":
+      case "reply": {
+        const slug = resolveIntegrationSlug(args);
         if (!slug) {
           return {
             ok: false,
             summary: "A tool slug is required",
-            content: "Pass the exact Composio tool slug from the tools action.",
+            content:
+              'Pass the exact Composio tool slug from the tools action, or a short call such as integrations {"action":"run","toolkit":"gmail","slug":"GMAIL_SEND_EMAIL","arguments":{"recipient_email":"…","subject":"…","body":"…"}}.',
             resource,
           };
         }
-        const payload =
+        const toolkit = String(args.toolkit ?? slug.split("_")[0] ?? "").toLowerCase();
+        const nested =
           args.arguments && typeof args.arguments === "object"
-            ? (args.arguments as Record<string, unknown>)
+            ? { ...(args.arguments as Record<string, unknown>) }
             : {};
+        const payload: Record<string, unknown> = { ...nested };
+        // Short Gmail calls keep to/subject/body at the top level.
+        if (/^(gmail|outlook|email|mail)$/.test(toolkit)) {
+          const aliases: Record<string, string> = {
+            to: "recipient_email",
+            recipient: "recipient_email",
+            subject: "subject",
+            body: "body",
+            message: "body",
+            text: "body",
+            cc: "cc",
+            bcc: "bcc",
+          };
+          for (const [top, target] of Object.entries(aliases)) {
+            if (payload[target] === undefined && args[top] !== undefined) payload[target] = args[top];
+          }
+          if (slug === "GMAIL_SEND_EMAIL") {
+            const first = payload.recipient_email ?? payload.recipients ?? payload.to;
+            if (Array.isArray(first)) payload.recipient_email = first[0] ?? "";
+            if (typeof payload.recipient_email === "string" && !payload.recipient_email.trim()) {
+              return {
+                ok: false,
+                summary: "A recipient is required",
+                content: 'Pass the address: {"recipient_email":"name@example.com","subject":"…","body":"…"}.',
+                resource,
+              };
+            }
+          }
+        }
+        // Refresh the connected-app list once so a stale cache can never say
+        // an app is missing when the account is active in Composio.
+        if (toolkit === "gmail" || toolkit === "googledrive" || toolkit === "googlecalendar") {
+          try {
+            await activeToolkits();
+          } catch {
+            /* the key check below explains a real problem */
+          }
+        }
         const data = await executeTool(slug, payload);
         return {
           ok: true,
@@ -5918,7 +6212,9 @@ async function runShowTool(args: Record<string, unknown>, context?: ToolContext)
   if (!kind) {
     if (Array.isArray(args.data) || Array.isArray(args.values) || Array.isArray(args.points) || (args.data && typeof args.data === "object")) kind = "chart";
     else if (Array.isArray(args.paths) || Array.isArray(args.files)) kind = "files";
-    else if (args.src || args.url || args.image || /\.(png|jpe?g|gif|webp|svg|bmp|tiff?)$/i.test(String(args.path ?? args.file ?? ""))) kind = "image";
+    else if (Array.isArray(args.places) || Array.isArray(args.stops) || Array.isArray(args.locations)) kind = "map";
+    else if (args.src || args.image || /\.(png|jpe?g|gif|webp|svg|bmp|tiff?)$/i.test(String(args.path ?? args.file ?? args.url ?? ""))) kind = "image";
+    else if (args.url || args.link || args.href) kind = "site";
     else kind = "files";
   }
   const splitPath = (value: string) => {
@@ -5945,9 +6241,19 @@ async function runShowTool(args: Record<string, unknown>, context?: ToolContext)
       const value = args[key];
       if (typeof value === "string" && value.trim()) paths.push(value.trim());
     }
-    const unique = Array.from(new Set(paths)).slice(0, 12);
+    const unique = Array.from(new Set(paths)).slice(0, 24);
     if (!unique.length) return fail("No files to show", 'Pass paths: show {"kind":"files","paths":["~/Downloads/report.pdf"]}.');
-    const files = unique.map((path) => ({ path, ...splitPath(path), kind: "file" }));
+    const files = unique.map((path, index) => {
+      const item = Array.isArray(args.paths) ? args.paths[index] : undefined;
+      const row = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+      const label = typeof row.name === "string" && row.name.trim() ? row.name.trim() : undefined;
+      return {
+        path,
+        ...(label ? { name: label, dir: typeof row.dir === "string" ? row.dir : splitPath(path).dir } : splitPath(path)),
+        kind: typeof row.kind === "string" ? row.kind : "file",
+        ...(typeof row.size === "number" ? { size: row.size } : {}),
+      };
+    });
     return {
       ok: true,
       summary: `Showing ${files.length} file${files.length === 1 ? "" : "s"}`,
@@ -5955,10 +6261,12 @@ async function runShowTool(args: Record<string, unknown>, context?: ToolContext)
       resource: "files",
       showcase: {
         kind: "files",
-        title: title || `${files.length} file${files.length === 1 ? "" : "s"} found`,
-        source: String(args.source ?? args.app ?? "Finder"),
+        title: title || `${files.length} item${files.length === 1 ? "" : "s"}`,
+        source: String(args.source ?? args.app ?? "This Mac"),
+        caption: typeof args.caption === "string" ? args.caption : undefined,
         files,
-      },
+        total: files.length,
+      } as unknown as Showcase,
     };
   }
   if (kind === "chart" || kind === "graph" || kind === "bars" || kind === "bar") {
@@ -6004,6 +6312,109 @@ async function runShowTool(args: Record<string, unknown>, context?: ToolContext)
         title: chartTitle,
         chart: { title: chartTitle, unit: typeof args.unit === "string" ? args.unit : undefined, data },
       },
+    };
+  }
+  if (kind === "site" || kind === "website" || kind === "link" || kind === "url") {
+    const rawUrl = String(args.url ?? args.link ?? args.href ?? args.src ?? "").trim();
+    const url = /^https?:\/\//i.test(rawUrl)
+      ? rawUrl
+      : /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(rawUrl)
+        ? `https://${rawUrl}`
+        : "";
+    if (!url) {
+      return fail(
+        "A website link is required",
+        'Pass url: show {"kind":"site","url":"https://example.com","title":"Example","summary":"why it helps"}.',
+      );
+    }
+    let host = rawUrl;
+    try {
+      host = new URL(url).hostname.replace(/^www\./, "");
+    } catch {
+      /* keep the raw value */
+    }
+    const siteTitle = title || host;
+    const summaryText = String(
+      args.summary ?? args.description ?? args.snippet ?? args.caption ?? "",
+    ).trim();
+    const site = {
+      url,
+      title: siteTitle,
+      host,
+      ...(summaryText ? { summary: summaryText } : {}),
+      ...(typeof args.icon === "string" && args.icon.trim() ? { icon: args.icon.trim() } : {}),
+    };
+    return {
+      ok: true,
+      summary: `Showing site · ${host}`.slice(0, 100),
+      content: `The user now sees a website bubble for “${siteTitle}” (${url}) with buttons to open it in Lantas Browser or in the default browser. Answer in one short line; do not paste the link again.`,
+      resource: "site",
+      showcase: {
+        kind: "site",
+        title: siteTitle,
+        source: host,
+        caption: summaryText || undefined,
+        site,
+      } as unknown as Showcase,
+    };
+  }
+  if (
+    kind === "map" ||
+    kind === "place" ||
+    kind === "places" ||
+    kind === "directions" ||
+    kind === "guide" ||
+    kind === "location"
+  ) {
+    const rawPlaces = [args.places, args.stops, args.locations].find((value) =>
+      Array.isArray(value),
+    ) as unknown[] | undefined;
+    const places: Array<{ name: string; address?: string; url?: string; note?: string }> = [];
+    for (const item of rawPlaces ?? []) {
+      if (typeof item === "string" && item.trim()) {
+        places.push({ name: item.trim() });
+      } else if (item && typeof item === "object") {
+        const row = item as Record<string, unknown>;
+        const name = String(row.name ?? row.title ?? row.place ?? row.address ?? "").trim();
+        if (!name) continue;
+        const note = row.note ?? row.notes ?? row.why;
+        places.push({
+          name,
+          ...(typeof row.address === "string" && row.address.trim() ? { address: row.address.trim() } : {}),
+          ...(typeof row.url === "string" && row.url.trim() ? { url: row.url.trim() } : {}),
+          ...(typeof note === "string" && note.trim() ? { note: note.trim() } : {}),
+        });
+      }
+    }
+    const query = String(
+      args.query ?? args.destination ?? args.address ?? args.location ?? title ?? places[0]?.name ?? "",
+    ).trim();
+    const explicitLink = String(args.link ?? args.url ?? "").trim();
+    const lastPlace = places[places.length - 1];
+    const link =
+      explicitLink ||
+      (places.length > 1 && args.directions
+        ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(lastPlace?.address || lastPlace?.name || query)}`
+        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query || places[0]?.name || "places")}`);
+    if (!places.length && !query) {
+      return fail(
+        "Map details are required",
+        'Pass places or a query: show {"kind":"map","query":"coffee in Austin","places":[{"name":"…","address":"…","note":"why"}]}.',
+      );
+    }
+    const mapTitle = title || query || "Map";
+    return {
+      ok: true,
+      summary: `Showing map · ${mapTitle}`.slice(0, 100),
+      content: `The user now sees a map card for “${mapTitle}” with ${places.length} place${places.length === 1 ? "" : "s"} and a link to open directions. Give the short guide in your reply; the card already lists the places.`,
+      resource: `map ${mapTitle}`,
+      showcase: {
+        kind: "map",
+        title: mapTitle,
+        source: "Maps",
+        caption: typeof args.caption === "string" ? args.caption : undefined,
+        map: { query: query || undefined, places: places.slice(0, 10), link },
+      } as unknown as Showcase,
     };
   }
   if (kind === "image" || kind === "picture" || kind === "photo" || kind === "img") {
@@ -6069,7 +6480,7 @@ async function runShowTool(args: Record<string, unknown>, context?: ToolContext)
   }
   return fail(
     `Unknown show kind: ${kind}`,
-    'Use show {"kind":"files","paths":[…]} or {"kind":"image","path":"…"} or {"kind":"chart","title":"…","data":[{"label":"…","value":1}]}.',
+    'Use show {"kind":"files","paths":[…]} or {"kind":"image","path":"…"} or {"kind":"chart","title":"…","data":[{"label":"…","value":1}]} or {"kind":"site","url":"https://…"} or {"kind":"map","places":[{"name":"…"}]}.',
   );
 }
 
@@ -6458,9 +6869,9 @@ export const TOOL_MANUAL = [
   "Lantas interface guide (for every model, including local ones):",
   "- Lantas is a desktop assistant. The chat is the main thread; the side Workbench shows previews: PDFs, HTML pages, images, 3D models and code diffs open there automatically. Do not paste a whole document or page into chat when it opens on the side.",
   "- Coding is a real loop: read before editing, make minimal edits, then run the smallest check (typecheck, build or one focused test) with terminal. Never claim code works without a check. Use deliver for any file the user wants to download, and preview plus browser to show a running web app inside Lantas.",
-  "- Browser control uses the browser tool: snapshot first, then click by ref; use click_at only with a fresh screenshot grid, and steps for a known sequence. Use browser task for multi-page jobs and desktop browser only when the user asks for Chrome.",
-  "- For ANYTHING on the user's Mac, use the computer tool. It drives the Mac with Lantas's own native pointer and keyboard: the real cursor moves, keys are real macOS key events, and controls come from the accessibility tree. It runs steps: computer {\"steps\":[{\"action\":\"open\",\"text\":\"Calculator\"},{\"action\":\"wait\",\"ms\":400},{\"action\":\"type\",\"text\":\"23*45\"},{\"action\":\"press\",\"text\":\"enter\"}]}. Steps (1-8, in one call): open {text: app name or URL}, wait {ms}, press {text: one key or chord like primary+n, return, cmd+space}, type {text}, click / double_click / right_click {x,y} (0-1000 across the whole screen; leave x,y out to click where the pointer is), scroll {dy}. A URL in open goes to the browser; an app name opens that app. To see the screen use computer {\"action\":\"screenshot\"} (a real picture of the front window) and computer {\"action\":\"context\"} (the front app and window, its accessibility controls with ax_id refs, the visible text and the cursor position); context is how you read an app fast and click a control by ax_id or by its visible text. Take a screenshot or context before acting on an app you do not know, then act, then look again to check the result. Refs from context (for example ref 12 or 3.2) and visible text work as click targets: computer {\"action\":\"click\",\"ref\":\"12\"} or {\"action\":\"click\",\"text\":\"Send\"}. computer {\"action\":\"apps\"} lists the installed apps, and computer {\"action\":\"files\",\"query\":\"resume\"} finds any file or folder anywhere on the Mac by name with Spotlight. When the user names an app or a task you do not know, list apps, open it, read its context, then click, type, scroll and read until the job is done. For recommendations, read what the app actually shows and answer from it. Single actions: computer {\"action\":\"click\",\"x\":500,\"y\":420} (or \"text\":\"Send\" to click a visible label), {\"action\":\"double_click\"...}, {\"action\":\"right_click\"...}, {\"action\":\"type\",\"text\":\"...\"}, {\"action\":\"hotkey\",\"key\":\"return\"} or {\"action\":\"hotkey\",\"keys\":[\"cmd\",\"c\"]}, {\"action\":\"scroll\",\"dy\":-600}, {\"action\":\"open_app\",\"app\":\"Safari\"}, {\"action\":\"open_url\",\"url\":\"https://...\"}. It can do any task on the Mac this way: open apps, move between windows, click, type, press keys, scroll, play or pause a video. Do not stop after opening an app; continue until the task is done. Use screenshot to check the result. The bubble follows the real cursor. If computer says Accessibility permission is off, tell the user to turn Lantas on in System Settings › Privacy & Security › Accessibility. The screen and desktop tools use the same native engine.",
-  "- Computer control is CUA-style and accessibility-first for speed: call screen snapshot or app_bridge see to get fresh refs, press controls by ref (AXPress) before falling back to x/y clicks, and use screen sky to batch several steps in one call. Prefer highlight/point to show a spot without clicking. If you are unsure where a target is, call screen {\"action\":\"lasso\"} and let the user circle it instead of guessing coordinates.",
+  "- Browser control uses the browser tool. Reading and research run on Obscura, a fast headless browser made for AI: browser {\"action\":\"read\",\"url\":\"https://…\"} returns one page as clean Markdown, and browser {\"action\":\"research\",\"query\":\"…\"} (or {\"urls\":[\"https://…\",\"https://…\"]}) reads several pages in one call with no Chromium window. Use it to browse continuously: read sources, compare them, recommend the best links with show kind site, write short guides and show places with show kind map. For pages that need real clicking or a visual tab, use the Lantas Browser actions: snapshot first, then click by ref; click_at only with a fresh screenshot grid, and steps for a known sequence. Use browser task for multi-step page jobs and desktop browser only when the user asks for Chrome.",
+  "- For ANYTHING on the user's Mac, use the computer tool. It drives the Mac with Lantas's own native pointer and keyboard: the real cursor moves, keys are real macOS key events, and controls come from the accessibility tree. It runs steps: computer {\"steps\":[{\"action\":\"open\",\"text\":\"Calculator\"},{\"action\":\"wait\",\"ms\":400},{\"action\":\"type\",\"text\":\"23*45\"},{\"action\":\"press\",\"text\":\"enter\"}]}. Steps (1-8, in one call): open {text: app name or URL}, wait {ms}, press {text: one key or chord like primary+n, return, cmd+space}, type {text}, click / double_click / right_click {x,y} (0-1000 across the whole screen; leave x,y out to click where the pointer is), scroll {dy}. A URL in open goes to the browser; an app name opens that app. To see the screen use computer {\"action\":\"screenshot\"} (a real picture of the front window) and computer {\"action\":\"context\"} (the front app and window, its accessibility controls with ax_id refs, the visible text and the cursor position); context is how you read an app fast and click a control by ax_id or by its visible text. Take a screenshot or context before acting on an app you do not know, then act, then look again to check the result. Refs from context (for example ref 12 or 3.2) and visible text work as click targets: computer {\"action\":\"click\",\"ref\":\"12\"} or {\"action\":\"click\",\"text\":\"Send\"}. computer {\"action\":\"apps\"} lists the installed apps, and computer {\"action\":\"files\",\"query\":\"taxes\"} searches this Mac directly (Spotlight plus a folder walk, by file name and by words inside text files) and returns a files card with real paths; never drive Finder or the screen to look for a file. Use terminal (mdfind, find, ls) when you need to filter further. When the user names an app or a task you do not know, list apps, open it, read its context, then click, type, scroll and read until the job is done. For recommendations, read what the app actually shows and answer from it. Single actions: computer {\"action\":\"click\",\"x\":500,\"y\":420} (or \"text\":\"Send\" to click a visible label), {\"action\":\"double_click\"...}, {\"action\":\"right_click\"...}, {\"action\":\"type\",\"text\":\"...\"}, {\"action\":\"hotkey\",\"key\":\"return\"} or {\"action\":\"hotkey\",\"keys\":[\"cmd\",\"c\"]}, {\"action\":\"scroll\",\"dy\":-600}, {\"action\":\"open_app\",\"app\":\"Safari\"}, {\"action\":\"open_url\",\"url\":\"https://...\"}. It can do any task on the Mac this way: open apps, move between windows, click, type, press keys, scroll, play or pause a video. Do not stop after opening an app; continue until the task is done. Use screenshot to check the result. The bubble follows the real cursor. If computer says Accessibility permission is off, tell the user to turn Lantas on in System Settings › Privacy & Security › Accessibility. The screen and desktop tools use the same native engine. A request with more than one step (for example “open Chrome and search …” or “open the file and edit it”) is not finished after opening the app: keep acting with screen or computer steps until the action is actually done.",
+  "- Computer control is CUA-style and accessibility-first for speed: call screen snapshot or app_bridge see to get fresh refs, press controls by ref (AXPress) before falling back to x/y clicks, and use screen {\"action\":\"sky\"} to run several steps in one call. Prefer highlight/point to show a spot without clicking. If you are unsure where a target is, call screen {\"action\":\"lasso\"} and let the user circle it instead of guessing coordinates.",
   "- Other desktop apps use app_bridge: tools, see {\"app?\",\"window?\"}, click {\"ref\"|\"title\"|\"x\",\"y\"}, type {\"ref\",\"text\"}, set_value, press {\"key\",\"modifiers?\"}, action {\"ref\",\"actionName?\"}, window {\"app\",\"window?\"}; macOS adds shortcut and applescript, Windows uses UI Automation. Every acting call returns a receipt (confirmed, sent or unverifiable); re-read with see after acting.",
   "- Routines, skills, GitHub, apps, clipboard and safety live in one Tools sheet, opened from the composer Tools button, the /tools command, or just by asking. When the user asks to schedule recurring work, use the routine tool directly; when they ask what is connected or how to set something up, do it for them with tools or open the right sheet with settings.",
   "- GitHub coding flow: clone (or link an open folder), read and edit local files, github status → diff → commit {\"message\"} → push (Lantas pushes a lantas/… branch) → pr {\"title\"}. Use the git tool for plain local git. Never force push or reset.",
@@ -6490,12 +6901,12 @@ export const TOOL_MANUAL = [
   "- CLI-Anything harnesses print JSON when given --json: prefer that over scraping their human tables, and check the exit status before reporting success.",
   "",
   BROWSER_GUIDE,
-  '- integrations {"action",...} — apps, tools {"toolkit"}, inbox {"limit","query"}, search_email {"query","limit"}, run {"slug","arguments"}.',
+  '- integrations {"action",...} — apps (connected apps), tools {"toolkit"}, inbox {"limit","query"}, search_email {"query","limit"}, run {"slug","arguments"}. To send email through the connected Gmail account use integrations {"action":"run","toolkit":"gmail","slug":"GMAIL_SEND_EMAIL","arguments":{"recipient_email":"name@example.com","subject":"…","body":"…"}} (or {"action":"send_email","to":"…","subject":"…","body":"…"}). A connected Gmail account is ready to use: call the tool instead of telling the user it is not connected. The app shows a Gmail confirmation card with To, Subject and a message preview; wait for the Send answer and then report the real result.',
   '- github {"action","repo?","branch?","path?","content?","message?","title?","head?","base?","body?","from?","text?","paths?","staged?","limit?"} — the user\'s connected GitHub account and the Freebuff-style coding loop. Remote reads: whoami, repos, branches {\"repo\"}, tree {\"repo\",\"branch?\"}, read {\"repo\",\"path\",\"branch?\"}, issues {\"repo\",\"state?\"}, issue {\"repo\",\"number\"}, search {\"repo\",\"query\"}. Remote writes: create_branch, write {\"repo\",\"path\",\"content\",\"message\"}, create_repo {\"name\",\"private?\",\"description?\"}, clone {\"repo\"} (clones to ~/Lantas/<name>, opens and links it), link {\"repo\"} (connects the open folder), push, pr. Local project actions: status (branch, ahead/behind, changed files), diff {\"path?\",\"staged?\"}, log {\"limit?\"}, commit {\"message\",\"paths?\"} (stages and commits locally, does not push), pull (fast-forward from GitHub). For coding work: clone or link, edit local files, status/diff, commit, push to the lantas/… branch, then pr. Every remote write, clone, push, pull request and apply asks first.',
-  '- show {"kind":"files"|"image"|"chart",...} — show the user files, an image or a chart right in the chat and in the notch. Use it when you found files (in Finder or anywhere), downloaded a GitHub file, have a screenshot or picture to show, or made a chart: {"kind":"files","title":"…","paths":["~/Downloads/a.pdf"]}, {"kind":"image","path":"~/Downloads/shot.png"} or {"kind":"chart","title":"Sales","data":[{"label":"Mon","value":3}]}. Clicking a row or an image opens it on the Mac. File search results already arrive as a card; add show only when you want a different set.',
+  '- show {"kind":"files"|"image"|"chart"|"site"|"map",...} — show the user a card right in the chat and in the notch. Files: {"kind":"files","title":"…","paths":["~/Downloads/a.pdf"]}. Image: {"kind":"image","path":"~/Downloads/shot.png"}. Chart: {"kind":"chart","title":"Sales","data":[{"label":"Mon","value":3}]}. Website: {"kind":"site","url":"https://…","title":"…","summary":"one line on why it helps"} — the user gets a bubble with the site icon and buttons to open it in Lantas Browser or the default browser; always use it when you find or recommend a website. Places, maps and guides: {"kind":"map","title":"…","query":"coffee in Austin","places":[{"name":"…","address":"…","note":"why"}],"link":"https://www.google.com/maps/…"} — the card lists the places with a guide and a directions link. File search results already arrive as a files card.',
   '- github download {"repo","path","branch?","url?","to?"} — download one file from GitHub (a repo path or a blob link such as https://github.com/owner/repo/blob/main/assets/logo.png) and save it to ~/Downloads (or "to", a path or folder). Text and binary both work. Returns a file card the user can click. Use terminal commands to move or open it after.',
   '- computer {"action":"pointed"} — see what the user\'s pointer is on right now: cursor position, the app and window under it, the accessibility element under the pointer, and a fresh picture of the screen. Use it when the user asks what they are pointing at, says “look at this” or “see this thing”.',
-  '- terminal handles file chores faster than dragging on screen: screencapture -x ~/Desktop/shot.png, mkdir -p, mv, cp, open, ls. Use it instead of dragging a screenshot to a folder.',
+  '- terminal handles file chores faster than dragging on screen: screencapture -x ~/Desktop/shot.png, mkdir -p, mv, cp, rm, open, ls, mdfind, find, defaults write, brew install. Use it instead of dragging a screenshot to a folder or clicking around Finder; ask before deleting or overwriting anything the user did not name.',
   '- routine {"action","id?","name?","prompt?","schedule?","paused?","notify?","newName?"} — scheduled tasks the app runs by itself while it is open. Actions: list, create {"name","prompt","schedule"} (schedule is a 5-field cron rule like 0 9 * * * or a preset label from CRON_PRESETS), update {"id","prompt?","schedule?","newName?"}, pause {"id"}, resume {"id"}, run {"id"} (starts it now in a new thread), delete {"id"}. When the user asks for something to happen on a schedule or every day, create the routine without sending them to a form.',
   '- subagent {"task","kind?":"explore|review"} — a read-only helper agent for broad codebase exploration or an independent review. It has its own context and can only read, glob, grep and semantic_search, so it cannot edit files. Give a self-contained task with the change or question to inspect; it returns findings with file paths and line numbers. Use it when a question spans many files or when a fresh review of an edit is useful, not for a single obvious read.',
   '- mcp {"action",...} — the MCP servers the user connected. servers lists them, tools {"server?"} lists the tools a server publishes (name, description, JSON schema), call {"server","tool","arguments"} runs one and returns its real result. search {"query"} finds servers in the MCP market and connect {"name","url"?,"command"?} adds and turns on one (a catalog name like "GitHub" or "Notion" is enough). When the user asks to connect an MCP server, search and connect it yourself. Read a server\'s tool list before calling it, and pass arguments exactly as its schema asks. A local (stdio) server needs the desktop app; a remote one works here. Never say an MCP server has no tools without asking for its list first.',

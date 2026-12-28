@@ -60,9 +60,6 @@ struct SettingsView: View {
                 NavigationLink(value: "Advanced") {
                     Label("Advanced", systemImage: "gearshape.2")
                 }
-                NavigationLink(value: "About") {
-                    Label("About", systemImage: "info.circle")
-                }
             }
             .listStyle(SidebarListStyle())
             .tint(.effectiveAccent)
@@ -91,16 +88,6 @@ struct SettingsView: View {
                     GeneralSettings()
                 case "Advanced":
                     Advanced()
-                case "About":
-                    if let controller = updaterController {
-                        About(updaterController: controller)
-                    } else {
-                        // Fallback with a default controller
-                        About(
-                            updaterController: SPUStandardUpdaterController(
-                                startingUpdater: false, updaterDelegate: nil,
-                                userDriverDelegate: nil))
-                    }
                 default:
                     GeneralSettings()
                 }
@@ -304,10 +291,7 @@ struct GeneralSettings: View {
                 }
             }
         } header: {
-            HStack {
-                Text("Gesture control")
-                customBadge(text: "Beta")
-            }
+            Text("Gesture control")
         } footer: {
             Text(
                 "Two-finger swipe up on notch to close, two-finger swipe down on notch to open when **Open notch on hover** option is disabled"
@@ -541,10 +525,7 @@ struct HUD: View {
                 }
                 .disabled(!Defaults[.showOpenNotchHUD])
             } header: {
-                HStack {
-                    Text("Open Notch")
-                    customBadge(text: "Beta")
-                }
+                Text("Open Notch")
             }
             .disabled(!hudReplacement)
             
@@ -662,11 +643,7 @@ struct Media: View {
                 }
                 Picker(
                     selection: $hideNotchOption,
-                    label:
-                        HStack {
-                            Text("Full screen behavior")
-                            customBadge(text: "Beta")
-                        }
+                    label: Text("Full screen behavior")
                 ) {
                     Text("Hide for all apps").tag(HideNotchOption.always)
                     Text("Hide for media app only").tag(
@@ -680,10 +657,7 @@ struct Media: View {
             Section {
                 MusicSlotConfigurationView()
                 Defaults.Toggle(key: .enableLyrics) {
-                    HStack {
-                        Text("Show lyrics below artist name")
-                        customBadge(text: "Beta")
-                    }
+                    Text("Show lyrics below artist name")
                 }
             } header: {
                 Text("Media controls")

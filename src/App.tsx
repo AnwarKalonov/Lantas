@@ -222,7 +222,23 @@ import {
   serveAppControl,
   subscribeNotchDecisions,
 } from "./lib/notchBridge";
-import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
+import {
+  normalizeSettingsTab,
+  SettingsModal,
+  type SettingsTab,
+} from "./components/SettingsModal";
+import { SkillsView } from "./components/SkillsView";
+import { ClipboardView } from "./components/ClipboardView";
+import { IntegrationsView } from "./components/IntegrationsView";
+import { RoutinesView } from "./components/RoutinesView";
+import { SafetyView } from "./components/SafetyView";
+import { firstUserText, generateChatTitle, shouldAutoTitle } from "./lib/chatTitles";
+import {
+  findAction,
+  isEditableTarget,
+  loadKeybinds,
+  subscribeKeybinds,
+} from "./lib/keybinds";
 import { Sidebar } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
 import { MiniBrowser, type MiniPreview } from "./components/MiniBrowser";
@@ -423,7 +439,7 @@ export function App() {
   const streaming = Boolean(activeSession?.messages.at(-1)?.streaming);
 
   const openSettings = useCallback((tab: SettingsTab = "general") => {
-    setSettingsTab(tab);
+    setSettingsTab(normalizeSettingsTab(tab));
     setSettingsOpen(true);
   }, []);
 
@@ -1269,14 +1285,6 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The old library tabs are gone: every feature runs through the chat. Saved
-  // state or a deep link that still names one goes to the chat page.
-  useEffect(() => {
-    const legacy = ["routines", "skills", "integrations", "clipboard", "safety"];
-    if (!legacy.includes(state.view)) return;
-    setView("chats");
-  }, [state.view, setView]);
-
   // Lantas Live cannot load the on-device Kokoro model itself, so it writes a
   // small speak.request file. This window speaks it with the bundled Kokoro
   // voice and writes speak.done so Lantas Live knows when the sentence ended.
@@ -1353,12 +1361,19 @@ export function App() {
       .then(({ listen }) =>
         Promise.all([
           listen<string>("lantas:open-settings", (event) => {
-            openSettings((event.payload as SettingsTab) || "general");
+            openSettings(normalizeSettingsTab(String(event.payload ?? "general")));
           }),
           listen<string>("lantas:open-view", (event) => {
-            const next = event.payload as ViewId;
-            const legacy = ["chats", "routines", "skills", "integrations", "clipboard", "safety"];
-            if (legacy.includes(next)) setView("chats");
+            const next = String(event.payload ?? "") as ViewId;
+            const known: ViewId[] = ["chats", "routines", "skills", "integrations", "clipboard", "safety"];
+            if (known.includes(next)) setMode("chat");
+            if (known.includes(next)) setView(next);
+          }),
+          listen<string>("lantas:open-browser", (event) => {
+            const url = String(event.payload ?? "");
+            if (!url) return;
+            setBrowserUrl(url);
+            setMode("browser");
           }),
           listen("lantas:new-thread", () => {
             createSession();
@@ -1371,13 +1386,34 @@ export function App() {
         // notch gear opened Lantas from cold) is waiting for us.
         return import("@tauri-apps/api/core").then(({ invoke }) =>
           invoke<string | null>("notch_take_settings_request").then((pending) => {
-            if (pending) openSettings(pending as SettingsTab);
+            if (pending) openSettings(normalizeSettingsTab(pending));
           }),
         );
       })
       .catch(() => undefined);
     return () => release?.();
-  }, [openSettings, setView, createSession]);
+  }, [openSettings, setView, createSession, setMode, setBrowserUrl]);
+
+  // The liquid site bubble asks the app to open a link in Lantas Browser.
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const url = (event as CustomEvent<{ url?: string }>).detail?.url;
+      if (!url) return;
+      setBrowserUrl(url);
+      setMode("browser");
+    };
+    window.addEventListener("lantas:open-browser", onOpen);
+    return () => window.removeEventListener("lantas:open-browser", onOpen);
+  }, [setBrowserUrl, setMode]);
+
+  // Keybind edits reach Lantas Live at once.
+  useEffect(
+    () =>
+      subscribeKeybinds(() => {
+        void syncLiveConfig(stateRef.current.settings);
+      }),
+    [],
+  );
 
   // The user circles something on screen with Ctrl+Alt+D, the Draw button or
   // the assistant's screen lasso action. The loop becomes quoted context in the
@@ -1411,16 +1447,7 @@ export function App() {
   }, [state.settings.controlPointer, state.settings.activationFx]);
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.ctrlKey && event.altKey && (event.key === "d" || event.key === "D")) {
-        event.preventDefault();
-        drawAroundRef.current();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    if (!inTauri()) {
-      return () => window.removeEventListener("keydown", onKey);
-    }
+    if (!inTauri()) return;
     let cancelled = false;
     const offs: Array<() => void> = [];
     void import("@tauri-apps/api/event")
@@ -1440,7 +1467,6 @@ export function App() {
       .catch(() => {});
     return () => {
       cancelled = true;
-      window.removeEventListener("keydown", onKey);
       for (const off of offs) off();
     };
   }, []);
@@ -1821,16 +1847,19 @@ export function App() {
           openSettings("integrations");
           return true;
         case "/routines":
-          notify("Ask in chat, for example: every day at 9, summarise my day.");
+          setMode("chat");
+          setView("routines");
           return true;
         case "/github":
-          openSettings("integrations");
+          openSettings("github");
           return true;
         case "/clipboard":
-          notify("Ask in chat, for example: copy this text to the clipboard.");
+          setMode("chat");
+          setView("clipboard");
           return true;
         case "/safety":
-          openSettings("permissions");
+          setMode("chat");
+          setView("safety");
           return true;
         case "/permissions":
           openSettings("permissions");
@@ -2309,6 +2338,20 @@ export function App() {
           updated: Date.now(),
           title: fresh ? titleFrom(text) : session.title,
         }));
+        if (fresh) {
+          void generateChatTitle({
+            userText: text,
+            assistantText: instant,
+            settings: stateRef.current.settings,
+            session: existing ?? undefined,
+          })
+            .then((title) => {
+              if (!title) return;
+              const latest = stateRef.current.sessions.find((item) => item.id === instantSession);
+              if (latest && shouldAutoTitle(latest, text)) renameSession(instantSession, title);
+            })
+            .catch(() => undefined);
+        }
         if (voiceMode) {
           void speakVoiceReply(instant, state.settings.voice);
         } else if (options.spoken && state.settings.voice.speakReplies) {
@@ -2867,22 +2910,41 @@ export function App() {
             );
           let connectionsText = "";
           if (asksAboutAccess) {
-            const lines = [
-              `gmail: ${getGoogleToken() ? "connected, read-only inbox access" : "not connected"}`,
-            ];
             const composio = getComposio();
+            const lines: string[] = [];
+            let activeComposio: string[] = [];
+            let composioListed = true;
             lines.push(`composio_key: ${composio ? "saved on this Mac" : "not saved"}`);
             if (composio) {
               try {
                 const accounts = await listConnections();
-                const active = accounts
-                  .filter((item) => item.status === "ACTIVE")
+                activeComposio = accounts
+                  .filter((item) => String(item.status || "").toUpperCase() === "ACTIVE")
                   .map((item) => item.toolkit);
-                lines.push(`composio_accounts: ${active.join(", ") || "none"}`);
+                lines.push(`composio_accounts: ${activeComposio.join(", ") || "none"}`);
               } catch {
+                composioListed = false;
                 lines.push("composio_accounts: could not be listed just now");
               }
             }
+            const gmailActive = activeComposio.some((name) => /gmail/i.test(name));
+            const googleToken = Boolean(getGoogleToken());
+            if (gmailActive) {
+              lines.push(
+                "gmail: connected through Composio — send and read mail with the integrations tool (action \"run\", toolkit \"gmail\", tool \"GMAIL_SEND_EMAIL\")",
+              );
+            } else if (googleToken) {
+              lines.push(
+                "gmail: Google account connected for read-only inbox access; sending mail needs Composio Gmail",
+              );
+            } else if (composio && composioListed) {
+              lines.push("gmail: not connected (Composio is saved, but no Gmail account is active yet)");
+            } else {
+              lines.push("gmail: not connected");
+            }
+            lines.push(
+              "note: when a toolkit is active in composio_accounts, it IS connected. Use the integrations tool instead of saying it is not connected.",
+            );
             connectionsText = `<connections>\n${lines.join("\n")}\n</connections>`;
           }
 
@@ -3793,6 +3855,24 @@ export function App() {
           const estimatedPrompt = Math.max(1, Math.round((system.length + text.length) / 4) + 200);
           const estimatedOutput = Math.max(1, Math.round(streamed.length / 4) + 20);
           const tokens = usageSeen && spentInput + spentOutput > 0 ? spentInput + spentOutput : estimatedPrompt + estimatedOutput;
+          // The model names the chat with a short title once the first answer is in.
+          {
+            const finishedForTitle = stateRef.current.sessions.find((item) => item.id === sessionId);
+            if (finishedForTitle && shouldAutoTitle(finishedForTitle)) {
+              void generateChatTitle({
+                userText: firstUserText(finishedForTitle) || text,
+                assistantText: streamed,
+                settings: stateRef.current.settings,
+                session: finishedForTitle,
+              })
+                .then((title) => {
+                  if (!title) return;
+                  const latest = stateRef.current.sessions.find((item) => item.id === sessionId);
+                  if (latest && shouldAutoTitle(latest)) renameSession(sessionId, title);
+                })
+                .catch(() => undefined);
+            }
+          }
           const contextTokens =
             usageSeen && inputTokens + outputTokens > 0
               ? inputTokens + outputTokens
@@ -4185,34 +4265,76 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const mod = event.metaKey || event.ctrlKey;
-      if (!mod) return;
-
-      if (event.key.toLowerCase() === "k") {
+      const action = findAction(event, loadKeybinds());
+      if (!action || action.scope !== "app") return;
+      const editable = isEditableTarget(event.target);
+      if (action.id === "chat.stop") {
+        const live = stateRef.current;
+        const running = live.sessions.some((session) =>
+          session.messages.some((message) => message.streaming),
+        );
+        if (!running) return;
         event.preventDefault();
-        setPaletteOpen((open) => !open);
+        window.dispatchEvent(new Event("lantas:stop"));
         return;
       }
-      if (event.key.toLowerCase() === "n") {
-        event.preventDefault();
-        createSession();
-        return;
-      }
-      if (event.key.toLowerCase() === "b") {
-        event.preventDefault();
-        if (event.shiftKey) togglePanel();
-        else toggleSidebar();
-        return;
-      }
-      if (event.key === ",") {
-        event.preventDefault();
-        openSettings("general");
+      if (editable && !["general.palette", "general.settings"].includes(action.id)) return;
+      event.preventDefault();
+      switch (action.id) {
+        case "general.palette":
+          setPaletteOpen((open) => !open);
+          break;
+        case "general.settings":
+          openSettings("general");
+          break;
+        case "general.theme": {
+          const current = stateRef.current.settings.theme;
+          setSettings({ theme: current === "dark" ? "light" : "dark" });
+          break;
+        }
+        case "general.clipboard":
+          setMode("chat");
+          setView("clipboard");
+          break;
+        case "general.sidebar":
+          toggleSidebar();
+          break;
+        case "general.panel":
+          togglePanel();
+          break;
+        case "chat.new":
+          createSession();
+          break;
+        case "chat.search":
+          if (!stateRef.current.sidebarOpen) {
+            toggleSidebar();
+            window.setTimeout(
+              () => window.dispatchEvent(new CustomEvent("lantas:focus-chat-search")),
+              90,
+            );
+          } else {
+            window.dispatchEvent(new CustomEvent("lantas:focus-chat-search"));
+          }
+          break;
+        case "chat.focus":
+          setMode("chat");
+          setView("chats");
+          window.setTimeout(
+            () => document.querySelector<HTMLTextAreaElement>(".composer textarea, .composer-input")?.focus(),
+            40,
+          );
+          break;
+        case "capture.draw":
+          drawAroundRef.current();
+          break;
+        default:
+          break;
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [createSession, togglePanel, toggleSidebar, openSettings]);
+  }, [createSession, togglePanel, toggleSidebar, openSettings, setSettings, setMode, setView]);
 
   const changeModel = (sessionId: string, provider: ProviderId, model: string) => {
     const local = PROVIDERS.find((item) => item.id === provider)?.local;
@@ -4228,7 +4350,7 @@ export function App() {
   const title = useMemo(() => {
     if (state.mode === "browser") return "Lantas Browser";
     if (state.view === "skills") return "Skills";
-    if (state.view === "integrations") return "Marketplace";
+    if (state.view === "integrations") return "Integrations";
     if (state.view === "routines") return "Routines";
     if (state.view === "clipboard") return "Clipboard";
     if (state.view === "safety") return "Safety";
@@ -4378,7 +4500,7 @@ export function App() {
 
       <div className="workspace">
         <Sidebar
-          onOpenSettings={() => openSettings("general")}
+          onOpenSettings={(tab) => openSettings(tab ?? "general")}
           onNewProject={() => void newProject()}
           onOpenProject={(root) => void openProjectRoot(root)}
           historyCollapsed={!state.sidebarOpen}
@@ -4465,6 +4587,38 @@ export function App() {
                     compare={compareSetup}
                   />
                 ))}
+              {state.view === "skills" && (
+                <ErrorBoundary label="Skills">
+                  <SkillsView />
+                </ErrorBoundary>
+              )}
+              {state.view === "integrations" && (
+                <ErrorBoundary label="Integrations">
+                  <IntegrationsView />
+                </ErrorBoundary>
+              )}
+              {state.view === "routines" && (
+                <ErrorBoundary label="Routines">
+                  <RoutinesView
+                    running={routineRunning}
+                    onRunNow={(routine) => void runRoutine(routine)}
+                    onOpenSession={(id) => {
+                      selectSession(id);
+                      setView("chats");
+                    }}
+                  />
+                </ErrorBoundary>
+              )}
+              {state.view === "clipboard" && (
+                <ErrorBoundary label="Clipboard">
+                  <ClipboardView />
+                </ErrorBoundary>
+              )}
+              {state.view === "safety" && (
+                <ErrorBoundary label="Safety">
+                  <SafetyView />
+                </ErrorBoundary>
+              )}
             </motion.div>
           )}
 

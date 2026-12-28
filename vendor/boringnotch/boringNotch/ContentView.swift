@@ -40,7 +40,7 @@ struct ContentView: View {
     @ObservedObject private var lantasConceal = LantasConceal.shared
 
     // Shared interactive spring for movement/resizing to avoid conflicting animations
-    private let animationSpring = Animation.interactiveSpring(response: 0.38, dampingFraction: 0.8, blendDuration: 0)
+    private let animationSpring = Animation.spring(response: 0.24, dampingFraction: 0.88, blendDuration: 0)
 
     private let extendedHoverPadding: CGFloat = 30
     private let zeroHeightHoverPadding: CGFloat = 10
@@ -122,8 +122,8 @@ struct ContentView: View {
                 mainLayout
                     .frame(height: vm.notchState == .open ? vm.notchSize.height : nil)
                     .conditionalModifier(true) { view in
-                        let openAnimation = Animation.spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
-                        let closeAnimation = Animation.spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0)
+                        let openAnimation = Animation.spring(response: 0.24, dampingFraction: 0.84, blendDuration: 0)
+                        let closeAnimation = Animation.spring(response: 0.22, dampingFraction: 1.0, blendDuration: 0)
                         
                         return view
                             .animation(vm.notchState == .open ? openAnimation : closeAnimation, value: vm.notchState)
@@ -163,10 +163,7 @@ struct ContentView: View {
                         }
                     }
                     .onChange(of: vm.notchState) { _, newState in
-                        resizeNotchWindows()
-                        DispatchQueue.main.async {
-                            resizeNotchWindows()
-                        }
+                        syncNotchLayout(animated: false)
                         if newState == .closed && isHovering {
                             withAnimation {
                                 isHovering = false
@@ -179,10 +176,14 @@ struct ContentView: View {
                         if newId != nil, vm.notchState == .open {
                             coordinator.currentView = .coucou
                         }
-                        resizeNotchWindows()
-                        DispatchQueue.main.async {
-                            resizeNotchWindows()
-                        }
+                        syncNotchLayout()
+                    }
+                    .onChange(of: lantasBridge.chat.messages?.count ?? 0) { _, _ in
+                        // The first message turns the small AI panel into a thread.
+                        if vm.notchState == .open { syncNotchLayout() }
+                    }
+                    .onChange(of: lantasBridge.chat.streaming) { _, _ in
+                        if vm.notchState == .open { syncNotchLayout() }
                     }
                     .onReceive(NotificationCenter.default.publisher(for: .lantasNotchCollapseRequested)) { _ in
                         if vm.notchState == .open {
@@ -190,19 +191,9 @@ struct ContentView: View {
                         }
                     }
                     .onReceive(coordinator.$currentView.dropFirst()) { _ in
-                        // Switching between the Lantas tab (taller, with chat)
-                        // and the other tabs changes the notch height. Set the
-                        // height once and resize the window right away so the
-                        // content never tears.
-                        if vm.notchState == .open {
-                            vm.notchSize = coordinator.currentView == .coucou
-                                ? lantasNotchSize
-                                : openNotchSize
-                        }
-                        resizeNotchWindows()
-                        DispatchQueue.main.async {
-                            resizeNotchWindows()
-                        }
+                        // Switching between the Lantas tab and the other tabs
+                        // changes the notch height. One resize keeps it instant.
+                        syncNotchLayout()
                     }
                     .onChange(of: vm.isBatteryPopoverActive) {
                         if !vm.isBatteryPopoverActive && !isHovering && vm.notchState == .open && !SharingStateManager.shared.preventNotchClose {
@@ -237,14 +228,6 @@ struct ContentView: View {
                         .fill(Color.black.opacity(0.01))
                         .frame(width: computedChinWidth, height: vm.chinHeight)
                 }
-            }
-            if vm.notchState == .closed && (coordinator.lantasAIBar || lantasBridge.approval != nil) {
-                // The closed notch is just the notch. The Lantas orb bar shows
-                // only after the user collapses the Lantas tab into it, and a
-                // Composio approval bubble shows while it waits for an answer.
-                LantasClosedLayer()
-                    .padding(.top, max(6, vm.effectiveClosedNotchHeight + 4))
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             }
         }
         .padding(.bottom, 8)
@@ -315,7 +298,22 @@ struct ContentView: View {
                     .padding(.top, 40)
                     Spacer()
                 } else {
-                    if coordinator.expandingView.type == .battery && coordinator.expandingView.show
+                    if vm.notchState == .closed, let approval = lantasBridge.approval {
+                        // A waiting approval hangs from the notch, below the
+                        // camera cutout, inside the notch window. It never
+                        // covers the hardware notch and never floats in a
+                        // second window.
+                        LantasApprovalBubbleView(approval: approval)
+                            .padding(.top, vm.effectiveClosedNotchHeight + 8)
+                            .padding(.bottom, 6)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
+                    } else if vm.notchState == .closed && coordinator.lantasAIBar {
+                        // The collapsed AI pill is part of the notch: orb, current
+                        // step or typing example, and Stop. No separate bar.
+                        LantasCollapsedNotchView()
+                            .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
+                    } else if coordinator.expandingView.type == .battery && coordinator.expandingView.show
                         && vm.notchState == .closed && Defaults[.showPowerStatusNotifications]
                     {
                         HStack(spacing: 0) {
@@ -424,6 +422,8 @@ struct ContentView: View {
             }
         }
         .onDrop(of: [.fileURL, .url, .utf8PlainText, .plainText, .data], delegate: GeneralDropTargetDelegate(isTargeted: $vm.generalDropTargeting))
+        .animation(.spring(response: 0.24, dampingFraction: 0.9, blendDuration: 0), value: coordinator.lantasAIBar)
+        .animation(.spring(response: 0.24, dampingFraction: 0.9, blendDuration: 0), value: lantasBridge.approval?.id)
     }
 
     @ViewBuilder
@@ -570,19 +570,56 @@ struct ContentView: View {
         }
     }
 
-    /// The notch window only needs the tall frame while the Lantas chat tab is
-    /// open. Everywhere else it shrinks back, so it never blocks clicks below
-    /// the notch. The top edge stays where the screen put it.
+    /// True while the Lantas tab needs the chat frame: a thread, a running
+    /// turn or an approval card.
+    private var lantasNeedsChatSize: Bool {
+        lantasBridge.approval != nil
+            || lantasBridge.chat.streaming == true
+            || !(lantasBridge.chat.messages ?? []).isEmpty
+    }
+
+    private var targetNotchSize: CGSize {
+        guard vm.notchState == .open else { return vm.notchSize }
+        if coordinator.currentView == .coucou {
+            return lantasNeedsChatSize ? lantasThreadNotchSize : lantasNotchSize
+        }
+        return openNotchSize
+    }
+
+    /// Sets the open notch height for its tab, then resizes the helper window
+    /// once. A single resize per change keeps open and close instant.
+    private func syncNotchLayout(animated: Bool = true) {
+        let target = targetNotchSize
+        if vm.notchState == .open, abs(vm.notchSize.height - target.height) > 0.5 {
+            if animated {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.9, blendDuration: 0)) {
+                    vm.notchSize = target
+                }
+            } else {
+                vm.notchSize = target
+            }
+        }
+        resizeNotchWindows()
+    }
+
+    /// The notch window only needs a tall frame while the Lantas chat tab shows
+    /// a thread or an approval card. Everywhere else it stays the small Home
+    /// frame, so it never blocks clicks below the notch. The top edge stays
+    /// where the screen put it.
     private func resizeNotchWindows() {
-        let tall = vm.notchState == .open && coordinator.currentView == .coucou
-        // A Composio approval bubble in the closed notch needs the tall frame
-        // so its fields and buttons are never clipped.
-        let approvalTall = vm.notchState == .closed && lantasBridge.approval != nil
-        let height = ((tall || approvalTall) ? lantasNotchSize.height : openNotchSize.height) + shadowPadding
+        let height: CGFloat
+        if vm.notchState == .open, coordinator.currentView == .coucou {
+            height = (lantasNeedsChatSize ? lantasThreadNotchSize.height : lantasNotchSize.height) + shadowPadding
+        } else if vm.notchState == .closed, lantasBridge.approval != nil {
+            // Room for the approval card and its edit fields below the notch.
+            height = 380
+        } else {
+            height = openNotchSize.height + shadowPadding
+        }
         for window in NSApp.windows
         where window is BoringNotchSkyLightWindow || window is BoringNotchWindow {
             let frame = window.frame
-            guard abs(frame.height - height) > 0.5 else { continue }
+            guard abs(frame.height - height) > 0.5 || abs(frame.width - windowSize.width) > 0.5 else { continue }
             var next = frame
             next.size = NSSize(width: windowSize.width, height: height)
             next.origin = NSPoint(
@@ -616,7 +653,10 @@ struct ContentView: View {
                   Defaults[.openNotchOnHover] else { return }
             
             hoverTask = Task {
-                try? await Task.sleep(for: .seconds(Defaults[.minimumHoverDuration]))
+                // Hover opens the notch at once; the saved hover time only
+                // adds a tiny debounce so a pointer passing the edge stays quiet.
+                let delay = min(max(Defaults[.minimumHoverDuration], 0), 0.03)
+                try? await Task.sleep(for: .milliseconds(Int((delay * 1000).rounded())))
                 guard !Task.isCancelled else { return }
                 
                 await MainActor.run {
@@ -629,7 +669,7 @@ struct ContentView: View {
             }
         } else {
             hoverTask = Task {
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await Task.sleep(for: .milliseconds(45))
                 guard !Task.isCancelled else { return }
                 
                 await MainActor.run {

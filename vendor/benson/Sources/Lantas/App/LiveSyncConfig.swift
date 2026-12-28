@@ -63,6 +63,13 @@ struct LiveModelRoute: Decodable, Equatable, Sendable {
     }
 }
 
+/// Keyboard shortcuts synced from Lantas Settings → Keybinds.
+struct LiveSyncShortcuts: Decodable, Equatable, Sendable {
+    var pushToTalk: String?
+    var toggleListen: String?
+    var openLive: String?
+}
+
 struct LiveSyncConfig: Decodable, Equatable, Sendable {
     var provider: String?
     var kind: String?
@@ -80,6 +87,8 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
     var voiceEngine: String?
     var kokoroVoice: String?
     var commands: [LiveCommandSpec]?
+    /// Shortcuts from Lantas Settings → Keybinds (camelCase keys).
+    var shortcuts: LiveSyncShortcuts?
     /// Smart hybrid routing from Lantas Safety settings.
     var hybridEnabled: Bool?
     var hybridLocalModel: String?
@@ -90,7 +99,7 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
         case provider, kind, baseUrl, base_url, apiKey, api_key, model, models, routes, control, voice
         case speakReplies, speak_replies, voiceRate, voice_rate, voicePitch, voice_pitch
         case wakeWord, wake_word, voiceEngine, voice_engine, kokoroVoice, kokoro_voice
-        case commands, onboardingDone, onboarding_done
+        case commands, shortcuts, onboardingDone, onboarding_done
         case hybridEnabled, hybrid_enabled, hybridLocalModel, hybrid_local_model
         case updatedAt, updated_at
     }
@@ -156,6 +165,7 @@ struct LiveSyncConfig: Decodable, Equatable, Sendable {
         if onboardingDone == nil {
             onboardingDone = try c.decodeIfPresent(Bool.self, forKey: .onboarding_done)
         }
+        shortcuts = try? c.decodeIfPresent(LiveSyncShortcuts.self, forKey: .shortcuts)
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt)
         if updatedAt == nil {
             updatedAt = try c.decodeIfPresent(Double.self, forKey: .updated_at)

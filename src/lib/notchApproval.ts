@@ -1,4 +1,5 @@
 import { brandFromText, type BrandId } from "./brands";
+import { resolveIntegrationSlug } from "./composio";
 import type { Showcase, ShowcaseFile } from "./types";
 import type { ToolCall } from "./tools";
 
@@ -15,6 +16,10 @@ export interface NotchApprovalField {
   label: string;
   value: string;
   multiline?: boolean;
+  /** A short preview of a longer value (a mail body): show 2 lines, not a box. */
+  preview?: boolean;
+  /** The full, untruncated value behind a preview. Edit starts from this. */
+  fullValue?: string;
 }
 
 export interface NotchApprovalBubble {
@@ -28,6 +33,8 @@ export interface NotchApprovalBubble {
   app: string;
   title: string;
   primary: string;
+  /** Second button beside the primary one, such as "Edit". */
+  secondary?: string;
   fields: NotchApprovalField[];
   /** The basic action, as a subtitle. */
   detail: string;
@@ -188,23 +195,69 @@ function verbTitle(action: string, app: string): { title: string; primary: strin
 }
 
 /**
- * Builds the bubble for a Composio `run` call. Returns null for anything that
- * is not a Composio action, so the normal permission card is used.
+ * Full text behind a truncated preview field, so pressing Send without editing
+ * never sends the shortened preview by accident.
+ */
+const previewFullText = new WeakMap<ToolCall, Record<string, string>>();
+
+/**
+ * Builds the bubble for a Composio call. Returns null for anything that is not
+ * a Composio action, so the normal permission card is used.
  */
 export function composioBubble(call: ToolCall, label?: string): NotchApprovalBubble | null {
   if (call.name !== "integrations") return null;
   const action = String(call.args.action ?? "").toLowerCase();
-  if (action !== "run") return null;
-  const slug = String(call.args.slug ?? "").trim();
+  if (!["run", "send", "send_email", "send_message", "reply"].includes(action)) return null;
+  const slug = resolveIntegrationSlug(call.args);
   if (!slug) return null;
   const toolkit = String(call.args.toolkit ?? "").toLowerCase() || toolkitOfSlug(slug);
   const brand = brandFromText(slug, toolkit, label);
   const app = appNameFor(toolkit || brand || "app");
   const { title, primary, detail } = verbTitle(actionOfSlug(slug), app);
-  const rawArgs =
-    call.args.arguments && typeof call.args.arguments === "object"
+  const rawArgs = {
+    ...(call.args.arguments && typeof call.args.arguments === "object"
       ? (call.args.arguments as Record<string, unknown>)
-      : {};
+      : {}),
+  };
+  // Short Gmail calls pass to/subject/body at the top level instead of in
+  // arguments; bring them into one shape for the bubble and the tool call.
+  const topLevel = call.args.arguments && typeof call.args.arguments === "object" ? [] : ["to", "recipient", "recipient_email", "subject", "body", "message", "text", "cc", "bcc"];
+  for (const key of topLevel) {
+    if (rawArgs[key] === undefined && call.args[key] !== undefined) rawArgs[key] = call.args[key];
+  }
+  const gmailSend = /gmail/.test(toolkit) && /(send|reply)/.test(slug.toLowerCase());
+  if (gmailSend) {
+    const toKey = ["recipient_email", "to", "recipient", "recipients"].find((key) => valueText(rawArgs[key]).trim()) ?? "recipient_email";
+    const bodyKey = ["body", "message", "message_body", "text"].find((key) => valueText(rawArgs[key]).trim()) ?? "body";
+    const fullBody = valueText(rawArgs[bodyKey]);
+    const flat = fullBody.replace(/\s+/g, " ").trim();
+    const preview = flat.length > 140 ? `${flat.slice(0, 139).trimEnd()}…` : flat;
+    const fields: NotchApprovalField[] = [
+      { key: toKey, label: "To", value: valueText(rawArgs[toKey]) },
+      { key: "subject", label: "Subject", value: valueText(rawArgs.subject) },
+      {
+        key: bodyKey,
+        label: "Message Preview",
+        value: preview,
+        preview: true,
+        multiline: true,
+        fullValue: fullBody,
+      },
+    ];
+    previewFullText.set(call, { [bodyKey]: fullBody });
+    return {
+      id: "",
+      at: Date.now(),
+      kind: "composio",
+      brand: "gmail",
+      app: "Gmail",
+      title: /reply/.test(slug.toLowerCase()) ? "Send this reply?" : "Send this message?",
+      primary: "Send",
+      secondary: "Edit",
+      fields,
+      detail: "Gmail · Send",
+    };
+  }
   const keys = Object.keys(rawArgs).filter((key) => {
     const value = rawArgs[key];
     return value !== undefined && value !== null && valueText(value).trim() !== "";
@@ -217,11 +270,25 @@ export function composioBubble(call: ToolCall, label?: string): NotchApprovalBub
   const fields: NotchApprovalField[] = keys.slice(0, 8).map((key) => {
     const value = valueText(rawArgs[key]);
     const lower = key.toLowerCase();
+    const isBody = /(body|message|content|text|description|prompt)/.test(lower);
+    const flat = value.replace(/\s+/g, " ").trim();
+    if (isBody && flat.length > 160) {
+      const shown = `${flat.slice(0, 139).trimEnd()}…`;
+      previewFullText.set(call, { ...(previewFullText.get(call) ?? {}), [key]: value });
+      return {
+        key,
+        label: /gmail/.test(toolkit) ? "Message Preview" : labelOf(key),
+        value: shown,
+        preview: true,
+        multiline: true,
+        fullValue: value,
+      };
+    }
     return {
       key,
       label: labelOf(key),
       value: value.length > 20000 ? `${value.slice(0, 20000)}…` : value,
-      multiline: /(body|message|content|text|description|prompt)/.test(lower) || value.length > 70,
+      multiline: isBody || value.length > 70,
     };
   });
   return {
@@ -232,6 +299,7 @@ export function composioBubble(call: ToolCall, label?: string): NotchApprovalBub
     app,
     title,
     primary,
+    secondary: "Edit",
     fields,
     detail: `${app} · ${detail}`,
   };
@@ -246,11 +314,31 @@ export function applyBubbleEdits(call: ToolCall, fields: Record<string, string>)
     call.args.arguments && typeof call.args.arguments === "object"
       ? { ...(call.args.arguments as Record<string, unknown>) }
       : {};
+  const previews = previewFullText.get(call) ?? {};
   for (const [key, value] of Object.entries(fields)) {
     if (value === undefined) continue;
-    args[key] = coerceArg(args[key], value);
+    // An untouched preview field keeps the full body, not the shortened text.
+    if (previews[key] && value === previews[key].replace(/\s+/g, " ").trim().slice(0, 139).trimEnd() + "…") {
+      args[key] = previews[key];
+      continue;
+    }
+    // Keep the argument's original JSON type (number, true/false, list,
+    // object) when an edited text box sends a string back.
+    const original = call.args.arguments && typeof call.args.arguments === "object"
+      ? args[key]
+      : call.args[key] ?? args[key];
+    args[key] = coerceArg(original, value);
   }
-  call.args = { ...call.args, arguments: args };
+  // Short Gmail calls carry to/subject/body at the top level too; keep both in
+  // sync so the executed tool receives the edited values.
+  const hasNested = call.args.arguments && typeof call.args.arguments === "object";
+  const next: Record<string, unknown> = { ...call.args, arguments: args };
+  if (hasNested) {
+    for (const key of ["to", "recipient", "recipient_email", "subject", "body", "message", "text"]) {
+      if (call.args[key] !== undefined) next[key] = args[key] ?? call.args[key];
+    }
+  }
+  call.args = next;
 }
 
 /**

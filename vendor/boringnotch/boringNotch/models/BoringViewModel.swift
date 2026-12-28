@@ -190,9 +190,15 @@ class BoringViewModel: NSObject, ObservableObject {
     }
 
     func open() {
-        // The Lantas tab shows a chat thread and needs more room than Home.
-        self.notchSize = coordinator.currentView == .coucou ? lantasNotchSize : openNotchSize
-        // Opening the notch leaves the collapsed orb bar behind.
+        // The Lantas tab opens small (orb + typing bar) and only grows when a
+        // thread or an approval card needs room.
+        let thread = !(LantasBridge.shared.chat.messages ?? []).isEmpty
+            || LantasBridge.shared.chat.streaming == true
+            || LantasBridge.shared.approval != nil
+        self.notchSize = coordinator.currentView == .coucou
+            ? (thread ? lantasThreadNotchSize : lantasNotchSize)
+            : openNotchSize
+        // Opening the notch leaves the collapsed Lantas pill behind.
         coordinator.lantasAIBar = false
         self.notchState = .open
         

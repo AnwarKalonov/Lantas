@@ -183,6 +183,42 @@ jobs:
           ditto -x -k helper-zip/LantasLive.app.zip src-tauri/lantas-live
           test -x "src-tauri/lantas-live/LantasLive.app/Contents/MacOS/LantasLive"
 
+      # Obscura is the fast headless browser the AI uses to read and research
+      # web pages (src/lib/obscura.ts). Each runner gets the archive for its
+      # own platform; the app still downloads it on first use if this step is
+      # skipped, so a missing release asset never fails the build.
+      - name: Bundle the Obscura browser engine
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -u
+          dest="src-tauri/resources/obscura"
+          mkdir -p "$dest"
+          base="https://github.com/h4ckf0r0day/obscura/releases/latest/download"
+          case "${{ matrix.label }}" in
+            "macOS arm64") asset="obscura-aarch64-macos.tar.gz" ;;
+            "macOS x64") asset="obscura-x86_64-macos.tar.gz" ;;
+            "Linux x64") asset="obscura-x86_64-linux.tar.gz" ;;
+            "Windows x64") asset="obscura-x86_64-windows.zip" ;;
+            *) asset="" ;;
+          esac
+          if [ -z "$asset" ]; then
+            echo "No Obscura asset for ${{ matrix.label }}; skipping"
+            exit 0
+          fi
+          tmp="$(mktemp -d)"
+          if ! curl -fsSL --retry 2 --max-time 180 "$base/$asset" -o "$tmp/$asset"; then
+            echo "::warning::Obscura asset $asset could not be downloaded; Lantas will fetch it on first use"
+            exit 0
+          fi
+          case "$asset" in
+            *.tar.gz) tar -xzf "$tmp/$asset" -C "$dest" ;;
+            *.zip) unzip -o -q "$tmp/$asset" -d "$dest" ;;
+          esac
+          rm -rf "$tmp"
+          find "$dest" -maxdepth 4 -type f \( -name 'obscura' -o -name 'obscura.exe' \) -exec chmod +x {} \; 2>/dev/null || true
+          ls -la "$dest" || true
+
       - name: Build
         shell: bash
         run: |

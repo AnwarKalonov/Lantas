@@ -1,0 +1,246 @@
+/* Settings → Keybinds and the Connections shortcuts.
+   Colour comes from theme variables only, so dark and light match. */
+
+.keybinds-panel .keybinds-head,
+.settings .keybinds-panel .keybinds-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.keybinds-panel .keybinds-head h2 {
+  margin: 0 0 5px;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+.keybinds-panel .keybinds-head .settings-lede {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.keybinds-panel .keybinds-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.keybinds-panel .keybinds-search {
+  flex: 1;
+}
+
+.keybinds-panel .keybinds-note,
+.keybinds-panel .keybinds-error {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.keybinds-panel .keybinds-note {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-2);
+}
+
+.keybinds-panel .keybinds-error {
+  border: 1px solid color-mix(in srgb, var(--err) 45%, transparent);
+  background: color-mix(in srgb, var(--err) 10%, transparent);
+  color: var(--err);
+}
+
+.keybinds-panel .keybinds-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.keybinds-panel .keybinds-group-title {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.keybinds-panel .keybind-table {
+  border-top: 0;
+}
+
+.keybinds-panel .keybind-row {
+  align-items: center;
+  gap: 14px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+.keybinds-panel .keybind-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.keybinds-panel .keybind-action {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.keybinds-panel .keybind-desc {
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.keybinds-panel .keybind-controls {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+}
+
+.keybinds-panel .keybind-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 92px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--raised);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.keybinds-panel .keybind-key:hover {
+  border-color: var(--text-4);
+  background: var(--raised-2);
+}
+
+.keybinds-panel .keybind-key.is-unset {
+  color: var(--text-3);
+  border-style: dashed;
+}
+
+.keybinds-panel .keybind-key.is-recording {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  animation: keybind-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes keybind-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  50% {
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+}
+
+.keybinds-panel .keybind-reset {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.keybinds-panel .keybind-reset:hover {
+  background: var(--sel);
+  color: var(--text);
+}
+
+.keybinds-panel .keybind-reset:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.keybinds-panel .keybinds-empty {
+  margin: 0;
+  padding: 14px 2px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+/* Connections group links on Settings → Integrations. */
+
+.settings .conn-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.settings .conn-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 130ms ease, background 130ms ease;
+}
+
+.settings .conn-link:hover {
+  border-color: var(--line-strong);
+  background: var(--raised);
+}
+
+.settings .conn-link-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--raised-2);
+  color: var(--text-2);
+}
+
+.settings .conn-link-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.settings .conn-link-title {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text);
+}
+
+.settings .conn-link-desc {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.settings .settings-connections .gh-panel {
+  margin-bottom: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keybinds-panel .keybind-key.is-recording {
+    animation: none;
+  }
+}

@@ -151,7 +151,9 @@ export function subscribeNotchApprovals(listener: (request: NotchApproval | null
     if (event.key === APPROVAL_KEY) report(readNotchApproval());
   };
   window.addEventListener("storage", onStorage);
-  const poll = window.setInterval(() => report(readNotchApproval()), 900);
+  const poll = window.setInterval(() => {
+    if (!document.hidden) report(readNotchApproval());
+  }, 900);
   return () => {
     bus?.close();
     window.removeEventListener("storage", onStorage);
@@ -176,7 +178,9 @@ export function subscribeNotchDecisions(listener: (decision: NotchDecision) => v
     if (event.key === DECISION_KEY) report(read<NotchDecision>(DECISION_KEY));
   };
   window.addEventListener("storage", onStorage);
-  const poll = window.setInterval(() => report(read<NotchDecision>(DECISION_KEY)), 900);
+  const poll = window.setInterval(() => {
+    if (!document.hidden) report(read<NotchDecision>(DECISION_KEY));
+  }, 900);
   return () => {
     bus?.close();
     window.removeEventListener("storage", onStorage);
@@ -226,7 +230,9 @@ export function subscribeNotchQuestions(listener: (request: NotchQuestion | null
     if (event.key === QUESTION_KEY) report(readNotchQuestion());
   };
   window.addEventListener("storage", onStorage);
-  const poll = window.setInterval(() => report(readNotchQuestion()), 900);
+  const poll = window.setInterval(() => {
+    if (!document.hidden) report(readNotchQuestion());
+  }, 900);
   return () => {
     bus?.close();
     window.removeEventListener("storage", onStorage);
@@ -251,7 +257,9 @@ export function subscribeNotchAnswers(listener: (answer: NotchAnswer) => void): 
     if (event.key === ANSWER_KEY) report(read<NotchAnswer>(ANSWER_KEY));
   };
   window.addEventListener("storage", onStorage);
-  const poll = window.setInterval(() => report(read<NotchAnswer>(ANSWER_KEY)), 900);
+  const poll = window.setInterval(() => {
+    if (!document.hidden) report(read<NotchAnswer>(ANSWER_KEY));
+  }, 900);
   return () => {
     bus?.close();
     window.removeEventListener("storage", onStorage);

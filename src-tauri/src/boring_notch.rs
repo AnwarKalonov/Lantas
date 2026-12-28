@@ -611,10 +611,22 @@ mod mac {
 
     /// Restarts the helper and reveals the notch, even while hidden.
     pub fn restart(app: &AppHandle) -> Result<(), String> {
+        restart_quiet(app)?;
+        request_reveal()
+    }
+
+    /// Restarts the helper without a reveal. Settings changes use this so the
+    /// notch is not pinned on screen for the reveal window right after the
+    /// user picked apps where it should hide.
+    pub fn restart_quiet(app: &AppHandle) -> Result<(), String> {
         STOPPED.store(false, std::sync::atomic::Ordering::SeqCst);
         stop();
-        launch(app)?;
-        request_reveal()
+        // A reveal asked for before the restart must not be picked up by the
+        // fresh helper and keep the notch open.
+        if let Ok(dir) = super::notch_dir() {
+            let _ = std::fs::remove_file(dir.join("reveal.request"));
+        }
+        launch(app)
     }
 
     /// Starts the helper if needed and reveals the notch briefly, without
@@ -982,10 +994,9 @@ pub fn notch_helper_status(app: AppHandle) -> Value {
 }
 
 /// Called by the settings page whenever a notch setting changes. Writes the
-/// value into the helper's defaults and restarts it so the notch shows the
-/// change. The restart reveals the notch for a moment, so a setting that
-/// hides it cannot make it disappear without the user seeing that it still
-/// works.
+/// value into the helper's defaults and restarts it so the notch uses the
+/// change. The restart does not force a reveal: the hide-in-apps rule then
+/// takes effect as soon as the user switches to one of those apps.
 #[tauri::command]
 pub fn notch_boring_apply(app: AppHandle, settings: Value) -> Result<(), String> {
     #[cfg(target_os = "macos")]
@@ -993,7 +1004,7 @@ pub fn notch_boring_apply(app: AppHandle, settings: Value) -> Result<(), String>
         let applied = mac::apply(&settings);
         let mut restarted = Ok(());
         if crate::notch::is_enabled() {
-            restarted = mac::restart(&app);
+            restarted = mac::restart_quiet(&app);
         }
         applied?;
         restarted

@@ -974,9 +974,16 @@ final class LantasConceal: ObservableObject {
     /// front app is hidden: set by a reveal request from Lantas (the Open the
     /// notch button, the shortcut or a voice command) and by the top edge.
     private var revealUntil = Date.distantPast
+    /// The app that was in front when the current reveal was asked for. A
+    /// switch to another app ends that reveal at once, so the notch hides for
+    /// a listed app instead of waiting for the timer.
+    private var revealAppKey = ""
     /// The timestamp of the last `reveal.request` handled, so one request
     /// reveals once.
     private var lastRevealAt: Double = 0
+    /// Where a window is currently sliding to, so repeated polls never restart
+    /// the same slide and make it stutter or crawl.
+    private let slideTargets = NSMapTable<NSWindow, NSValue>.weakToStrongObjects()
 
     private init() {}
 
@@ -986,6 +993,7 @@ final class LantasConceal: ObservableObject {
         let apply = { [weak self] in
             guard let self else { return }
             self.revealUntil = Date().addingTimeInterval(seconds)
+            self.revealAppKey = self.appKey(NSWorkspace.shared.frontmostApplication)
             self.poll()
         }
         if Thread.isMainThread {
@@ -1012,6 +1020,7 @@ final class LantasConceal: ObservableObject {
         LantasBridge.log("reveal.request at=\(at) fresh=\(fresh)")
         if fresh {
             revealUntil = now.addingTimeInterval(12)
+            revealAppKey = appKey(NSWorkspace.shared.frontmostApplication)
         }
     }
 
@@ -1020,8 +1029,26 @@ final class LantasConceal: ObservableObject {
         // An app switch must apply the rule at once. The slower poll stays as a
         // safety net for spaces, full-screen changes and new windows.
         let center = NSWorkspace.shared.notificationCenter
+        // An app switch uses the app named in the notification, so the hide
+        // rule applies in the same run loop turn instead of waiting for
+        // `frontmostApplication` to catch up or for the half-second tick.
+        observers.append(
+            center.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+            ) { [weak self] note in
+                let activated = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.poll(activated: activated)
+                    // Workspace can finish updating the front app a beat later;
+                    // one cheap follow-up catches that.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                        self?.poll()
+                    }
+                }
+            }
+        )
         for name in [
-            NSWorkspace.didActivateApplicationNotification,
             NSWorkspace.didLaunchApplicationNotification,
             NSWorkspace.didTerminateApplicationNotification,
             NSWorkspace.activeSpaceDidChangeNotification,
@@ -1104,24 +1131,35 @@ final class LantasConceal: ObservableObject {
         notchWindows().first?.screen ?? NSScreen.main ?? LantasScreen.primary()
     }
 
-    /// True while a Lantas Live confirmation or error waits for the user.
-    private func liveAttention() -> Bool {
+    /// True while a Lantas Live confirmation or error waits for the user. A
+    /// stale live.json left by a helper that quit must not pin the notch open.
+    private func liveAttention(_ now: Date = Date()) -> Bool {
         guard let live = LantasBridge.shared.state.live else { return false }
         let confirm = (live.confirmSummary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let error = (live.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return !confirm.isEmpty || !error.isEmpty
+        guard !confirm.isEmpty || !error.isEmpty else { return false }
+        guard let at = live.updatedAt, at > 0 else { return true }
+        let seconds = at > 1_000_000_000_000 ? at / 1000 : at
+        return now.timeIntervalSince1970 - seconds < 12
     }
 
     /// True while a notch chat reply streams, a fresh "Done" shows or a
-    /// Composio approval waits for an answer.
-    private func bridgeAttention() -> Bool {
+    /// Composio approval waits for an answer. A stale chat snapshot (Lantas
+    /// quit mid-turn) must not keep the notch pinned open in a hidden app.
+    private func bridgeAttention(_ now: Date = Date()) -> Bool {
         let bridge = LantasBridge.shared
         if bridge.approval != nil { return true }
         let chat = bridge.chat
-        if chat.streaming == true { return true }
+        if chat.streaming == true {
+            let updated = chat.updatedAt ?? 0
+            let updatedMs = updated > 1_000_000_000_000 ? updated : updated * 1000
+            if updated > 0, now.timeIntervalSince1970 * 1000 - updatedMs < 30_000 {
+                return true
+            }
+        }
         if chat.voice == true { return true }
         if let at = chat.done?.at, at > 0,
-           Date().timeIntervalSince1970 * 1000 - at < 6000 {
+           now.timeIntervalSince1970 * 1000 - at < 6000 {
             return true
         }
         return false
@@ -1229,6 +1267,40 @@ final class LantasConceal: ObservableObject {
         )
     }
 
+    /// Slides a window to a target origin once. Polls that arrive while the
+    /// window is already heading there do nothing, so the slide stays smooth
+    /// and fast; a slide in the other direction replaces it at once.
+    private func slide(
+        _ window: NSWindow,
+        to target: NSPoint,
+        duration: TimeInterval,
+        curve: CAMediaTimingFunctionName
+    ) {
+        if let pending = slideTargets.object(forKey: window)?.pointValue,
+           abs(pending.x - target.x) < 0.5, abs(pending.y - target.y) < 0.5 {
+            return
+        }
+        let current = window.frame.origin
+        if abs(current.x - target.x) <= 0.5, abs(current.y - target.y) <= 0.5 {
+            slideTargets.removeObject(forKey: window)
+            return
+        }
+        slideTargets.setObject(NSValue(point: target), forKey: window)
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = duration
+            context.timingFunction = CAMediaTimingFunction(name: curve)
+            window.animator().setFrameOrigin(target)
+        }, completionHandler: { [weak self, weak window] in
+            DispatchQueue.main.async {
+                guard let self, let window else { return }
+                if let pending = self.slideTargets.object(forKey: window)?.pointValue,
+                   abs(pending.x - target.x) < 0.5, abs(pending.y - target.y) < 0.5 {
+                    self.slideTargets.removeObject(forKey: window)
+                }
+            }
+        })
+    }
+
     /// Slides a window up behind the top edge. It stops taking clicks and
     /// hover the moment it starts to go.
     private func swallow(_ window: NSWindow, animated: Bool) {
@@ -1244,16 +1316,12 @@ final class LantasConceal: ObservableObject {
         hiddenWindows.add(window)
         window.ignoresMouseEvents = true
         guard let target = swallowedOrigin(for: window) else { return }
-        guard abs(window.frame.origin.y - target.y) > 0.5 else { return }
         guard animated else {
+            slideTargets.removeObject(forKey: window)
             window.setFrameOrigin(target)
             return
         }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.26
-            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            window.animator().setFrameOrigin(target)
-        }
+        slide(window, to: target, duration: 0.16, curve: .easeIn)
     }
 
     /// Drops a window back down from above the top edge to its resting spot.
@@ -1262,15 +1330,8 @@ final class LantasConceal: ObservableObject {
         hiddenFrames.removeObject(forKey: window)
         window.ignoresMouseEvents = false
         window.orderFrontRegardless()
-        if abs(window.frame.origin.y - target.y) <= 0.5 {
-            window.alphaValue = 1
-            return
-        }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.3
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            window.animator().setFrameOrigin(target)
-        }
+        window.alphaValue = 1
+        slide(window, to: target, duration: 0.2, curve: .easeOut)
     }
 
     /// Calls when the notch is hidden for the app in front: a window built or
@@ -1305,7 +1366,7 @@ final class LantasConceal: ObservableObject {
         }
     }
 
-    private func poll() {
+    private func poll(activated: NSRunningApplication? = nil) {
         let now = Date()
         readBubble()
         readRevealRequest(now)
@@ -1314,7 +1375,7 @@ final class LantasConceal: ObservableObject {
         }
 
         let wanted = hiddenApps()
-        let front = NSWorkspace.shared.frontmostApplication
+        let front = activated ?? NSWorkspace.shared.frontmostApplication
         let appFront: Bool
         if hideForEveryApp() {
             // Every app counts as hidden: the notch stays away and returns only
@@ -1326,8 +1387,8 @@ final class LantasConceal: ObservableObject {
             appFront = false
         }
 
-        if liveAttention() || bridgeAttention() {
-            attentionUntil = now.addingTimeInterval(2.5)
+        if liveAttention(now) || bridgeAttention(now) {
+            attentionUntil = now.addingTimeInterval(0.8)
         }
         let attentionOn = now < attentionUntil
         let bubbleOn = bubble != nil
@@ -1337,6 +1398,13 @@ final class LantasConceal: ObservableObject {
         let switched = identity != frontKey
         if switched {
             frontKey = identity
+            // A reveal belongs to the app it was asked in. Coming back to a
+            // listed app ends it at once, so the notch slides up right away
+            // instead of sitting on screen for the rest of the timer.
+            if now < revealUntil && identity != revealAppKey {
+                revealUntil = Date.distantPast
+                revealAppKey = ""
+            }
         }
         let edge = appFront && edgeHit()
         let forcedReveal = now < revealUntil

@@ -2,6 +2,28 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.54.0 — 28 December 2026
+
+### Chat UI (assistant-ui)
+- **The chat draws its cards with assistant-ui.** A run shows the assistant-ui **tool timeline** with each step, its time and file stats; reasoning uses the **reasoning** block; approvals use the **approval card** with Run command / Always allow / Deny; edits use the **code diff** card with Keep / Discard / Open file; replies with diffs show a **file tree** of changed files; web searches use the **web search** card; built files use the **artifact card**; message actions (copy, reaction, regenerate, more) use the **message actions** bar; render errors use the **error state** card.
+- **More assistant-ui products in the thread and composer.** A **model selector** in the thread header switches model; the context % button opens the **context breakdown**; a day overview uses the **day separator**; a recap shows the **message pair** and **scroll anchor**; multiple-choice questions use the **question flow**, single choice the **option list**; declined steps show the **guardrail notice**; missing permissions show the **permission grant**; the voice call stage uses the **voice conversation**; attachments use the **file** pieces; starter prompts on Home come from **suggestions**; replies support **LaTeX** (KaTeX); the command palette uses the **command palette** element; and the installed **attachments**, **slash commands** and **user-managed MCP** components are mounted in the demo composer.
+- **A built-in UI demo chat.** A new **UI demo** entry shows every assistant-ui product in one interactive thread, with a restaurant booking story that uses the elicitation form and question flow. Use it to check the whole chat UI at a glance.
+- **Contact and booking forms in the chat and the browser.** When a tool asks for details, the AI chat and the Lantas Browser AI panel render an **elicitation form** (name, email, phone, party size, notes, choices); the answers go straight back to the model. Multiple-choice questions use the question flow.
+
+### Notch
+- **Hidden apps hide the notch at once.** The reveal lock is cancelled on app switch, list changes no longer force a 12 s reveal, the front app is read from the workspace notification, and hide/reveal slide in 0.16 s / 0.2 s.
+- **Narrower thinking pill.** The collapsed AI pill is `closed notch + 178 pt` instead of `+ 330 pt`, with tighter spacing and truncated text.
+- **Expand and Stop both work.** Clicking the thinking pill body expands the AI notch; the Stop button stops without expanding. The outer tap gesture no longer steals clicks from the pill.
+
+### Browser, tools and dark mode
+- **Terminal commands always ask.** Run command / Always allow / Deny in the main chat and the notch, even on Auto; saved allow rules still skip the question and "Always allow" in the notch chat persists.
+- **File cards reveal in Finder.** `open -R` with an `open` fallback; Tauri expands `~`, `file://`, percent escapes and older `/Users/<name>/...` paths; absolute links in replies reveal in Finder too.
+- **Browser and computer use are separate.** The browser Act switch only changes browser-scoped state; Browser mode allows only the browser tool and `ask_user`; the Sky desktop handoff is skipped in Browser mode; web commands like "open YouTube and play ..." are not desktop commands.
+- **One flat dark chat.** Chat, transcript, composer, assistant bubble, OpenUI cards, sidebar and window use one dark ramp; dark-mode surface fade/swap animations are off.
+
+### Performance
+- **Lighter in the background.** Lighter animations and blur, batched store saves, fewer timers while hidden, and smaller startup chunks make Lantas feel smoother and keep other apps responsive.
+
 ## 1.53.0 — 28 December 2026
 
 ### Notch

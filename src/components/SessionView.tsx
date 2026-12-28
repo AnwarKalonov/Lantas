@@ -1,13 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentId, Attachment, ProviderId, Session } from "../lib/types";
 import { useStore } from "../lib/store";
-import { AGENTS } from "../lib/data";
-import { prettyModel } from "../lib/providers";
+import { AGENTS, PROVIDERS } from "../lib/data";
+import { isConfigured, prettyModel } from "../lib/providers";
 import { Composer } from "./Composer";
 import type { CompareSetupProps } from "./CompareSetup";
 import { Icon } from "./Icons";
 import { Mascot } from "./Mascot";
 import { Transcript } from "./Transcript";
+import { DaySeparator, TodoList, type ContextSegment, type DatedMessage } from "./assistant-ui";
+import {
+  ModelSelectorContent,
+  ModelSelectorRoot,
+  ModelSelectorTrigger,
+} from "./assistant-ui/elements/model-selector";
 import { liveMood, settledMood, type MascotExpression } from "../lib/mascot";
 import { cx } from "../lib/util";
 
@@ -60,16 +66,137 @@ export function SessionView({
     discardChange,
     keepStaged,
     discardStaged,
+    state,
   } = useStore();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(session.title);
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
   const [showJump, setShowJump] = useState(false);
+  const [overviewOpen, setOverviewOpen] = useState(false);
   const [reaction, setReaction] = useState<{ expression: MascotExpression; label: string } | null>(
     null,
   );
   const agentName = AGENTS.find((item) => item.id === session.agent)?.name ?? "Agent";
+  const currentModelId = `${session.provider}/${session.model}`;
+  const modelOptions = useMemo(() => {
+    const options: Array<{ id: string; name: string; description?: string; disabled?: boolean }> = [];
+    for (const meta of PROVIDERS) {
+      const config = state.settings.providers[meta.id];
+      const connected = isConfigured(meta.id, config);
+      const list = config.models.length ? config.models : meta.models;
+      for (const entry of list) {
+        const id = `${meta.id}/${entry}`;
+        if (options.some((option) => option.id === id)) continue;
+        options.push({
+          id,
+          name: prettyModel(entry),
+          description: meta.name,
+          disabled: !connected && id !== currentModelId,
+        });
+      }
+    }
+    if (!options.some((option) => option.id === currentModelId)) {
+      options.unshift({ id: currentModelId, name: prettyModel(session.model), description: session.provider });
+    }
+    return options;
+  }, [state.settings.providers, currentModelId, session.model, session.provider]);
+  const contextSegments = useMemo<ContextSegment[]>(() => {
+    let user = 0;
+    let replies = 0;
+    let work = 0;
+    let files = 0;
+    for (const message of session.messages) {
+      if (message.role === "user") {
+        for (const part of message.parts) {
+          if (part.kind === "text") user += Math.ceil(part.text.length / 4);
+        }
+        user += (message.attachments ?? []).reduce(
+          (sum, file) => sum + Math.ceil((file.body?.length ?? 0) / 4),
+          0,
+        );
+      } else {
+        for (const part of message.parts) {
+          if (part.kind === "text") replies += Math.ceil(part.text.length / 4);
+          else if (part.kind === "reasoning") work += Math.ceil(part.text.length / 4);
+          else if (part.kind === "tool")
+            work += Math.ceil((part.label.length + (part.detail?.length ?? 0)) / 4);
+          else if (part.kind === "shell")
+            work += Math.ceil((part.command.length + part.output.join("").length) / 4);
+          else if (part.kind === "diff")
+            work += part.lines.reduce((sum, line) => sum + Math.ceil(line.text.length / 4), 0);
+          else if (part.kind === "artifact") files += Math.ceil(part.bytes / 4);
+          else if (part.kind === "showcase") files += 20 + (part.showcase.files?.length ?? 0) * 40;
+        }
+      }
+    }
+    const raw: ContextSegment[] = [
+      { label: "Your messages", tokens: user, tint: "var(--brand)" },
+      { label: "Replies", tokens: replies, tint: "#60a5fa" },
+      { label: "Tools and thinking", tokens: work, tint: "#a78bfa" },
+      { label: "Files", tokens: files, tint: "#34d399" },
+    ].filter((segment) => segment.tokens > 0);
+    if (!raw.length) return [];
+    const total = raw.reduce((sum, segment) => sum + segment.tokens, 0);
+    const real = session.tokens && session.tokens > 0 ? session.tokens : total;
+    return raw.map((segment) => ({
+      ...segment,
+      tokens: Math.max(1, Math.round((segment.tokens / total) * real)),
+    }));
+  }, [session.messages, session.tokens]);
+  // Day-grouped timeline for the assistant-ui DaySeparator overview popover.
+  const datedMessages = useMemo<DatedMessage[]>(() => {
+    const now = new Date();
+    const dayStart = (value: Date) =>
+      new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+    const today = dayStart(now);
+    return session.messages.map((message) => {
+      const created = new Date(message.created || Date.now());
+      const days = Math.round((today - dayStart(created)) / 86_400_000);
+      const day =
+        days === 0
+          ? "Today"
+          : days === 1
+            ? "Yesterday"
+            : created.toLocaleDateString(undefined, {
+                weekday: "short",
+                month: "short",
+                day: "numeric",
+              });
+      const time = created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const text =
+        message.parts
+          .map((part) =>
+            part.kind === "text" || part.kind === "note"
+              ? part.text
+              : part.kind === "tool"
+                ? part.label
+                : part.kind === "showcase"
+                  ? part.showcase.title
+                  : part.kind === "artifact"
+                    ? part.name
+                    : "",
+          )
+          .filter(Boolean)
+          .join(" ")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 140) || (message.role === "user" ? "(attachment)" : "(reply)");
+      return { id: message.id, day, time, role: message.role, text };
+    });
+  }, [session.messages]);
+
+  useEffect(() => setOverviewOpen(false), [session.id]);
+
+  useEffect(() => {
+    if (!overviewOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOverviewOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [overviewOpen]);
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const latestMessages = useRef(session.messages);
@@ -232,8 +359,20 @@ export function SessionView({
             </span>
           )}
         </button>
-        <span className="chat-sub">
-          {agentName} · {prettyModel(session.model)}
+        <span className="chat-sub chat-sub-model">
+          {agentName} ·
+          <ModelSelectorRoot
+            models={modelOptions}
+            value={currentModelId}
+            onValueChange={(id) => {
+              const cut = id.indexOf("/");
+              if (cut <= 0) return;
+              onModelChange(id.slice(0, cut) as ProviderId, id.slice(cut + 1));
+            }}
+          >
+            <ModelSelectorTrigger variant="ghost" size="sm" className="aui-model-trigger" />
+            <ModelSelectorContent align="start" searchable className="aui-model-content" />
+          </ModelSelectorRoot>
         </span>
         </div>
 
@@ -277,6 +416,21 @@ export function SessionView({
         busy={streaming}
       />
 
+      {session.todos && session.todos.length > 0 && (
+        <div className="chat-todos">
+          <TodoList
+            title="Tasks"
+            revision={session.todos.length}
+            maxVisible={4}
+            items={session.todos.map((todo) => ({
+              id: todo.id,
+              text: todo.text,
+              status: todo.done ? ("done" as const) : todo.active ? ("active" as const) : ("pending" as const),
+            }))}
+          />
+        </div>
+      )}
+
       {staged.length > 0 && (
         <div className="chat-review" role="status">
           <span className="chat-review-dot" aria-hidden="true" />
@@ -312,6 +466,38 @@ export function SessionView({
         )}
 
       <div className="composer-dock">
+        <button
+          type="button"
+          className={cx("chat-overview-trigger", overviewOpen && "is-open")}
+          onClick={() => setOverviewOpen((value) => !value)}
+          aria-expanded={overviewOpen}
+          aria-label="Thread overview"
+          title="Thread overview by day"
+        >
+          <Icon name="clock" size={12} />
+          <span>Overview</span>
+        </button>
+        {overviewOpen && (
+          <div className="chat-overview" role="dialog" aria-label="Thread overview">
+            <div className="chat-overview-head">
+              <span>Thread overview</span>
+              <button
+                type="button"
+                className="chat-overview-close"
+                onClick={() => setOverviewOpen(false)}
+                aria-label="Close overview"
+                title="Close"
+              >
+                <Icon name="close" size={12} />
+              </button>
+            </div>
+            {datedMessages.length > 0 ? (
+              <DaySeparator className="chat-overview-list" messages={datedMessages} />
+            ) : (
+              <p className="panel-empty-meta">No messages yet.</p>
+            )}
+          </div>
+        )}
         {showJump && (
           <button
             type="button"
@@ -342,6 +528,7 @@ export function SessionView({
           onCancelQueued={onCancelQueued}
           contextUsed={session.tokens}
           contextWindow={session.contextWindow}
+          contextSegments={contextSegments}
           onSend={sendFromComposer}
           onStop={onStop}
           onAgentChange={onAgentChange}

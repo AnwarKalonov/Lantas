@@ -8,6 +8,7 @@ import { BitsLab } from "./components/BitsLab";
 import { LantasProvider } from "./lib/store";
 import { inTauri } from "./lib/native";
 import { clearEverything } from "./lib/wipe";
+import { initWindowActivity } from "./lib/windowActivity";
 import "./styles.css";
 // Legacy component sheet: it is a base, so the system and the later layers
 // below can override it. Imported last, it painted the chat thread black in
@@ -41,6 +42,8 @@ import "./styles-tools.css";
 import "./styles-preview-ext.css";
 // Voice chat glyph stage and Agent teams, loaded after the themes.
 import "./styles-voice-call.css";
+// assistant-ui element styles (scoped to the assistant-ui components).
+import "./components/assistant-ui/assistant-ui.css";
 
 const params = new URLSearchParams(window.location.search);
 
@@ -68,6 +71,10 @@ if (notchChat) {
   document.documentElement.classList.add("is-notch-chat");
   if (notchDemo) document.documentElement.classList.add("is-notch-chat-demo");
 }
+
+// Pause cosmetic animation while Lantas is in the background so other apps
+// keep their speed. See lib/windowActivity.ts.
+initWindowActivity();
 
 const root = createRoot(document.getElementById("root")!);
 

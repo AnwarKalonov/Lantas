@@ -59,11 +59,31 @@ export function ShowcaseCard({ showcase, onOpenInBrowser, onOpenExternal }: Show
   return null;
 }
 
+/** Cleans a card path: quotes, stray spaces and `file://` URLs become a plain path. */
+function cleanLocalPath(raw: string): string {
+  let value = String(raw ?? "").trim().replace(/^["']+|["']+$/g, "");
+  if (/^file:\/\//i.test(value)) {
+    try {
+      value = decodeURIComponent(new URL(value).pathname);
+    } catch {
+      value = value.replace(/^file:\/\/(localhost)?/i, "");
+      try {
+        value = decodeURIComponent(value);
+      } catch {
+        /* keep the raw value */
+      }
+    }
+  }
+  return value;
+}
+
 /** Opens Finder on the item, or opens the item itself when it cannot be revealed. */
 function reveal(path: string) {
   void (async () => {
-    const ok = await notchRevealPath(path).catch(() => false);
-    if (!ok) await notchOpenPath(path).catch(() => false);
+    const target = cleanLocalPath(path);
+    if (!target) return;
+    const ok = await notchRevealPath(target).catch(() => false);
+    if (!ok) await notchOpenPath(target).catch(() => false);
   })();
 }
 
@@ -105,7 +125,15 @@ function FilesShowcase({ showcase }: { showcase: Showcase }) {
                 : "Files on this Mac"}
           </span>
         </div>
-        <span className="lc-card-sub">Click to show in Finder</span>
+        <button
+          type="button"
+          className="lc-card-sub"
+          onClick={() => reveal(files[0].path)}
+          title={`Show ${files[0].path} in Finder`}
+          style={{ border: 0, padding: 0, background: "transparent", cursor: "pointer" }}
+        >
+          Show in Finder
+        </button>
       </header>
       <ul className="lc-files-grid" aria-label={showcase.title || items}>
         {files.map((file) => (

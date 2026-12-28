@@ -3,21 +3,177 @@ import { motion } from "motion/react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { EASE, timing, useStill } from "../lib/motion";
-import type { Message, Part, Session, StagedChange } from "../lib/types";
+import type { Attachment, Message, Part, Session, Settings, StagedChange } from "../lib/types";
 import type { ToolCall } from "../lib/tools";
+import { useStore } from "../lib/store";
 import { cx } from "../lib/util";
 import { PATH_RE, looksLikePath, maskUrls, pathFrom } from "../lib/paths";
 import { formatBytes, saveArtifact } from "../lib/artifacts";
 import { openWorkbenchArtifact } from "../lib/workbenchBus";
-import { DiffViewer } from "./DiffViewer";
+import {
+  Terminal as TerminalIcon,
+  FileText as FileTextIcon,
+  FolderOpen as FolderOpenIcon,
+  Search as SearchIcon,
+  Pencil as PencilIcon,
+  Globe as GlobeIcon,
+  Wrench as WrenchIcon,
+  Download as DownloadIcon,
+  Compass as CompassIcon,
+  GitBranch as GitBranchIcon,
+  Cpu as CpuIcon,
+  ListChecks as ListChecksIcon,
+  Sparkles as SparklesIcon,
+  Monitor as MonitorIcon,
+  Plug as PlugIcon,
+  type LucideIcon,
+} from "lucide-react";
+import {
+  ApprovalCard as AuiApprovalCard,
+  ArtifactCard,
+  CodeDiff,
+  FileIconDisplay,
+  FileName,
+  FilePlayer,
+  FileSize,
+  FileTree,
+  GuardrailNotice,
+  MessageActions,
+  PermissionGrant,
+  ReasoningContent,
+  ReasoningRoot,
+  ReasoningText,
+  ReasoningTrigger,
+  ToolTimeline,
+  WebSearch,
+  type FileTreeNode,
+  type GrantScope,
+  type Reaction,
+  type TimelineStep,
+} from "./assistant-ui";
 import { Icon, type IconName } from "./Icons";
 import { BrandMark } from "./BrandMark";
 import { Mascot } from "./Mascot";
 import { ShowcaseCard } from "./ShowcaseCard";
-import { ApprovalCard } from "./ApprovalCard";
 import { ComposioActionCard } from "./ComposioActionCard";
 import { IntelligentAnswer, splitOpenUI } from "./IntelligentAnswer";
 import { brandFromText, type BrandId } from "../lib/brands";
+
+/** Lucide marks for the assistant-ui ToolTimeline step list. */
+const TIMELINE_ICONS: Record<string, LucideIcon> = {
+  read: FileTextIcon,
+  list: FolderOpenIcon,
+  grep: SearchIcon,
+  semantic_search: SearchIcon,
+  edit: PencilIcon,
+  apply_patch: WrenchIcon,
+  write: PencilIcon,
+  terminal: TerminalIcon,
+  shell: TerminalIcon,
+  cli: TerminalIcon,
+  browser: GlobeIcon,
+  web: GlobeIcon,
+  computer: MonitorIcon,
+  screen: MonitorIcon,
+  app_bridge: MonitorIcon,
+  integrations: PlugIcon,
+  github: GitBranchIcon,
+  subagent: CpuIcon,
+  todo: ListChecksIcon,
+  skill: SparklesIcon,
+  deliver: DownloadIcon,
+  preview: CompassIcon,
+  plan: CompassIcon,
+  reasoning: SparklesIcon,
+};
+
+type PermissionKey = "terminalAccess" | "fileAccess" | "screenAccess" | "computerControl";
+
+/** What each capability lets Lantas touch, for the PermissionGrant card. */
+const PERMISSION_INFO: Record<PermissionKey, { capability: string; reach: string[] }> = {
+  terminalAccess: {
+    capability: "Run terminal commands",
+    reach: ["Run shell commands on this Mac", "Read the command output"],
+  },
+  fileAccess: {
+    capability: "Change files",
+    reach: ["Write and edit files in the open folder", "Create or move files"],
+  },
+  screenAccess: {
+    capability: "Look at the screen",
+    reach: ["See the front window and its controls"],
+  },
+  computerControl: {
+    capability: "Control this Mac",
+    reach: ["Move the pointer", "Click and type in apps"],
+  },
+};
+
+/** The grant a tool call needs before it can run. */
+function permissionForCall(name: string): PermissionKey | null {
+  if (name === "terminal" || name === "cli") return "terminalAccess";
+  if (name === "write" || name === "edit" || name === "apply_patch" || name === "pdf" || name === "model3d")
+    return "fileAccess";
+  if (name === "computer" || name === "app_bridge") return "computerControl";
+  if (name === "screen") return "screenAccess";
+  return null;
+}
+
+/** The grant named by a tool error message, when it says one is off. */
+function permissionFromError(text: string): PermissionKey | null {
+  if (/computer control is off|control is off in settings/i.test(text)) return "computerControl";
+  if (/screen access is off|screen recording/i.test(text)) return "screenAccess";
+  if (/file access is off/i.test(text)) return "fileAccess";
+  if (/terminal access is off|terminalaccess/i.test(text)) return "terminalAccess";
+  return null;
+}
+
+function enablePermission(
+  setSettings: (patch: Partial<Settings>) => void,
+  key: PermissionKey,
+): void {
+  if (key === "terminalAccess") setSettings({ terminalAccess: true });
+  else if (key === "fileAccess") setSettings({ fileAccess: true });
+  else if (key === "screenAccess") setSettings({ screenAccess: true });
+  else setSettings({ computerControl: true });
+}
+
+/** The editable permission card shown when a tool needs a grant that is off. */
+function PermissionGrantRow({ permission }: { permission: PermissionKey }) {
+  const { setSettings } = useStore();
+  const [scope, setScope] = useState<GrantScope | "pending">("pending");
+  const info = PERMISSION_INFO[permission];
+  return (
+    <PermissionGrant
+      className="aui-permission-grant"
+      capability={info.capability}
+      requester="Lantas"
+      reach={info.reach}
+      scope={scope}
+      onGrant={(next) => {
+        if (next === "denied") {
+          setScope("denied");
+          return;
+        }
+        enablePermission(setSettings, permission);
+        setScope(next);
+      }}
+    />
+  );
+}
+
+/** A MIME type for an attachment, enough to pick the right file icon/player. */
+function attachmentMime(file: Attachment): string {
+  if (file.kind === "image") return "image/png";
+  if (file.kind === "text") return "text/plain";
+  const name = file.name.toLowerCase();
+  if (/\.(mp3|wav|m4a|ogg|aac|flac)$/.test(name)) return "audio/mpeg";
+  if (/\.(mp4|mov|webm|m4v)$/.test(name)) return "video/mp4";
+  if (/\.pdf$/.test(name)) return "application/pdf";
+  return "application/octet-stream";
+}
+
+const BLOCKED_TOOL = /blocked|not allowed|policy|forbidden|guardrail/i;
 
 const TOOL_ICONS: Record<string, IconName> = {
   read: "file",
@@ -216,46 +372,39 @@ function ThinkingRow({ part }: { part: Extract<Part, { kind: "reasoning" }> }) {
       ? part.text.replace(/\s+/g, " ").trim().slice(-260)
       : "";
   return (
-    <div className={cx("step-thinking", running && "is-running")}>
-      <button
-        type="button"
+    <ReasoningRoot
+      variant="ghost"
+      className={cx("step-thinking aui-reasoning", running && "is-running")}
+      open={open}
+      onOpenChange={setOpen}
+      streaming={running}
+    >
+      <ReasoningTrigger
         className="step-row is-thinking"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        title={open ? "Hide the thought" : "Show the thought"}
-      >
-        <span className="step-icon is-thinking">
-          <span className="step-mascot">
-            <Mascot
-              expression="think"
-              size={18}
-              follow={false}
-              interactive={false}
-              ambient={false}
-              label="Thinking"
-            />
-          </span>
-        </span>
-        <span className="step-text">
-          <span className="step-action">{running ? "Thinking" : "Thought"}</span>
-          {running ? (
-            <span className="thinking-dots" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </span>
-          ) : null}
-        </span>
-        <span className="step-time">{running ? "" : seconds ? `${seconds}s` : ""}</span>
-        <Icon name="chevronDown" size={10} className={cx("step-caret", open && "is-open")} />
-      </button>
-      {open && <div className="thinking-body">{part.text}</div>}
+        active={running}
+        {...(running ? {} : { duration: seconds || undefined })}
+        label={
+          <>
+            {running ? "Thinking" : "Thought"}
+            {running ? (
+              <span className="thinking-dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            ) : null}
+          </>
+        }
+      />
+      <ReasoningContent className="thinking-body">
+        <ReasoningText>{part.text}</ReasoningText>
+      </ReasoningContent>
       {preview && (
         <div className="thinking-preview" aria-hidden="true">
           …{preview}
         </div>
       )}
-    </div>
+    </ReasoningRoot>
   );
 }
 
@@ -348,8 +497,8 @@ function RunBlock({
       part.kind === "tool" || part.kind === "reasoning",
   );
   const hasError = parts.some((part) => (part as { state?: string }).state === "error");
-  // Freebuff-style: the live run shows each step as it happens; when the run
-  // finishes the steps fold into one summary line and can be opened again.
+  // The live run shows each step in the assistant-ui ToolTimeline; when the
+  // run finishes the steps fold into one summary line and can be opened again.
   // A run with a failed step stays open so the failure is not hidden.
   const [open, setOpen] = useState(running || hasError);
   const wasRunning = useRef(running);
@@ -359,47 +508,45 @@ function RunBlock({
     wasRunning.current = running;
   }, [running, hasError]);
   const label = runLabel(parts, running, durationMs, hasError);
+  const timelineSteps: TimelineStep[] = steps.map((part) => {
+    if (part.kind === "reasoning") {
+      return {
+        id: part.id,
+        verb: part.state === "run" ? "Thinking" : "Thought",
+        chip: stepTime(part.durationMs) || (part.state === "run" ? "thinking" : "done"),
+        icon: TIMELINE_ICONS.reasoning,
+      };
+    }
+    return {
+      id: part.id,
+      verb: part.label,
+      chip: stepTime(part.durationMs) || part.state,
+      icon: TIMELINE_ICONS[part.name ?? ""] ?? TIMELINE_ICONS[part.tool] ?? FileTextIcon,
+    };
+  });
+  const diffStats = parts
+    .filter((part): part is Extract<Part, { kind: "diff" }> => part.kind === "diff")
+    .map((part) => ({
+      file: part.path.split("/").pop() || part.path,
+      added: part.added,
+      removed: part.removed,
+    }));
 
   return (
     <div className={cx("run-block", running && "is-running", hasError && "is-error")}>
-      <button
-        type="button"
-        className="run-head"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        disabled={steps.length === 0}
-        title={hasError ? `${runSummary(parts)} — a step failed` : runSummary(parts)}
-      >
-        <span
-          className={cx("run-check", running && "is-running", hasError && "is-error")}
-          aria-hidden="true"
-        >
-          {running ? (
-            <span className="run-pulse" />
-          ) : (
-            <Icon name={hasError ? "alert" : "check"} size={10} />
-          )}
-        </span>
-        <span className="run-title">{label}</span>
-        {running && <Icon name="loader" size={11} className="spin run-spinner" />}
-        <Icon
-          name="chevronDown"
-          size={10}
-          className={cx("run-caret", open && "is-open")}
+      {timelineSteps.length > 0 ? (
+        <ToolTimeline
+          className="aui-tool-timeline"
+          steps={timelineSteps}
+          visibleSteps={timelineSteps.length}
+          streaming={running}
+          open={open}
+          onOpenChange={setOpen}
+          restingLabel={label}
+          activeLabel={label}
+          stats={diffStats}
         />
-      </button>
-
-      {steps.length > 0 && open && (
-        <div className="run-steps">
-          {steps.map((part) =>
-            part.kind === "reasoning" ? (
-              <ThinkingRow key={part.id} part={part} />
-            ) : (
-              <StepRow key={part.id} part={part} onOpenFile={onOpenFile} />
-            ),
-          )}
-        </div>
-      )}
+      ) : null}
 
       {/* A diff stays visible for review; command output follows the toggle. */}
       {parts.map((part) =>
@@ -808,18 +955,56 @@ function DiffBlock({
   onDiscardChange?: (path: string) => void;
   busyPath?: string | null;
 }) {
+  const lines = part.lines.map((line) => ({
+    kind:
+      line.type === "add"
+        ? ("added" as const)
+        : line.type === "del"
+          ? ("removed" as const)
+          : ("context" as const),
+    text: line.text,
+  }));
+  const change = staged?.find((item) => item.path === part.path);
   return (
-    <DiffViewer
-      path={part.path}
-      lines={part.lines}
-      added={part.added}
-      removed={part.removed}
-      onOpenFile={onOpenFile}
-      staged={staged?.find((change) => change.path === part.path)}
-      onKeep={onKeepChange}
-      onDiscard={onDiscardChange}
-      busy={busyPath === part.path}
-    />
+    <div className={cx("aui-diff-block", busyPath === part.path && "is-busy")}>
+      <CodeDiff
+        filename={part.path}
+        additions={part.added}
+        deletions={part.removed}
+        lines={lines}
+        cycle={0}
+        onClick={() => onOpenFile?.(part.path)}
+      />
+      {(change || onKeepChange || onDiscardChange) && (
+        <div className="aui-diff-actions">
+          {onOpenFile ? (
+            <button type="button" className="msg-action" onClick={() => onOpenFile(part.path)}>
+              <Icon name="file" size={11} /> Open file
+            </button>
+          ) : null}
+          {onDiscardChange ? (
+            <button
+              type="button"
+              className="msg-action is-danger"
+              disabled={busyPath === part.path}
+              onClick={() => onDiscardChange(part.path)}
+            >
+              Discard
+            </button>
+          ) : null}
+          {onKeepChange ? (
+            <button
+              type="button"
+              className="msg-action"
+              disabled={busyPath === part.path}
+              onClick={() => onKeepChange(part.path)}
+            >
+              Keep
+            </button>
+          ) : null}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -863,33 +1048,24 @@ function ShellBlock({ part }: { part: Extract<Part, { kind: "shell" }> }) {
 }
 
 function ReasoningBlock({ part }: { part: Extract<Part, { kind: "reasoning" }> }) {
-  const [open, setOpen] = useState(false);
   const running = part.state === "run";
   const seconds = part.durationMs ? Math.max(1, Math.round(part.durationMs / 1000)) : null;
-  const label = running
-    ? "Thinking…"
-    : seconds
-      ? `Thought for ${seconds}s`
-      : "Thought process";
 
   return (
-    <div className={cx("reasoning-block", running && "is-running")}>
-      <button
-        type="button"
-        className="reasoning-head"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-      >
-        <Icon
-          name={running ? "loader" : "sparkle"}
-          size={12}
-          className={running ? "spin" : "reasoning-mark"}
-        />
-        <span>{label}</span>
-        <Icon name="chevronDown" size={11} className={cx("reasoning-caret", open && "is-open")} />
-      </button>
-      {open && <div className="reasoning-body">{part.text}</div>}
-    </div>
+    <ReasoningRoot
+      variant="outline"
+      className={cx("reasoning-block aui-reasoning", running && "is-running")}
+      streaming={running}
+    >
+      <ReasoningTrigger
+        active={running}
+        {...(running ? {} : { duration: seconds ?? undefined })}
+        label={running ? "Thinking…" : "Thought process"}
+      />
+      <ReasoningContent className="reasoning-body">
+        <ReasoningText>{part.text}</ReasoningText>
+      </ReasoningContent>
+    </ReasoningRoot>
   );
 }
 
@@ -927,8 +1103,50 @@ function AssistantPart({
     }
     case "reasoning":
       return <ReasoningBlock part={part} />;
-    case "tool":
-      return <ToolRow part={part} onOpenFile={onOpenFile} />;
+    case "tool": {
+      const isWebSearch = part.name === "web_search" || part.tool === "web";
+      if (isWebSearch && (part.state === "run" || Boolean(part.detail))) {
+        const query =
+          part.label.replace(/^(Web search|Search the web|Browser)\s*[·:—-]\s*/i, "") || part.label;
+        const results = String(part.detail ?? "")
+          .split(/\n|;\s*/)
+          .map((item) => item.trim())
+          .filter(Boolean)
+          .slice(0, 6)
+          .map((title) => ({ title, domain: "web" }));
+        return (
+          <WebSearch
+            className="aui-web-search"
+            query={query}
+            results={results}
+            visibleResults={results.length}
+            searching={part.state === "run"}
+            cycle={0}
+          />
+        );
+      }
+      const errorText = `${part.label} ${part.detail ?? ""}`;
+      const missingPermission =
+        part.state === "error" ? permissionFromError(errorText) : null;
+      const blocked = part.state === "error" && BLOCKED_TOOL.test(errorText);
+      return (
+        <>
+          <ToolRow part={part} onOpenFile={onOpenFile} />
+          {missingPermission ? (
+            <PermissionGrantRow permission={missingPermission} />
+          ) : blocked ? (
+            <GuardrailNotice
+              className="aui-guardrail"
+              title="This step was blocked"
+              explanation={part.detail || "The action was stopped by a safety rule."}
+              policy="Safety rule"
+              alternatives={["Find a safer way to do this", "Explain why this step was needed"]}
+              onPick={onFollowUp ? (alternative) => onFollowUp(alternative) : undefined}
+            />
+          ) : null}
+        </>
+      );
+    }
     case "diff":
       return (
         <DiffBlock
@@ -953,7 +1171,7 @@ function AssistantPart({
     case "showcase":
       return <ShowcaseCard showcase={part.showcase} />;
     case "approval":
-      return <ApprovalPart part={part} />;
+      return <ApprovalPart part={part} onFollowUp={onFollowUp} />;
     default:
       return null;
   }
@@ -965,7 +1183,15 @@ function AssistantPart({
  * travels to the waiting tool call through one window event; the card stays
  * in the thread afterwards, marked allowed or declined.
  */
-function ApprovalPart({ part }: { part: Extract<Part, { kind: "approval" }> }) {
+function ApprovalPart({
+  part,
+  onFollowUp,
+}: {
+  part: Extract<Part, { kind: "approval" }>;
+  onFollowUp?: (text: string) => void;
+}) {
+  const { state: appState, setSettings } = useStore();
+  const [grantScope, setGrantScope] = useState<GrantScope | "pending">("pending");
   const settle = (allowed: boolean, remember = false, edited?: Record<string, string>) => {
     if (part.state !== "pending") return;
     window.dispatchEvent(
@@ -975,25 +1201,92 @@ function ApprovalPart({ part }: { part: Extract<Part, { kind: "approval" }> }) {
     );
   };
   const state = part.state === "pending" ? "pending" : part.state === "allowed" ? "allowed" : "declined";
+  const declinedNotice =
+    part.state === "declined" ? (
+      <GuardrailNotice
+        className="aui-guardrail"
+        title="Action not run"
+        explanation="You denied this step, so nothing changed."
+        policy="Approval required"
+        alternatives={["Suggest a safer way to do this", "Explain why this step was needed"]}
+        onPick={onFollowUp ? (alternative) => onFollowUp(alternative) : undefined}
+      />
+    ) : null;
   if (part.bubble) {
     return (
-      <ComposioActionCard
-        bubble={part.bubble}
-        inline
-        state={state}
-        edited={part.edited}
-        onSend={(edited) => settle(true, false, edited)}
-        onDecline={() => settle(false)}
+      <>
+        <ComposioActionCard
+          bubble={part.bubble}
+          inline
+          state={state}
+          edited={part.edited}
+          onSend={(edited) => settle(true, false, edited)}
+          onDecline={() => settle(false)}
+        />
+        {declinedNotice}
+      </>
+    );
+  }
+  const call = part.call as ToolCall;
+  const permission = permissionForCall(call.name);
+  const permissionOff =
+    permission !== null && appState.settings[permission] === false;
+  if (permissionOff && permission) {
+    const info = PERMISSION_INFO[permission];
+    return (
+      <PermissionGrant
+        className="aui-permission-grant"
+        capability={info.capability}
+        requester="Lantas"
+        reach={info.reach}
+        scope={grantScope}
+        onGrant={(next) => {
+          if (next === "denied") {
+            setGrantScope("denied");
+            settle(false);
+            return;
+          }
+          enablePermission(setSettings, permission);
+          setGrantScope(next);
+          settle(true, next === "always");
+        }}
       />
     );
   }
+  const command = String(call.args.command ?? call.args.cmd ?? "").trim();
+  const isTerminal = call.name === "terminal" || call.name === "cli";
+  const pending = part.state === "pending";
   return (
-    <ApprovalCard
-      approval={{ call: part.call as ToolCall, resource: part.resource, label: part.label }}
-      inline
-      state={state}
-      onSettle={(allowed, remember, editedFields) => settle(allowed, remember, editedFields)}
-    />
+    <>
+      <AuiApprovalCard
+        className="aui-approval-card"
+        state={pending ? "request" : part.state === "allowed" ? "done" : "denied"}
+        command={isTerminal && command ? command : undefined}
+        title={isTerminal ? "Run this command?" : part.label || "Allow this action?"}
+        subtitle={
+          isTerminal
+            ? "Terminal command"
+            : call.name === "integrations"
+              ? "Connected app"
+              : `Tool · ${call.name}`
+        }
+        description={
+          isTerminal
+            ? "Lantas will run this command on this Mac."
+            : part.resource || undefined
+        }
+        details={
+          !isTerminal && part.resource ? [{ label: "Target", value: part.resource }] : undefined
+        }
+        allowOnceLabel={isTerminal ? "Run command" : "Allow once"}
+        alwaysAllowLabel="Always allow"
+        denyLabel="Deny"
+        onAllowOnce={pending ? () => settle(true, false) : undefined}
+        onAlwaysAllow={pending ? () => settle(true, true) : undefined}
+        onDeny={pending ? () => settle(false) : undefined}
+      />
+      {declinedNotice}
+    </>
   );
 }
 
@@ -1001,7 +1294,6 @@ const previewedArtifacts = new Set<string>();
 
 function ArtifactBlock({ part }: { part: Extract<Part, { kind: "artifact" }> }) {
   const [state, setState] = useState<"idle" | "saving" | "saved" | "gone">("idle");
-  const icon = part.format === "zip" ? "archive" : part.format === "pdf" ? "doc" : "file";
 
   // A new file opens its preview on the side at once. The user can read the
   // file and press Download there; no separate Create tab is needed.
@@ -1035,42 +1327,46 @@ function ArtifactBlock({ part }: { part: Extract<Part, { kind: "artifact" }> }) 
           ? "Saving…"
           : "Download";
 
+  const open = () => openWorkbenchArtifact(part.artifactId, part.name, part.format);
+
   return (
-    <div className={cx("artifact-card", `is-${part.format}`, state === "saved" && "is-saved")}>
-      <span className="artifact-icon" aria-hidden="true">
-        <Icon name={icon} size={16} />
-      </span>
-      <span className="artifact-copy">
-        <span className="artifact-name" title={part.name}>
-          {part.name}
-        </span>
-        <span className="artifact-meta">
-          {part.format.toUpperCase()} · {formatBytes(part.bytes)}
-        </span>
-      </span>
-      <button
-        type="button"
-        className="artifact-save artifact-open"
-        onClick={() => openWorkbenchArtifact(part.artifactId, part.name, part.format)}
-        title={`Open ${part.name} in the side Workbench`}
-      >
-        <Icon name="eye" size={13} />
-        Open
-      </button>
-      <button
-        type="button"
-        className="artifact-save"
-        onClick={save}
-        disabled={state === "saving" || state === "gone"}
-        title={
-          state === "gone"
-            ? "This file was built earlier in the session. Ask again to rebuild it."
-            : `Save ${part.name}`
-        }
-      >
-        <Icon name={state === "saved" ? "check" : "download"} size={13} />
-        {label}
-      </button>
+    <div className={cx("artifact-block", `is-${part.format}`, state === "saved" && "is-saved")}>
+      <ArtifactCard
+        className="artifact-aui-card cursor-pointer"
+        title={part.name}
+        meta={`${part.format.toUpperCase()} · ${formatBytes(part.bytes)}`}
+        role="button"
+        tabIndex={0}
+        onClick={open}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") open();
+        }}
+      />
+      <div className="artifact-actions">
+        <button
+          type="button"
+          className="artifact-save artifact-open"
+          onClick={open}
+          title={`Open ${part.name} in the side Workbench`}
+        >
+          <Icon name="eye" size={13} />
+          Open
+        </button>
+        <button
+          type="button"
+          className="artifact-save"
+          onClick={save}
+          disabled={state === "saving" || state === "gone"}
+          title={
+            state === "gone"
+              ? "This file was built earlier in the session. Ask again to rebuild it."
+              : `Save ${part.name}`
+          }
+        >
+          <Icon name={state === "saved" ? "check" : "download"} size={13} />
+          {label}
+        </button>
+      </div>
     </div>
   );
 }
@@ -1140,16 +1436,30 @@ function UserMessage({
 
   const attachments = message.attachments && message.attachments.length > 0 && (
     <div className="msg-attachments">
-      {message.attachments.map((file) =>
-        file.kind === "image" ? (
-          <img key={file.id} className="msg-image" src={file.body} alt={file.name} />
-        ) : (
+      {message.attachments.map((file) => {
+        if (file.kind === "image") {
+          return <img key={file.id} className="msg-image" src={file.body} alt={file.name} />;
+        }
+        const mime = attachmentMime(file);
+        if ((mime.startsWith("audio/") || mime.startsWith("video/")) && file.body.startsWith("data:")) {
+          return (
+            <FilePlayer
+              key={file.id}
+              className="msg-file-player"
+              data={file.body}
+              mimeType={mime}
+              filename={file.name}
+            />
+          );
+        }
+        return (
           <span className="msg-file" key={file.id}>
-            <Icon name="file" size={12} />
-            {file.name}
+            <FileIconDisplay mimeType={mime} />
+            <FileName>{file.name}</FileName>
+            {file.size > 0 ? <FileSize bytes={file.size} /> : null}
           </span>
-        ),
-      )}
+        );
+      })}
     </div>
   );
 
@@ -1277,6 +1587,8 @@ function AssistantMessage({
   );
   const hasParts = visibleParts.length > 0;
   const [copied, setCopied] = useState(false);
+  const [reaction, setReaction] = useState<Reaction>(null);
+  const [more, setMore] = useState(false);
   const copy = () => {
     const text = message.parts
       .map((part) =>
@@ -1303,6 +1615,17 @@ function AssistantMessage({
   };
 
   const blocks = groupParts(visibleParts);
+  const diffs = visibleParts.filter(
+    (part): part is Extract<Part, { kind: "diff" }> => part.kind === "diff",
+  );
+  const treeNodes: FileTreeNode[] = diffs.map((part) => ({
+    path: part.path,
+    name: part.path.split("/").pop() || part.path,
+    depth: 0,
+    kind: "file" as const,
+    additions: part.added,
+    deletions: part.removed,
+  }));
 
   const renderBlock = (block: Block, index: number) =>
     block.kind === "run" ? (
@@ -1334,22 +1657,30 @@ function AssistantMessage({
         {message.interrupted && <span className="interrupted">paused</span>}
       </div>
 
+      {!message.streaming && diffs.length > 0 && (
+        <FileTree
+          className="msg-file-tree"
+          nodes={treeNodes}
+          visibleCount={treeNodes.length}
+          totalAdditions={diffs.reduce((total, part) => total + part.added, 0)}
+          totalDeletions={diffs.reduce((total, part) => total + part.removed, 0)}
+        />
+      )}
+
       {!message.streaming && <SourceStrip parts={visibleParts} />}
 
-      {!message.streaming && !busy && (
+      {!message.streaming && !busy && hasParts && (
         <div className="msg-actions msg-actions-assistant">
-          {hasParts && (
-            <button type="button" className="msg-action" onClick={copy}>
-              <Icon name={copied ? "check" : "copy"} size={11} />
-              {copied ? "Copied" : "Copy"}
-            </button>
-          )}
-          {onRetry && (
-            <button type="button" className="msg-action" onClick={() => onRetry(message.id)}>
-              <Icon name="refresh" size={11} /> Retry
-            </button>
-          )}
-          {onDelete && (
+          <MessageActions
+            copied={copied}
+            reaction={reaction}
+            regenerating={false}
+            onCopy={copy}
+            onReactionChange={setReaction}
+            onRegenerate={() => onRetry?.(message.id)}
+            onMore={() => setMore((value) => !value)}
+          />
+          {more && onDelete && (
             <button
               type="button"
               className="msg-action is-danger"

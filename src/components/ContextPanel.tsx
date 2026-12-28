@@ -1,10 +1,11 @@
-import { useState } from "react";
-import type { Session } from "../lib/types";
+import { useMemo, useState } from "react";
+import type { Message, Session } from "../lib/types";
 import { AGENTS, MCP_TEMPLATES } from "../lib/data";
 import { getProvider, isConfigured, prettyModel } from "../lib/providers";
 import { useStore } from "../lib/store";
 import { cx, formatCost, formatTokens } from "../lib/util";
 import { Icon } from "./Icons";
+import { MessagePair, ScrollAnchor, type ScrollAnchorMessage } from "./assistant-ui";
 
 export function ContextPanelContent({
   session,
@@ -31,6 +32,51 @@ export function ContextPanelContent({
   const workspaceFiles = state.workspace.filter((file) => !file.dir);
   const todos = session?.todos ?? [];
   const files = session?.files ?? [];
+  const [recapPaused, setRecapPaused] = useState(false);
+  const [recapRun, setRecapRun] = useState(0);
+  const textOf = (message: Message) =>
+    message.parts
+      .map((part) =>
+        part.kind === "text" || part.kind === "note"
+          ? part.text
+          : part.kind === "tool"
+            ? part.label
+            : "",
+      )
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+  const recap = useMemo(() => {
+    if (!session) return { user: "", reply: "", words: [] as string[], recent: [] as ScrollAnchorMessage[] };
+    const messages = session.messages;
+    let assistantIndex = -1;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role === "assistant" && textOf(messages[i])) {
+        assistantIndex = i;
+        break;
+      }
+    }
+    let userText = "";
+    const start = assistantIndex >= 0 ? assistantIndex - 1 : messages.length - 1;
+    for (let i = start; i >= 0; i -= 1) {
+      if (messages[i].role === "user" && textOf(messages[i])) {
+        userText = textOf(messages[i]);
+        break;
+      }
+    }
+    const replyText = assistantIndex >= 0 ? textOf(messages[assistantIndex]) : "";
+    const allWords = replyText.split(/\s+/).filter(Boolean);
+    const words = allWords.length > 64 ? [...allWords.slice(0, 64), "…"] : allWords;
+    const recent: ScrollAnchorMessage[] = messages.slice(-8).map((message) => ({
+      role: message.role === "user" ? "user" : "assistant",
+      text:
+        textOf(message).slice(0, 140) || (message.role === "user" ? "(attachment)" : "(reply)"),
+    }));
+    return { user: userText.slice(0, 220), reply: replyText, words, recent };
+    // textOf is a pure helper over session.messages.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session]);
 
   const toggleTodo = (todoId: string) => {
     if (!session) return;
@@ -106,6 +152,51 @@ export function ContextPanelContent({
                 </span>
               </div>
             </section>
+
+            {session.messages.length > 0 && (
+              <section className="panel-section panel-recap">
+                <h3>Recap</h3>
+                {recap.words.length > 0 && recap.user ? (
+                  <MessagePair
+                    className="panel-recap-pair"
+                    userMessage={recap.user}
+                    words={recap.words}
+                    visibleWords={recap.words.length}
+                    streaming={false}
+                    variant="bubble"
+                    onCopy={() => {
+                      navigator.clipboard?.writeText(recap.reply).catch(() => {});
+                      notify("Reply copied");
+                    }}
+                  />
+                ) : null}
+                {recap.recent.length > 0 && (
+                  <>
+                    <ScrollAnchor
+                      key={`${session.id}-${recap.recent.length}-${recapRun}`}
+                      className="panel-recap-scroll"
+                      messages={recap.recent}
+                      paused={recapPaused}
+                      onSettled={() => setRecapPaused(true)}
+                    />
+                    <button
+                      type="button"
+                      className="section-link panel-recap-toggle"
+                      onClick={() => {
+                        if (recapPaused) {
+                          setRecapRun((value) => value + 1);
+                          setRecapPaused(false);
+                        } else {
+                          setRecapPaused(true);
+                        }
+                      }}
+                    >
+                      {recapPaused ? "Replay recap" : "Pause recap"}
+                    </button>
+                  </>
+                )}
+              </section>
+            )}
 
             <section className="panel-section">
               <h3>Capabilities</h3>

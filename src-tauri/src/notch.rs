@@ -1755,22 +1755,98 @@ pub fn notch_open_app(name: String) -> Result<(), String> {
     }
 }
 
+fn hex_digit(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let (Some(high), Some(low)) =
+                (hex_digit(bytes[index + 1]), hex_digit(bytes[index + 2]))
+            {
+                out.push((high << 4) | low);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| value.to_string())
+}
+
+/// Cleans a path sent by a card or the model: quotes, `file://` URLs, `%20`
+/// escapes and a leading `~` all become a real path on this Mac.
+fn expand_home_path(raw: &str) -> PathBuf {
+    let mut value = raw.trim().trim_matches('"').trim_matches('\'').trim().to_string();
+    if let Some(rest) = value.strip_prefix("file://") {
+        let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+        value = percent_decode(rest);
+    }
+    if value == "~" {
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home);
+        }
+    }
+    if let Some(rest) = value.strip_prefix("~/") {
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home).join(rest);
+        }
+    }
+    PathBuf::from(value)
+}
+
 fn existing_path(path: &str) -> Result<PathBuf, String> {
-    let candidate = PathBuf::from(path);
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("Choose a file to open.".to_string());
+    }
+    let candidate = expand_home_path(trimmed);
+    if candidate.exists() {
+        return Ok(candidate);
+    }
+    // Models often send a home-relative path such as "Documents/a.pdf".
     if !candidate.is_absolute() {
-        return Err("Choose a file with an absolute path.".to_string());
+        if let Ok(home) = std::env::var("HOME") {
+            let joined = PathBuf::from(home).join(&candidate);
+            if joined.exists() {
+                return Ok(joined);
+            }
+        }
+        return Err("That file could not be found on this Mac.".to_string());
     }
-    if !candidate.exists() {
-        return Err("That file no longer exists.".to_string());
+    // A path written with an old macOS username (/Users/old/Documents/a.pdf)
+    // still names an item under this Mac's home folder: try its tail there.
+    let text = candidate.to_string_lossy();
+    let parts: Vec<&str> = text.split('/').filter(|part| !part.is_empty()).collect();
+    if parts.first().copied() == Some("Users") && parts.len() > 2 {
+        if let Ok(home) = std::env::var("HOME") {
+            let mut under_home = PathBuf::from(home);
+            for part in &parts[2..] {
+                under_home.push(*part);
+            }
+            if under_home.exists() {
+                return Ok(under_home);
+            }
+        }
     }
-    Ok(candidate)
+    Err("That file no longer exists.".to_string())
 }
 
 fn open_path_default(path: &Path) -> Result<(), String> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         let program = if cfg!(target_os = "macos") {
-            "open"
+            "/usr/bin/open"
         } else {
             "xdg-open"
         };
@@ -1822,15 +1898,17 @@ pub fn notch_reveal_path(path: String) -> Result<(), String> {
     let target = existing_path(&path)?;
     #[cfg(target_os = "macos")]
     {
-        let status = Command::new("open")
+        let status = Command::new("/usr/bin/open")
             .arg("-R")
             .arg(&target)
             .status()
             .map_err(|error| error.to_string())?;
-        if !status.success() {
-            return Err("Finder could not reveal that file.".to_string());
+        if status.success() {
+            return Ok(());
         }
-        Ok(())
+        // Some items (a mounted folder, an alias) cannot be selected in
+        // Finder; open the item or its folder instead of doing nothing.
+        open_path_default(&target).map_err(|_| "Finder could not reveal that file.".to_string())
     }
     #[cfg(not(target_os = "macos"))]
     {

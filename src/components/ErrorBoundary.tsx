@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { ErrorState } from "./assistant-ui";
 
 interface Props {
   children: ReactNode;
@@ -28,17 +29,12 @@ export class ErrorBoundary extends Component<Props, State> {
     if (!this.state.error) return this.props.children;
     return (
       <div className="empty-state" role="alert" style={{ padding: 32 }}>
-        <p>
-          <strong>{this.props.label} stopped rendering.</strong>
-        </p>
-        <p>{this.state.error.message || "An unexpected component error."}</p>
-        <button
-          type="button"
-          className="button-primary"
-          onClick={() => this.setState({ error: null })}
-        >
-          Try again
-        </button>
+        <ErrorState
+          title={`${this.props.label} stopped rendering.`}
+          detail={this.state.error.message || "An unexpected component error."}
+          retrying={false}
+          onRetry={() => this.setState({ error: null })}
+        />
       </div>
     );
   }

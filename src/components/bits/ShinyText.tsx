@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { isAppIdle, subscribeAppWake } from '../../lib/windowActivity';
 import type { CSSProperties, ReactNode } from 'react';
 
 import { resolveCssColor } from './color';
@@ -170,6 +171,7 @@ const ShinyText = ({
     let timer = 0;
     let last = 0;
     let alive = true;
+    let paused = false;
 
     const extent = () => {
       const s = settingsRef.current!;
@@ -238,6 +240,11 @@ const ShinyText = ({
 
     const wake = () => {
       if (raf || !alive) return;
+      if (isAppIdle()) {
+        paused = true;
+        return;
+      }
+      paused = false;
       window.clearTimeout(timer);
       timer = 0;
       last = performance.now();
@@ -247,6 +254,10 @@ const ShinyText = ({
     const tick = (now: number) => {
       raf = 0;
       if (!alive) return;
+      if (isAppIdle()) {
+        paused = true;
+        return;
+      }
       const s = settingsRef.current!;
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
@@ -378,11 +389,16 @@ const ShinyText = ({
       draw();
       wake();
     };
+    const stopWake = subscribeAppWake(() => {
+      if (paused) wake();
+    });
+
     draw();
     wake();
 
     return () => {
       alive = false;
+      stopWake();
       cancelAnimationFrame(raf);
       window.clearTimeout(timer);
       observer.disconnect();

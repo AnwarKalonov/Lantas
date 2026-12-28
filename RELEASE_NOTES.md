@@ -1,26 +1,24 @@
-# Lantas 1.53.0
+# Lantas 1.54.0
 
-This build gives the chat rich interactive answers from OpenUI Intelligent UI, makes the notch slide away for hidden apps, rebuilds the notch AI tab around the thinking orb, and moves file chores and cards into the chat.
+This build gives the chat a complete assistant-ui interface: every assistant-ui product is wired, with forms for contact and booking details inside the AI chat and inside the Lantas Browser AI panel, and a built-in UI demo thread that shows all of them. It also keeps the 1.53.x fixes (flat dark chat, faster notch hiding, Run/Deny terminal approvals, Finder reveal, browser separated from computer use) and makes Lantas lighter in the background.
 
 ## What changed
 
-- **Rich interactive answers in the chat.** A reply can now draw a whole answer page in light or dark: a title, photo carousels and rows with real photos from Wikipedia and Wikimedia Commons, a street map with numbered pins, road routes and an expanded view, cards, tables, charts and flashcards. It comes from thesysdev/open-intelligent-ui (MIT) and the OpenUI packages, rendered inside the Lantas chat thread. A plain reply stays Markdown, a fenced block renders in place, and a visual answer that cannot be read shows its code.
-- **The controls are Thesys's own.** Drag sliders with a live value, segmented controls, select and radio choices, checkboxes, pressable tiles, inputs, forms and buttons (Reset, copy, open a link, send a follow-up) all use the Thesys components and change the page at once. The prompt tells the model to use a slider for any number, amount or what-if the user may want to tune.
-- **Photos and maps need no key.** Photos load from the Wikipedia and Wikimedia Commons APIs, map tiles from OpenFreeMap, and road routes from the public OSRM demo server.
-- **Hidden apps swallow the notch.** When the front window belongs to an app that hides the notch, the notch slides up behind the top edge of the screen instead of fading. Hover does nothing while it is hidden: the pointer must reach the very top edge of the display to bring it back down. Switch to an app that allows the notch, and it drops back down by itself.
-- **The notch slides from the top.** The Lantas pill, the approval bubble and the open tab content move in from the top edge and leave upward.
-- **A smaller AI tab.** The Lantas tab opens at 92 px with the thinking orb, the typing box and a small model arrow, and it opens every time instead of resizing from old messages.
-- **Thinking orb.** The old liquid orb and mascot are replaced by a SwiftUI port of thinking-orbs (MIT), and the closed notch shows its progress while Lantas works.
-- **Cards inside the chat.** A prepared Gmail email shows as a small email box, website recommendations become a link card, places get a map box, and images and files get compact cards.
-- **A better permission card.** Terminal commands show the exact command in a code box with Run command / Cancel, inline in the chat and in the notch.
-- **Terminal first.** File chores (duplicate, copy, move, rename, delete, open) use terminal commands with your OK; computer control is only for on-screen UI that has no command.
-- **DigUp file search.** The ARahim3/DigUp repository is vendored in `vendor/digup`, and Lantas gets a `digup` tool plus a DigUp-first file search in `computer files`.
-- **The browser stays the browser.** A prompt typed in the Lantas Browser only has the browser tools.
-- **Gmail connection.** Composio connect keeps polling after a slow sign-in, reports the real error, and the prepared-email box handles every send shape.
+- **assistant-ui in the chat.** The thread now draws its cards with assistant-ui (MIT): a tool timeline for each run, reasoning blocks, approval cards with Run command / Always allow / Deny, code diffs with Keep, Discard and Open file, a changed-files tree under replies, web-search cards, artifact cards, todo lists, message actions (copy, reaction, regenerate, more), an error card, and a model switcher in the thread header.
+- **Every assistant-ui product is used.** All 28 products from the assistant-ui registry are installed and shown: LaTeX math (KaTeX), attachments, starter suggestions, slash commands, approval card, elicitation form, user-managed MCP settings, guardrail notice, message pair, message branches, message actions, error state, day separator, tool timeline, code diff, file tree, permission grant, web search, question flow, artifact card, todo list, context breakdown, command palette, voice conversation, scroll anchor, reasoning, file cards and model selector.
+- **A built-in UI demo chat.** A new **UI demo** entry shows every product in one interactive thread, with a booking story: contact and booking forms, choice questions, approvals, a refused step, a permission request, diffs, a file tree, voice, command palette, MCP settings and more. It is the fastest way to check the whole chat UI.
+- **Booking and contact forms in chat and browser.** When Lantas needs details to book something or fill in a form, it asks with an assistant-ui form inside the AI chat and inside the Lantas Browser AI panel: name, email, phone, party size and notes. Choices such as date, time or table use the question flow and option list. The answer goes straight back to the model.
+- **Clearer permission and refusal cards.** A step that needs a permission Lantas does not have yet shows a permission grant card you can allow for the session or always. A declined step shows a notice that explains why nothing ran and offers safer next steps.
+- **Thread overview and recap.** The chat header has a day overview (separated by day), and the side context panel has a recap of the last exchange and recent messages.
+- **Flat dark chat.** Chat, transcript, composer, assistant bubble, OpenUI cards, sidebar and window share one dark ramp (`#171717` base, `#1e1e1e` cards, `#242424` raised). Whole-surface fade and swap animations are off in dark mode, so the black no longer shifts while a reply streams.
+- **Notch fixes.** Apps on the hide list hide the notch right away: the reveal lock cancels on app switch, and the slide takes 0.16 s to hide and 0.2 s to show. The collapsed thinking pill is much narrower (`+178 pt`, was `+330 pt`). Clicking the pill body expands the AI notch, while Stop still stops without expanding.
+- **Terminal approvals everywhere.** Terminal commands always ask with Run command / Always allow / Deny in the main chat and in the notch, even in Auto mode. Saved "Always allow" rules still skip the question.
+- **Files open in Finder.** Clicking a file in a results card reveals it in Finder (`open -R`, fallback `open`), including `~`, `file://`, percent-escaped and older `/Users/<name>/...` paths.
+- **Lantas Browser stays the browser.** The browser Act switch only changes browser state and never writes global computer control. Browser mode uses only the browser tool, and web tasks like "open YouTube and play ..." are no longer treated as desktop commands.
+- **Smoother on the Mac.** Less background work: lighter animations and blur, batched store saves, fewer timers while Lantas is in the background, and smaller startup chunks so the app stays responsive while other apps are open.
 
 ## Notes
 
-- The Swift and Rust changes are compiled by the macOS CI build. They were not run on a real Mac from this environment. Please check the hidden-app notch slide and top-edge reveal, the collapsed pill and the thinking orb on your Mac.
-- The OpenUI answers were checked in the browser with hand-written programs (photos, map, sliders, segmented control, reset and follow-up buttons). A live model reply was not tested here because no provider was connected.
-- Photos, map tiles and routes need a network connection. Attribution and licences are in `THIRD_PARTY_NOTICES.md`.
-- The 1.53.0 download manifest is filled by `scripts/sync-build-manifest.mjs` after the CI build is published.
+- The Swift and Rust changes are compiled by the macOS CI build. They were not run on a real Mac from this environment. Please check the hidden-app notch slide, the narrower pill and Stop/expand clicks on your Mac.
+- The book-form and browser-panel flows were checked in the preview with the UI demo and hand-written data; a live model reply that calls `ask_user` with fields was not tested here because no provider was connected.
+- `scripts/sync-build-manifest.mjs 1.54.0` fills the real download size and SHA-256 into `lantas-download/public/build.json` and `builds.json` after the CI build uploads.

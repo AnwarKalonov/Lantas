@@ -246,12 +246,17 @@ const SKY_QUESTION =
  * should run (open an app, click, type, drag, scroll, play media...).
  * Lantas-app changes (chats, projects, MCP, settings) stay with Lantas tools.
  */
+const SKY_WEB_WORDS = /\b(youtube|website|web ?page|site|browser|url|https?:\/\/|www\.)\b/i;
+
 export function looksLikeDesktopCommand(raw: string): boolean {
   const text = raw.trim();
   if (!text || text.length > 600) return false;
   if (text.startsWith("/") || /\?\s*$/.test(text)) return false;
   if (/\b(drag|hold)\b/i.test(text) && !SKY_APP_WORDS.test(text)) return true;
   if (SKY_APP_WORDS.test(text) && !SKY_POINTER_WORDS.test(text)) return false;
+  // Web tasks (a site, a browser, a video on YouTube) belong to the browser
+  // tool, never to the desktop cursor pipeline.
+  if (SKY_WEB_WORDS.test(text) && !SKY_POINTER_WORDS.test(text)) return false;
   if (SKY_QUESTION.test(text) && !SKY_VERBS.test(text)) return false;
   if (SKY_VERBS.test(text)) return true;
   return /\b(on (?:my|the) (?:screen|desktop|computer|mac)|with (?:the )?(?:mouse|cursor|keyboard)|right[-\s]?click|double[-\s]?click)\b/i.test(

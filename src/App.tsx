@@ -22,6 +22,8 @@ import {
   notchBubble,
   notchClearApproval,
   notchOpen,
+  notchOpenPath,
+  notchRevealPath,
   notchSetDone,
   notchSetEnabled,
   notchSetShortcut,
@@ -192,6 +194,7 @@ import { BrowserView } from "./components/BrowserView";
 import { BrowserActivityDock } from "./components/BrowserActivityDock";
 import { AgentQuestion } from "./components/AgentQuestion";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { AssistantUiDemo } from "./components/AssistantUiDemo";
 import { setEngineModel } from "./lib/browserSidecar";
 import { CommandPalette } from "./components/CommandPalette";
 import { CompareView } from "./components/CompareView";
@@ -321,6 +324,10 @@ export function App() {
   } = useStore();
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // Built-in assistant-ui demo chat: opens from ?demo=ui or the launcher.
+  const [demoOpen, setDemoOpen] = useState(
+    () => new URLSearchParams(window.location.search).get("demo") === "ui",
+  );
   // The latest state, readable after an awaited routine turn. The interval
   // that fires routines and the runner both read through refs, so they keep
   // working without re-subscribing on every render.
@@ -677,7 +684,9 @@ export function App() {
       });
     };
     publish();
-    const timer = window.setInterval(publish, 15_000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) publish();
+    }, 15_000);
     return () => window.clearInterval(timer);
   }, [state.settings.providers, state.settings.defaultProvider, state.settings.defaultModel]);
 
@@ -796,7 +805,9 @@ export function App() {
     };
 
     void tick();
-    const timer = window.setInterval(() => void tick(), 800);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void tick();
+    }, 800);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -1016,7 +1027,9 @@ export function App() {
         /* request file unavailable */
       }
     };
-    timer = window.setInterval(() => void tick(), 900);
+    timer = window.setInterval(() => {
+      if (!document.hidden) void tick();
+    }, 900);
     return () => {
       stopped = true;
       window.clearInterval(timer);
@@ -2577,6 +2590,7 @@ export function App() {
       const turnModel = existing?.model ?? state.settings.defaultModel;
       const liveModelTurn = turnProvider === "google" && isSkyModel(turnModel);
       if (
+        !browserTurn &&
         !routineTurn &&
         !voiceMode &&
         !options.spoken &&
@@ -3001,23 +3015,18 @@ export function App() {
       // part per stretch so it never crowds the answer or looks like output.
       let reasoningPartId: string | null = null;
       let reasoningStartedAt = 0;
-      const closeReasoning = () => {
-        if (!reasoningPartId) return;
-        const id = reasoningPartId;
-        const durationMs = reasoningStartedAt ? Date.now() - reasoningStartedAt : undefined;
-        reasoningPartId = null;
-        reasoningStartedAt = 0;
-        patch((message) => ({
-          ...message,
-          parts: message.parts.map((part) =>
-            part.id === id && part.kind === "reasoning"
-              ? { ...part, state: "done" as const, durationMs }
-              : part,
-          ),
-        }));
-      };
-      const appendReasoning = (chunk: string) => {
-        if (!chunk) return;
+      let reasoningBuffer = "";
+      let reasoningFlush = 0;
+      // Batching keeps one streamed thought from re-rendering the whole app
+      // for every token. 70 ms is still faster than the eye reads.
+      const flushReasoning = () => {
+        if (reasoningFlush) {
+          window.clearTimeout(reasoningFlush);
+          reasoningFlush = 0;
+        }
+        if (!reasoningBuffer) return;
+        const chunk = reasoningBuffer;
+        reasoningBuffer = "";
         if (!reasoningPartId) {
           const id = uid("part");
           reasoningPartId = id;
@@ -3040,6 +3049,27 @@ export function App() {
               : part,
           ),
         }));
+      };
+      const closeReasoning = () => {
+        flushReasoning();
+        if (!reasoningPartId) return;
+        const id = reasoningPartId;
+        const durationMs = reasoningStartedAt ? Date.now() - reasoningStartedAt : undefined;
+        reasoningPartId = null;
+        reasoningStartedAt = 0;
+        patch((message) => ({
+          ...message,
+          parts: message.parts.map((part) =>
+            part.id === id && part.kind === "reasoning"
+              ? { ...part, state: "done" as const, durationMs }
+              : part,
+          ),
+        }));
+      };
+      const appendReasoning = (chunk: string) => {
+        if (!chunk) return;
+        reasoningBuffer += chunk;
+        if (!reasoningFlush) reasoningFlush = window.setTimeout(flushReasoning, 70);
       };
 
       try {
@@ -3593,9 +3623,19 @@ export function App() {
             return "plan";
           };
 
-          const appendText = (chunk: string) => {
-            closeReasoning();
-            streamed += chunk;
+          // The reply streams token by token, but React only needs to paint
+          // it about 14 times a second. Buffer the chunks and paint once per
+          // 70 ms; `streamed` stays complete for titles, voice and history.
+          let textBuffer = "";
+          let textFlush = 0;
+          const flushText = () => {
+            if (textFlush) {
+              window.clearTimeout(textFlush);
+              textFlush = 0;
+            }
+            if (!textBuffer) return;
+            const chunk = textBuffer;
+            textBuffer = "";
             if (!textPartId) {
               const id = uid("part");
               textPartId = id;
@@ -3614,6 +3654,13 @@ export function App() {
                 ),
               }));
             }
+          };
+          const appendText = (chunk: string) => {
+            if (!chunk) return;
+            closeReasoning();
+            streamed += chunk;
+            textBuffer += chunk;
+            if (!textFlush) textFlush = window.setTimeout(flushText, 70);
           };
 
           // The local browser engine runs browser-use with this session's own
@@ -3719,6 +3766,7 @@ export function App() {
             onText: appendText,
             onReasoning: appendReasoning,
             onToolStart: (id, call, label) => {
+              flushText();
               closeReasoning();
               toolStarted.set(id, Date.now());
               toolNames.set(id, call.name);
@@ -3964,6 +4012,7 @@ export function App() {
             closeReasoning();
             if (browserToolRan) finishBrowserActivity("Browser task finished");
           });
+          flushText();
 
           // A model that answers a change request with prose has not done the
           // work. Nudge it once to apply the edit with a real tool instead of
@@ -3982,6 +4031,7 @@ export function App() {
             !controller.signal.aborted &&
             streamed.trim()
           ) {
+            flushText();
             patch((message) => ({
               ...message,
               parts: [
@@ -4002,6 +4052,7 @@ export function App() {
                   "You replied without changing a file. The user asked for a code change in this folder. Use read if you still need context, then call write or edit to make the change on disk. Do not repeat the file or the code in chat; apply it, then verify it.",
               },
             ]);
+            flushText();
           }
 
           // Live "Money & RAM Saved" counter for the hybrid router.
@@ -4077,6 +4128,7 @@ export function App() {
           // Real usage from the provider: every model round in the tool loop
           // adds its prompt and completion tokens to the total spent, and the
           // last round's input + output is what the context window holds now.
+          flushText();
           const estimatedPrompt = Math.max(1, Math.round((system.length + text.length) / 4) + 200);
           const estimatedOutput = Math.max(1, Math.round(streamed.length / 4) + 20);
           const tokens = usageSeen && spentInput + spentOutput > 0 ? spentInput + spentOutput : estimatedPrompt + estimatedOutput;
@@ -4591,6 +4643,13 @@ export function App() {
 
   const openFile = useCallback(
     async (path: string, line?: number) => {
+      // A real path outside the project (a citation, a search hit) opens in
+      // Finder with the item selected; only project paths go to the Workbench.
+      if (path.startsWith("/") || path.startsWith("~/")) {
+        const shown = await notchRevealPath(path).catch(() => false);
+        if (!shown) await notchOpenPath(path).catch(() => false);
+        return;
+      }
       const clean = path.replace(/^\.\//, "").replace(/^\/+/, "");
       // A word in a sentence is not a file. Make sure the path is real in
       // this folder before opening it in the side Workbench.
@@ -4721,6 +4780,11 @@ export function App() {
 
   return (
     <div className="app">
+      {demoOpen ? (
+        <div className="demo-host">
+          <AssistantUiDemo onClose={() => setDemoOpen(false)} />
+        </div>
+      ) : null}
       <TitleBar
         title={title}
         mode={state.mode}
@@ -4749,6 +4813,17 @@ export function App() {
               onOpenFile={openFile}
             />
           </div>
+
+          {!demoOpen && (
+            <button
+              type="button"
+              className="demo-launch"
+              onClick={() => setDemoOpen(true)}
+              title="Open the assistant-ui product demo chat"
+            >
+              UI demo
+            </button>
+          )}
 
           {state.mode === "chat" && (
             <motion.div
@@ -4910,7 +4985,7 @@ export function App() {
         }}
       />
 
-      {onboardingOpen && <Onboarding onDone={finishOnboarding} />}
+      {onboardingOpen && !demoOpen && <Onboarding onDone={finishOnboarding} />}
 
       {permissionsOpen && state.settings.onboardingDone && (
         <PermissionsSheet onClose={() => setPermissionsOpen(false)} />

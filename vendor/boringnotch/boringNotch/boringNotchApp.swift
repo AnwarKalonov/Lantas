@@ -304,12 +304,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             "launched screens=\(NSScreen.screens.count) home=\(LantasBridge.realHomeDirectory.path)"
         )
 
-        // Watches for the hidden-in-apps rule, top-edge reveal and notices
-        // from Lantas (~/.lantas/notch/bubble.json).
-        Task { @MainActor in
-            LantasConceal.shared.start()
-        }
-
         // Lantas asks the notch to open on its Live tab (hotkey, mic button or
         // a command from the main app).
         NotificationCenter.default.addObserver(
@@ -331,6 +325,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.vm.close()
             }
         }
+
+        // Start the hide-in-apps watch before any window is built, so a launch
+        // in a hidden app never shows the notch, even for a frame. It must
+        // come after the two observers above: start() reads bridge.json once,
+        // which can post .lantasNotchOpenRequested for a pending request.
+        LantasConceal.shared.start()
 
         NotificationCenter.default.addObserver(
             self,

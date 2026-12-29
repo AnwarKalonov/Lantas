@@ -728,6 +728,9 @@ mod mac {
     /// the helper stores as JSON (custom colour, visualizer list, shortcut
     /// records) are left alone so its own stored form is never damaged.
     pub fn apply(settings: &Value) -> Result<(), String> {
+        // Write the hide-in-apps rule first, so the helper sees it even if a
+        // defaults write below fails and returns early.
+        let _ = conceal_push(settings);
         let bools: &[(&str, &str)] = &[
             ("showMenuBarIcon", "menubarIcon"),
             ("showOnAllDisplays", "showOnAllDisplays"),
@@ -868,17 +871,15 @@ mod mac {
             let text = serde_json::to_string(&list).map_err(|error| error.to_string())?;
             defaults_write("lantasHiddenApps", "-string", &text)?;
         }
-        // The helper is sandboxed, so its UserDefaults live inside its
-        // container. Also write the hide rule into the shared folder as a
-        // plain file, next to bridge.json, so the helper always sees it.
-        let _ = conceal_push(settings);
         Ok(())
     }
 }
 
 /// Writes `~/.lantas/notch/conceal.json`: the hide-in-apps rule in a file the
-/// sandboxed helper can always read. The helper polls this file and applies
-/// the rule at once, with no restart needed for the rule to change.
+/// sandboxed helper can always read (its UserDefaults live inside its own
+/// container). The helper polls this file and applies the rule at once, with
+/// no restart needed for the rule to change.
+#[cfg(target_os = "macos")]
 pub fn conceal_push(settings: &Value) -> Result<(), String> {
     let home = std::env::var("HOME").map_err(|error| error.to_string())?;
     let dir = std::path::PathBuf::from(home).join(".lantas").join("notch");
@@ -1067,10 +1068,9 @@ pub fn notch_boring_apply(app: AppHandle, settings: Value) -> Result<(), String>
     }
 }
 
-/// Shows a short notice under the notch. While the notch is hidden for the
-/// front app, this is the bubble that pops up; without hiding, the notch
-/// shows the same card under its closed shape. Writes
-/// `~/.lantas/notch/bubble.json`, which the helper polls.
+/// Writes a short notice to `~/.lantas/notch/bubble.json`. The helper stopped
+/// reading this file in 1.56.0 (notices were never drawn in the notch); the
+/// command stays so existing callers keep working.
 #[tauri::command]
 pub fn notch_bubble(title: String, body: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]

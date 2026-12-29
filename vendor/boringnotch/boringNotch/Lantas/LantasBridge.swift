@@ -1014,6 +1014,7 @@ final class LantasConceal: ObservableObject {
         revealTouched = pointerInRevealZone()
         revealAppKey = appKey(NSWorkspace.shared.frontmostApplication)
     }
+
     /// Reads `~/.lantas/notch/reveal.request` written by Lantas when the user
     /// asks to see the notch (shortcut, Open the notch button, voice).
     private func readRevealRequest(_ now: Date) {
@@ -1365,6 +1366,19 @@ final class LantasConceal: ObservableObject {
         window.orderFrontRegardless()
         window.alphaValue = 1
         slide(window, to: target, duration: 0.2, curve: .easeOut)
+        // The notch can change height while it slides down (an approval card
+        // or the open AI tab). Re-assert the resting spot for the window's
+        // current height so a resize during the slide never leaves the notch
+        // floating below the top edge.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) { [weak self, weak window] in
+            guard let self, let window, !self.concealed,
+                  let resting = self.restingOrigin(for: window) else { return }
+            let origin = window.frame.origin
+            if abs(origin.x - resting.x) > 0.5 || abs(origin.y - resting.y) > 0.5 {
+                self.slideTargets.removeObject(forKey: window)
+                window.setFrameOrigin(resting)
+            }
+        }
     }
 
     /// Calls when the notch is hidden for the app in front: a window built or

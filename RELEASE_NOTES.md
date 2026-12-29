@@ -1,17 +1,17 @@
-# Lantas 1.56.0
+# Lantas 1.57.0
 
-This build fixes the two notch problems left from 1.55.0. The notch now hides fully and reliably in the apps on your hide list, comes back at the top edge, and hides again when the pointer leaves. The notch background is one flat black with no blocks of a different shade.
+This build makes the notch small and quiet again. The Done pill fits its text, the notch hides in the apps you chose, comes back only at the top edge, opens with the same soft spring as before, and no longer blocks your mouse and keyboard.
 
 ## What changed
 
-- **Hidden apps stay hidden.** In an app on the hide list the notch slides fully up off screen and takes no clicks or hover while it is there. Only a waiting approval or a fresh Done line (about six seconds) brings it back down. Thinking, streaming, listening and old notices never pin it open.
-- **The hide rule always reaches the helper.** Lantas writes the hide-in-apps rule to `~/.lantas/notch/conceal.json` next to `bridge.json`, so the sandboxed helper sees every change in Settings at once. The old defaults keys still work as a fallback.
-- **Top edge and reveal.** Move the pointer to the top edge to bring a hidden notch back. It stays while the pointer is in the notch area and hides again the moment the pointer leaves. The notch shortcut and Show Notch bring it back too: the reveal ends when the pointer leaves after touching the notch, or after 4 s if the pointer never comes. Switching apps ends a reveal at once.
-- **Typing in the notch keeps it open.** While Lantas Notch itself has focus, even Hide for all apps leaves the notch down. It hides again when you click another app.
-- **One flat black.** The tinted tab tray and selected tab pill, the header button capsules, the AI bar capsule, the model menu capsule, the showcase card fill, the approval card gradient, the tinted buttons, the search box, the clipboard rows and the edit field are now ink or thin outlines on pure black. The invisible 1-px top bar, the closed-state blur passes and the tinted chin hover area are gone, so no blocks of a different black remain.
+- **Compact Done pill.** The collapsed Thinking/Done pill is only as wide as the orb, the label ("Done", the current step or the reply) and the arrow or Stop button need. The hidden half of the pill is measured and both wings share that width, so the black camera gap stays centered on the real notch and no empty space is left on either side.
+- **Hide in apps works again.** The rule is simple now: when an app on your "Do not show Notch" list comes to the front, the notch goes up at once, even if the pointer already sits at the top edge. Move the pointer to the very top of the screen and the notch comes back down and opens. Leave the notch area and it goes up again. The app switch sends it up first, so the top edge has to be reached again to bring it back.
+- **Every other app gets the default notch.** In apps that are not on the list, the notch stays on screen and works like the default Boring Notch: hover opens it, the pointer leaving closes it. While Lantas Notch itself has focus (you type in the notch), it never counts as hidden.
+- **Done and approvals still come down.** A fresh Done line (about six seconds) or a waiting approval brings a hidden notch down; Thinking, streaming and listening never do.
+- **Smooth open again.** The open and close springs are the original Boring Notch ones again (0.42 s open, 0.45 s close, soft damping), and the collapsed pill opens with the same spring. Hover no longer snaps the notch open.
+- **Clicks pass through.** The notch window is a big transparent panel, and it now stops taking mouse events everywhere outside the drawn notch. It only takes clicks, scrolling and the keyboard while the pointer is over the drawn notch itself, so things under the top centre of the screen stay clickable.
 
 ## Notes
 
-- The Swift and Rust notch changes are compiled by the macOS CI build. They were not run on a real Mac from this environment. Please check the hide-in-apps behavior, the top-edge reveal and hover on your Mac.
-- The web app changes were type-checked with `npm run build`.
-- `scripts/sync-build-manifest.mjs 1.56.0` fills the real download size and SHA-256 into `lantas-download/public/build.json` and `builds.json` after the CI build uploads.
+- The Swift notch changes are compiled by the macOS CI build. They were not run on a real Mac from this environment. Please check the Done pill width, hide-in-apps, hover opening and clicks in apps below the notch on your Mac.
+- `scripts/sync-build-manifest.mjs 1.57.0` fills the real download size and SHA-256 into `lantas-download/public/build.json` and `builds.json` after the CI build uploads.

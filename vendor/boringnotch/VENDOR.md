@@ -47,17 +47,31 @@ changes below.
   app switches, workspace changes and the helper becoming or resigning
   active. It hides only when the hide-in-apps rule matches the app in front
   (`conceal.json` in `~/.lantas/notch/`, which `src-tauri/src/boring_notch.rs`
-  writes on every apply, with the `lantasHideFor*` defaults as fallback). Only a
-  waiting approval or a fresh "Done" brings the notch down in a hidden app;
-  work in progress never pins it open. While the helper itself is the active
-  app (the user types in the notch) it never counts as hidden. A pointer at
-  the top edge reveals the notch and opens it; when the pointer leaves the
-  notch area the notch hides again at once. `reveal.request` and
+  writes on every apply, with the `lantasHideFor*` defaults as fallback). The
+  rule is one line: listed = a chosen app (or all apps) is in front and the
+  helper is not the active app; the notch is hidden only while listed and
+  nothing asks for it (no waiting approval, no fresh "Done", no top-edge
+  reveal, no reveal request). Every other app gets the default notch.
+  Switching to a listed app hides the notch at once, even when the pointer is
+  already at the top edge; the edge has to be reached again to bring it back.
+  A pointer at the top edge reveals the notch and opens it; when the pointer
+  leaves the notch area the notch hides again at once. `reveal.request` and
   `revealForAWhile(_:)` start a 12 s reveal that ends when the pointer leaves
   the notch after touching it, or after 4 s if the pointer never comes.
   Switching apps ends a reveal at once. On startup nothing is hidden unless
   the saved rule says so. `LantasBubble` and the `bubble.json` watch were
   removed (notices were never drawn in the notch).
+- Click-through: the notch window is a big transparent panel, so it must not
+  take mouse events outside the drawn notch. `NotchHitReporter` (in
+  `ContentView.swift`) reports the drawn notch's screen rect into
+  `LantasNotchHit.shared.rect`; `LantasConceal` follows mouse moves and clicks
+  with local and global `NSEvent` monitors and sets `ignoresMouseEvents` on
+  every notch window: `true` while hidden or while the pointer is away from
+  the drawn notch, `false` only while the pointer is over it. Moving onto or
+  off the notch also posts `.lantasPointerOnNotch` / `.lantasPointerOffNotch`,
+  which drive hover open and close in `ContentView` next to SwiftUI's
+  `onHover`. `dropDown` does not force `ignoresMouseEvents = false`; the
+  pointer state decides.
 
 ## Lantas features
 
@@ -76,7 +90,10 @@ changes below.
     `lantasNotchSize` (92 px). `LantasCollapsedNotchView` is the collapsed
     pill inside the closed notch: the thinking orb and one line — what the
     user says, the current step ("Opening Chrome"), "Thinking…", or a fresh
-    "Done". It shows while a voice turn, a chat or computer-use turn runs
+    "Done". The pill is fixed to its content: a hidden copy of the right side
+    is measured with a `GeometryReader` preference (`LantasPillWingKey`) and
+    both wings get the same width, so the black camera gap stays centered and
+    the pill is only as wide as the orb, the label and the button need. It shows while a voice turn, a chat or computer-use turn runs
     (from the notch or from the Lantas chat window), collapses with the AI
     tab, and slides down from the top edge and back up when it leaves.
   - `LantasThinkingOrbView.swift`: SwiftUI `Canvas` port of thinking-orbs
@@ -115,9 +132,12 @@ changes below.
   `.lantasNotchCloseRequested` (close).
 - `boringNotch/ContentView.swift`: hosts the Lantas hooks (single window resize
   per tab or notch-state change, approval handling, collapse request, closed
-  Lantas pill inside the notch, top-edge reveal, hide on concealed) and the
-  Lantas and clipboard tab cases. Open/close springs are 0.24 s / 0.22 s and
-  hover opens with a 30 ms debounce. Hover is blocked only while the Hello animation runs
+  Lantas pill inside the notch, top-edge reveal, hide on concealed, the
+  `NotchHitReporter` and the pointer-on/off hover notifications) and the
+  Lantas and clipboard tab cases. Open/close springs are the original Boring
+  Notch ones (0.42 s, damping 0.8 / 0.45 s, damping 1.0) and must stay soft
+  enough to see; the collapsed pill's `openDeck()` uses the same spring.
+  Hover opens with a 30 ms debounce. Hover is blocked only while the Hello animation runs
   (`coordinator.helloAnimationRunning`), not by `firstLaunch`.
 - `boringNotch/components/Settings/SettingsView.swift`: shows the Lantas logo.
 - `boringNotch/models/BoringViewModel.swift`, `Constants.swift`,

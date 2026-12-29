@@ -2,6 +2,14 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.57.0 — 29 December 2026
+
+### Notch
+- **Compact Done pill.** The collapsed Thinking/Done pill now fits its content: with Done it is only as wide as the orb, the word and the arrow need. A hidden copy of the right side is measured and both wings get the same width, so the camera gap stays centered on the real notch and the empty space on both sides is gone.
+- **Hide in apps works again.** Switching to an app on your hide list sends the notch up at once, even if the pointer already sits at the top edge. Move the pointer to the very top of the screen to bring it back; leaving the notch hides it again. A fresh Done line or a waiting approval still brings it down.
+- **Every other app gets the default notch.** Hover opens the notch and leaving closes it, with the original soft open and close springs (0.42 s / 0.45 s) instead of a snap. The collapsed pill opens with the same spring.
+- **Clicks pass through.** The transparent part of the notch window no longer takes mouse events: the window only takes clicks, scrolling and the keyboard while the pointer is over the drawn notch, so apps below the top centre stay clickable and type normally.
+
 ## 1.56.0 — 29 December 2026
 
 ### Notch

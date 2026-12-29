@@ -42,8 +42,10 @@ struct ContentView: View {
     /// line ages out, even when no new bridge update arrives.
     @State private var activityClock = 0
 
-    // Shared interactive spring for movement/resizing to avoid conflicting animations
-    private let animationSpring = Animation.spring(response: 0.24, dampingFraction: 0.88, blendDuration: 0)
+    // Shared interactive spring for movement/resizing to avoid conflicting
+    // animations. This is the original Boring Notch feel: a soft, visible
+    // open and close instead of a snap.
+    private let animationSpring = Animation.interactiveSpring(response: 0.38, dampingFraction: 0.8, blendDuration: 0)
 
     private let extendedHoverPadding: CGFloat = 30
     private let zeroHeightHoverPadding: CGFloat = 10
@@ -119,8 +121,8 @@ struct ContentView: View {
                 mainLayout
                     .frame(height: vm.notchState == .open ? vm.notchSize.height : nil)
                     .conditionalModifier(true) { view in
-                        let openAnimation = Animation.spring(response: 0.24, dampingFraction: 0.84, blendDuration: 0)
-                        let closeAnimation = Animation.spring(response: 0.22, dampingFraction: 1.0, blendDuration: 0)
+                        let openAnimation = Animation.spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
+                        let closeAnimation = Animation.spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0)
                         
                         return view
                             .animation(vm.notchState == .open ? openAnimation : closeAnimation, value: vm.notchState)
@@ -129,6 +131,17 @@ struct ContentView: View {
                     .contentShape(Rectangle())
                     .onHover { hovering in
                         handleHover(hovering)
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: .lantasPointerOnNotch)) { _ in
+                        // The pointer came onto the drawn notch. This drives
+                        // hover too, so a fast move that lands on the notch
+                        // still opens it.
+                        if !lantasConceal.concealed {
+                            handleHover(true)
+                        }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: .lantasPointerOffNotch)) { _ in
+                        handleHover(false)
                     }
                     .conditionalModifier(vm.notchState == .closed && !collapsedActive) { view in
                         // Only the closed notch opens on click. While the notch
@@ -227,6 +240,9 @@ struct ContentView: View {
                         .frame(width: computedChinWidth, height: vm.chinHeight)
                 }
             }
+            // Tell the helper where the drawn notch is, so its big
+            // transparent window lets clicks through everywhere else.
+            .background(NotchHitReporter())
         }
         .padding(.bottom, 8)
         .frame(maxWidth: windowSize.width, maxHeight: windowSize.height, alignment: .top)
@@ -823,6 +839,39 @@ struct GeneralDropTargetDelegate: DropDelegate {
     return ContentView()
         .environmentObject(vm)
         .frame(width: vm.notchSize.width, height: vm.notchSize.height)
+}
+
+/// Reports the drawn notch's rect in screen coordinates to LantasConceal, so
+/// the notch window passes mouse events through outside the drawn notch.
+struct NotchHitReporter: NSViewRepresentable {
+    func makeNSView(context: Context) -> ReporterView { ReporterView() }
+
+    func updateNSView(_ view: ReporterView, context: Context) {
+        view.report()
+    }
+
+    final class ReporterView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            report()
+        }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            report()
+        }
+
+        override func setFrameOrigin(_ newOrigin: NSPoint) {
+            super.setFrameOrigin(newOrigin)
+            report()
+        }
+
+        func report() {
+            guard let window, bounds.width > 1, bounds.height > 1 else { return }
+            let inWindow = convert(bounds, to: nil)
+            LantasNotchHit.shared.rect = window.convertToScreen(inWindow)
+        }
+    }
 }
 
 private extension AnyTransition {

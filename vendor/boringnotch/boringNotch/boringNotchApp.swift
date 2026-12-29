@@ -295,7 +295,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             LantasConceal.shared.register(window)
         } else {
             window.alphaValue = 1
-            window.ignoresMouseEvents = false
+            LantasConceal.shared.register(window)
         }
     }
 

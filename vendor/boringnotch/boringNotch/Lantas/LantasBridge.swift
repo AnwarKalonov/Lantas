@@ -168,6 +168,10 @@ extension Notification.Name {
     static let lantasNotchCloseRequested = Notification.Name("app.lantas.notch.close")
     /// Collapses the open notch into the orb bar.
     static let lantasNotchCollapseRequested = Notification.Name("app.lantas.notch.collapse")
+    /// The pointer came onto the drawn notch.
+    static let lantasPointerOnNotch = Notification.Name("app.lantas.notch.pointerOn")
+    /// The pointer left the drawn notch.
+    static let lantasPointerOffNotch = Notification.Name("app.lantas.notch.pointerOff")
 }
 
 /// One file in a found-files card. Paths are absolute on this Mac.
@@ -941,11 +945,22 @@ private struct LantasConcealRule: Codable {
     let hiddenApps: [String]?
 }
 
+/// Where the notch content is drawn, in screen coordinates. ContentView
+/// reports it so the notch window can let clicks pass through everywhere
+/// else: the window is a big transparent panel, and only the drawn notch
+/// should ever take a click or the keyboard.
+final class LantasNotchHit {
+    static let shared = LantasNotchHit()
+    /// The visible notch content on screen. Main thread only.
+    var rect: NSRect = .zero
+    private init() {}
+}
+
 /// Decides when the notch is out of the way. When the user lists apps in
-/// Lantas Settings → Notch, the notch goes away while one of them is in
-/// front and comes back only for a finished turn, a waiting approval, a
-/// pointer at the top edge, or an explicit request. On every other app it
-/// stays on screen as usual.
+/// Lantas Settings → Notch, the notch goes up while one of them is in front
+/// and comes back only for a finished turn, a waiting approval, a pointer at
+/// the top edge, or an explicit request. On every other app it stays on
+/// screen and works exactly like the default notch.
 final class LantasConceal: ObservableObject {
     static let shared = LantasConceal()
 
@@ -956,6 +971,13 @@ final class LantasConceal: ObservableObject {
 
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
+    private var mouseMonitors: [Any] = []
+    /// True while the pointer is over the drawn notch. Only then does the
+    /// notch window take mouse events.
+    private var pointerOnNotch = false
+    /// After a switch to a listed app the pointer may already sit at the top
+    /// edge; the notch still goes up first and the edge must be hit again.
+    private var edgeBlocked = false
     /// Windows this class parked above the top edge, so showing restores only those.
     private let hiddenWindows = NSHashTable<NSWindow>.weakObjects()
     private var revealStamp: Date?
@@ -1087,6 +1109,24 @@ final class LantasConceal: ObservableObject {
                 }
             )
         }
+        // Follow the pointer so the notch window only takes mouse events
+        // while the pointer is over the drawn notch. Both monitors are
+        // needed: the local one while the pointer is on the notch, the global
+        // one while it is anywhere else (clicks go to the app below there).
+        let pointerEvents: NSEvent.EventTypeMask = [
+            .mouseMoved, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .otherMouseDown,
+        ]
+        if let local = NSEvent.addLocalMonitorForEvents(matching: pointerEvents, handler: { [weak self] event in
+            self?.pointerMoved()
+            return event
+        }) {
+            mouseMonitors.append(local)
+        }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: pointerEvents, handler: { [weak self] _ in
+            self?.pointerMoved()
+        }) {
+            mouseMonitors.append(global)
+        }
         poll()
         // App switches and helper focus changes arrive as notifications above.
         // This tick is the safety net and the file check. A quarter of a second
@@ -1137,28 +1177,24 @@ final class LantasConceal: ObservableObject {
 
     private func normalized(_ name: String) -> String {
         var value = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if value.hasSuffix("/") { value = String(value.dropLast()) }
         if value.hasSuffix(".app") { value = String(value.dropLast(4)) }
+        // A full path like /Applications/Google Chrome.app becomes the name.
+        if let slash = value.lastIndex(of: "/") {
+            value = String(value[value.index(after: slash)...])
+        }
         return value
     }
 
     private func matches(_ front: NSRunningApplication, _ wanted: String) -> Bool {
         let squash: (String) -> String = { $0.replacingOccurrences(of: " ", with: "") }
-        if let raw = front.bundleIdentifier {
-            let bundle = normalized(raw)
-            if !bundle.isEmpty && (bundle == wanted || squash(bundle) == squash(wanted)) {
-                return true
-            }
+        let same: (String) -> Bool = { value in
+            !value.isEmpty && (value == wanted || squash(value) == squash(wanted))
         }
-        let name = normalized(front.localizedName ?? "")
-        if !name.isEmpty && (name == wanted || squash(name) == squash(wanted)) {
-            return true
-        }
-        if let url = front.bundleURL {
-            let file = normalized(url.deletingPathExtension().lastPathComponent)
-            if !file.isEmpty && (file == wanted || squash(file) == squash(wanted)) {
-                return true
-            }
-        }
+        if let raw = front.bundleIdentifier, same(normalized(raw)) { return true }
+        if same(normalized(front.localizedName ?? "")) { return true }
+        if let url = front.bundleURL, same(normalized(url.lastPathComponent)) { return true }
+        if let url = front.executableURL, same(normalized(url.lastPathComponent)) { return true }
         return false
     }
 
@@ -1362,7 +1398,6 @@ final class LantasConceal: ObservableObject {
     private func dropDown(_ window: NSWindow) {
         guard let target = restingOrigin(for: window) else { return }
         hiddenFrames.removeObject(forKey: window)
-        window.ignoresMouseEvents = false
         window.orderFrontRegardless()
         window.alphaValue = 1
         slide(window, to: target, duration: 0.2, curve: .easeOut)
@@ -1381,11 +1416,15 @@ final class LantasConceal: ObservableObject {
         }
     }
 
-    /// Calls when the notch is hidden for the app in front: a window built or
-    /// moved during that time stays off screen until the notch drops back.
+    /// Calls when a notch window is built or moved. While the notch is hidden
+    /// for the app in front the window stays off screen until it drops back;
+    /// otherwise it only takes mouse events under the drawn notch.
     func register(_ window: NSWindow) {
-        guard concealed else { return }
-        swallow(window, animated: false)
+        if concealed {
+            swallow(window, animated: false)
+        } else {
+            updateHitTesting(posts: false)
+        }
     }
 
     /// Called after Lantas or a display change moves a notch window.
@@ -1413,6 +1452,35 @@ final class LantasConceal: ObservableObject {
         }
     }
 
+    /// Called for every mouse move and click: the notch window takes mouse
+    /// events only while the pointer is over the drawn notch. Everywhere else
+    /// the transparent window lets clicks and scrolls reach the app below.
+    private func pointerMoved() {
+        updateHitTesting(posts: true)
+    }
+
+    /// True while the pointer is over the drawn notch (never while hidden).
+    private func updateHitTesting(posts: Bool = true) {
+        let rect = LantasNotchHit.shared.rect
+        let onNotch = !concealed && !rect.isEmpty && rect.contains(NSEvent.mouseLocation)
+        let windows = notchWindows()
+        if concealed {
+            for window in windows where !window.ignoresMouseEvents {
+                window.ignoresMouseEvents = true
+            }
+        } else {
+            for window in windows where window.ignoresMouseEvents == onNotch {
+                window.ignoresMouseEvents = !onNotch
+            }
+        }
+        if onNotch == pointerOnNotch { return }
+        pointerOnNotch = onNotch
+        guard posts else { return }
+        NotificationCenter.default.post(
+            name: onNotch ? .lantasPointerOnNotch : .lantasPointerOffNotch, object: nil
+        )
+    }
+
     private func poll(activated: NSRunningApplication? = nil) {
         let now = Date()
         readRule()
@@ -1421,36 +1489,34 @@ final class LantasConceal: ObservableObject {
         let wanted = hiddenApps()
         let front = activated ?? NSWorkspace.shared.frontmostApplication
         // While Lantas Notch itself has focus (the user types in the notch AI
-        // bar) the notch belongs to the user and stays down, even with "hide
-        // for all apps" on. It hides again when the user clicks another app.
+        // bar) the notch belongs to the user and never counts as hidden.
         let helperActive = front?.bundleIdentifier == Bundle.main.bundleIdentifier || NSApp.isActive
-        let appFront: Bool
+        let listed: Bool
         if helperActive {
-            appFront = false
+            listed = false
         } else if hideForEveryApp() {
-            // Every app counts as hidden: the notch stays away and returns
-            // only at the top edge, for a finished turn or for a request.
-            appFront = true
+            listed = true
         } else if let front, !wanted.isEmpty {
-            appFront = wanted.contains { matches(front, $0) }
+            listed = wanted.contains { matches(front, $0) }
         } else {
-            appFront = false
+            listed = false
         }
 
-        // A waiting approval or a fresh "Done" is the only state that pulls
-        // the notch down in a hidden app. Anything else must not keep it up.
+        // A waiting approval or a fresh "Done" is the only state that brings
+        // a hidden notch down. Work in progress never does.
         if bridgeAttention(now) {
             attentionUntil = now.addingTimeInterval(0.8)
         }
         let attentionOn = now < attentionUntil
         let approvalOn = LantasBridge.shared.approval != nil
+        let attention = attentionOn || approvalOn
 
         let identity = appKey(front)
         let switched = identity != frontKey
         if switched {
             frontKey = identity
             // A reveal belongs to the app it was asked in. Coming back to a
-            // listed app ends it at once, so the notch hides right away
+            // listed app ends it at once, so the notch goes up right away
             // instead of sitting on screen for the rest of the timer.
             if now < revealUntil && identity != revealAppKey {
                 revealUntil = Date.distantPast
@@ -1460,10 +1526,35 @@ final class LantasConceal: ObservableObject {
         }
 
         let inZone = pointerInRevealZone()
+        let edge = listed && edgeHit()
+
+        // Top-edge reveal: in a listed app the pointer has to reach the very
+        // top edge of the screen. The notch stays while the pointer is in the
+        // notch area and goes up again as soon as the pointer leaves it.
+        if switched {
+            // Switching to a listed app sends the notch up at once, even if
+            // the pointer already sits at the top edge; the edge has to be
+            // reached again to bring it back.
+            topRevealEngaged = false
+            edgeBlocked = edge
+        }
+        if !listed {
+            topRevealEngaged = false
+            edgeBlocked = false
+        } else if edge {
+            if !edgeBlocked { topRevealEngaged = true }
+        } else {
+            edgeBlocked = false
+            if topRevealEngaged && !inZone { topRevealEngaged = false }
+        }
+        if revealedAtTop != topRevealEngaged {
+            revealedAtTop = topRevealEngaged
+        }
+
         // An explicit reveal (shortcut, Show Notch) holds the notch down only
         // while the pointer is at the notch or for a short moment before the
         // pointer gets there. Once the pointer comes to the notch and leaves,
-        // the notch goes back into hiding even with time left on the timer.
+        // the notch goes back up even with time left on the timer.
         if now < revealUntil {
             if inZone {
                 revealTouched = true
@@ -1474,40 +1565,17 @@ final class LantasConceal: ObservableObject {
         }
         let forcedReveal = now < revealUntil
 
-        let edge = appFront && edgeHit()
-        if !appFront {
-            // A normal app is in front: the notch behaves as it always does.
-            topRevealEngaged = false
-            if revealedAtTop { revealedAtTop = false }
-        } else {
-            // A hidden app is in front. A switch resets the top-edge reveal
-            // unless the pointer is on the top edge right now.
-            if switched && !edge {
-                topRevealEngaged = false
-                if revealedAtTop { revealedAtTop = false }
-            }
-            if edge {
-                topRevealEngaged = true
-            } else if topRevealEngaged && !inZone {
-                topRevealEngaged = false
-            }
-            if topRevealEngaged {
-                if !revealedAtTop { revealedAtTop = true }
-            } else if revealedAtTop {
-                revealedAtTop = false
-            }
-        }
-
-        // The notch hides for a chosen app, except while a finished turn or
-        // an approval shows, the pointer holds it at the top edge, or an
-        // explicit reveal runs.
-        let hidden = appFront && !forcedReveal && !attentionOn && !approvalOn && !topRevealEngaged
+        // The notch goes up only for a listed app, when nothing asks for it:
+        // no approval, no fresh Done, no top-edge reveal, no reveal request.
+        // Every other app gets the default notch.
+        let hidden = listed && !attention && !forcedReveal && !topRevealEngaged
         if concealed != hidden {
             concealed = hidden
             LantasBridge.log(
-                "concealed=\(hidden) appFront=\(appFront) front=\(front?.localizedName ?? "-") helperActive=\(helperActive) hideAll=\(hideForEveryApp()) apps=\(wanted.joined(separator: ",")) forced=\(forcedReveal) attention=\(attentionOn) approval=\(approvalOn) top=\(topRevealEngaged)"
+                "concealed=\(hidden) listed=\(listed) front=\(front?.localizedName ?? "-") helperActive=\(helperActive) hideAll=\(hideForEveryApp()) apps=\(wanted.joined(separator: ",")) forced=\(forcedReveal) attention=\(attention) top=\(topRevealEngaged)"
             )
         }
         applyWindows()
+        updateHitTesting()
     }
 }

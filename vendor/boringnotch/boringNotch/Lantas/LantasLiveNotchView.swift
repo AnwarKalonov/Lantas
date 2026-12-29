@@ -1736,6 +1736,9 @@ struct LantasCollapsedNotchView: View {
     @State private var tick = 0
     @State private var heardAt = Date.distantPast
     @State private var replyAt = Date.distantPast
+    /// Width of one wing of the pill. Both wings share it so the black
+    /// camera gap stays centered on the real notch.
+    @State private var wing: CGFloat = 28
 
     /// True while the collapsed notch has something live to show: voice, a
     /// running turn or computer use, or a fresh Done line. ContentView reads
@@ -1870,29 +1873,29 @@ struct LantasCollapsedNotchView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            // The left wing is a hidden mirror of the right one, so the black
-            // camera gap stays centered under the real notch and the pill stays
-            // symmetric while its label grows or shrinks.
-            ZStack(alignment: .leading) {
-                rightCluster.hidden()
-                orbButton
-            }
+            // Left wing: the orb only. Both wings get the same measured width
+            // (see the hidden copy below), so the black camera gap stays
+            // centered under the real notch and the pill fits its content.
+            Color.clear
+                .frame(width: wing, height: max(vm.effectiveClosedNotchHeight, 34))
+                .overlay(alignment: .leading) {
+                    orbButton
+                }
 
-            // The camera notch area: keep it black and empty, and let a click
-            // here open the AI notch like the orb does.
+            // The camera notch area: black and empty. A click here opens the
+            // notch like the orb does.
             Rectangle()
                 .fill(Color.black)
                 .frame(width: vm.closedNotchSize.width)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    openDeck()
-                }
 
             rightCluster
+                .frame(width: wing, alignment: .trailing)
         }
         .frame(height: max(vm.effectiveClosedNotchHeight, 34))
+        // Size to the content: no empty space on either side of the label.
+        .fixedSize(horizontal: true, vertical: false)
         // Empty parts of the pill (the margins around the buttons) open the
-        // notch too. The background layer sits behind the buttons, so the Stop
+        // notch too. The background sits behind the buttons, so the Stop
         // button keeps its own click and never expands the notch by mistake.
         .background(
             Color.black
@@ -1901,8 +1904,26 @@ struct LantasCollapsedNotchView: View {
                     openDeck()
                 }
         )
-        // Hovering the Thinking/Done pill opens the normal notch at once; no
-        // click is needed.
+        // A hidden copy of the right side, measured without taking any room,
+        // tells the left wing how wide to be. With "Done" the pill is only as
+        // wide as Done and the orb need.
+        .background(
+            rightCluster
+                .fixedSize(horizontal: true, vertical: false)
+                .hidden()
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: LantasPillWingKey.self, value: proxy.size.width)
+                    }
+                )
+        )
+        .onPreferenceChange(LantasPillWingKey.self) { width in
+            let next = max(28, ceil(width))
+            if abs(next - wing) > 0.5 { wing = next }
+        }
+        .contentShape(Rectangle())
+        // Hovering the Thinking/Done pill opens the normal notch; no click is
+        // needed.
         .onHover { hovering in
             guard hovering, vm.notchState == .closed, Defaults[.openNotchOnHover] else { return }
             openDeck()
@@ -1923,23 +1944,19 @@ struct LantasCollapsedNotchView: View {
         Button {
             openDeck()
         } label: {
-            HStack(spacing: 0) {
-                LantasOrbView(size: 22, state: orbState)
-                    .overlay(alignment: .bottomTrailing) {
-                        if voiceOn && !thinking {
-                            Image(systemName: "mic.fill")
-                                .font(.system(size: 6.5, weight: .bold))
-                                .foregroundStyle(Color.black.opacity(0.9))
-                                .frame(width: 13, height: 13)
-                                .background(Circle().fill(Color.white.opacity(0.95)))
-                                .offset(x: 2, y: 2)
-                        }
+            LantasOrbView(size: 22, state: orbState)
+                .overlay(alignment: .bottomTrailing) {
+                    if voiceOn && !thinking {
+                        Image(systemName: "mic.fill")
+                            .font(.system(size: 6.5, weight: .bold))
+                            .foregroundStyle(Color.black.opacity(0.9))
+                            .frame(width: 13, height: 13)
+                            .background(Circle().fill(Color.white.opacity(0.95)))
+                            .offset(x: 2, y: 2)
                     }
-                Spacer(minLength: 0)
-            }
-            .padding(.leading, 6)
-            .frame(height: max(vm.effectiveClosedNotchHeight, 34), alignment: .leading)
-            .contentShape(Rectangle())
+                }
+                .padding(.leading, 6)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help("Open Lantas")
@@ -1962,7 +1979,8 @@ struct LantasCollapsedNotchView: View {
                             .foregroundStyle(Color.white.opacity(0.92))
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .frame(maxWidth: 120, alignment: .leading)
+                            .frame(maxWidth: 112, alignment: .leading)
+                            .fixedSize(horizontal: true, vertical: false)
                     } else {
                         LantasTypingText(fontSize: 12, color: Color.white.opacity(0.66))
                     }
@@ -2003,6 +2021,7 @@ struct LantasCollapsedNotchView: View {
             }
         }
         .padding(.trailing, 6)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func openDeck() {
@@ -2012,8 +2031,19 @@ struct LantasCollapsedNotchView: View {
         if coordinator.currentView == .coucou {
             coordinator.currentView = .home
         }
-        withAnimation(.spring(response: 0.26, dampingFraction: 0.86, blendDuration: 0)) {
+        // The same soft spring the notch itself uses, so the pill opens the
+        // notch smoothly instead of snapping.
+        withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.8, blendDuration: 0)) {
             vm.open()
         }
+    }
+}
+
+/// Width of the right side of the collapsed pill, used to give both wings the
+/// same width.
+private struct LantasPillWingKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }

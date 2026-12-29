@@ -893,7 +893,7 @@ export function NotchBoringSettings({
 
             <Group
               title="Hide in apps"
-              footer="While the notch is hidden it fades away softly instead of vanishing. Move the pointer to the top edge of the screen near the centre to bring it back, press the notch shortcut, or use Show notch now on the General tab. It fades out again when the pointer leaves the notch area. Approvals, questions and finished turns still show a bubble."
+              footer="While the notch is hidden it slides up behind the top edge. Move the pointer to the top edge of the screen near the centre to bring it back, press the notch shortcut, or use Show notch now on the General tab. It hides again when the pointer leaves the notch area. A waiting approval or a finished turn still brings it down. Work in progress stays hidden."
             >
               <Toggle
                 label="Hide the notch in chosen apps"

@@ -1,6 +1,88 @@
 {
   "builds": [
     {
+      "version": "1.56.0",
+      "label": "Lantas 1.56.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-29T18:51:10Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.56.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.56.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.56.0-arm64.dmg",
+          "size": null,
+          "sha256": null
+        },
+        "macos-x64": {
+          "label": "macOS (Intel)",
+          "arch": "Intel",
+          "format": "dmg",
+          "file": "Lantas-1.56.0-x64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.56.0-x64.dmg",
+          "size": null,
+          "sha256": null
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.56.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.56.0-x64-setup.exe",
+          "size": null,
+          "sha256": null
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.56.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.56.0-amd64.AppImage",
+          "size": null,
+          "sha256": null
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.56.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.56.0-amd64.deb",
+          "size": null,
+          "sha256": null
+        }
+      },
+      "sections": [
+        {
+          "title": "Notch in hidden apps",
+          "items": [
+            "The notch now slides fully off screen in the apps you chose, and stays hidden while Lantas thinks, streams or listens.",
+            "It comes back only for a waiting approval or a fresh Done line, then hides again on its own.",
+            "Move the pointer to the top edge to bring it back; it hides again as soon as the pointer leaves the notch.",
+            "Typing in the notch keeps it open, even with Hide for all apps on.",
+            "The hide-in-apps rule now reaches the helper through a shared file, so a change in Settings applies right away."
+          ]
+        },
+        {
+          "title": "One black notch",
+          "items": [
+            "The notch is one flat black: no tinted capsules, cards, bars or pills behind the tabs, header buttons, AI bar, buttons or approvals.",
+            "Only ink and thin outlines stay on the black surface, so no more blocks of a different black."
+          ]
+        },
+        {
+          "title": "Notes",
+          "items": [
+            "The Swift notch changes are compiled by the macOS CI build and need a check on a real Mac."
+          ]
+        }
+      ],
+      "size": null,
+      "sha256": null
+    },
+    {
       "version": "1.55.0",
       "label": "Lantas 1.55.0 development build",
       "dev": true,

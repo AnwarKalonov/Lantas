@@ -325,7 +325,6 @@ struct LantasLiveNotchView: View {
                         .font(.system(size: 8.5, weight: .bold))
                         .foregroundStyle(Color.white.opacity(0.9))
                         .frame(width: 24, height: 24)
-                        .background(Circle().fill(Color.white.opacity(0.14)))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -337,14 +336,7 @@ struct LantasLiveNotchView: View {
         .padding(.leading, 5)
         .padding(.trailing, 5)
         .frame(height: 34)
-        .background(
-            RoundedRectangle(cornerRadius: 17, style: .continuous)
-                .fill(Color.white.opacity(0.07))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 17, style: .continuous)
-                .stroke(Color.white.opacity(0.09), lineWidth: 0.75)
-        )
+        // Ink only on the pure black notch: no rounded bar behind the line.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .padding(.bottom, 2)
     }
@@ -468,7 +460,6 @@ struct LantasLiveNotchView: View {
             }
             .padding(.horizontal, 7)
             .frame(height: 26)
-            .background(Capsule().fill(Color.white.opacity(0.07)))
             .contentShape(Capsule())
         }
         .menuStyle(.borderlessButton)
@@ -986,13 +977,11 @@ struct LantasShowcaseCard: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.white.opacity(0.06))
-        )
+        // Hairline outline only: a card on the black surface must not add a
+        // block of a different black.
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.white.opacity(0.09), lineWidth: 0.7)
+                .stroke(Color.white.opacity(0.14), lineWidth: 0.7)
         )
     }
 
@@ -1051,7 +1040,7 @@ struct LantasShowcaseCard: View {
                                 VStack(spacing: 4) {
                                     ZStack {
                                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                            .fill(Color.white.opacity(0.07))
+                                            .fill(Color.clear)
                                         if let image = previewImage(file.path) {
                                             Image(nsImage: image)
                                                 .resizable()
@@ -1238,7 +1227,7 @@ struct LantasShowcaseCard: View {
                             .lineLimit(1)
                             .padding(.horizontal, 11)
                             .padding(.vertical, 6)
-                            .background(Capsule().fill(Color.white.opacity(0.10)))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 0.8))
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -1384,8 +1373,8 @@ struct LantasShowcaseChip: View {
             .foregroundStyle(Color.white.opacity(0.9))
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(Capsule().fill(Color.black.opacity(0.93)))
-            .overlay(Capsule().stroke(Color.white.opacity(0.09), lineWidth: 0.7))
+            .background(Capsule().fill(Color.black))
+            .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 0.7))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -1454,7 +1443,6 @@ struct LantasApprovalBubbleView: View {
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(Color.white.opacity(0.78))
                         .frame(width: 24, height: 24)
-                        .background(Circle().fill(Color.white.opacity(0.1)))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -1491,22 +1479,11 @@ struct LantasApprovalBubbleView: View {
         }
         .padding(13)
         .frame(width: 448, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.13, green: 0.14, blue: 0.18).opacity(0.98),
-                            Color(red: 0.07, green: 0.075, blue: 0.10).opacity(0.98),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-        )
+        // Flat black card with a hairline edge: no blue-black gradient block
+        // over the notch.
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.white.opacity(0.12), lineWidth: 0.9)
+                .stroke(Color.white.opacity(0.16), lineWidth: 0.9)
         )
         .onAppear { loadValues() }
         .onChange(of: approval.id) { _, _ in
@@ -1535,7 +1512,13 @@ struct LantasApprovalBubbleView: View {
                                 endPoint: .bottom
                             )
                         )
-                        : AnyShapeStyle(Color.white.opacity(0.12))
+                        : AnyShapeStyle(Color.clear)
+                )
+            )
+            .overlay(
+                Capsule().stroke(
+                    primary ? Color.clear : Color.white.opacity(0.24),
+                    lineWidth: 0.8
                 )
             )
             .contentShape(Capsule())
@@ -1601,9 +1584,9 @@ struct LantasApprovalBubbleView: View {
                             )
                             .padding(.horizontal, 8)
                             .padding(.vertical, 5)
-                            .background(
+                            .overlay(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color.white.opacity(0.08))
+                                    .stroke(Color.white.opacity(0.18), lineWidth: 0.8)
                             )
                     }
                 }
@@ -2001,7 +1984,6 @@ struct LantasCollapsedNotchView: View {
                         .font(.system(size: 8.5, weight: .bold))
                         .foregroundStyle(Color.white.opacity(0.9))
                         .frame(width: 22, height: 22)
-                        .background(Circle().fill(Color.white.opacity(0.14)))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)

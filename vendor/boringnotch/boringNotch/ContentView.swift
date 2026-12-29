@@ -105,17 +105,12 @@ struct ContentView: View {
                         : cornerRadiusInsets.closed.bottom
                     )
                     .padding([.horizontal, .bottom], vm.notchState == .open ? 12 : 0)
-                    .background(.black)
+                    .background(Color.black)
                     .clipShape(currentNotchShape)
-                    .overlay(alignment: .top) {
-                        Rectangle()
-                            .fill(.black)
-                            .frame(height: 1)
-                            .padding(.horizontal, topCornerRadius)
-                    }
                     // No drop shadow around the notch: the dark halo read as a
                     // black shade under it and cost a blur pass on every
-                    // hover and resize.
+                    // hover and resize. The surface stays one pure black;
+                    // every control is ink only, with no tinted fills.
                     .padding(
                         .bottom,
                         vm.effectiveClosedNotchHeight == 0 ? 10 : 0
@@ -225,8 +220,10 @@ struct ContentView: View {
                         //                    .keyboardShortcut("E", modifiers: .command)
                     }
                 if vm.chinHeight > 0 {
+                    // Invisible hover room under the notch. Clear, never a
+                    // tinted black block over the app below.
                     Rectangle()
-                        .fill(Color.black.opacity(0.01))
+                        .fill(Color.clear)
                         .frame(width: computedChinWidth, height: vm.chinHeight)
                 }
             }
@@ -262,9 +259,16 @@ struct ContentView: View {
             }
         }
         .onChange(of: lantasConceal.concealed) { _, concealed in
-            // A chosen app came to the front: fold the open notch away too.
-            if concealed && vm.notchState == .open {
-                vm.close()
+            // A chosen app came to the front: fold the open notch away too,
+            // and drop any hover that was about to open it.
+            if concealed {
+                hoverTask?.cancel()
+                if isHovering {
+                    withAnimation(animationSpring) { isHovering = false }
+                }
+                if vm.notchState == .open {
+                    vm.close()
+                }
             }
         }
         .onChange(of: vm.anyDropZoneTargeting) { _, isTargeted in

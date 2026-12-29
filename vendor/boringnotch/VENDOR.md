@@ -39,14 +39,25 @@ changes below.
   helper falls back to `LantasScreen.primary()` everywhere (including screen
   selection and window placement) and logs the chosen screen and frame to
   `~/.lantas/notch/helper.log`.
-- `LantasConceal` (in `LantasBridge.swift`): hides the notch windows with
-  `alphaValue` and `ignoresMouseEvents` only; it never moves or resizes them.
-  It starts a 0.2 s timer and reacts to app switches. It hides only when the
-  user's "hide for these apps" rule matches the app in front, never while a
-  notice, a reveal request or a confirmation is on screen. A pointer at the top
-  edge reveals the notch and opens it. `reveal.request` and
-  `revealForAWhile(_:)` show the notch for 12 s. On startup nothing is hidden
-  unless the saved rule says so.
+- `LantasConceal` (in `LantasBridge.swift`): hides the notch windows by
+  sliding them up behind the top edge (`swallow`) and calling `orderOut` when
+  the slide ends, so a hidden notch is fully off screen and takes no clicks
+  or hover. `dropDown` orders the window back in with `orderFrontRegardless`,
+  `alphaValue = 1` and slides it down. It starts a 0.25 s timer and reacts to
+  app switches, workspace changes and the helper becoming or resigning
+  active. It hides only when the hide-in-apps rule matches the app in front
+  (`conceal.json` in `~/.lantas/notch/`, which `src-tauri/src/boring_notch.rs`
+  writes on every apply, with the `lantasHideFor*` defaults as fallback). Only a
+  waiting approval or a fresh "Done" brings the notch down in a hidden app;
+  work in progress never pins it open. While the helper itself is the active
+  app (the user types in the notch) it never counts as hidden. A pointer at
+  the top edge reveals the notch and opens it; when the pointer leaves the
+  notch area the notch hides again at once. `reveal.request` and
+  `revealForAWhile(_:)` start a 12 s reveal that ends when the pointer leaves
+  the notch after touching it, or after 4 s if the pointer never comes.
+  Switching apps ends a reveal at once. On startup nothing is hidden unless
+  the saved rule says so. `LantasBubble` and the `bubble.json` watch were
+  removed (notices were never drawn in the notch).
 
 ## Lantas features
 
@@ -81,7 +92,7 @@ changes below.
     writes `open-browser.json` for "Open in Lantas Browser" (watched by
     `src-tauri/src/boring_notch.rs`).
   - `LantasBridge.swift`: shared state and file bridge with Lantas. It reads
-    `~/.lantas/notch/bridge.json` and `bubble.json` and writes
+    `~/.lantas/notch/bridge.json` and writes
     `settings-request.json`. It relays model switches, commands and
     computer-control requests (`~/.lantas/live/config.json`,
     `~/.lantas/live/command.request`, `~/.lantas/notch/control-request.json`).

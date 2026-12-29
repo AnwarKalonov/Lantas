@@ -868,8 +868,59 @@ mod mac {
             let text = serde_json::to_string(&list).map_err(|error| error.to_string())?;
             defaults_write("lantasHiddenApps", "-string", &text)?;
         }
+        // The helper is sandboxed, so its UserDefaults live inside its
+        // container. Also write the hide rule into the shared folder as a
+        // plain file, next to bridge.json, so the helper always sees it.
+        let _ = conceal_push(settings);
         Ok(())
     }
+}
+
+/// Writes `~/.lantas/notch/conceal.json`: the hide-in-apps rule in a file the
+/// sandboxed helper can always read. The helper polls this file and applies
+/// the rule at once, with no restart needed for the rule to change.
+pub fn conceal_push(settings: &Value) -> Result<(), String> {
+    let home = std::env::var("HOME").map_err(|error| error.to_string())?;
+    let dir = std::path::PathBuf::from(home).join(".lantas").join("notch");
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let hide_for_apps = settings
+        .get("hideForApps")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let hide_for_all = settings
+        .get("hideForAllApps")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let apps: Vec<String> = settings
+        .get("hiddenApps")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|entry| !entry.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|span| span.as_millis() as u64)
+        .unwrap_or(0);
+    let payload = serde_json::json!({
+        "hideForApps": hide_for_apps,
+        "hideForAllApps": hide_for_all,
+        "hiddenApps": apps,
+        "at": at,
+    });
+    let temp = dir.join("conceal.json.tmp");
+    std::fs::write(
+        &temp,
+        serde_json::to_string(&payload).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    std::fs::rename(&temp, dir.join("conceal.json")).map_err(|error| error.to_string())?;
+    Ok(())
 }
 
 /// Writes the live notch state (agents, steps, diffs, Lantas avatar and the

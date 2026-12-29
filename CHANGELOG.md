@@ -2,6 +2,14 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.56.0 — 29 December 2026
+
+### Notch
+- **Hidden apps stay hidden.** The notch now slides fully off screen in the apps on your hide list and takes no clicks or hover while it is there. Only a waiting approval or a fresh Done line (about six seconds) brings it back down; Thinking, streaming and listening never do.
+- **The hide rule always reaches the helper.** Lantas now writes the hide-in-apps rule to `~/.lantas/notch/conceal.json` next to `bridge.json`, so the sandboxed helper sees every change in Settings at once. The old defaults keys still work as a fallback.
+- **Hover and reveal behave.** Move the pointer to the top edge to bring a hidden notch back; it stays while the pointer is in the notch area and hides again the moment the pointer leaves. An explicit reveal (shortcut, Show Notch) ends when the pointer leaves after touching the notch, or after 4 s if the pointer never comes. Switching apps ends a reveal at once. While you type in the notch, even Hide for all apps leaves it open.
+- **One flat black, no blocks.** The notch surface is pure black again: the tinted tab tray and selected tab pill, the header button capsules, the AI bar capsule, the model menu capsule, the showcase card fill, the approval card gradient, the tinted buttons, search box, clipboard rows and edit field are all ink or thin outlines now. The invisible 1-px top bar and the closed-state blur passes are gone, and the chin hover area is clear instead of a tinted black block.
+
 ## 1.55.0 — 29 December 2026
 
 ### Chat

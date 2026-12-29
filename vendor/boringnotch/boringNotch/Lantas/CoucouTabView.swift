@@ -118,7 +118,7 @@ struct LantasClipboardView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(Capsule().fill(Color.white.opacity(0.08)))
+                .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 0.7))
             }
             if shown.isEmpty {
                 VStack(spacing: 5) {
@@ -188,20 +188,23 @@ struct LantasClipboardView: View {
                     .padding(.vertical, 3.5)
                     .background(
                         Capsule().fill(
-                            copied ? Color.white.opacity(0.92) : Color.white.opacity(0.12)
+                            copied ? Color.white.opacity(0.92) : Color.clear
+                        )
+                    )
+                    .overlay(
+                        Capsule().stroke(
+                            copied ? Color.clear : Color.white.opacity(0.22),
+                            lineWidth: 0.7
                         )
                     )
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.white.opacity(copied ? 0.1 : 0.06))
-            )
+            // Hairline rows on the black notch: no tinted blocks.
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Color.white.opacity(0.08), lineWidth: 0.6)
+                    .stroke(Color.white.opacity(copied ? 0.28 : 0.12), lineWidth: 0.6)
             )
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }

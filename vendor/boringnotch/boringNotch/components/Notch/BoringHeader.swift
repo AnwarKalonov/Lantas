@@ -26,7 +26,6 @@ struct BoringHeader: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(vm.notchState == .closed ? 0 : 1)
-            .blur(radius: vm.notchState == .closed ? 20 : 0)
             .zIndex(2)
 
             if vm.notchState == .open {
@@ -48,8 +47,9 @@ struct BoringHeader: View {
                             Button(action: {
                                 vm.toggleCameraPreview()
                             }) {
-                                Capsule()
-                                    .fill(Color.white.opacity(0.08))
+                                // Ink only on the black surface: no tinted
+                                // capsule behind the icon.
+                                Color.clear
                                     .frame(width: 30, height: 30)
                                     .overlay {
                                         Image(systemName: "web.camera")
@@ -67,8 +67,7 @@ struct BoringHeader: View {
                                 }
                                 
                             }) {
-                                Capsule()
-                                    .fill(Color.white.opacity(0.08))
+                                Color.clear
                                     .frame(width: 30, height: 30)
                                     .overlay {
                                         Image(systemName: "gear")
@@ -97,7 +96,6 @@ struct BoringHeader: View {
             .font(.system(.headline, design: .rounded))
             .frame(maxWidth: .infinity, alignment: .trailing)
             .opacity(vm.notchState == .closed ? 0 : 1)
-            .blur(radius: vm.notchState == .closed ? 20 : 0)
             .zIndex(2)
         }
         .foregroundColor(.gray)

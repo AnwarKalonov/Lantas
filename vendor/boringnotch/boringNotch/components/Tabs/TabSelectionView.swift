@@ -48,13 +48,12 @@ struct TabSelectionView: View {
                                 .lineLimit(1)
                         }
                     }
+                    // The notch background stays one pure black: tabs are ink
+                    // only, with no tray and no tinted pill behind them. The
+                    // selected tab is brighter and shows its name.
                     .foregroundStyle(selected ? Color.white : Color.white.opacity(0.42))
                     .padding(.horizontal, selected ? 10 : 8)
                     .frame(height: 24)
-                    .background(
-                        Capsule()
-                            .fill(selected ? Color.white.opacity(0.11) : Color.clear)
-                    )
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -62,7 +61,6 @@ struct TabSelectionView: View {
             }
         }
         .padding(2)
-        .background(Capsule().fill(Color.white.opacity(0.035)))
         .animation(.easeOut(duration: 0.14), value: coordinator.currentView)
     }
 }

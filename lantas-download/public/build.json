@@ -1,99 +1,82 @@
 {
-  "version": "1.55.0",
-  "label": "Lantas 1.55.0 development build",
+  "version": "1.56.0",
+  "label": "Lantas 1.56.0 development build",
   "dev": true,
-  "builtAt": "2026-12-29T02:44:43Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-arm64.dmg",
+  "builtAt": "2026-12-29T18:51:10Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.56.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.55.0-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-arm64.dmg",
-      "size": 212865131,
-      "sha256": "feb00845477fc75a3105fbfdff7e7117043ad9cec98f4f681848713d744cc3b3"
+      "file": "Lantas-1.56.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.56.0-arm64.dmg",
+      "size": null,
+      "sha256": null
     },
     "macos-x64": {
       "label": "macOS (Intel)",
       "arch": "Intel",
       "format": "dmg",
-      "file": "Lantas-1.55.0-x64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-x64.dmg",
-      "size": 217353270,
-      "sha256": "3b6ce3d5673ccde7d6f3d17d357bb5d65980d38871b7ea85138826778b7649fb"
+      "file": "Lantas-1.56.0-x64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.56.0-x64.dmg",
+      "size": null,
+      "sha256": null
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.55.0-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-x64-setup.exe",
-      "size": 95821096,
-      "sha256": "86e38b3f08c287444967b9985e0f87786e50d79297326f2b56b0e98a7b3f59ee"
+      "file": "Lantas-1.56.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.56.0-x64-setup.exe",
+      "size": null,
+      "sha256": null
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.55.0-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-amd64.AppImage",
-      "size": 244087288,
-      "sha256": "86074c2b8b8d32cacae30f513e3d0c85e50fdd4a9a3e6a5a92a74c7ff69a1694"
+      "file": "Lantas-1.56.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.56.0-amd64.AppImage",
+      "size": null,
+      "sha256": null
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.55.0-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-amd64.deb",
-      "size": 172466428,
-      "sha256": "749cb66f90ab06c9f47784f57fc5bee6617195e38291032ed17d4b9943df1840"
+      "file": "Lantas-1.56.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.56.0-amd64.deb",
+      "size": null,
+      "sha256": null
     }
   },
   "sections": [
     {
-      "title": "Chat UI, now in the real chat",
+      "title": "Notch in hidden apps",
       "items": [
-        "Finished replies stay plain text like the MessagePair typing, with no bubble, border or fill.",
-        "Thinking uses the assistant-ui Reasoning panel with a timer; it starts open and folds when clicked.",
-        "Live replies type out word by word with the blue caret and catch up fast on long answers.",
-        "The Web Search card shows the real query and the real pages read for research and read steps.",
-        "Day separators, file tree, tool timeline with logos, error card and permission notices now show in the real thread.",
-        "The to-do list stays under the thread even after your next message, and the notch side chat uses the same timeline and typing."
+        "The notch now slides fully off screen in the apps you chose, and stays hidden while Lantas thinks, streams or listens.",
+        "It comes back only for a waiting approval or a fresh Done line, then hides again on its own.",
+        "Move the pointer to the top edge to bring it back; it hides again as soon as the pointer leaves the notch.",
+        "Typing in the notch keeps it open, even with Hide for all apps on.",
+        "The hide-in-apps rule now reaches the helper through a shared file, so a change in Settings applies right away."
       ]
     },
     {
-      "title": "Notch",
+      "title": "One black notch",
       "items": [
-        "Apps on the hide list no longer show the Thinking pill: the notch slides away while Lantas works and comes back only for Done (about six seconds) or a waiting approval.",
-        "Hovering or clicking the Thinking/Done pill opens the normal notch with the media controls, clipboard and tabs.",
-        "Clicking the active tab no longer collapses the notch. Tab changes are faster and do not miss clicks.",
-        "The notch shadow, approval shadow and black header pills are gone.",
-        "The pill sizes to its content, so no empty room sits between the label and Stop or the arrow. The AI tab is tighter to the notch."
-      ]
-    },
-    {
-      "title": "Approvals and logos",
-      "items": [
-        "A pending approval shows on one screen only: in the AI chat when the Lantas window is in front, in the notch when another app is in front.",
-        "Official logos for Gmail, Drive, Slack, Notion, Linear, GitHub, Figma, Vercel, Chrome, Calendar, Maps, Docs, Google, Finder, Safari, Firefox, WhatsApp, Spotify, YouTube, X, LinkedIn, Instagram, Telegram, App Store and Terminal now load in approvals, tool steps and the notch."
-      ]
-    },
-    {
-      "title": "assistant-ui setup",
-      "items": [
-        "assistant-ui setup is complete: all 28 products stay installed and the new blocks are hard-wired into the app, not only the demo."
+        "The notch is one flat black: no tinted capsules, cards, bars or pills behind the tabs, header buttons, AI bar, buttons or approvals.",
+        "Only ink and thin outlines stay on the black surface, so no more blocks of a different black."
       ]
     },
     {
       "title": "Notes",
       "items": [
-        "The Swift notch changes are compiled by CI and need a check on a real Mac."
+        "The Swift notch changes are compiled by the macOS CI build and need a check on a real Mac."
       ]
     }
   ],
-  "size": 212865131,
-  "sha256": "feb00845477fc75a3105fbfdff7e7117043ad9cec98f4f681848713d744cc3b3"
+  "size": null,
+  "sha256": null
 }

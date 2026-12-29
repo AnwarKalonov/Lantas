@@ -946,13 +946,21 @@ private struct LantasConcealRule: Codable {
 }
 
 /// Where the notch content is drawn, in screen coordinates. ContentView
-/// reports it so the notch window can let clicks pass through everywhere
-/// else: the window is a big transparent panel, and only the drawn notch
-/// should ever take a click or the keyboard.
+/// reports the view that draws it, and this reads the rect from the live
+/// window, so it always follows the current size (including the open and
+/// close animation). The notch window lets clicks pass through everywhere
+/// outside this rect: it is a big transparent panel, and only the drawn
+/// notch should ever take a click or the keyboard.
 final class LantasNotchHit {
     static let shared = LantasNotchHit()
-    /// The visible notch content on screen. Main thread only.
-    var rect: NSRect = .zero
+    /// The view that draws the notch content. Main thread only.
+    weak var view: NSView?
+    /// The visible notch content on screen, or zero when there is none.
+    var rect: NSRect {
+        guard let view, let window = view.window,
+              view.bounds.width > 1, view.bounds.height > 1 else { return .zero }
+        return window.convertToScreen(view.convert(view.bounds, to: nil))
+    }
     private init() {}
 }
 

@@ -847,29 +847,17 @@ struct NotchHitReporter: NSViewRepresentable {
     func makeNSView(context: Context) -> ReporterView { ReporterView() }
 
     func updateNSView(_ view: ReporterView, context: Context) {
-        view.report()
+        LantasNotchHit.shared.view = view
     }
 
     final class ReporterView: NSView {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            report()
-        }
-
-        override func setFrameSize(_ newSize: NSSize) {
-            super.setFrameSize(newSize)
-            report()
-        }
-
-        override func setFrameOrigin(_ newOrigin: NSPoint) {
-            super.setFrameOrigin(newOrigin)
-            report()
-        }
-
-        func report() {
-            guard let window, bounds.width > 1, bounds.height > 1 else { return }
-            let inWindow = convert(bounds, to: nil)
-            LantasNotchHit.shared.rect = window.convertToScreen(inWindow)
+            if window != nil {
+                LantasNotchHit.shared.view = self
+            } else if LantasNotchHit.shared.view === self {
+                LantasNotchHit.shared.view = nil
+            }
         }
     }
 }

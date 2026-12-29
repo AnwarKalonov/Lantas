@@ -63,8 +63,9 @@ changes below.
   removed (notices were never drawn in the notch).
 - Click-through: the notch window is a big transparent panel, so it must not
   take mouse events outside the drawn notch. `NotchHitReporter` (in
-  `ContentView.swift`) reports the drawn notch's screen rect into
-  `LantasNotchHit.shared.rect`; `LantasConceal` follows mouse moves and clicks
+  `ContentView.swift`) reports the view that draws the notch content, and
+  `LantasNotchHit.shared.rect` reads its screen rect from the live window on
+  demand (so it follows the open and close animation); `LantasConceal` follows mouse moves and clicks
   with local and global `NSEvent` monitors and sets `ignoresMouseEvents` on
   every notch window: `true` while hidden or while the pointer is away from
   the drawn notch, `false` only while the pointer is over it. Moving onto or

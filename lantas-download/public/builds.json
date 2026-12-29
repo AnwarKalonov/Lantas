@@ -4,7 +4,7 @@
       "version": "1.57.0",
       "label": "Lantas 1.57.0 development build",
       "dev": true,
-      "builtAt": "2026-12-29T21:30:00Z",
+      "builtAt": "2026-12-29T21:55:08Z",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.57.0-arm64.dmg",
       "arch": "arm64",
       "platforms": {
@@ -14,8 +14,8 @@
           "format": "dmg",
           "file": "Lantas-1.57.0-arm64.dmg",
           "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.57.0-arm64.dmg",
-          "size": null,
-          "sha256": null
+          "size": 212881079,
+          "sha256": "5ad578bbe18ec882b01b079f66b84be18cad6f345ed2620f068f3db590debdaa"
         },
         "macos-x64": {
           "label": "macOS (Intel)",
@@ -23,8 +23,8 @@
           "format": "dmg",
           "file": "Lantas-1.57.0-x64.dmg",
           "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.57.0-x64.dmg",
-          "size": null,
-          "sha256": null
+          "size": 217372808,
+          "sha256": "b37677f1b1a74976c5de8e6fa58923ab9f7fa36d5fc762c49170d89a8a294d3d"
         },
         "windows": {
           "label": "Windows",
@@ -32,8 +32,8 @@
           "format": "exe",
           "file": "Lantas-1.57.0-x64-setup.exe",
           "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.57.0-x64-setup.exe",
-          "size": null,
-          "sha256": null
+          "size": 95828976,
+          "sha256": "e64b415b6c136655c55f4333ada112b48f3d3b4b93685c00de5b8df9254269ff"
         },
         "linux": {
           "label": "Linux",
@@ -41,8 +41,8 @@
           "format": "AppImage",
           "file": "Lantas-1.57.0-amd64.AppImage",
           "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.57.0-amd64.AppImage",
-          "size": null,
-          "sha256": null
+          "size": 244095480,
+          "sha256": "d44b9c64141940d18d868e9742828a429576d81b4631058a49c523caa37d2974"
         },
         "linux-deb": {
           "label": "Linux (Debian)",
@@ -50,8 +50,8 @@
           "format": "deb",
           "file": "Lantas-1.57.0-amd64.deb",
           "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.57.0-amd64.deb",
-          "size": null,
-          "sha256": null
+          "size": 172466552,
+          "sha256": "619fcf98be9f2839fe4bbe3fb8256cb1e2e8f3f1b4be37785a777578d11fed31"
         }
       },
       "sections": [
@@ -85,8 +85,8 @@
           ]
         }
       ],
-      "size": null,
-      "sha256": null
+      "size": 212881079,
+      "sha256": "5ad578bbe18ec882b01b079f66b84be18cad6f345ed2620f068f3db590debdaa"
     },
     {
       "version": "1.56.0",

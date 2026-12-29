@@ -1,13 +1,44 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { BrandGlyphId } from "../lib/brands";
 
 /**
  * Product marks for tool steps, approval cards and site bubbles.
  *
- * Each mark is a small inline SVG in the product's real colours: Gmail's
- * four-colour M, the GitHub cat, Chrome's ring, Finder's face, and so on.
- * They are drawn at whatever size the caller asks for.
+ * The well-known products use their official logos from `public/logos` (the
+ * real Gmail M, Chrome ring, Finder face, GitHub cat, Notion, Slack…), served
+ * as plain SVG/PNG files so the app shows the true artwork in dark and light
+ * themes. Drawn fallbacks below cover the rest and show if a file is missing.
  */
+
+/** Brand id → file in `public/logos` (official marks, see public/logos/README.md). */
+const LOGO_FILES: Partial<Record<BrandGlyphId, string>> = {
+  gmail: "gmail",
+  drive: "drive",
+  slack: "slack",
+  linear: "linear",
+  notion: "notion",
+  github: "github",
+  figma: "figma",
+  vercel: "vercel",
+  browser: "chrome",
+  chrome: "chrome",
+  safari: "safari",
+  firefox: "firefox",
+  finder: "finder",
+  google: "google",
+  calendar: "calendar",
+  docs: "docs",
+  maps: "maps",
+  whatsapp: "whatsapp",
+  spotify: "spotify",
+  youtube: "youtube",
+  x: "x",
+  linkedin: "linkedin",
+  instagram: "instagram",
+  telegram: "telegram",
+  appstore: "appstore",
+  terminal: "terminal",
+};
 
 type SvgProps = { size: number; className: string };
 
@@ -83,6 +114,28 @@ function GmailMark(props: SvgProps) {
 }
 
 export function BrandMark({ id, size = 14 }: { id: BrandGlyphId; size?: number }) {
+  const [missing, setMissing] = useState(false);
+  const file = LOGO_FILES[id];
+  if (file && !missing) {
+    return (
+      <img
+        className={`brand-mark is-${id} brand-logo`}
+        src={`/logos/${file}.svg`}
+        width={size}
+        height={size}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        loading="lazy"
+        onError={() => setMissing(true)}
+      />
+    );
+  }
+  return <FallbackMark id={id} size={size} />;
+}
+
+/** Hand-drawn mark used only for brands with no logo file (and as fallback). */
+function FallbackMark({ id, size = 14 }: { id: BrandGlyphId; size?: number }) {
   const className = `brand-mark is-${id}`;
   const props: SvgProps = { size, className };
 

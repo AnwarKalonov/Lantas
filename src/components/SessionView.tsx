@@ -8,7 +8,7 @@ import type { CompareSetupProps } from "./CompareSetup";
 import { Icon } from "./Icons";
 import { Mascot } from "./Mascot";
 import { Transcript } from "./Transcript";
-import { DaySeparator, TodoList, type ContextSegment, type DatedMessage } from "./assistant-ui";
+import { DaySeparator, type ContextSegment, type DatedMessage } from "./assistant-ui";
 import {
   ModelSelectorContent,
   ModelSelectorRoot,
@@ -415,21 +415,6 @@ export function SessionView({
         onFollowUp={(text) => sendFromComposer(text)}
         busy={streaming}
       />
-
-      {session.todos && session.todos.length > 0 && (
-        <div className="chat-todos">
-          <TodoList
-            title="Tasks"
-            revision={session.todos.length}
-            maxVisible={4}
-            items={session.todos.map((todo) => ({
-              id: todo.id,
-              text: todo.text,
-              status: todo.done ? ("done" as const) : todo.active ? ("active" as const) : ("pending" as const),
-            }))}
-          />
-        </div>
-      )}
 
       {staged.length > 0 && (
         <div className="chat-review" role="status">

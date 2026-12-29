@@ -2,19 +2,22 @@
 
 import { ChevronRightIcon, type LucideIcon } from "lucide-react";
 import { cn } from "../../../lib/utils";
-import {
-  CollapsibleRoot as Collapsible,
+import { CollapsibleRoot as Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "./collapsible-root";
 import { collapsePanel, ShimmerLabel, SwapLabel } from "./surfaces";
 import { take } from "../utils/range";
+import { BrandMark } from "../../BrandMark";
+import type { BrandGlyphId } from "../../../lib/brands";
 
 export interface TimelineStep {
   id?: string;
   verb: string;
   chip: string;
   icon: LucideIcon;
+  /** Official product logo for the step (Gmail, GitHub, Chrome…). */
+  brand?: BrandGlyphId;
 }
 
 export interface TimelineStat {
@@ -79,7 +82,13 @@ export function ToolTimeline({
                 key={step.id ? `id:${step.id}` : index}
                 className="fade-in slide-in-from-bottom-1 animate-in fill-mode-both text-muted-foreground flex items-center gap-2 text-[13.5px] duration-300 motion-reduce:animate-none"
               >
-                <Icon className="text-muted-foreground size-3.5 shrink-0" />
+                {step.brand ? (
+                  <span className="flex size-3.5 shrink-0 items-center justify-center">
+                    <BrandMark id={step.brand} size={14} />
+                  </span>
+                ) : (
+                  <Icon className="text-muted-foreground size-3.5 shrink-0" />
+                )}
                 <ShimmerLabel
                   active={active}
                   className="relative inline-block leading-none"

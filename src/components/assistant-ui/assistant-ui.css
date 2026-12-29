@@ -143,14 +143,6 @@
   margin-top: 8px;
 }
 
-.chat-todos {
-  padding: 8px 20px 2px;
-}
-
-.chat-todos [data-slot="todo-list"] {
-  max-width: 100%;
-}
-
 .chat-sub-model {
   display: inline-flex;
   align-items: center;
@@ -276,6 +268,47 @@ button.context-pct {
 
 .msg-file-player {
   max-width: min(100%, 30rem);
+}
+
+/* Real chat thread: day rules, typed replies, tasks in the reply, errors. */
+.session.chat .transcript .chat-day-separator[data-slot="day-separator"] {
+  width: 100%;
+  max-width: 100%;
+  margin: 10px 0 18px;
+  gap: 0;
+}
+
+.chat-typed-reply[data-slot="message-pair-reply"],
+.chat-typed-reply {
+  font-size: 13.8px;
+  line-height: 1.72;
+  color: var(--text-2);
+}
+
+.msg-todos[data-slot="todo-list"] {
+  margin: 10px 0 8px;
+  max-width: min(100%, 30rem);
+}
+
+.aui-error-state[data-slot="error-state"] {
+  max-width: min(100%, 30rem);
+  margin: 8px 0;
+}
+
+.note-line {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+/* Side chat window: assistant-ui timeline and typed reply. */
+.notch-chat-message .aui-tool-timeline {
+  max-width: 100%;
+  margin-bottom: 6px;
+}
+
+.notch-chat-message .chat-typed-reply {
+  min-height: 1.4rem;
 }
 
 /* Thread overview popover (DaySeparator) inside the composer dock. */

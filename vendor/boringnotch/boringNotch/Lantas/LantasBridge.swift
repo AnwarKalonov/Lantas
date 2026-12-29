@@ -1143,21 +1143,15 @@ final class LantasConceal: ObservableObject {
         return now.timeIntervalSince1970 - seconds < 12
     }
 
-    /// True while a notch chat reply streams, a fresh "Done" shows or a
-    /// Composio approval waits for an answer. A stale chat snapshot (Lantas
-    /// quit mid-turn) must not keep the notch pinned open in a hidden app.
+    /// True only while a Composio approval waits for an answer or a fresh
+    /// "Done" shows. Work in progress (streaming, voice) never pulls the notch
+    /// back in an app the user chose to hide it in: only the finished turn
+    /// does. A stale chat snapshot (Lantas quit mid-turn) must not keep the
+    /// notch pinned open in a hidden app either.
     private func bridgeAttention(_ now: Date = Date()) -> Bool {
         let bridge = LantasBridge.shared
         if bridge.approval != nil { return true }
         let chat = bridge.chat
-        if chat.streaming == true {
-            let updated = chat.updatedAt ?? 0
-            let updatedMs = updated > 1_000_000_000_000 ? updated : updated * 1000
-            if updated > 0, now.timeIntervalSince1970 * 1000 - updatedMs < 30_000 {
-                return true
-            }
-        }
-        if chat.voice == true { return true }
         if let at = chat.done?.at, at > 0,
            now.timeIntervalSince1970 * 1000 - at < 6000 {
             return true

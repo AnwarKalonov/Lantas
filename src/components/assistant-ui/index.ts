@@ -37,7 +37,11 @@ export {
   type Reaction,
 } from "./elements/message-actions";
 export { MessageBranches, type MessageBranchesProps } from "./elements/message-branches";
-export { MessagePair, type MessagePairProps } from "./elements/message-pair";
+export {
+  MessagePair,
+  MessagePairReply,
+  type MessagePairProps,
+} from "./elements/message-pair";
 export {
   OptionList,
   type OptionListOption,

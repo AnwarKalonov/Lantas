@@ -16,7 +16,12 @@ let shadowPadding: CGFloat = 20
 let openNotchSize: CGSize = .init(width: 640, height: 190)
 /// The Lantas tab is one plain line — orb, typing box and model arrow — so it
 /// stays near the collapsed notch height instead of opening a big panel.
-let lantasNotchSize: CGSize = .init(width: openNotchSize.width, height: 92)
+let lantasNotchSize: CGSize = .init(width: openNotchSize.width, height: 76)
+/// The Lantas tab sized to the Mac's own notch: header plus one 34 pt bar
+/// and a hair of padding, with no empty room above or below the bar.
+@MainActor func lantasNotchSizeFor(closedHeight: CGFloat) -> CGSize {
+    .init(width: openNotchSize.width, height: max(closedHeight, 24) + 40)
+}
 /// The Lantas tab only grows for a waiting approval card (a prepared email,
 /// a command that needs an OK).
 let lantasApprovalNotchSize: CGSize = .init(width: openNotchSize.width, height: 380)

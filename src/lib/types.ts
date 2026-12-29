@@ -447,6 +447,10 @@ export type Part =
       durationMs?: number;
       /** A connected app or product mark for the step icon. */
       brand?: string;
+      /** Web query or URL of a browser step, for the WebSearch card. */
+      query?: string;
+      /** Pages a browser step read, shown as sources by the WebSearch card. */
+      sources?: Array<{ title: string; url: string }>;
     }
   | { id: string; kind: "diff"; path: string; added: number; removed: number; lines: DiffLine[] }
   | {

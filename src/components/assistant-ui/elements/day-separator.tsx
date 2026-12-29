@@ -14,10 +14,17 @@ export interface DatedMessage {
 
 export function DaySeparator({
   messages,
+  showMessages = true,
   className,
   ...props
 }: Omit<ComponentProps<"div">, "children" | "messages"> & {
   messages: readonly DatedMessage[];
+  /**
+   * False draws only the day rule (line, label, line), for the real chat
+   * thread where the rich messages sit under it. True (default) draws the
+   * sample message rows too, as in the demo.
+   */
+  showMessages?: boolean;
 }) {
   let lastDay = "";
 
@@ -43,6 +50,7 @@ export function DaySeparator({
                 <span className="bg-foreground/[0.08] h-px flex-1" />
               </div>
             )}
+            {showMessages ? (
             <div
               className={cn(
                 "group flex items-baseline gap-2",
@@ -68,6 +76,7 @@ export function DaySeparator({
                 {message.time}
               </span>
             </div>
+            ) : null}
           </div>
         );
       })}

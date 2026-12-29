@@ -2,6 +2,27 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.55.0 — 29 December 2026
+
+### Chat
+- **Plain replies, like MessagePair.** A finished answer stays plain text in the thread: no bubble, border or fill. While it streams it types out word by word with the blue caret, and long answers catch up in about half a second.
+- **Thinking you can open and fold.** Thinking uses the assistant-ui Reasoning panel ("Thinking" while it works, "Thought process (3s)" when done). It starts open and folds when clicked.
+- **Real web results.** The Web Search card now gets the real query and the real pages from the browser tool for research and read steps. Old steps still show the card.
+- **The thread uses the assistant-ui blocks.** Day separators, the tool timeline with brand logos and time chips, the file tree, the to-do list, the error card, permission grant and guardrail notices all show in the real chat and in the notch side chat. The old plain tool rows and the old "Sources" strip are gone.
+- **The to-do list stays.** Tasks stay under the thread even after your next message.
+- **Notch side chat.** It uses the same tool timeline, typed reply and thinking panel. It also no longer crashes when saved settings have no provider list.
+
+### Notch
+- **Hidden apps stay hidden while Lantas thinks.** Apps on the hide list no longer open the notch for Thinking or streaming. A fresh Done line (about six seconds) or a waiting approval brings the notch back.
+- **Hover opens the normal notch.** Hovering or clicking the Thinking/Done pill opens Home with the media controls, clipboard and tabs. It never forces the AI tab.
+- **Tabs are steady.** Clicking the active tab no longer collapses the notch. The tab slide transition is gone, the hover-close grace is longer, and the outer tap only applies when the notch is closed.
+- **Lighter drawing.** The notch shadow, the approval card shadow and the black header pills are gone. The always-on half-second timer now runs only while the Lantas pill shows, and offscreen compositing exists only during a swipe.
+- **Compact pill.** The pill sizes to its content, so no empty room sits between the label and Stop or the arrow. The left wing mirrors the right so the camera gap stays centered. The AI tab is sized to the notch.
+
+### Approvals and logos
+- **One screen per approval.** A pending approval (such as a Gmail send) shows in the AI chat when the Lantas window is in front, and in the notch when another app is in front. Changing focus moves it.
+- **Official logos.** Gmail, Drive, Slack, Notion, Linear, GitHub, Figma, Vercel, Chrome, Calendar, Maps, Docs, Google, Finder, Safari, Firefox, WhatsApp, Spotify, YouTube, X, LinkedIn, Instagram, Telegram, App Store and Terminal now load from `public/logos` in approvals, tool steps and site bubbles. Thirteen of them also ship as images in the notch helper asset catalog.
+
 ## 1.54.0 — 28 December 2026
 
 ### Chat UI (assistant-ui)

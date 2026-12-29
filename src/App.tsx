@@ -9,7 +9,12 @@ import { runToolLoop, taskWantsArtifact } from "./lib/agentRuntime";
 import { effectiveMcpServers, projectMcpDetails } from "./lib/mcp";
 import { defaultRules, describeAction } from "./lib/permissions";
 import { toolResource, type ToolCall, type ToolContext } from "./lib/tools";
-import { applyBubbleEdits, composioBubble, notchStepInfo } from "./lib/notchApproval";
+import {
+  applyBubbleEdits,
+  composioBubble,
+  notchStepInfo,
+  type NotchApprovalBubble,
+} from "./lib/notchApproval";
 import { brandForTool } from "./lib/brands";
 import { getElContext, readPage, setElContext } from "./lib/el";
 import { consumeGoogleHash, getGoogleToken } from "./lib/google";
@@ -226,6 +231,7 @@ import {
   publishNotchDecision,
   serveAppControl,
   subscribeNotchDecisions,
+  type NotchApproval,
 } from "./lib/notchBridge";
 import {
   normalizeSettingsTab,
@@ -285,6 +291,59 @@ const PROMPT_COMMANDS: Record<string, string> = {
 };
 
 const INTRO_SEEN_KEY = "lantas.intro.v130";
+
+/**
+ * The real query and the pages a finished browser step touched, for the
+ * assistant-ui WebSearch card. Research notes list pages as "1. https://…";
+ * a read result starts with "URL: …" and "Title: …". Old or unrelated steps
+ * return null so they stay plain timeline rows.
+ */
+function browserWebInfo(
+  args: Record<string, unknown>,
+  outcome: { ok: boolean; content?: string; resource?: string },
+): { query?: string; sources?: Array<{ title: string; url: string }> } | null {
+  if (!outcome.ok) return null;
+  const action = String(args.action ?? "").trim().toLowerCase();
+  const content = String(outcome.content ?? "");
+  const sources: Array<{ title: string; url: string }> = [];
+  const seen = new Set<string>();
+  const add = (rawUrl: string, title?: string) => {
+    const url = rawUrl.trim().replace(/[),.;]+$/, "");
+    if (!/^https?:\/\//i.test(url) || seen.has(url)) return;
+    seen.add(url);
+    let host = url;
+    try {
+      host = new URL(url).hostname.replace(/^www\./i, "");
+    } catch {
+      /* keep the raw URL */
+    }
+    sources.push({ title: (title || host).slice(0, 120), url });
+  };
+  if (["research", "browse", "deep_research", "search", "web_search"].includes(action)) {
+    const query =
+      String(args.query ?? args.q ?? args.url ?? args.target ?? "").trim() || "Web research";
+    for (const line of content.split(/\n+/)) {
+      const numbered = /^\s*\d+\.\s+(https?:\/\/\S+)/i.exec(line);
+      if (numbered) add(numbered[1]);
+    }
+    if (!sources.length) {
+      for (const match of content.matchAll(/https?:\/\/[^\s)\]>"']+/gi)) add(match[0]);
+    }
+    return { query, sources: sources.slice(0, 6) };
+  }
+  if (["read", "read_page", "fetch_url", "open", "open_url", "navigate"].includes(action)) {
+    const target =
+      String(args.url ?? args.target ?? args.link ?? args.query ?? "").trim() ||
+      String(outcome.resource ?? "");
+    const title = /^Title:\s*(.+)$/im.exec(content)?.[1]?.trim();
+    const url =
+      /^URL:\s*(https?:\/\/\S+)/im.exec(content)?.[1] ??
+      (/^https?:\/\//i.test(target) ? target : "");
+    if (url) add(url, title);
+    if (sources.length) return { query: title || target || sources[0].url, sources };
+  }
+  return null;
+}
 
 export function App() {
   const still = useStill();
@@ -432,6 +491,20 @@ export function App() {
   const approvalIdRef = useRef<string | null>(null);
   const approvalRef = useRef(approval);
   approvalRef.current = approval;
+  /** The pending approval card for the notch, if the notch is showing it now. */
+  const notchApprovalRef = useRef<{
+    id: string;
+    request: NotchApproval;
+    bubble: NotchApprovalBubble | null;
+    label: string;
+  } | null>(null);
+  /** The card's payload whatever surface shows it, so focus can move it. */
+  const pendingApprovalRef = useRef<{
+    id: string;
+    request: NotchApproval;
+    bubble: NotchApprovalBubble | null;
+    label: string;
+  } | null>(null);
   /** Lets code defined before requestApproval (Sky voice) ask for approval. */
   const requestApprovalRef = useRef<
     ((call: ToolCall, resource: string) => Promise<boolean>) | null
@@ -1639,6 +1712,38 @@ export function App() {
     [patchMessage],
   );
 
+  /** Takes the pending card off the notch (the chat is in front, or it settled). */
+  const withdrawNotchApproval = useCallback((id?: string) => {
+    const live = notchApprovalRef.current;
+    if (!live || (id && live.id !== id)) return;
+    notchApprovalRef.current = null;
+    clearNotchApproval(live.id);
+    void notchClearApproval();
+  }, []);
+
+  /** Puts the pending card in the notch (another app is in front). */
+  const offerNotchApproval = useCallback(
+    (pending: {
+      id: string;
+      request: NotchApproval;
+      bubble: NotchApprovalBubble | null;
+      label: string;
+    }) => {
+      notchApprovalRef.current = pending;
+      publishNotchApproval(pending.request);
+      if (pending.bubble) {
+        // Connected-app cards (Gmail, Slack…) show the rich bubble with
+        // fields and Send / Edit / X; its answer arrives in the response file.
+        void notchWriteApproval(pending.bubble);
+      } else {
+        // A plain approval makes the request visible under the notch even
+        // when the notch is hidden for the app in front.
+        void notchBubble("Lantas needs approval", pending.label);
+      }
+    },
+    [],
+  );
+
   const settleApproval = useCallback(
     (allowed: boolean, remember = false, editedFields?: Record<string, string>) => {
       const current = approvalRef.current;
@@ -1690,6 +1795,8 @@ export function App() {
         publishNotchDecision({ id, allowed, remember, at: Date.now() });
         clearNotchApproval(id);
         void notchClearApproval();
+        if (notchApprovalRef.current?.id === id) notchApprovalRef.current = null;
+        if (pendingApprovalRef.current?.id === id) pendingApprovalRef.current = null;
         finishApprovalPart(id, allowed, editedFields);
       }
       approvalResolve.current?.(allowed);
@@ -1711,6 +1818,8 @@ export function App() {
     publishNotchDecision({ id, allowed: false, remember: false, at: Date.now() });
     clearNotchApproval(id);
     void notchClearApproval();
+    if (notchApprovalRef.current?.id === id) notchApprovalRef.current = null;
+    if (pendingApprovalRef.current?.id === id) pendingApprovalRef.current = null;
     finishApprovalPart(id, false);
     approvalResolve.current?.(false);
     approvalResolve.current = null;
@@ -1745,6 +1854,30 @@ export function App() {
       }),
     [settleApproval],
   );
+
+  // The approval card lives on one surface at a time: in the AI chat while the
+  // Lantas window is in front, in the notch while another app is in front.
+  // Switching windows moves the card too, so it never shows in both places.
+  useEffect(() => {
+    const lantasInFront = () => document.hasFocus() && !document.hidden;
+    const syncToFront = () => {
+      const pending = pendingApprovalRef.current;
+      if (!pending) return;
+      if (lantasInFront()) {
+        withdrawNotchApproval(pending.id);
+      } else if (notchApprovalRef.current?.id !== pending.id) {
+        offerNotchApproval(pending);
+      }
+    };
+    window.addEventListener("focus", syncToFront);
+    window.addEventListener("blur", syncToFront);
+    document.addEventListener("visibilitychange", syncToFront);
+    return () => {
+      window.removeEventListener("focus", syncToFront);
+      window.removeEventListener("blur", syncToFront);
+      document.removeEventListener("visibilitychange", syncToFront);
+    };
+  }, [offerNotchApproval, withdrawNotchApproval]);
 
   const requestMoreSteps = useCallback(() => {
     const clock = limitClock.current;
@@ -1789,18 +1922,25 @@ export function App() {
           resolve(allowed);
         };
         const label = describeAction(call.name, resource);
-        // The same permission card opens in the notch. Whichever window
-        // answers first settles this promise; the other card closes.
         const id = uid("approval");
         approvalIdRef.current = id;
-        publishNotchApproval({ id, call, resource, label, at: Date.now() });
+        const request: NotchApproval = { id, call, resource, label, at: Date.now() };
         const bubble = composioBubble(call, label);
         if (bubble) {
           bubble.id = id;
           bubble.at = Date.now();
         }
+        const pending = { id, request, bubble: bubble ?? null, label };
+        pendingApprovalRef.current = pending;
+        // One surface only: the AI chat while the Lantas window is in front,
+        // the notch while another app is in front (or when the turn has no
+        // chat card of its own, as in the notch's own chat).
+        const lantasInFront = typeof document !== "undefined" && document.hasFocus() && !document.hidden;
+        if (!(target && lantasInFront)) offerNotchApproval(pending);
         // A request that came from a chat turn shows its card right in the
         // thread: the prepared Gmail box, or the command waiting for an OK.
+        // It stays there, marked allowed or declined, even when answered in
+        // the notch.
         if (target) {
           const partId = uid("part");
           approvalPartRef.current.set(id, {
@@ -1826,10 +1966,9 @@ export function App() {
           }));
         }
         if (bubble) {
-          // A connected app action gets the Gmail-style bubble in the notch
-          // (app icon, fields, Send / Edit / X). Its answer arrives in
+          // A connected app action gets the Gmail-style bubble when the notch
+          // is the surface showing it. Its answer arrives in
           // approval.response.json with any edited fields.
-          void notchWriteApproval(bubble);
           const poll = window.setInterval(() => {
             if (approvalIdRef.current !== id) {
               window.clearInterval(poll);
@@ -1849,16 +1988,14 @@ export function App() {
               approvalIdRef.current = null;
               void notchClearApproval();
               publishNotchDecision({ id, allowed: approvedNow, remember: false, at: Date.now() });
+              if (notchApprovalRef.current?.id === id) notchApprovalRef.current = null;
+              if (pendingApprovalRef.current?.id === id) pendingApprovalRef.current = null;
               finishApprovalPart(id, approvedNow, fields);
               approvalResolve.current?.(approvedNow);
               approvalResolve.current = null;
               setApproval(null);
             });
           }, 450);
-        } else {
-          // A bubble under the notch makes the request visible even when the
-          // notch is hidden for the app in front.
-          void notchBubble("Lantas needs approval", label);
         }
         setApproval({
           call,
@@ -1868,7 +2005,7 @@ export function App() {
         });
       });
     },
-    [finishApprovalPart, patchMessage],
+    [finishApprovalPart, offerNotchApproval, patchMessage],
   );
   requestApprovalRef.current = requestApproval;
 
@@ -3084,6 +3221,7 @@ export function App() {
           let editedFiles = 0;
           let actedTools = 0;
           const toolNames = new Map<string, string>();
+          const toolArgs = new Map<string, Record<string, unknown>>();
           let browserStarted = false;
           let browserToolRan = false;
           const browserToolIds = new Set<string>();
@@ -3770,6 +3908,7 @@ export function App() {
               closeReasoning();
               toolStarted.set(id, Date.now());
               toolNames.set(id, call.name);
+              toolArgs.set(id, call.args);
               setNotchStep(id, { state: "run" }, label, notchStepInfo(call.name, call.args));
               publishNotchProgress(true);
               if (call.name === "browser") {
@@ -3831,6 +3970,8 @@ export function App() {
               toolStarted.delete(id);
               const finishedTool = toolNames.get(id);
               toolNames.delete(id);
+              const finishedArgs = toolArgs.get(id) ?? {};
+              toolArgs.delete(id);
               setNotchStep(id, { state: stateOfTool === "error" ? "error" : "done" });
               if (outcome.ok && outcome.showcase) notchProgressShowcase = outcome.showcase;
               publishNotchProgress(true);
@@ -3916,11 +4057,14 @@ export function App() {
                     ];
                   }
                   if (part.id !== id || part.kind !== "tool") return [part];
+                  const web =
+                    finishedTool === "browser" ? browserWebInfo(finishedArgs, outcome) : null;
                   const next: Part = {
                     ...part,
                     detail: outcome.summary,
                     state: stateOfTool,
                     durationMs,
+                    ...(web ?? {}),
                   };
                   const additions: Part[] = [];
                   if (outcome.diff) {

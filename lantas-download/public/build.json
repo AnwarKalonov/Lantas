@@ -1,98 +1,99 @@
 {
-  "version": "1.54.0",
-  "label": "Lantas 1.54.0 development build",
+  "version": "1.55.0",
+  "label": "Lantas 1.55.0 development build",
   "dev": true,
-  "builtAt": "2026-12-28T23:28:05Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.54.0-arm64.dmg",
+  "builtAt": "2026-12-29T02:45:00Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.54.0-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.54.0-arm64.dmg",
-      "size": 212793113,
-      "sha256": "1a25652ed240c3122bd017a7e766826d6128a982e1b4d5a1de6fdfdbd0dc4bd5"
+      "file": "Lantas-1.55.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-arm64.dmg",
+      "size": null,
+      "sha256": null
     },
     "macos-x64": {
       "label": "macOS (Intel)",
       "arch": "Intel",
       "format": "dmg",
-      "file": "Lantas-1.54.0-x64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.54.0-x64.dmg",
-      "size": 217280693,
-      "sha256": "58d7714df50d04788d059948fa9e1541ec34c7fcb8a58db64a67f219a3ae2b28"
+      "file": "Lantas-1.55.0-x64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-x64.dmg",
+      "size": null,
+      "sha256": null
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.54.0-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.54.0-x64-setup.exe",
-      "size": 95794744,
-      "sha256": "48d2609f2b9c6caa960a5f961583aee52a90b8ccdf816ca24aa02e7996354744"
+      "file": "Lantas-1.55.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-x64-setup.exe",
+      "size": null,
+      "sha256": null
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.54.0-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.54.0-amd64.AppImage",
-      "size": 244054520,
-      "sha256": "5b8d24b35c7df1207652ee4133565898536282917fb8d29a9d9619e3baf1ed58"
+      "file": "Lantas-1.55.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-amd64.AppImage",
+      "size": null,
+      "sha256": null
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.54.0-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.54.0-amd64.deb",
-      "size": 172443746,
-      "sha256": "67ea846ddfe03580a12ee8248f9f78daac9ba982a241a37edb352b58adbe7d82"
+      "file": "Lantas-1.55.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-amd64.deb",
+      "size": null,
+      "sha256": null
     }
   },
   "sections": [
     {
-      "title": "Chat UI",
+      "title": "Chat UI, now in the real chat",
       "items": [
-        "The chat now uses assistant-ui for its cards: tool timeline, reasoning, approval card, code diff, file tree, web search, artifact card, todo list, file cards, message actions, context breakdown, command palette, model selector, voice conversation and more.",
-        "A built-in UI demo chat shows every assistant-ui product in one thread: timeline, diffs, file tree, approvals, permission grant, guardrail notice, question flow, booking form, voice, command palette and MCP settings.",
-        "LaTeX math in replies (KaTeX), code diffs with Keep, Discard and Open file, a changed-files tree under replies, and a model switcher in the thread header.",
-        "The context % button in the composer opens the context breakdown, and the thread header has a day overview and a recap card."
+        "Finished replies stay plain text like the MessagePair typing, with no bubble, border or fill.",
+        "Thinking uses the assistant-ui Reasoning panel with a timer; it starts open and folds when clicked.",
+        "Live replies type out word by word with the blue caret and catch up fast on long answers.",
+        "The Web Search card shows the real query and the real pages read for research and read steps.",
+        "Day separators, file tree, tool timeline with logos, error card and permission notices now show in the real thread.",
+        "The to-do list stays under the thread even after your next message, and the notch side chat uses the same timeline and typing."
       ]
     },
     {
-      "title": "Forms in chat and browser",
+      "title": "Notch",
       "items": [
-        "Contact and booking details are asked with a form right inside the AI chat and inside the Lantas Browser AI panel: name, email, phone, party size and notes.",
-        "Choices such as a date, a time or a table use the question flow and option list instead of plain text questions."
+        "Apps on the hide list no longer show the Thinking pill: the notch slides away while Lantas works and comes back only for Done (about six seconds) or a waiting approval.",
+        "Hovering or clicking the Thinking/Done pill opens the normal notch with the media controls, clipboard and tabs.",
+        "Clicking the active tab no longer collapses the notch. Tab changes are faster and do not miss clicks.",
+        "The notch shadow, approval shadow and black header pills are gone.",
+        "The pill sizes to its content, so no empty room sits between the label and Stop or the arrow. The AI tab is tighter to the notch."
       ]
     },
     {
-      "title": "Notch, approvals and browser",
+      "title": "Approvals and logos",
       "items": [
-        "Apps on the hide list hide the notch right away: the reveal lock cancels on app switch, and hide takes 0.16 s and reveal 0.2 s.",
-        "The collapsed thinking pill is much narrower, and clicking its body expands the AI notch while Stop still stops without expanding.",
-        "Terminal commands always show Run command, Always allow and Deny in chat and in the notch.",
-        "Clicking a file in a results card reveals it in Finder, including ~ and file:// paths.",
-        "Lantas Browser is separate from computer use: the Act switch is browser-only, and web tasks use only the browser tool.",
-        "Dark-mode chat uses one flat black ramp with no tone shifts while a reply streams."
+        "A pending approval shows on one screen only: in the AI chat when the Lantas window is in front, in the notch when another app is in front.",
+        "Official logos for Gmail, Drive, Slack, Notion, Linear, GitHub, Figma, Vercel, Chrome, Calendar, Maps, Docs, Google, Finder, Safari, Firefox, WhatsApp, Spotify, YouTube, X, LinkedIn, Instagram, Telegram, App Store and Terminal now load in approvals, tool steps and the notch."
       ]
     },
     {
-      "title": "Smoother",
+      "title": "assistant-ui setup",
       "items": [
-        "Less background work: lighter animations, batched saves, fewer timers and smaller startup chunks, so Lantas stays smooth with other apps open."
+        "assistant-ui setup is complete: all 28 products stay installed and the new blocks are hard-wired into the app, not only the demo."
       ]
     },
     {
       "title": "Notes",
       "items": [
-        "The Mac notch and Rust changes are compiled by CI and need a check on a real Mac."
+        "The Swift notch changes are compiled by CI and need a check on a real Mac."
       ]
     }
   ],
-  "size": 212793113,
-  "sha256": "1a25652ed240c3122bd017a7e766826d6128a982e1b4d5a1de6fdfdbd0dc4bd5"
+  "size": null,
+  "sha256": null
 }

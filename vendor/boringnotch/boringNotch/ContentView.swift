@@ -113,10 +113,9 @@ struct ContentView: View {
                             .frame(height: 1)
                             .padding(.horizontal, topCornerRadius)
                     }
-                    .shadow(
-                        color: ((vm.notchState == .open || isHovering) && Defaults[.enableShadow])
-                            ? .black.opacity(0.7) : .clear, radius: Defaults[.cornerRadiusScaling] ? 6 : 4
-                    )
+                    // No drop shadow around the notch: the dark halo read as a
+                    // black shade under it and cost a blur pass on every
+                    // hover and resize.
                     .padding(
                         .bottom,
                         vm.effectiveClosedNotchHeight == 0 ? 10 : 0
@@ -136,10 +135,11 @@ struct ContentView: View {
                     .onHover { hovering in
                         handleHover(hovering)
                     }
-                    .conditionalModifier(!(vm.notchState == .closed && collapsedActive)) { view in
-                        // While the collapsed Lantas pill is up, the pill itself
-                        // handles clicks (orb, text, Stop and empty space), so
-                        // this outer tap must not swallow the Stop button.
+                    .conditionalModifier(vm.notchState == .closed && !collapsedActive) { view in
+                        // Only the closed notch opens on click. While the notch
+                        // is open the tab buttons and controls must receive
+                        // every click themselves, and the collapsed Lantas
+                        // pill has its own buttons (orb, text, Stop).
                         view.onTapGesture {
                             doOpen()
                         }
@@ -233,18 +233,26 @@ struct ContentView: View {
         }
         .padding(.bottom, 8)
         .frame(maxWidth: windowSize.width, maxHeight: windowSize.height, alignment: .top)
-        .compositingGroup()
-        .scaleEffect(
-            x: gestureScale,
-            y: gestureScale,
-            anchor: .top
-        )
-        .animation(.smooth, value: gestureProgress)
+        // Offscreen compositing and a scale of 1.0 keep text soft and add a
+        // render pass on every frame, so they only exist during a swipe.
+        .conditionalModifier(gestureProgress != 0) { view in
+            view
+                .compositingGroup()
+                .scaleEffect(x: gestureScale, y: gestureScale, anchor: .top)
+                .animation(.smooth, value: gestureProgress)
+        }
         .background(dragDetector)
         .preferredColorScheme(.dark)
         .environmentObject(vm)
-        .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
-            activityClock &+= 1
+        .task(id: collapsedActive) {
+            // Tick only while the collapsed Lantas pill is on screen, so its
+            // Done line leaves after six seconds. An idle notch runs no timer.
+            guard collapsedActive else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
+                activityClock &+= 1
+            }
         }
         .onChange(of: lantasConceal.revealedAtTop) { _, revealed in
             // The pointer reached the top edge while the notch was hidden for
@@ -417,13 +425,8 @@ struct ContentView: View {
                         ShelfView()
                     }
                 }
-                .transition(
-                    .asymmetric(
-                        insertion: .move(edge: .top).combined(with: .opacity),
-                        removal: .move(edge: .top).combined(with: .opacity)
-                    )
-                    .animation(.spring(response: 0.28, dampingFraction: 0.86, blendDuration: 0))
-                )
+                // Tabs swap in place with no slide transition: the whole page
+                // moving out from under the pointer made tab clicks miss.
                 .zIndex(1)
                 .allowsHitTesting(vm.notchState == .open)
                 .opacity(gestureProgress != 0 ? 1.0 - min(abs(gestureProgress) * 0.1, 0.3) : 1.0)
@@ -573,12 +576,14 @@ struct ContentView: View {
     }
 
     private func doOpen() {
-        // Expanding the collapsed Lantas pill always lands on the AI tab, no
-        // matter which area was clicked or hovered (the camera gap, an empty
-        // margin, the orb, swipe or hover).
+        // Hovering or clicking the collapsed Thinking/Done pill opens the
+        // normal notch (Home, with the media controls and tabs). The AI tab is
+        // one click away in the tab bar; it is never forced on the user.
         if vm.notchState == .closed && collapsedActive {
             coordinator.lantasAIBar = false
-            coordinator.currentView = .coucou
+            if coordinator.currentView == .coucou {
+                coordinator.currentView = .home
+            }
         }
         withAnimation(animationSpring) {
             vm.open()
@@ -599,7 +604,9 @@ struct ContentView: View {
         if coordinator.currentView == .coucou {
             // The AI tab stays one small line. Only a waiting approval card
             // (a prepared email, a command that needs an OK) makes it taller.
-            return lantasBridge.approval != nil ? lantasApprovalNotchSize : lantasNotchSize
+            return lantasBridge.approval != nil
+                ? lantasApprovalNotchSize
+                : lantasNotchSizeFor(closedHeight: vm.closedNotchSize.height)
         }
         return openNotchSize
     }
@@ -620,14 +627,16 @@ struct ContentView: View {
         resizeNotchWindows()
     }
 
-    /// The notch window only needs a tall frame while the Lantas tab shows a
-    /// waiting approval card, or while a closed approval hangs under it. Every
-    /// other state stays the small frame so it never blocks clicks below the
-    /// notch. The top edge stays where the screen put it.
+    /// The notch window only needs a tall frame while a normal tab is open or
+    /// a waiting approval card shows. The Lantas tab and the closed notch stay
+    /// small so the transparent window never blocks clicks in the app below.
+    /// The top edge stays where the screen put it.
     private func resizeNotchWindows() {
         let height: CGFloat
         if vm.notchState == .open, coordinator.currentView == .coucou {
-            height = (lantasBridge.approval != nil ? lantasApprovalNotchSize.height : lantasNotchSize.height) + shadowPadding
+            height = (lantasBridge.approval != nil
+                ? lantasApprovalNotchSize.height
+                : lantasNotchSizeFor(closedHeight: vm.closedNotchSize.height).height) + shadowPadding
         } else if vm.notchState == .closed, lantasBridge.approval != nil {
             // Room for the approval card and its edit fields below the notch.
             height = lantasApprovalNotchSize.height
@@ -692,7 +701,9 @@ struct ContentView: View {
             }
         } else {
             hoverTask = Task {
-                try? await Task.sleep(for: .milliseconds(45))
+                // A short grace period: moving between a tab button and the
+                // page, or across the notch edge, must not snap it shut.
+                try? await Task.sleep(for: .milliseconds(260))
                 guard !Task.isCancelled else { return }
                 
                 await MainActor.run {

@@ -13,6 +13,7 @@
 
 import AppKit
 import Combine
+import Defaults
 import Foundation
 import SwiftUI
 
@@ -650,6 +651,34 @@ enum LantasAppIconResolver {
         "photos": "Photos",
     ]
 
+    /// Official brand logos compiled into the helper's asset catalog (rendered
+    /// from the SVG logos shipped in the Lantas app). Used for connected apps
+    /// that have no Mac app of their own, such as Gmail.
+    static let brandAssets: [String: String] = [
+        "gmail": "BrandGmail",
+        "drive": "BrandDrive",
+        "googledrive": "BrandDrive",
+        "google-drive": "BrandDrive",
+        "slack": "BrandSlack",
+        "notion": "BrandNotion",
+        "linear": "BrandLinear",
+        "github": "BrandGithub",
+        "figma": "BrandFigma",
+        "vercel": "BrandVercel",
+        "chrome": "BrandChrome",
+        "browser": "BrandChrome",
+        "calendar": "BrandCalendar",
+        "maps": "BrandMaps",
+        "docs": "BrandDocs",
+        "google": "BrandGoogle",
+    ]
+
+    static func brandImage(for app: String?) -> NSImage? {
+        let key = (app ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let asset = brandAssets[key] else { return nil }
+        return NSImage(named: NSImage.Name(asset)) ?? Bundle.main.image(forResource: asset)
+    }
+
     static func image(for app: String?, symbol: String?) -> NSImage? {
         let key = (app ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if key.isEmpty || key == "screenshot" || key == "lantas" { return nil }
@@ -672,6 +701,9 @@ enum LantasAppIconResolver {
                 }
             }
         }
+        // No Mac app for this name: show the official brand logo compiled into
+        // the asset catalog (Gmail, Notion, Linear, GitHub…) when there is one.
+        if let brand = brandImage(for: key) { return brand }
         return nil
     }
 
@@ -1476,7 +1508,6 @@ struct LantasApprovalBubbleView: View {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .stroke(Color.white.opacity(0.12), lineWidth: 0.9)
         )
-        .shadow(color: .black.opacity(0.55), radius: 18, y: 8)
         .onAppear { loadValues() }
         .onChange(of: approval.id) { _, _ in
             editing = false
@@ -1856,29 +1887,13 @@ struct LantasCollapsedNotchView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Button {
-                openDeck()
-            } label: {
-                HStack(spacing: 0) {
-                    LantasOrbView(size: 22, state: orbState)
-                        .overlay(alignment: .bottomTrailing) {
-                            if voiceOn && !thinking {
-                                Image(systemName: "mic.fill")
-                                    .font(.system(size: 6.5, weight: .bold))
-                                    .foregroundStyle(Color.black.opacity(0.9))
-                                    .frame(width: 13, height: 13)
-                                    .background(Circle().fill(Color.white.opacity(0.95)))
-                                    .offset(x: 2, y: 2)
-                            }
-                        }
-                    Spacer(minLength: 0)
-                }
-                .padding(.leading, 8)
-                .frame(width: 42, height: max(vm.effectiveClosedNotchHeight, 34), alignment: .leading)
-                .contentShape(Rectangle())
+            // The left wing is a hidden mirror of the right one, so the black
+            // camera gap stays centered under the real notch and the pill stays
+            // symmetric while its label grows or shrinks.
+            ZStack(alignment: .leading) {
+                rightCluster.hidden()
+                orbButton
             }
-            .buttonStyle(.plain)
-            .help("Open Lantas")
 
             // The camera notch area: keep it black and empty, and let a click
             // here open the AI notch like the orb does.
@@ -1890,67 +1905,10 @@ struct LantasCollapsedNotchView: View {
                     openDeck()
                 }
 
-            HStack(spacing: 4) {
-                Button {
-                    openDeck()
-                } label: {
-                    HStack(spacing: 4) {
-                        if thinking && !voiceOn, let step = runningStep {
-                            LantasAppIcon(app: step.app, symbol: step.symbol ?? lantasStepIcon(step.kind), size: 14)
-                        }
-                        if let line = lineText {
-                            Text(line)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(0.92))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        } else {
-                            LantasTypingText(fontSize: 12, color: Color.white.opacity(0.66))
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Open Lantas")
-
-                if voiceOn || thinking {
-                    Button {
-                        if voiceOn {
-                            LantasBridge.stopVoice()
-                        } else {
-                            LantasBridge.cancelChat()
-                        }
-                    } label: {
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 8.5, weight: .bold))
-                            .foregroundStyle(Color.white.opacity(0.9))
-                            .frame(width: 24, height: 24)
-                            .background(Circle().fill(Color.white.opacity(0.14)))
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(voiceOn ? "Stop the microphone" : "Stop")
-                } else {
-                    Button {
-                        openDeck()
-                    } label: {
-                        Image(systemName: "chevron.up")
-                            .font(.system(size: 8.5, weight: .bold))
-                            .foregroundStyle(Color.white.opacity(0.4))
-                            .frame(width: 20, height: 20)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Open Lantas")
-                }
-            }
-            .padding(.trailing, 8)
-            .frame(width: 136, alignment: .leading)
+            rightCluster
         }
-        .frame(width: vm.closedNotchSize.width + 178, height: max(vm.effectiveClosedNotchHeight, 34))
-        // Empty parts of the pill (the margins around the buttons) open the AI
+        .frame(height: max(vm.effectiveClosedNotchHeight, 34))
+        // Empty parts of the pill (the margins around the buttons) open the
         // notch too. The background layer sits behind the buttons, so the Stop
         // button keeps its own click and never expands the notch by mistake.
         .background(
@@ -1960,6 +1918,12 @@ struct LantasCollapsedNotchView: View {
                     openDeck()
                 }
         )
+        // Hovering the Thinking/Done pill opens the normal notch at once; no
+        // click is needed.
+        .onHover { hovering in
+            guard hovering, vm.notchState == .closed, Defaults[.openNotchOnHover] else { return }
+            openDeck()
+        }
         .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
             tick &+= 1
         }
@@ -1971,9 +1935,101 @@ struct LantasCollapsedNotchView: View {
         }
     }
 
+    /// Orb on the left wing: opens the normal notch.
+    private var orbButton: some View {
+        Button {
+            openDeck()
+        } label: {
+            HStack(spacing: 0) {
+                LantasOrbView(size: 22, state: orbState)
+                    .overlay(alignment: .bottomTrailing) {
+                        if voiceOn && !thinking {
+                            Image(systemName: "mic.fill")
+                                .font(.system(size: 6.5, weight: .bold))
+                                .foregroundStyle(Color.black.opacity(0.9))
+                                .frame(width: 13, height: 13)
+                                .background(Circle().fill(Color.white.opacity(0.95)))
+                                .offset(x: 2, y: 2)
+                        }
+                    }
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 6)
+            .frame(height: max(vm.effectiveClosedNotchHeight, 34), alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Open Lantas")
+    }
+
+    /// The status label and the Stop or open button. It is exactly as wide as
+    /// its content, so no empty room sits between the label and the buttons.
+    private var rightCluster: some View {
+        HStack(spacing: 4) {
+            Button {
+                openDeck()
+            } label: {
+                HStack(spacing: 4) {
+                    if thinking && !voiceOn, let step = runningStep {
+                        LantasAppIcon(app: step.app, symbol: step.symbol ?? lantasStepIcon(step.kind), size: 14)
+                    }
+                    if let line = lineText {
+                        Text(line)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.92))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: 120, alignment: .leading)
+                    } else {
+                        LantasTypingText(fontSize: 12, color: Color.white.opacity(0.66))
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Open Lantas")
+
+            if voiceOn || thinking {
+                Button {
+                    if voiceOn {
+                        LantasBridge.stopVoice()
+                    } else {
+                        LantasBridge.cancelChat()
+                    }
+                } label: {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(0.9))
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(Color.white.opacity(0.14)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(voiceOn ? "Stop the microphone" : "Stop")
+            } else {
+                Button {
+                    openDeck()
+                } label: {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(0.4))
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Open the notch")
+            }
+        }
+        .padding(.trailing, 6)
+    }
+
     private func openDeck() {
+        // Open the normal notch (Home: media, tabs, clipboard). The AI tab is
+        // one click away in the tab bar.
         coordinator.lantasAIBar = false
-        coordinator.currentView = .coucou
+        if coordinator.currentView == .coucou {
+            coordinator.currentView = .home
+        }
         withAnimation(.spring(response: 0.26, dampingFraction: 0.86, blendDuration: 0)) {
             vm.open()
         }

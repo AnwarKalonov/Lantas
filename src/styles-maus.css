@@ -130,23 +130,18 @@
   text-overflow: clip;
 }
 
-/* Prose replies sit in the bot bubble with the same neutral ink as light mode.
-   Tool runs, diffs, shell output and artifact cards stay flat rows, so the
-   work stays readable. No blue tint or tone shift in dark chat. */
+/* A finished reply stays plain in the thread, like the streaming MessagePair
+   typing: no bubble, border or fill. It only gets the same neutral ink and a
+   readable line width. Tool runs, diffs and cards stay flat rows too. */
 [data-theme="dark"] .session.chat .assistant-block > .md {
-  width: fit-content;
-  max-width: min(600px, 94%);
-  padding: 11px 15px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  border-bottom-left-radius: 6px;
-  background: var(--card-bg, var(--m-bubble-bot));
+  width: 100%;
+  max-width: min(680px, 100%);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
   color: var(--text);
   box-shadow: none;
-}
-
-[data-theme="dark"] .session.chat .assistant-block > .md + .md {
-  border-top-left-radius: 6px;
 }
 
 [data-theme="dark"] .session.chat .assistant-block > .md p,

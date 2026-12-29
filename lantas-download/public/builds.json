@@ -1,6 +1,105 @@
 {
   "builds": [
     {
+      "version": "1.55.0",
+      "label": "Lantas 1.55.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-29T02:45:00Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.55.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-arm64.dmg",
+          "size": null,
+          "sha256": null
+        },
+        "macos-x64": {
+          "label": "macOS (Intel)",
+          "arch": "Intel",
+          "format": "dmg",
+          "file": "Lantas-1.55.0-x64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-x64.dmg",
+          "size": null,
+          "sha256": null
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.55.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-x64-setup.exe",
+          "size": null,
+          "sha256": null
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.55.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-amd64.AppImage",
+          "size": null,
+          "sha256": null
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.55.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.55.0-amd64.deb",
+          "size": null,
+          "sha256": null
+        }
+      },
+      "sections": [
+        {
+          "title": "Chat UI, now in the real chat",
+          "items": [
+            "Finished replies stay plain text like the MessagePair typing, with no bubble, border or fill.",
+            "Thinking uses the assistant-ui Reasoning panel with a timer; it starts open and folds when clicked.",
+            "Live replies type out word by word with the blue caret and catch up fast on long answers.",
+            "The Web Search card shows the real query and the real pages read for research and read steps.",
+            "Day separators, file tree, tool timeline with logos, error card and permission notices now show in the real thread.",
+            "The to-do list stays under the thread even after your next message, and the notch side chat uses the same timeline and typing."
+          ]
+        },
+        {
+          "title": "Notch",
+          "items": [
+            "Apps on the hide list no longer show the Thinking pill: the notch slides away while Lantas works and comes back only for Done (about six seconds) or a waiting approval.",
+            "Hovering or clicking the Thinking/Done pill opens the normal notch with the media controls, clipboard and tabs.",
+            "Clicking the active tab no longer collapses the notch. Tab changes are faster and do not miss clicks.",
+            "The notch shadow, approval shadow and black header pills are gone.",
+            "The pill sizes to its content, so no empty room sits between the label and Stop or the arrow. The AI tab is tighter to the notch."
+          ]
+        },
+        {
+          "title": "Approvals and logos",
+          "items": [
+            "A pending approval shows on one screen only: in the AI chat when the Lantas window is in front, in the notch when another app is in front.",
+            "Official logos for Gmail, Drive, Slack, Notion, Linear, GitHub, Figma, Vercel, Chrome, Calendar, Maps, Docs, Google, Finder, Safari, Firefox, WhatsApp, Spotify, YouTube, X, LinkedIn, Instagram, Telegram, App Store and Terminal now load in approvals, tool steps and the notch."
+          ]
+        },
+        {
+          "title": "assistant-ui setup",
+          "items": [
+            "assistant-ui setup is complete: all 28 products stay installed and the new blocks are hard-wired into the app, not only the demo."
+          ]
+        },
+        {
+          "title": "Notes",
+          "items": [
+            "The Swift notch changes are compiled by CI and need a check on a real Mac."
+          ]
+        }
+      ],
+      "size": null,
+      "sha256": null
+    },
+    {
       "version": "1.54.0",
       "label": "Lantas 1.54.0 development build",
       "dev": true,

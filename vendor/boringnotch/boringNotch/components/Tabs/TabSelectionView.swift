@@ -30,17 +30,10 @@ struct TabSelectionView: View {
             ForEach(tabs) { tab in
                 let selected = coordinator.currentView == tab.view
                 Button {
-                    if coordinator.currentView == tab.view {
-                        // Clicking the active Lantas (AI) tab collapses the open
-                        // notch into the orb bar below it.
-                        if tab.view == .coucou {
-                            coordinator.lantasAIBar = true
-                            NotificationCenter.default.post(
-                                name: .lantasNotchCollapseRequested, object: nil
-                            )
-                        }
-                        return
-                    }
+                    // Clicking the active tab does nothing. It must never
+                    // collapse the notch: clicking a tab is how people move
+                    // between Home, Lantas, Clipboard and Shelf.
+                    if coordinator.currentView == tab.view { return }
                     // Another tab is not the AI panel, so the orb bar does not
                     // stay under the closed notch for it.
                     coordinator.lantasAIBar = false

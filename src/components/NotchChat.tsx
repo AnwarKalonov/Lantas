@@ -14,15 +14,97 @@ import { requestAppControl } from "../lib/notchBridge";
 import { applyBubbleEdits, composioBubble, type NotchApprovalBubble } from "../lib/notchApproval";
 import { describeAction } from "../lib/permissions";
 import { toolResource, type ToolCall } from "../lib/tools";
-import { newNotchId, runNotchTurn } from "../lib/notchChat";
+import { newNotchId, runNotchTurn, type NotchChatStep } from "../lib/notchChat";
 import { getProvider, isConfigured, prettyModel } from "../lib/providers";
 import { resolveTaskModel } from "../lib/taskModels";
 import type { Settings } from "../lib/types";
 import { cx } from "../lib/util";
+import {
+  Cpu as CpuIcon,
+  Download as DownloadIcon,
+  FileText as FileTextIcon,
+  FolderOpen as FolderOpenIcon,
+  GitBranch as GitBranchIcon,
+  Globe as GlobeIcon,
+  ListChecks as ListChecksIcon,
+  Monitor as MonitorIcon,
+  Pencil as PencilIcon,
+  Plug as PlugIcon,
+  Search as SearchIcon,
+  Sparkles as SparklesIcon,
+  Terminal as TerminalIcon,
+  Wrench as WrenchIcon,
+  type LucideIcon,
+} from "lucide-react";
+import { brandFromText, type BrandGlyphId } from "../lib/brands";
 import { Icon } from "./Icons";
 import { NotchCharacter } from "./NotchCharacter";
 import { ApprovalCard } from "./ApprovalCard";
 import { ComposioActionCard } from "./ComposioActionCard";
+import {
+  ReasoningRoot,
+  ReasoningTrigger,
+  ToolTimeline,
+  type TimelineStep,
+} from "./assistant-ui";
+import { TypedReply } from "./Transcript";
+
+/** Lucide icon for one notch-chat step, picked from what it did. */
+function notchStepIcon(label: string, app?: string): LucideIcon {
+  const text = `${label} ${app ?? ""}`.toLowerCase();
+  if (/search|find|grep|research|web/.test(text)) return SearchIcon;
+  if (/browser|navigate|visit|page/.test(text)) return GlobeIcon;
+  if (/edit|write|patch|create file/.test(text)) return PencilIcon;
+  if (/terminal|command|shell|run/.test(text)) return TerminalIcon;
+  if (/github|git |commit|push|branch/.test(text)) return GitBranchIcon;
+  if (/deliver|download|save|pdf|slides|sheet/.test(text)) return DownloadIcon;
+  if (/connect|integrat|gmail|slack|notion|linear/.test(text)) return PlugIcon;
+  if (/todo|task|plan/.test(text)) return ListChecksIcon;
+  if (/screen|computer|click|type|app/.test(text)) return MonitorIcon;
+  if (/skill|think|reason/.test(text)) return SparklesIcon;
+  if (/subagent|helper/.test(text)) return CpuIcon;
+  if (/list|folder|read/.test(text)) return FolderOpenIcon;
+  if (/wrench|fix/.test(text)) return WrenchIcon;
+  return FileTextIcon;
+}
+
+/** Official product logo for a step, when it names a known app or service. */
+function notchStepBrand(step: NotchChatStep): BrandGlyphId | undefined {
+  const fromText = brandFromText(step.app, step.label, step.target);
+  if (fromText) return fromText;
+  const text = `${step.label} ${step.app ?? ""}`.toLowerCase();
+  if (/browser|web|search|navigate/.test(text)) return "browser";
+  return undefined;
+}
+
+/** The assistant-ui ToolTimeline for a notch-chat message's steps. */
+function MessageTimeline({ steps, streaming }: { steps: NotchChatStep[]; streaming: boolean }) {
+  const [open, setOpen] = useState(true);
+  const timeline: TimelineStep[] = steps.map((step) => {
+    const brand = notchStepBrand(step);
+    return {
+      id: step.id,
+      verb: [step.verb, step.target].filter(Boolean).join(" ") || step.label,
+      chip: step.state === "run" ? "now" : step.state === "error" ? "failed" : "done",
+      icon: notchStepIcon(step.label, step.app),
+      ...(brand ? { brand } : {}),
+    };
+  });
+  const running = streaming || steps.some((step) => step.state === "run");
+  const label = `${running ? "Working" : "Worked"} · ${steps.length} step${steps.length === 1 ? "" : "s"}`;
+  return (
+    <ToolTimeline
+      steps={timeline}
+      visibleSteps={timeline.length}
+      streaming={running}
+      open={open}
+      onOpenChange={setOpen}
+      restingLabel={label}
+      activeLabel={label}
+      stats={[]}
+    />
+  );
+}
 
 function loadChat(): NotchChatMessage[] {
   try {
@@ -102,7 +184,7 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
   const ready = Boolean(settings && config && isConfigured(provider, config));
   const configuredAny = Boolean(
     settings &&
-      Object.entries(settings.providers).some(([id, entry]) =>
+      Object.entries(settings.providers ?? {}).some(([id, entry]) =>
         isConfigured(id as keyof Settings["providers"], entry),
       ),
   );
@@ -482,33 +564,36 @@ export function NotchChat({ variant = "window", onClose }: NotchChatProps = {}) 
                   <div className="notch-chat-bubble">
                     {message.role === "assistant" && (message.steps?.length ?? 0) > 0 && (
                       <div className="notch-chat-steps">
-                        {message.steps!.map((step) => (
-                          <div
-                            className={cx(
-                              "notch-chat-step",
-                              step.state === "run" && "is-run",
-                              step.state === "error" && "is-error",
-                            )}
-                            key={step.id}
-                          >
-                            <span className="notch-chat-step-dot" />
-                            <span className="notch-chat-step-label">{step.label}</span>
-                          </div>
-                        ))}
+                        <MessageTimeline
+                          steps={message.steps!}
+                          streaming={
+                            streaming && message.id === messages[messages.length - 1]?.id
+                          }
+                        />
                       </div>
                     )}
-                    {message.text ? <TextBlock text={message.text} /> : null}
+                    {message.text ? (
+                      message.role === "assistant" &&
+                      streaming &&
+                      message.id === messages[messages.length - 1]?.id ? (
+                        <TypedReply text={message.text} className="notch-chat-typed" />
+                      ) : (
+                        <TextBlock text={message.text} />
+                      )
+                    ) : null}
                     {message.role === "assistant" &&
+                      !message.text &&
                       streaming &&
                       message.id === messages[messages.length - 1]?.id &&
-                      message.text && <span className="notch-chat-caret" aria-label="Responding" />}
-                    {message.role === "assistant" && !message.text && streaming && (
-                      <span className="notch-chat-thinking">
-                        <span />
-                        <span />
-                        <span />
-                      </span>
-                    )}
+                      (message.steps?.length ?? 0) === 0 && (
+                        <ReasoningRoot
+                          variant="ghost"
+                          className="notch-chat-thinking-aui"
+                          streaming
+                        >
+                          <ReasoningTrigger active label="Thinking" />
+                        </ReasoningRoot>
+                      )}
                   </div>
                 </div>
               ))}

@@ -195,7 +195,7 @@ class BoringViewModel: NSObject, ObservableObject {
         if coordinator.currentView == .coucou {
             self.notchSize = LantasBridge.shared.approval != nil
                 ? lantasApprovalNotchSize
-                : lantasNotchSize
+                : lantasNotchSizeFor(closedHeight: closedNotchSize.height)
         } else {
             self.notchSize = openNotchSize
         }

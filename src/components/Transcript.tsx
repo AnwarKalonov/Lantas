@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
@@ -32,6 +32,8 @@ import {
   ApprovalCard as AuiApprovalCard,
   ArtifactCard,
   CodeDiff,
+  DaySeparator,
+  ErrorState,
   FileIconDisplay,
   FileName,
   FilePlayer,
@@ -39,11 +41,13 @@ import {
   FileTree,
   GuardrailNotice,
   MessageActions,
+  MessagePairReply,
   PermissionGrant,
   ReasoningContent,
   ReasoningRoot,
   ReasoningText,
   ReasoningTrigger,
+  TodoList,
   ToolTimeline,
   WebSearch,
   type FileTreeNode,
@@ -51,13 +55,13 @@ import {
   type Reaction,
   type TimelineStep,
 } from "./assistant-ui";
-import { Icon, type IconName } from "./Icons";
+import { Icon } from "./Icons";
 import { BrandMark } from "./BrandMark";
 import { Mascot } from "./Mascot";
 import { ShowcaseCard } from "./ShowcaseCard";
 import { ComposioActionCard } from "./ComposioActionCard";
 import { IntelligentAnswer, splitOpenUI } from "./IntelligentAnswer";
-import { brandFromText, type BrandId } from "../lib/brands";
+import { brandFromText, type BrandGlyphId } from "../lib/brands";
 
 /** Lucide marks for the assistant-ui ToolTimeline step list. */
 const TIMELINE_ICONS: Record<string, LucideIcon> = {
@@ -175,48 +179,6 @@ function attachmentMime(file: Attachment): string {
 
 const BLOCKED_TOOL = /blocked|not allowed|policy|forbidden|guardrail/i;
 
-const TOOL_ICONS: Record<string, IconName> = {
-  read: "file",
-  list: "folder",
-  grep: "search",
-  edit: "wrench",
-  apply_patch: "wrench",
-  terminal: "terminal",
-  plan: "compass",
-  web: "compass",
-  deliver: "download",
-  cli: "terminal",
-  git: "branch",
-  github: "branch",
-  subagent: "cpu",
-  preview: "compass",
-};
-
-/** The past-tense voice the step list reads in. */
-const STEP_VERBS: Record<string, string> = {
-  "Read file": "Read",
-  "List folder": "Listed",
-  "Write file": "Wrote",
-  "Edit file": "Edited",
-  "Patch file": "Patched",
-  "Find files": "Searched files",
-  "Search code": "Searched code",
-  "Find by meaning": "Searched by meaning",
-  Terminal: "Ran",
-  "Run git": "Ran git",
-  Preview: "Opened",
-  Browser: "Browsed",
-  "Connected apps": "Used",
-  "Deliver file": "Created",
-  "CLI-Anything": "Drove",
-  "Load skill": "Used skill",
-  Screen: "Looked at",
-  "Ask you": "Asked you",
-  Settings: "Changed",
-  Subagent: "Helper agent",
-  GitHub: "GitHub",
-};
-
 // Paths come from lib/paths so URLs are never mistaken for files. A row saying
 // "Opened …/calculator" used to grow a file chip that jumped to the editor.
 
@@ -262,10 +224,9 @@ function isStep(part: Part): boolean {
   return stepName(part) !== null;
 }
 
-/** Thinking is a step too: it happened, and the timeline says how long. */
+/** Steps that run tools share one ToolTimeline. Thinking gets its own panel. */
 function isActivity(part: Part): boolean {
-  if (part.kind === "artifact") return false;
-  return isStep(part) || part.kind === "reasoning";
+  return isStep(part);
 }
 
 function runLabel(parts: Part[], running: boolean, durationMs?: number, failed = false): string {
@@ -284,12 +245,18 @@ function runLabel(parts: Part[], running: boolean, durationMs?: number, failed =
   return [seconds ? `Worked for ${seconds}s` : "Worked", stepText].filter(Boolean).join(", ");
 }
 
-type Block = { kind: "text"; part: Part } | { kind: "run"; parts: Part[] };
+type Block =
+  | { kind: "text"; part: Part }
+  | { kind: "run"; parts: Part[] }
+  | { kind: "thinking"; part: Extract<Part, { kind: "reasoning" }> };
 
 function groupParts(parts: Part[]): Block[] {
   const blocks: Block[] = [];
   for (const part of parts) {
-    if (isActivity(part)) {
+    if (part.kind === "reasoning") {
+      // Thinking is its own assistant-ui Reasoning panel, never a step line.
+      blocks.push({ kind: "thinking", part });
+    } else if (isActivity(part)) {
       const last = blocks.at(-1);
       if (last?.kind === "run") last.parts.push(part);
       else blocks.push({ kind: "run", parts: [part] });
@@ -300,49 +267,8 @@ function groupParts(parts: Part[]): Block[] {
   return blocks;
 }
 
-function runSummary(parts: Part[]): string {
-  const counts = new Map<string, number>();
-  for (const part of parts) {
-    const name = stepName(part);
-    if (!name) continue;
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  return Array.from(counts.entries())
-    .map(([name, count]) => (count > 1 ? `${name} ×${count}` : name))
-    .join(", ");
-}
-
 function partRunning(part: Part): boolean {
   return (part as { state?: string }).state === "run";
-}
-
-interface Source {
-  url: string;
-  label: string;
-}
-
-/** Links the reply actually cites, once each, for the Sources strip. */
-function sourcesOf(parts: Part[]): Source[] {
-  const seen = new Map<string, Source>();
-  const pattern = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\bhttps?:\/\/[^\s)<>"']+/g;
-  for (const part of parts) {
-    if (part.kind !== "text") continue;
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(part.text))) {
-      const url = (match[2] ?? match[0]).replace(/[.,;:]+$/, "");
-      if (!/^https?:\/\//i.test(url)) continue;
-      if (seen.has(url)) continue;
-      let label = match[1] ?? "";
-      try {
-        const host = new URL(url).hostname.replace(/^www\./, "");
-        label = label && !/^https?:/i.test(label) ? label : host;
-      } catch {
-        label = label || url;
-      }
-      seen.set(url, { url, label });
-    }
-  }
-  return Array.from(seen.values()).slice(0, 8);
 }
 
 /** “2.4s” while it is quick, whole seconds once it is not. */
@@ -352,132 +278,49 @@ function stepTime(ms?: number): string {
   return seconds < 10 ? `${seconds.toFixed(1)}s` : `${Math.round(seconds)}s`;
 }
 
-function ThinkingRow({ part }: { part: Extract<Part, { kind: "reasoning" }> }) {
-  const [open, setOpen] = useState(false);
+/**
+ * The model's thinking, shown with the assistant-ui Reasoning panel exactly
+ * like the demo: a brain trigger that shimmers while it thinks, and the full
+ * thought text that expands and folds when clicked. It starts open, so the
+ * thinking is visible while it streams and stays readable after it finishes.
+ */
+function ThinkingBlock({ part }: { part: Extract<Part, { kind: "reasoning" }> }) {
   const running = part.state === "run";
-  const wasRunning = useRef(running);
-  // While the thought streams, a dim preview follows the latest words. When
-  // it finishes it folds back to the one-line bubble unless the user opened it.
-  useEffect(() => {
-    if (running) {
-      setOpen(false);
-    } else if (wasRunning.current) {
-      setOpen(false);
-    }
-    wasRunning.current = running;
-  }, [running]);
-  const seconds = part.durationMs ? Math.max(1, Math.round(part.durationMs / 1000)) : 0;
-  const preview =
-    running && !open && part.text.trim()
-      ? part.text.replace(/\s+/g, " ").trim().slice(-260)
-      : "";
+  const seconds = part.durationMs ? Math.max(1, Math.round(part.durationMs / 1000)) : null;
   return (
     <ReasoningRoot
-      variant="ghost"
-      className={cx("step-thinking aui-reasoning", running && "is-running")}
-      open={open}
-      onOpenChange={setOpen}
+      variant="outline"
+      className={cx("reasoning-block aui-reasoning", running && "is-running")}
       streaming={running}
+      defaultOpen
     >
       <ReasoningTrigger
-        className="step-row is-thinking"
         active={running}
-        {...(running ? {} : { duration: seconds || undefined })}
-        label={
-          <>
-            {running ? "Thinking" : "Thought"}
-            {running ? (
-              <span className="thinking-dots" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
-            ) : null}
-          </>
-        }
+        {...(running ? {} : seconds ? { duration: seconds } : {})}
+        label={running ? "Thinking" : "Thought process"}
       />
-      <ReasoningContent className="thinking-body">
+      <ReasoningContent className="reasoning-body" aria-busy={running}>
         <ReasoningText>{part.text}</ReasoningText>
       </ReasoningContent>
-      {preview && (
-        <div className="thinking-preview" aria-hidden="true">
-          …{preview}
-        </div>
-      )}
     </ReasoningRoot>
   );
 }
 
-/** One visible step: a mark, what it did, where, and how long it took. */
-function StepRow({
-  part,
-  onOpenFile,
-}: {
-  part: Extract<Part, { kind: "tool" }>;
-  onOpenFile?: (path: string, line?: number) => void;
-}) {
-  const [head, ...rest] = part.label.split(" · ");
-  const target = rest.join(" · ").trim();
-  const action = STEP_VERBS[head.trim()] ?? head.trim();
-  const brand =
-    (part.brand as BrandId | undefined) ??
-    (part.name === "integrations"
-      ? brandFromText(part.label, part.detail)
-      : part.name === "browser"
-        ? "browser"
-        : undefined);
-  const file = pathFrom(part.label) ?? pathFrom(part.detail);
-  const detail = String(part.detail ?? "").trim();
-  // The outcome summary is only useful when it adds something the label does
-  // not already say. “Read src/App.tsx · 120 lines” beside a row that already
-  // names src/App.tsx is noise.
-  const meta =
-    detail &&
-    detail.length <= 60 &&
-    !detail.startsWith(action) &&
-    !detail.startsWith("Ran ") &&
-    !detail.includes(target) &&
-    detail !== part.label
-      ? detail
-      : "";
-  const time = stepTime(part.durationMs);
-
-  const body = (
-    <>
-      <span className={cx("step-icon", part.state === "error" && "is-error")}>
-        {brand ? <BrandMark id={brand} size={14} /> : <Icon name={TOOL_ICONS[part.tool] ?? "file"} size={13} />}
-        {part.state === "run" ? <span className="step-live" aria-hidden="true" /> : null}
-      </span>
-      <span className="step-text">
-        <span className="step-action">{action}</span>
-        {target ? <span className="step-target"> · {target}</span> : null}
-        {meta ? <span className="step-meta"> — {meta}</span> : null}
-      </span>
-      {time ? <span className="step-time">{time}</span> : null}
-    </>
-  );
-
-  if (file && onOpenFile) {
-    return (
-      <button
-        type="button"
-        className={cx("step-row", "is-link", part.state === "error" && "is-error")}
-        onClick={() => onOpenFile(file.path, file.line)}
-        title={`Open ${file.path}${file.line ? `:${file.line}` : ""}`}
-      >
-        {body}
-      </button>
-    );
-  }
-  return (
-    <div className={cx("step-row", part.state === "error" && "is-error")}>{body}</div>
-  );
+/** Brand logo for a tool step: explicit brand, connected app, or browser. */
+function brandForStep(part: Extract<Part, { kind: "tool" }>): BrandGlyphId | undefined {
+  if (part.brand && /^[a-z0-9-]+$/i.test(part.brand)) return part.brand as BrandGlyphId;
+  const fromText = brandFromText(part.label, part.detail);
+  if (fromText) return fromText;
+  if (part.name === "browser" || part.label.toLowerCase().includes("brows")) return "browser";
+  if (part.name === "github") return "github";
+  return undefined;
 }
 
 function RunBlock({
   parts,
   durationMs,
   onOpenFile,
+  onFollowUp,
   staged,
   onKeepChange,
   onDiscardChange,
@@ -486,6 +329,7 @@ function RunBlock({
   parts: Part[];
   durationMs?: number;
   onOpenFile?: (path: string, line?: number) => void;
+  onFollowUp?: (text: string) => void;
   staged?: StagedChange[];
   onKeepChange?: (path: string) => void;
   onDiscardChange?: (path: string) => void;
@@ -493,35 +337,21 @@ function RunBlock({
 }) {
   const running = parts.some(partRunning);
   const steps = parts.filter(
-    (part): part is Extract<Part, { kind: "tool" | "reasoning" }> =>
-      part.kind === "tool" || part.kind === "reasoning",
+    (part): part is Extract<Part, { kind: "tool" }> => part.kind === "tool",
   );
   const hasError = parts.some((part) => (part as { state?: string }).state === "error");
-  // The live run shows each step in the assistant-ui ToolTimeline; when the
-  // run finishes the steps fold into one summary line and can be opened again.
-  // A run with a failed step stays open so the failure is not hidden.
-  const [open, setOpen] = useState(running || hasError);
-  const wasRunning = useRef(running);
-  useEffect(() => {
-    if (running) setOpen(true);
-    else if (wasRunning.current) setOpen(hasError);
-    wasRunning.current = running;
-  }, [running, hasError]);
+  // The assistant-ui ToolTimeline starts open, so the steps that ran are
+  // visible at a glance, and folds only when the user clicks its summary line.
+  const [open, setOpen] = useState(true);
   const label = runLabel(parts, running, durationMs, hasError);
   const timelineSteps: TimelineStep[] = steps.map((part) => {
-    if (part.kind === "reasoning") {
-      return {
-        id: part.id,
-        verb: part.state === "run" ? "Thinking" : "Thought",
-        chip: stepTime(part.durationMs) || (part.state === "run" ? "thinking" : "done"),
-        icon: TIMELINE_ICONS.reasoning,
-      };
-    }
+    const brand = brandForStep(part);
     return {
       id: part.id,
       verb: part.label,
       chip: stepTime(part.durationMs) || part.state,
       icon: TIMELINE_ICONS[part.name ?? ""] ?? TIMELINE_ICONS[part.tool] ?? FileTextIcon,
+      ...(brand ? { brand } : {}),
     };
   });
   const diffStats = parts
@@ -531,6 +361,7 @@ function RunBlock({
       added: part.added,
       removed: part.removed,
     }));
+  const webSearches = steps.filter(isWebSearchTool);
 
   return (
     <div className={cx("run-block", running && "is-running", hasError && "is-error")}>
@@ -547,6 +378,16 @@ function RunBlock({
           stats={diffStats}
         />
       ) : null}
+
+      {/* Web research gets the assistant-ui WebSearch card: query + sources. */}
+      {webSearches.map((part) => (
+        <WebSearchBlock key={`web-${part.id}`} part={part} />
+      ))}
+
+      {/* A blocked step or a missing grant shows the assistant-ui notice. */}
+      {steps.map((part) => (
+        <ToolNotices key={`notice-${part.id}`} part={part} onFollowUp={onFollowUp} />
+      ))}
 
       {/* A diff stays visible for review; command output follows the toggle. */}
       {parts.map((part) =>
@@ -566,41 +407,90 @@ function RunBlock({
   );
 }
 
-function SourceStrip({ parts }: { parts: Part[] }) {
-  const sources = sourcesOf(parts);
-  if (!sources.length) return null;
+/** True for a tool step that reads the web: research, a page read or a web search. */
+function isWebSearchTool(part: Extract<Part, { kind: "tool" }>): boolean {
+  if (part.query !== undefined || (part.sources && part.sources.length > 0)) return true;
+  if (part.tool === "web" || part.name === "web_search") return true;
   return (
-    <div className="msg-sources">
-      <span className="msg-sources-label">
-        {sources.length} {sources.length === 1 ? "Source" : "Sources"}
-      </span>
-      <div className="msg-sources-list">
-        {sources.map((source) => {
-          let host = source.label;
-          try {
-            host = new URL(source.url).hostname.replace(/^www\./, "");
-          } catch {
-            /* keep the label */
-          }
-          return (
-            <a
-              key={source.url}
-              className="source-chip"
-              href={source.url}
-              target="_blank"
-              rel="noreferrer"
-              title={source.url}
-            >
-              <span className="source-fav" aria-hidden="true">
-                {host.charAt(0).toUpperCase()}
-              </span>
-              <span className="source-host">{host}</span>
-            </a>
-          );
-        })}
-      </div>
-    </div>
+    part.name === "browser" &&
+    /^Browser\s*[·:—-]\s*(research|browse|deep_research|web_search)\b/i.test(part.label)
   );
+}
+
+function webDomain(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, "").toLowerCase();
+  } catch {
+    return "web";
+  }
+}
+
+/** Old saved steps stored plain result lines in `detail`; read links from them. */
+function webResults(detail: string): Array<{ title: string; domain: string }> {
+  const out: Array<{ title: string; domain: string }> = [];
+  for (const raw of detail.split(/\n+/)) {
+    const line = raw.replace(/^[•\-\d.\s]+/, "").trim();
+    const link = /https?:\/\/([^\s/)]+)/i.exec(line);
+    if (!link) continue;
+    const title =
+      line
+        .replace(/https?:\/\/\S+/i, "")
+        .replace(/[\s·—–|-]+$/, "")
+        .replace(/\s+/g, " ")
+        .trim() || link[1];
+    out.push({ title: title.slice(0, 120), domain: link[1].replace(/^www\./i, "").toLowerCase() });
+  }
+  return out.slice(0, 6);
+}
+
+/** The assistant-ui WebSearch card for one web-reading step. */
+function WebSearchBlock({ part }: { part: Extract<Part, { kind: "tool" }> }) {
+  const query =
+    part.query ||
+    part.label
+      .replace(/^Browser\s*[·:—-]\s*/i, "")
+      .replace(/^(Web search|Search the web|Research|Read)\s*[·:—-]\s*/i, "") ||
+    part.label;
+  const results = part.sources?.length
+    ? part.sources.map((source) => ({ title: source.title, domain: webDomain(source.url) }))
+    : webResults(String(part.detail ?? ""));
+  return (
+    <WebSearch
+      className="aui-web-search"
+      query={query}
+      results={results}
+      visibleResults={results.length}
+      searching={part.state === "run"}
+      cycle={0}
+    />
+  );
+}
+
+/** Error-only notices for a tool step: a missing grant or a safety block. */
+function ToolNotices({
+  part,
+  onFollowUp,
+}: {
+  part: Extract<Part, { kind: "tool" }>;
+  onFollowUp?: (text: string) => void;
+}) {
+  if (part.state !== "error") return null;
+  const errorText = `${part.label} ${part.detail ?? ""}`;
+  const missingPermission = permissionFromError(errorText);
+  if (missingPermission) return <PermissionGrantRow permission={missingPermission} />;
+  if (BLOCKED_TOOL.test(errorText)) {
+    return (
+      <GuardrailNotice
+        className="aui-guardrail"
+        title="This step was blocked"
+        explanation={part.detail || "The action was stopped by a safety rule."}
+        policy="Safety rule"
+        alternatives={["Find a safer way to do this", "Explain why this step was needed"]}
+        onPick={onFollowUp ? (alternative) => onFollowUp(alternative) : undefined}
+      />
+    );
+  }
+  return null;
 }
 
 function FileButton({
@@ -902,42 +792,103 @@ export function Markdown({
 
 
 
-function ToolRow({
-  part,
-  onOpenFile,
-}: {
-  part: Extract<Part, { kind: "tool" }>;
-  onOpenFile?: (path: string, line?: number) => void;
-}) {
-  const file = pathFrom(part.label) ?? pathFrom(part.detail);
-  const meta = part.detail || (part.state === "error" ? "Failed" : "");
-  const body = (
-    <>
-      <span className="tool-icon">
-        {part.state === "run" ? (
-          <Icon name="loader" size={13} className="spin" />
-        ) : (
-          <Icon name={TOOL_ICONS[part.tool] ?? "file"} size={13} />
-        )}
-      </span>
-      <span className="tool-label">{part.label}</span>
-      {meta ? <span className="tool-detail">{meta}</span> : null}
-    </>
+/**
+ * A streaming reply typed out word by word with the assistant-ui
+ * MessagePairReply: fade-in words, the last two in blue, a blue caret. It is
+ * plain text in the thread, never a bubble. Once the turn ends the same text
+ * becomes Markdown.
+ */
+export function TypedReply({ text, className }: { text: string; className?: string }) {
+  const words = useMemo(() => text.split(/\s+/).filter(Boolean), [text]);
+  const [shown, setShown] = useState(() => Math.min(3, words.length));
+  useEffect(() => {
+    if (shown >= words.length) return;
+    // Catch up fast when the model writes faster than the reveal: a long
+    // answer finishes in about half a second instead of several seconds.
+    const remaining = words.length - shown;
+    const step = Math.max(2, Math.ceil(remaining / 10));
+    const id = window.setTimeout(() => {
+      setShown((value) => Math.min(words.length, value + step));
+    }, 55);
+    return () => window.clearTimeout(id);
+  }, [shown, words.length]);
+  return (
+    <MessagePairReply
+      className={cx("chat-typed-reply", className)}
+      words={words}
+      visibleWords={Math.min(shown, words.length)}
+      streaming
+    />
   );
+}
 
-  if (file && onOpenFile) {
-    return (
-      <button
-        type="button"
-        className={cx("tool-row", `state-${part.state}`, "is-link")}
-        onClick={() => onOpenFile(file.path, file.line)}
-        title={`Open ${file.path}${file.line ? `:${file.line}` : ""}`}
-      >
-        {body}
-      </button>
-    );
+/** Local calendar day of a timestamp, used to group the thread by day. */
+function dayKeyOf(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+/** “Today”, “Yesterday” or a short date for a day separator. */
+function dayLabelOf(ms: number): string {
+  const d = new Date(ms);
+  const now = new Date();
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((start(now) - start(d)) / 86_400_000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return d.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
+  });
+}
+
+/** FileTree nodes for the files a turn changed, with a folder for each level. */
+function treeForParts(parts: Part[]): FileTreeNode[] {
+  const changed: Array<{ path: string; added?: number; removed?: number }> = [];
+  const seenPath = new Set<string>();
+  const add = (path: string, added?: number, removed?: number) => {
+    if (!path || seenPath.has(path)) return;
+    seenPath.add(path);
+    changed.push({
+      path,
+      ...(added !== undefined ? { added } : {}),
+      ...(removed !== undefined ? { removed } : {}),
+    });
+  };
+  for (const part of parts) {
+    if (part.kind === "diff") {
+      add(part.path, part.added, part.removed);
+    } else if (
+      part.kind === "tool" &&
+      part.state === "done" &&
+      ["write", "edit", "apply_patch", "edit_file", "write_file"].includes(part.name ?? "")
+    ) {
+      const file = pathFrom(part.label) ?? pathFrom(part.detail ?? "");
+      if (file?.path) add(file.path);
+    }
   }
-  return <div className={cx("tool-row", `state-${part.state}`)}>{body}</div>;
+  const nodes: FileTreeNode[] = [];
+  const seen = new Set<string>();
+  for (const item of changed) {
+    const segments = item.path.split("/").filter(Boolean);
+    for (let i = 0; i < segments.length - 1; i++) {
+      const folder = segments.slice(0, i + 1).join("/");
+      if (seen.has(folder)) continue;
+      seen.add(folder);
+      nodes.push({ path: folder, name: segments[i], depth: i, kind: "folder" });
+    }
+    if (seen.has(item.path)) continue;
+    seen.add(item.path);
+    nodes.push({
+      path: item.path,
+      name: segments.at(-1) || item.path,
+      depth: Math.max(0, segments.length - 1),
+      kind: "file",
+      ...(item.added !== undefined ? { additions: item.added, deletions: item.removed ?? 0 } : {}),
+    });
+  }
+  return nodes;
 }
 
 function DiffBlock({
@@ -1047,27 +998,7 @@ function ShellBlock({ part }: { part: Extract<Part, { kind: "shell" }> }) {
   );
 }
 
-function ReasoningBlock({ part }: { part: Extract<Part, { kind: "reasoning" }> }) {
-  const running = part.state === "run";
-  const seconds = part.durationMs ? Math.max(1, Math.round(part.durationMs / 1000)) : null;
 
-  return (
-    <ReasoningRoot
-      variant="outline"
-      className={cx("reasoning-block aui-reasoning", running && "is-running")}
-      streaming={running}
-    >
-      <ReasoningTrigger
-        active={running}
-        {...(running ? {} : { duration: seconds ?? undefined })}
-        label={running ? "Thinking…" : "Thought process"}
-      />
-      <ReasoningContent className="reasoning-body">
-        <ReasoningText>{part.text}</ReasoningText>
-      </ReasoningContent>
-    </ReasoningRoot>
-  );
-}
 
 function AssistantPart({
   part,
@@ -1077,6 +1008,7 @@ function AssistantPart({
   onDiscardChange,
   busyPath,
   streaming,
+  typing,
   onFollowUp,
 }: {
   part: Part;
@@ -1086,6 +1018,8 @@ function AssistantPart({
   onDiscardChange?: (path: string) => void;
   busyPath?: string | null;
   streaming?: boolean;
+  /** This text is the live reply: type it out like MessagePair. */
+  typing?: boolean;
   onFollowUp?: (text: string) => void;
 }) {
   switch (part.kind) {
@@ -1093,7 +1027,10 @@ function AssistantPart({
       // A visual answer (OpenUI Lang) renders as an interactive page; plain
       // replies stay Markdown. See lib/intelligent.
       const reply = splitOpenUI(part.text);
-      if (!reply.code) return <Markdown text={part.text} onOpenFile={onOpenFile} />;
+      if (!reply.code) {
+        if (typing) return <TypedReply text={part.text} />;
+        return <Markdown text={part.text} onOpenFile={onOpenFile} />;
+      }
       return (
         <>
           {reply.prose ? <Markdown text={reply.prose} onOpenFile={onOpenFile} /> : null}
@@ -1102,51 +1039,7 @@ function AssistantPart({
       );
     }
     case "reasoning":
-      return <ReasoningBlock part={part} />;
-    case "tool": {
-      const isWebSearch = part.name === "web_search" || part.tool === "web";
-      if (isWebSearch && (part.state === "run" || Boolean(part.detail))) {
-        const query =
-          part.label.replace(/^(Web search|Search the web|Browser)\s*[·:—-]\s*/i, "") || part.label;
-        const results = String(part.detail ?? "")
-          .split(/\n|;\s*/)
-          .map((item) => item.trim())
-          .filter(Boolean)
-          .slice(0, 6)
-          .map((title) => ({ title, domain: "web" }));
-        return (
-          <WebSearch
-            className="aui-web-search"
-            query={query}
-            results={results}
-            visibleResults={results.length}
-            searching={part.state === "run"}
-            cycle={0}
-          />
-        );
-      }
-      const errorText = `${part.label} ${part.detail ?? ""}`;
-      const missingPermission =
-        part.state === "error" ? permissionFromError(errorText) : null;
-      const blocked = part.state === "error" && BLOCKED_TOOL.test(errorText);
-      return (
-        <>
-          <ToolRow part={part} onOpenFile={onOpenFile} />
-          {missingPermission ? (
-            <PermissionGrantRow permission={missingPermission} />
-          ) : blocked ? (
-            <GuardrailNotice
-              className="aui-guardrail"
-              title="This step was blocked"
-              explanation={part.detail || "The action was stopped by a safety rule."}
-              policy="Safety rule"
-              alternatives={["Find a safer way to do this", "Explain why this step was needed"]}
-              onPick={onFollowUp ? (alternative) => onFollowUp(alternative) : undefined}
-            />
-          ) : null}
-        </>
-      );
-    }
+      return <ThinkingBlock part={part} />;
     case "diff":
       return (
         <DiffBlock
@@ -1162,12 +1055,24 @@ function AssistantPart({
       return <ShellBlock part={part} />;
     case "artifact":
       return <ArtifactBlock part={part} />;
-    case "note":
-      return (
-        <div className="note-row">
-          <span>{part.text}</span>
-        </div>
+    case "note": {
+      const failed = /(failed|couldn't|cannot|can't|no .* connected|not connected|error)/i.test(
+        part.text,
       );
+      if (failed) {
+        // Errors use the assistant-ui ErrorState card, with a Retry action.
+        return (
+          <ErrorState
+            className="aui-error-state"
+            title="Lantas hit a problem"
+            detail={part.text}
+            retrying={false}
+            onRetry={() => onFollowUp?.("Please try that again.")}
+          />
+        );
+      }
+      return <div className="note-line">{part.text}</div>;
+    }
     case "showcase":
       return <ShowcaseCard showcase={part.showcase} />;
     case "approval":
@@ -1615,59 +1520,62 @@ function AssistantMessage({
   };
 
   const blocks = groupParts(visibleParts);
-  const diffs = visibleParts.filter(
-    (part): part is Extract<Part, { kind: "diff" }> => part.kind === "diff",
-  );
-  const treeNodes: FileTreeNode[] = diffs.map((part) => ({
-    path: part.path,
-    name: part.path.split("/").pop() || part.path,
-    depth: 0,
-    kind: "file" as const,
-    additions: part.added,
-    deletions: part.removed,
-  }));
+  const lastPart = visibleParts.at(-1);
+  // While the reply streams, its newest text is typed out word by word with
+  // the MessagePair animation; every other part stays normal Markdown.
+  const typingActive = Boolean(message.streaming && lastPart?.kind === "text");
+  const treeNodes = treeForParts(visibleParts);
+  const treeAdditions = treeNodes.reduce((total, node) => total + (node.additions ?? 0), 0);
+  const treeDeletions = treeNodes.reduce((total, node) => total + (node.deletions ?? 0), 0);
 
-  const renderBlock = (block: Block, index: number) =>
-    block.kind === "run" ? (
-      <RunBlock
-        key={`run-${index}`}
-        parts={block.parts}
-        durationMs={message.durationMs}
-        onOpenFile={onOpenFile}
-        staged={staged}
-        onKeepChange={onKeepChange}
-        onDiscardChange={onDiscardChange}
-        busyPath={busyPath}
-      />
-    ) : (
+  const renderBlock = (block: Block, index: number) => {
+    if (block.kind === "run") {
+      return (
+        <RunBlock
+          key={`run-${index}`}
+          parts={block.parts}
+          durationMs={message.durationMs}
+          onOpenFile={onOpenFile}
+          onFollowUp={onFollowUp}
+          staged={staged}
+          onKeepChange={onKeepChange}
+          onDiscardChange={onDiscardChange}
+          busyPath={busyPath}
+        />
+      );
+    }
+    if (block.kind === "thinking") {
+      return <ThinkingBlock key={block.part.id} part={block.part} />;
+    }
+    return (
       <AssistantPart
         key={block.part.id}
         part={block.part}
         onOpenFile={onOpenFile}
         streaming={message.streaming}
+        typing={typingActive && block.part.id === lastPart?.id}
         onFollowUp={onFollowUp}
       />
     );
+  };
 
   return (
     <div className={cx("msg msg-assistant", compact && "is-compact")}>
       <div className="assistant-block">
         {blocks.map(renderBlock)}
-        {message.streaming && <span className="stream-caret" aria-hidden="true" />}
+        {message.streaming && !typingActive && <span className="stream-caret" aria-hidden="true" />}
         {message.interrupted && <span className="interrupted">paused</span>}
       </div>
 
-      {!message.streaming && diffs.length > 0 && (
+      {!message.streaming && treeNodes.length > 0 && (
         <FileTree
           className="msg-file-tree"
           nodes={treeNodes}
           visibleCount={treeNodes.length}
-          totalAdditions={diffs.reduce((total, part) => total + part.added, 0)}
-          totalDeletions={diffs.reduce((total, part) => total + part.removed, 0)}
+          totalAdditions={treeAdditions}
+          totalDeletions={treeDeletions}
         />
       )}
-
-      {!message.streaming && <SourceStrip parts={visibleParts} />}
 
       {!message.streaming && !busy && hasParts && (
         <div className="msg-actions msg-actions-assistant">
@@ -1748,6 +1656,8 @@ export function Transcript({
   const localRef = useRef<HTMLDivElement>(null);
   const ref = scrollRef ?? localRef;
   const list = messages ?? session?.messages ?? [];
+  const todos = messages ? undefined : session?.todos;
+  let previousDay = "";
 
   useEffect(() => {
     const element = ref.current;
@@ -1764,33 +1674,71 @@ export function Transcript({
       <div className="transcript-inner">
         {list.length === 0
           ? empty
-          : list.map((message, index) => (
-              <Row key={message.id} index={index}>
-                {message.role === "user" ? (
-                  <UserMessage
-                    message={message}
-                    compact={compact}
-                    busy={busy}
-                    onEdit={onEditMessage}
-                    onDelete={onDeleteMessage}
-                  />
-                ) : (
-                  <AssistantMessage
-                    message={message}
-                    compact={compact}
-                    onOpenFile={onOpenFile}
-                    staged={staged}
-                    onKeepChange={onKeepChange}
-                    onDiscardChange={onDiscardChange}
-                    busyPath={busyPath}
-                    busy={busy}
-                    onFollowUp={onFollowUp}
-                    onRetry={onRetryMessage}
-                    onDelete={onDeleteMessage}
-                  />
-                )}
-              </Row>
-            ))}
+          : list.map((message, index) => {
+              const dayKey = message.created ? dayKeyOf(message.created) : "";
+              const newDay = Boolean(dayKey) && dayKey !== previousDay;
+              if (dayKey) previousDay = dayKey;
+              return (
+                <Fragment key={message.id}>
+                  {newDay && message.created ? (
+                    <DaySeparator
+                      className="chat-day-separator"
+                      showMessages={false}
+                      messages={[
+                        {
+                          id: `day-${dayKey}`,
+                          day: dayLabelOf(message.created),
+                          time: "",
+                          role: "assistant",
+                          text: "",
+                        },
+                      ]}
+                    />
+                  ) : null}
+                  <Row index={index}>
+                    {message.role === "user" ? (
+                      <UserMessage
+                        message={message}
+                        compact={compact}
+                        busy={busy}
+                        onEdit={onEditMessage}
+                        onDelete={onDeleteMessage}
+                      />
+                    ) : (
+                      <AssistantMessage
+                        message={message}
+                        compact={compact}
+                        onOpenFile={onOpenFile}
+                        staged={staged}
+                        onKeepChange={onKeepChange}
+                        onDiscardChange={onDiscardChange}
+                        busyPath={busyPath}
+                        busy={busy}
+                        onFollowUp={onFollowUp}
+                        onRetry={onRetryMessage}
+                        onDelete={onDeleteMessage}
+                      />
+                    )}
+                  </Row>
+                </Fragment>
+              );
+            })}
+        {todos && todos.length > 0 && (
+          <TodoList
+            className="msg-todos"
+            title="Tasks"
+            maxVisible={6}
+            items={todos.map((todo) => ({
+              id: todo.id,
+              text: todo.text,
+              status: todo.done
+                ? ("done" as const)
+                : todo.active
+                  ? ("active" as const)
+                  : ("pending" as const),
+            }))}
+          />
+        )}
         <div className="transcript-tail" />
       </div>
     </div>

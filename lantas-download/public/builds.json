@@ -1,6 +1,94 @@
 {
   "builds": [
     {
+      "version": "1.59.0",
+      "label": "Lantas 1.59.0 development build",
+      "dev": true,
+      "builtAt": "2026-12-30T03:52:59Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.59.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.59.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.59.0-arm64.dmg",
+          "size": 212872548,
+          "sha256": "955591bd9323ca9c4208b86714bc5e6ef3bca44eea6b14baeb015cfc2f9686bf"
+        },
+        "macos-x64": {
+          "label": "macOS (Intel)",
+          "arch": "Intel",
+          "format": "dmg",
+          "file": "Lantas-1.59.0-x64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.59.0-x64.dmg",
+          "size": 217369314,
+          "sha256": "987fb78972e072de6fed93cd7791e7fce9a5a9174dde030cc09988226fadd7ce"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.59.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.59.0-x64-setup.exe",
+          "size": 95833483,
+          "sha256": "ba7f67c57d7a455593ead56293dc728e2f64682bc119101842c7342712f1d596"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.59.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.59.0-amd64.AppImage",
+          "size": 244087288,
+          "sha256": "467cf129a53f06985c374127e700c464786b5787b967a4b83090b9f47aeb3792"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.59.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.59.0-amd64.deb",
+          "size": 172476626,
+          "sha256": "db98352d92f565ceec331e16137b472003c56cc15c43021ee5011b216c848715"
+        }
+      },
+      "sections": [
+        {
+          "title": "Compact Done pill",
+          "items": [
+            "The collapsed Thinking/Done pill now fits its content: with Done it is only as wide as the orb, the word and the arrow need.",
+            "The camera gap stays centered on the real notch and the empty space on both sides is gone."
+          ]
+        },
+        {
+          "title": "Hide in apps",
+          "items": [
+            "Switching to an app on your hide list sends the notch up at once, even if the pointer already sits at the top edge.",
+            "Move the pointer to the very top of the screen to bring it back; leaving the notch hides it again.",
+            "In every other app the notch works like the default one: hover opens it with the soft spring as before, not a snap.",
+            "Approvals and a fresh Done line still bring a hidden notch back; work in progress never does."
+          ]
+        },
+        {
+          "title": "Clicks pass through",
+          "items": [
+            "The transparent part of the notch window no longer takes mouse events, so clicks, scrolling and the keyboard go to the app below.",
+            "The notch window only takes mouse events while the pointer is over the drawn notch."
+          ]
+        },
+        {
+          "title": "Notes",
+          "items": [
+            "The Swift notch changes are compiled by the macOS CI build and need a check on a real Mac."
+          ]
+        }
+      ],
+      "size": 212872548,
+      "sha256": "955591bd9323ca9c4208b86714bc5e6ef3bca44eea6b14baeb015cfc2f9686bf"
+    },
+    {
       "version": "1.58.0",
       "label": "Lantas 1.58.0 development build",
       "dev": true,

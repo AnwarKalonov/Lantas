@@ -1,0 +1,66 @@
+{
+ "run": "20261230-220617-344fe7",
+ "script": "~/.lantas/ml/demos/diverging.py",
+ "findings": [
+  {
+   "rule": "suspicious_lr",
+   "severity": "warning",
+   "message": "LR = 2.4 is very high for manual gradient descent: expect divergence or oscillation (start near 0.05)",
+   "file": "~/.lantas/ml/demos/diverging.py",
+   "line": 18,
+   "col": 0,
+   "snippet": "LR = 2.4                # BUG: far above the stable range for this network (try 0.05)",
+   "why": "Typical values: manual gradient updates. Try 0.05.",
+   "fixable": true,
+   "computed_fix": {
+    "title": "Set LR to 0.05",
+    "edits": [
+     {
+      "start": [
+       18,
+       5
+      ],
+      "end": [
+       18,
+       8
+      ],
+      "text": "0.05"
+     }
+    ]
+   },
+   "confidence": "high"
+  }
+ ],
+ "fixes": [
+  {
+   "id": "fix-1e09efe2c7",
+   "source": "lint",
+   "rule": "suspicious_lr",
+   "severity": "warning",
+   "title": "Set LR to 0.05",
+   "rationale": "LR = 2.4 is very high for manual gradient descent: expect divergence or oscillation (start near 0.05) Typical values: manual gradient updates. Try 0.05.",
+   "file": "~/.lantas/ml/demos/diverging.py",
+   "edits": [
+    {
+     "start": [
+      18,
+      5
+     ],
+     "end": [
+      18,
+      8
+     ],
+     "text": "0.05"
+    }
+   ],
+   "diff": "--- a/diverging.py\n+++ b/diverging.py\n@@ -15,7 +15,7 @@\n \n STEPS = 470\n STEP_DELAY = 0.015\n-LR = 2.4                # BUG: far above the stable range for this network (try 0.05)\n+LR = 0.05                # BUG: far above the stable range for this network (try 0.05)\n SEED = 0\n \n CENTERS = [(-2.5, -2.5), (2.5, -2.5), (-2.5, 2.5), (2.5, 2.5)]",
+   "base_hash": "e25d7e843b7c47a7bc5e7c019b7fdf1f4caa628f20d9c21e93eed76fc7ca4986",
+   "result_hash": "a44beb2d48e09b2b78112102cbe2ce0e8ec6b4081f4e31634fd017de6ec3854d",
+   "lines_added": 1,
+   "lines_removed": 1,
+   "status": "proposed",
+   "created": 1798668385.2762663,
+   "line": 18
+  }
+ ]
+}

@@ -1,0 +1,502 @@
+{
+ "version": "1.0.0",
+ "home": "~/.lantas/ml",
+ "runs": [
+  {
+   "id": "20261230-220625-baa9f8",
+   "script": "~/.lantas/ml/demos/silent_bug.py",
+   "script_name": "silent_bug.py",
+   "project": "~/.lantas/ml/demos",
+   "status": "finished",
+   "started": 1798668385.626775,
+   "duration": 4.505,
+   "step": 698,
+   "parent": null,
+   "findings_total": 2,
+   "severity_counts": {
+    "critical": 0,
+    "warning": 2,
+    "info": 0
+   },
+   "top_finding": {
+    "severity": "warning",
+    "check": "mirrored_metric",
+    "variable": "val_loss vs loss",
+    "title": "Validation mirrors training",
+    "message": "val_loss tracks loss within 0.7% (median) on 24 of the last 24 evaluations: the validation value looks like a copy of the training value, not a measurement on validation data"
+   },
+   "verdict": {
+    "level": "warning",
+    "title": "2 warnings found",
+    "detail": "val_loss tracks loss within 0.7% (median) on 24 of the last 24 evaluations: the validation value looks like a copy of the training value, not a measurement on validation data"
+   },
+   "latest": {
+    "lr": 0.35,
+    "loss": 0.00043712154807569144,
+    "grad_norm": 0.0014986568123860873,
+    "val_acc": 1.0,
+    "val_loss": 0.0004435017147300848,
+    "acc": 1.0
+   },
+   "has_crash": false,
+   "series_count": 6,
+   "cost": {
+    "samples": 90,
+    "seconds_sampling": 0.0138,
+    "percent_of_run": 0.307,
+    "per_sample_ms": 0.1537,
+    "interval": 0.05
+   },
+   "health": {
+    "score": 84,
+    "grade": "watch",
+    "label": "Minor issues",
+    "areas": [
+     {
+      "id": "convergence",
+      "label": "Convergence",
+      "score": 87,
+      "status": "ok"
+     },
+     {
+      "id": "stability",
+      "label": "Stability",
+      "score": 100,
+      "status": "ok"
+     },
+     {
+      "id": "generalisation",
+      "label": "Generalisation",
+      "score": 87,
+      "status": "ok"
+     },
+     {
+      "id": "efficiency",
+      "label": "Efficiency",
+      "score": 100,
+      "status": "ok"
+     }
+    ],
+    "top_cause": "Training and validation disagree (overfitting or a leak)"
+   },
+   "spark": [
+    [
+     7.0,
+     0.04239021433956642
+    ],
+    [
+     62.0,
+     0.010053454676539574
+    ],
+    [
+     70.0,
+     0.008742154714117597
+    ],
+    [
+     133.0,
+     0.0038606791809175553
+    ],
+    [
+     141.0,
+     0.003573676183781262
+    ],
+    [
+     204.0,
+     0.002181752350798272
+    ],
+    [
+     212.0,
+     0.002070900125815961
+    ],
+    [
+     275.0,
+     0.0014595413944492677
+    ],
+    [
+     283.0,
+     0.001404469626375862
+    ],
+    [
+     347.0,
+     0.0010712072634065472
+    ],
+    [
+     355.0,
+     0.001039572884938593
+    ],
+    [
+     418.0,
+     0.0008403173600806592
+    ],
+    [
+     426.0,
+     0.0008199677272745739
+    ],
+    [
+     488.0,
+     0.0006883077743629847
+    ],
+    [
+     496.0,
+     0.0006741324668226808
+    ],
+    [
+     558.0,
+     0.0005803001340239854
+    ],
+    [
+     566.0,
+     0.0005699477054545028
+    ],
+    [
+     629.0,
+     0.000498499080212402
+    ],
+    [
+     637.0,
+     0.0004915558570195031
+    ],
+    [
+     698.0,
+     0.00043712154807569144
+    ]
+   ]
+  },
+  {
+   "id": "20261230-220617-344fe7",
+   "script": "~/.lantas/ml/demos/diverging.py",
+   "script_name": "diverging.py",
+   "project": "~/.lantas/ml/demos",
+   "status": "finished",
+   "started": 1798668378.004891,
+   "duration": 7.256,
+   "step": 468,
+   "parent": null,
+   "findings_total": 4,
+   "severity_counts": {
+    "critical": 4,
+    "warning": 0,
+    "info": 0
+   },
+   "top_finding": {
+    "severity": "critical",
+    "check": "score_regression",
+    "variable": "val_acc",
+    "title": "Score regression",
+    "message": "val_acc peaked at 0.4917 and has fallen to 0.2667 (46% of its best): higher is better for this one"
+   },
+   "verdict": {
+    "level": "critical",
+    "title": "4 critical issues found",
+    "detail": "val_acc peaked at 0.4917 and has fallen to 0.2667 (46% of its best): higher is better for this one"
+   },
+   "latest": {
+    "lr": 2.4,
+    "loss": null,
+    "grad_norm": null,
+    "val_loss": null,
+    "val_acc": 0.26666666666666666
+   },
+   "has_crash": false,
+   "series_count": 5,
+   "cost": {
+    "samples": 144,
+    "seconds_sampling": 0.0227,
+    "percent_of_run": 0.312,
+    "per_sample_ms": 0.1575,
+    "interval": 0.05
+   },
+   "health": {
+    "score": 4,
+    "grade": "failing",
+    "label": "Failing",
+    "areas": [
+     {
+      "id": "convergence",
+      "label": "Convergence",
+      "score": 100,
+      "status": "ok"
+     },
+     {
+      "id": "stability",
+      "label": "Stability",
+      "score": 20,
+      "status": "bad"
+     },
+     {
+      "id": "generalisation",
+      "label": "Generalisation",
+      "score": 66,
+      "status": "watch"
+     },
+     {
+      "id": "efficiency",
+      "label": "Efficiency",
+      "score": 100,
+      "status": "ok"
+     }
+    ],
+    "top_cause": "Numerical instability (loss, weights or gradients blow up)"
+   },
+   "spark": [
+    [
+     4.0,
+     66.16385555138633
+    ],
+    [
+     46.0,
+     1.2994170053144885e+26
+    ],
+    [
+     50.0,
+     8.91976838268502e+28
+    ],
+    [
+     92.0,
+     9.12523994540518e+59
+    ],
+    [
+     96.0,
+     2.011602026957003e+61
+    ],
+    [
+     138.0,
+     4.717677763766722e+93
+    ],
+    [
+     141.0,
+     1.8246176836077232e+95
+    ],
+    [
+     187.0,
+     2.966288439373992e+129
+    ],
+    [
+     190.0,
+     1.18475452261684e+132
+    ],
+    [
+     233.0,
+     1.8829443278779698e+163
+    ],
+    [
+     236.0,
+     9.616038709557732e+165
+    ],
+    [
+     279.0,
+     7.333479768778643e+196
+    ],
+    [
+     282.0,
+     4.9714168944795895e+199
+    ],
+    [
+     327.0,
+     1.312126473126647e+232
+    ],
+    [
+     330.0,
+     1.0899271910159516e+235
+    ],
+    [
+     373.0,
+     1.1901604464564722e+266
+    ],
+    [
+     376.0,
+     8.865267011336397e+268
+    ],
+    [
+     419.0,
+     1.9348487110700453e+300
+    ],
+    [
+     422.0,
+     7.727909162816852e+302
+    ]
+   ]
+  },
+  {
+   "id": "20261230-220613-21d313",
+   "script": "~/.lantas/ml/demos/healthy.py",
+   "script_name": "healthy.py",
+   "project": "~/.lantas/ml/demos",
+   "status": "finished",
+   "started": 1798668373.7698874,
+   "duration": 3.87,
+   "step": 597,
+   "parent": null,
+   "findings_total": 0,
+   "severity_counts": {
+    "critical": 0,
+    "warning": 0,
+    "info": 0
+   },
+   "top_finding": null,
+   "verdict": {
+    "level": "ok",
+    "title": "Healthy run",
+    "detail": "No anomalies across 6 tracked series and 85 frames."
+   },
+   "latest": {
+    "lr": 0.2,
+    "loss": 0.07364134777242456,
+    "grad_norm": 0.015221523551327481,
+    "val_loss": 0.11348353164775271,
+    "val_acc": 0.952,
+    "acc": 0.9813333333333333
+   },
+   "has_crash": false,
+   "series_count": 6,
+   "cost": {
+    "samples": 77,
+    "seconds_sampling": 0.0116,
+    "percent_of_run": 0.301,
+    "per_sample_ms": 0.1512,
+    "interval": 0.05
+   },
+   "health": {
+    "score": 100,
+    "grade": "healthy",
+    "label": "Healthy",
+    "areas": [
+     {
+      "id": "convergence",
+      "label": "Convergence",
+      "score": 100,
+      "status": "ok"
+     },
+     {
+      "id": "stability",
+      "label": "Stability",
+      "score": 100,
+      "status": "ok"
+     },
+     {
+      "id": "generalisation",
+      "label": "Generalisation",
+      "score": 100,
+      "status": "ok"
+     },
+     {
+      "id": "efficiency",
+      "label": "Efficiency",
+      "score": 100,
+      "status": "ok"
+     }
+    ],
+    "top_cause": null
+   },
+   "spark": [
+    [
+     9.0,
+     0.4088652094276203
+    ],
+    [
+     56.0,
+     0.2273590663236342
+    ],
+    [
+     64.0,
+     0.21442331243674148
+    ],
+    [
+     119.0,
+     0.15911867314595926
+    ],
+    [
+     127.0,
+     0.15400815532892262
+    ],
+    [
+     175.0,
+     0.13070974581351907
+    ],
+    [
+     182.0,
+     0.1281146613187588
+    ],
+    [
+     237.0,
+     0.11210719412529067
+    ],
+    [
+     245.0,
+     0.11026674158079462
+    ],
+    [
+     300.0,
+     0.0999460519433515
+    ],
+    [
+     308.0,
+     0.09871768666786776
+    ],
+    [
+     355.0,
+     0.0922512932707976
+    ],
+    [
+     363.0,
+     0.0912630433259456
+    ],
+    [
+     418.0,
+     0.08526995169358584
+    ],
+    [
+     426.0,
+     0.08459659601668153
+    ],
+    [
+     472.0,
+     0.08087090394072377
+    ],
+    [
+     480.0,
+     0.08029923101665792
+    ],
+    [
+     535.0,
+     0.07683371611436106
+    ],
+    [
+     543.0,
+     0.0763855053736361
+    ],
+    [
+     597.0,
+     0.07364134777242456
+    ]
+   ]
+  }
+ ],
+ "demos": [
+  {
+   "name": "healthy",
+   "blurb": "A correct run: zero findings"
+  },
+  {
+   "name": "diverging",
+   "blurb": "lr too high: spikes, exploding gradients, NaN - then fix and verify"
+  },
+  {
+   "name": "silent_bug",
+   "blurb": "zeroed labels + copied val_loss: perfect metrics hide the bug"
+  }
+ ],
+ "ai": {
+  "configured": false,
+  "model": null,
+  "source": ""
+ },
+ "config": {
+  "sensitivity": 0.3,
+  "interval": 0.05,
+  "tensor_interval": 2.0,
+  "layer_hooks": true
+ },
+ "live": 0,
+ "default_dir": "~/.lantas/ml/demos"
+}

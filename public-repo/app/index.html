@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#07080b">
+  <title>Workspace · Lantas ML Debugger</title>
+  <link rel="icon" href="assets/img/favicon.png" type="image/png">
+  <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/ide.css">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body class="ide-app">
+  <div class="desktop" aria-hidden="true">
+    <div class="desktop-sky"></div>
+    <div class="desktop-stars" id="desktop-stars"></div>
+    <div class="desktop-glow"></div>
+  </div>
+
+  <div class="window" id="window">
+    <div class="editor" id="editor">
+
+      <div class="op-bar">
+        <div class="op-pane traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+        <button class="op-pane global-search" id="palette-btn" type="button" aria-label="Search runs and commands" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.2"/><path d="M15.8 15.8 20 20"/></svg>
+          <span>Search or run command</span>
+          <kbd>⌘K</kbd>
+        </button>
+        <button class="op-pane app-mark" id="toggle-tree" type="button" title="Toggle Explorer" aria-label="Toggle Explorer" aria-controls="tree">
+          <i></i><img src="assets/img/mark.png" alt="" width="17" height="22"><i></i>
+        </button>
+        <div class="op-pane execution">
+          <button id="exec-play" type="button" title="New run" aria-label="New run">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="fill:currentColor;stroke:none"><path d="M7.5 5.5l11 6.5-11 6.5v-13z"/></svg>
+          </button>
+          <button id="exec-menu" type="button" title="Run a demo" aria-label="Run a demo" aria-haspopup="menu" aria-expanded="false">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="op-work">
+        <aside id="tree" class="op-pane" aria-label="Explorer">
+          <div class="rail">
+            <div class="tools">
+              <button type="button" data-rail="explorer" title="Explorer" aria-label="Explorer">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.2h7a2 2 0 012 2v7.8a2 2 0 01-2 2h-13a2 2 0 01-2-2V7.5z"/></svg>
+              </button>
+              <button type="button" data-rail="search" title="Search runs and commands" aria-label="Search runs and commands">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.2"/><path d="M15.8 15.8 20 20"/></svg>
+              </button>
+              <button type="button" data-rail="lint" title="Lint" aria-label="Lint">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l-5 6 5 6M15 6l5 6-5 6"/></svg>
+              </button>
+              <button type="button" data-rail="assistant" title="Assistant" aria-label="Assistant">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2.5L5.5 13.5H11l-1 8L18.5 10H13l0-7.5z"/></svg>
+              </button>
+              <button type="button" data-rail="new" title="New run" aria-label="New run">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5.5l11 6.5-11 6.5v-13z" style="fill:currentColor;stroke:none"/></svg>
+              </button>
+              <button type="button" data-rail="settings" title="Settings" aria-label="Settings">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2.4"/><circle cx="8" cy="17" r="2.4"/></svg>
+              </button>
+              <i></i>
+              <a href="../lantasml.html" title="Lantas home" aria-label="Lantas home">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>
+              </a>
+            </div>
+            <button class="rail-toggle" id="tree-hide" type="button" title="Hide sidebar" aria-label="Hide sidebar">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg>
+            </button>
+          </div>
+          <div class="project" id="project">
+            <div class="explorer-head">
+              <span class="blue-folder" aria-hidden="true"></span>
+              <span>Explorer</span>
+              <div class="explorer-btns">
+                <button id="tree-new" type="button" title="New run" aria-label="New run">
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+                <button id="tree-refresh" type="button" title="Refresh runs" aria-label="Refresh runs">
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 11-2.2-5.3M19.5 4.5v4h-4"/></svg>
+                </button>
+                <button id="tree-collapse" type="button" title="Collapse folders" aria-label="Collapse folders">
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
+                </button>
+              </div>
+            </div>
+            <div id="tree-body"></div>
+          </div>
+        </aside>
+
+        <section class="op-pane workspace" id="workspace" aria-label="Workspace">
+          <div class="tab-line">
+            <div class="tabbar" id="doc-tabs" role="tablist" aria-label="Open tabs"></div>
+            <button class="history" id="tab-history" type="button" title="Reopen closed tab" aria-label="Reopen closed tab">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 107.5-7.5A7.4 7.4 0 006 7.9M6 4v4h4"/><path d="M12 8.5V12l2.5 1.5"/></svg>
+            </button>
+            <button class="plus tab-plus" id="tab-plus" type="button" title="New run" aria-label="New run">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+          </div>
+          <div class="crumbs" id="crumbs"></div>
+          <div class="code-area" id="view" tabindex="-1"></div>
+          <div class="console" id="console" aria-label="Panel">
+            <div class="panels" id="dock-tabs" role="tablist"></div>
+            <button id="dock-clear" class="console-btn" type="button" title="Clear console filter" aria-label="Clear console filter">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5"/></svg>
+            </button>
+            <button id="toggle-output" class="console-btn" type="button" title="Toggle panel" aria-label="Toggle panel" aria-expanded="true">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>
+            </button>
+          </div>
+          <div class="output-panel" id="output"></div>
+        </section>
+      </div>
+
+      <div class="op-pane op-foot">
+        <div class="identity">
+          <img src="assets/img/favicon.png" alt="" width="26" height="26">
+          <span>Lantas ML Debugger<small>Local workspace</small></span>
+        </div>
+        <a class="foot-link" href="../lantasml.html">Lantas home ↗</a>
+        <span class="foot-ver" id="foot-version">v1.0.0</span>
+      </div>
+
+    </div>
+  </div>
+
+  <div id="menu-root"></div>
+  <div id="modal-root"></div>
+  <div id="palette-root"></div>
+  <div id="toast-root" aria-live="polite"></div>
+  <script src="assets/app.js"></script>
+</body>
+</html>

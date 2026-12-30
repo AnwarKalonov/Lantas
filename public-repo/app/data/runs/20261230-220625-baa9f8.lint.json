@@ -1,0 +1,20 @@
+{
+ "run": "20261230-220625-baa9f8",
+ "script": "~/.lantas/ml/demos/silent_bug.py",
+ "findings": [
+  {
+   "rule": "stale_validation",
+   "severity": "warning",
+   "message": "val_loss is assigned the training value (loss): validation metrics will mirror training and hide overfitting",
+   "file": "~/.lantas/ml/demos/silent_bug.py",
+   "line": 115,
+   "col": 0,
+   "snippet": "val_loss = loss           # BUG 2: stale copy - validation loss is never computed",
+   "why": "Compute val_loss with a forward pass on the validation set in eval mode instead of copying loss.",
+   "fixable": false,
+   "computed_fix": null,
+   "confidence": "high"
+  }
+ ],
+ "fixes": []
+}

@@ -24,7 +24,16 @@ import type {
   Settings,
   TaskModelId,
   ThemeMode,
+  UiCustomization,
 } from "../lib/types";
+import {
+  emptyThemePack,
+  parseThemeText,
+  sanitizeThemePack,
+  sanitizeUi,
+  themeFileName,
+  themeFileText,
+} from "../lib/themes";
 import { modelOptionsFor, TASK_MODEL_META, taskModelLabel } from "../lib/taskModels";
 import { cx, uid } from "../lib/util";
 import { AvatarStudio } from "./AvatarStudio";
@@ -514,6 +523,231 @@ const ACCENTS: Array<{ id: AccentId; label: string }> = [
   { id: "amber", label: "Amber" },
   { id: "rose", label: "Rose" },
 ];
+
+/**
+ * Custom look editor and `.lantas-theme` import/export. The chat can set all
+ * of this too (settings ui / create_theme); this is where a theme made by
+ * someone else is installed and where your own theme is saved to share.
+ */
+function ThemeStudio() {
+  const { state, setSettings, notify } = useStore();
+  const settings = state.settings;
+  const ui: UiCustomization = settings.ui ?? {};
+  const pack = settings.themePack ?? null;
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const updateUi = (patch: Partial<UiCustomization>, clear: Array<keyof UiCustomization> = []) => {
+    const next: Record<string, unknown> = { ...ui, ...patch };
+    for (const key of clear) delete next[key];
+    setSettings({ ui: next as UiCustomization });
+  };
+
+  const exportTheme = () => {
+    const theme = sanitizeThemePack({
+      ...(pack ?? emptyThemePack("My Lantas theme")),
+      name: pack?.name ?? "My Lantas theme",
+      ui: { ...(pack?.ui ?? {}), ...ui },
+    });
+    if (!theme) {
+      notify("Set a colour, shape or wallpaper first, then export", "error");
+      return;
+    }
+    const blob = new Blob([themeFileText(theme)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = themeFileName(theme.name);
+    link.click();
+    URL.revokeObjectURL(url);
+    notify(`Exported ${themeFileName(theme.name)}`);
+  };
+
+  const importTheme = async (file: File) => {
+    const parsed = parseThemeText(await file.text());
+    if (!parsed.ok) {
+      notify(parsed.error, "error");
+      return;
+    }
+    setSettings({ themePack: parsed.theme, ui: sanitizeUi(parsed.theme.ui ?? {}) });
+    notify(`Installed theme ${parsed.theme.name}`);
+  };
+
+  return (
+    <div className="settings-field">
+      <span className="field-label">Custom look and themes</span>
+      <p className="settings-lede compact">
+        Ask Lantas in chat to change its buttons, icons, colours and background, or install a{" "}
+        <code>.lantas-theme</code> file someone shared. Anyone can export their theme as one file
+        to send.
+      </p>
+      <p className="theme-studio-name">
+        {pack ? `Theme: ${pack.name}${pack.author ? ` · by ${pack.author}` : ""}` : "Default look"}
+      </p>
+      <div className="theme-studio-actions">
+        <button type="button" className="button-secondary small" onClick={exportTheme}>
+          <Icon name="download" size={13} /> Export theme
+        </button>
+        <button
+          type="button"
+          className="button-secondary small"
+          onClick={() => fileRef.current?.click()}
+        >
+          <Icon name="folder" size={13} /> Import theme
+        </button>
+        <button
+          type="button"
+          className="button-secondary small"
+          onClick={() => {
+            setSettings({ ui: {}, themePack: null });
+            notify("Custom look reset");
+          }}
+        >
+          Reset look
+        </button>
+        <input
+          ref={fileRef}
+          className="theme-studio-file"
+          type="file"
+          accept=".lantas-theme,.json,application/json"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void importTheme(file);
+          }}
+        />
+      </div>
+      <div className="theme-studio-controls">
+        <div className="theme-studio-row">
+          <span className="field-label">Corner roundness</span>
+          <input
+            type="range"
+            min={0}
+            max={24}
+            step={1}
+            value={ui.radius ?? 12}
+            aria-label="Corner roundness"
+            onChange={(event) => updateUi({ radius: Number(event.target.value) })}
+          />
+          <span className="field-help">
+            {ui.radius === undefined ? "Default" : `${ui.radius} px`}
+          </span>
+          {ui.radius !== undefined && (
+            <button type="button" className="section-link" onClick={() => updateUi({}, ["radius"])}>
+              Use default
+            </button>
+          )}
+        </div>
+        <div className="theme-studio-row">
+          <span className="field-label">Buttons</span>
+          <div className="segmented">
+            {(
+              [
+                { id: "", label: "Default" },
+                { id: "rounded", label: "Rounded" },
+                { id: "pill", label: "Pill" },
+                { id: "square", label: "Square" },
+              ] as Array<{ id: "" | NonNullable<UiCustomization["buttons"]>; label: string }>
+            ).map((option) => (
+              <button
+                key={option.id || "default"}
+                type="button"
+                className={cx((ui.buttons ?? "") === option.id && "is-active")}
+                onClick={() =>
+                  option.id ? updateUi({ buttons: option.id }) : updateUi({}, ["buttons"])
+                }
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="theme-studio-row">
+          <span className="field-label">Icons</span>
+          <div className="segmented">
+            {(
+              [
+                { id: "", label: "Default" },
+                { id: "line", label: "Line" },
+                { id: "bold", label: "Bold" },
+                { id: "thin", label: "Thin" },
+              ] as Array<{ id: "" | NonNullable<UiCustomization["icons"]>; label: string }>
+            ).map((option) => (
+              <button
+                key={option.id || "default"}
+                type="button"
+                className={cx((ui.icons ?? "") === option.id && "is-active")}
+                onClick={() => option.id ? updateUi({ icons: option.id }) : updateUi({}, ["icons"])}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="theme-studio-row">
+          <span className="field-label">Chat wallpaper</span>
+          <div className="segmented">
+            {(
+              [
+                { id: "", label: "None" },
+                { id: "dots", label: "Dots" },
+                { id: "grid", label: "Grid" },
+                { id: "glow", label: "Glow" },
+                { id: "aurora", label: "Aurora" },
+              ] as Array<{ id: "" | NonNullable<UiCustomization["backdrop"]>; label: string }>
+            ).map((option) => (
+              <button
+                key={option.id || "none"}
+                type="button"
+                className={cx((ui.backdrop ?? "") === option.id && "is-active")}
+                onClick={() =>
+                  option.id ? updateUi({ backdrop: option.id }) : updateUi({}, ["backdrop"])
+                }
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="theme-studio-row">
+          <span className="field-label">Window colour</span>
+          <input
+            type="color"
+            aria-label="Window background colour"
+            value={ui.background ?? "#171717"}
+            onChange={(event) => updateUi({ background: event.target.value })}
+          />
+          {ui.background && (
+            <button
+              type="button"
+              className="section-link"
+              onClick={() => updateUi({}, ["background"])}
+            >
+              Use theme
+            </button>
+          )}
+        </div>
+        <div className="theme-studio-row">
+          <span className="field-label">Accent colour</span>
+          <input
+            type="color"
+            aria-label="Accent colour"
+            value={ui.accentColor ?? "#ececee"}
+            onChange={(event) => updateUi({ accentColor: event.target.value })}
+          />
+          {ui.accentColor && (
+            <button
+              type="button"
+              className="section-link"
+              onClick={() => updateUi({}, ["accentColor"])}
+            >
+              Use preset
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function SettingsModal({
   open,
@@ -2011,6 +2245,8 @@ export function SettingsModal({
                   Sets the message text size in threads and in the composer.
                 </span>
               </div>
+
+              <ThemeStudio />
 
               <Toggle
                 label="Reduce motion"

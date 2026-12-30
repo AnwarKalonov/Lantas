@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentId, Attachment, ProviderId, Session } from "../lib/types";
 import { useStore } from "../lib/store";
 import { AGENTS, PROVIDERS } from "../lib/data";
-import { isConfigured, prettyModel } from "../lib/providers";
+import { isConfigured, listModels, prettyModel } from "../lib/providers";
 import { Composer } from "./Composer";
 import type { CompareSetupProps } from "./CompareSetup";
 import { Icon } from "./Icons";
 import { Mascot } from "./Mascot";
 import { Transcript } from "./Transcript";
-import { DaySeparator, type ContextSegment, type DatedMessage } from "./assistant-ui";
+import type { ContextSegment } from "./assistant-ui";
 import {
   ModelSelectorContent,
   ModelSelectorEmpty,
@@ -71,6 +71,7 @@ export function SessionView({
     discardChange,
     keepStaged,
     discardStaged,
+    setSettings,
     state,
   } = useStore();
   const [editing, setEditing] = useState(false);
@@ -78,7 +79,7 @@ export function SessionView({
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
   const [showJump, setShowJump] = useState(false);
-  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [reaction, setReaction] = useState<{ expression: MascotExpression; label: string } | null>(
     null,
   );
@@ -142,58 +143,6 @@ export function SessionView({
     () => (session ? contextSegmentsFor(session) : []),
     [session],
   );
-  // Day-grouped timeline for the assistant-ui DaySeparator overview popover.
-  const datedMessages = useMemo<DatedMessage[]>(() => {
-    const now = new Date();
-    const dayStart = (value: Date) =>
-      new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
-    const today = dayStart(now);
-    return session.messages.map((message) => {
-      const created = new Date(message.created || Date.now());
-      const days = Math.round((today - dayStart(created)) / 86_400_000);
-      const day =
-        days === 0
-          ? "Today"
-          : days === 1
-            ? "Yesterday"
-            : created.toLocaleDateString(undefined, {
-                weekday: "short",
-                month: "short",
-                day: "numeric",
-              });
-      const time = created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      const text =
-        message.parts
-          .map((part) =>
-            part.kind === "text" || part.kind === "note"
-              ? part.text
-              : part.kind === "tool"
-                ? part.label
-                : part.kind === "showcase"
-                  ? part.showcase.title
-                  : part.kind === "artifact"
-                    ? part.name
-                    : "",
-          )
-          .filter(Boolean)
-          .join(" ")
-          .replace(/\s+/g, " ")
-          .trim()
-          .slice(0, 140) || (message.role === "user" ? "(attachment)" : "(reply)");
-      return { id: message.id, day, time, role: message.role, text };
-    });
-  }, [session.messages]);
-
-  useEffect(() => setOverviewOpen(false), [session.id]);
-
-  useEffect(() => {
-    if (!overviewOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOverviewOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [overviewOpen]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -264,6 +213,49 @@ export function SessionView({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [streaming, onStop]);
+
+  // Ask connected providers with no saved model list for their real models
+  // when the header picker opens (Ollama returns only installed models).
+  useEffect(() => {
+    if (!modelMenuOpen) return;
+    const targets = PROVIDERS.filter((meta) => {
+      const config = state.settings.providers[meta.id];
+      if (!isConfigured(meta.id, config)) return false;
+      return config.models.length === 0 || meta.id === "ollama" || meta.id === "lmstudio";
+    });
+    if (!targets.length) return;
+    let alive = true;
+    void Promise.all(
+      targets.map(async (meta) => {
+        const config = state.settings.providers[meta.id];
+        try {
+          const result = await listModels(meta.id, config);
+          return result.ok ? { id: meta.id, models: result.models ?? [] } : null;
+        } catch {
+          return null;
+        }
+      }),
+    ).then((found) => {
+      if (!alive) return;
+      const updates = found.filter(Boolean) as Array<{ id: ProviderId; models: string[] }>;
+      if (!updates.length) return;
+      const providers = { ...state.settings.providers };
+      let changed = false;
+      for (const update of updates) {
+        const before = providers[update.id]?.models ?? [];
+        if (before.length === update.models.length && before.every((item, index) => item === update.models[index])) {
+          continue;
+        }
+        providers[update.id] = { ...providers[update.id], models: update.models };
+        changed = true;
+      }
+      if (changed) setSettings({ providers });
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelMenuOpen]);
 
   // The mascot celebrates, frowns or pauses for a moment when a turn stops,
   // then goes back to idling beside the thread.
@@ -363,6 +355,7 @@ export function SessionView({
             models={modelOptions}
             value={currentModelId}
             onOpenChange={(open) => {
+              setModelMenuOpen(open);
               if (!open) setModelQuery("");
             }}
             onValueChange={(id) => {
@@ -462,38 +455,6 @@ export function SessionView({
         )}
 
       <div className="composer-dock">
-        <button
-          type="button"
-          className={cx("chat-overview-trigger", overviewOpen && "is-open")}
-          onClick={() => setOverviewOpen((value) => !value)}
-          aria-expanded={overviewOpen}
-          aria-label="Thread overview"
-          title="Thread overview by day"
-        >
-          <Icon name="clock" size={12} />
-          <span>Overview</span>
-        </button>
-        {overviewOpen && (
-          <div className="chat-overview" role="dialog" aria-label="Thread overview">
-            <div className="chat-overview-head">
-              <span>Thread overview</span>
-              <button
-                type="button"
-                className="chat-overview-close"
-                onClick={() => setOverviewOpen(false)}
-                aria-label="Close overview"
-                title="Close"
-              >
-                <Icon name="close" size={12} />
-              </button>
-            </div>
-            {datedMessages.length > 0 ? (
-              <DaySeparator className="chat-overview-list" messages={datedMessages} />
-            ) : (
-              <p className="panel-empty-meta">No messages yet.</p>
-            )}
-          </div>
-        )}
         {showJump && (
           <button
             type="button"

@@ -1,18 +1,11 @@
 import { useMemo, useState } from "react";
-import type { Message, Session } from "../lib/types";
+import type { Session } from "../lib/types";
 import { AGENTS, MCP_TEMPLATES } from "../lib/data";
 import { getProvider, isConfigured, prettyModel } from "../lib/providers";
 import { useStore } from "../lib/store";
 import { cx, formatCost, formatTokens } from "../lib/util";
 import { Icon } from "./Icons";
-import { contextSegmentsFor } from "../lib/context";
-import {
-  ContextBreakdown,
-  MessagePair,
-  ScrollAnchor,
-  TodoList,
-  type ScrollAnchorMessage,
-} from "./assistant-ui";
+import { TodoList } from "./assistant-ui";
 
 export function ContextPanelContent({
   session,
@@ -39,51 +32,43 @@ export function ContextPanelContent({
   const workspaceFiles = state.workspace.filter((file) => !file.dir);
   const todos = session?.todos ?? [];
   const files = session?.files ?? [];
-  const contextSegments = session ? contextSegmentsFor(session) : [];
-  const [recapPaused, setRecapPaused] = useState(false);
-  const [recapRun, setRecapRun] = useState(0);
-  const textOf = (message: Message) =>
-    message.parts
-      .map((part) =>
-        part.kind === "text" || part.kind === "note"
-          ? part.text
-          : part.kind === "tool"
-            ? part.label
-            : "",
-      )
-      .filter(Boolean)
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
-  const recap = useMemo(() => {
-    if (!session) return { user: "", reply: "", words: [] as string[], recent: [] as ScrollAnchorMessage[] };
-    const messages = session.messages;
-    let assistantIndex = -1;
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      if (messages[i].role === "assistant" && textOf(messages[i])) {
-        assistantIndex = i;
-        break;
-      }
-    }
-    let userText = "";
-    const start = assistantIndex >= 0 ? assistantIndex - 1 : messages.length - 1;
-    for (let i = start; i >= 0; i -= 1) {
-      if (messages[i].role === "user" && textOf(messages[i])) {
-        userText = textOf(messages[i]);
-        break;
-      }
-    }
-    const replyText = assistantIndex >= 0 ? textOf(messages[assistantIndex]) : "";
-    const allWords = replyText.split(/\s+/).filter(Boolean);
-    const words = allWords.length > 64 ? [...allWords.slice(0, 64), "…"] : allWords;
-    const recent: ScrollAnchorMessage[] = messages.slice(-8).map((message) => ({
-      role: message.role === "user" ? "user" : "assistant",
-      text:
-        textOf(message).slice(0, 140) || (message.role === "user" ? "(attachment)" : "(reply)"),
-    }));
-    return { user: userText.slice(0, 220), reply: replyText, words, recent };
-    // textOf is a pure helper over session.messages.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  // One short overview of the thread: the latest ask, the latest reply and a
+  // few counts. The full timeline lives in the chat itself, not here.
+  const overview = useMemo(() => {
+    if (!session) return { text: "", meta: "" };
+    const say = (message: Session["messages"][number]) =>
+      message.parts
+        .filter((part): part is Extract<typeof part, { kind: "text" }> => part.kind === "text")
+        .map((part) => part.text)
+        .join(" ")
+        .replace(/```[\s\S]*?```/g, " ")
+        .replace(/\*\*([^*]+)\*\*/g, "$1")
+        .replace(/`([^`]+)`/g, "$1")
+        .replace(/\s+/g, " ")
+        .trim();
+    const clip = (text: string, max: number) =>
+      text.length > max ? `${text.slice(0, max).trimEnd()}…` : text;
+    const asks = session.messages.filter((message) => message.role === "user" && say(message));
+    const replies = session.messages.filter(
+      (message) => message.role === "assistant" && say(message),
+    );
+    const ask = asks.length ? say(asks[asks.length - 1]) : "";
+    const reply = replies.length ? say(replies[replies.length - 1]) : "";
+    const text =
+      ask && reply
+        ? `You asked “${clip(ask, 110)}”. Lantas replied: “${clip(reply, 170)}”`
+        : ask
+          ? `You asked “${clip(ask, 170)}”.`
+          : reply
+            ? `Lantas said: “${clip(reply, 190)}”`
+            : "No messages yet.";
+    const sessionTodos = session.todos ?? [];
+    const openTodos = sessionTodos.filter((todo) => !todo.done).length;
+    const changed = (session.files ?? []).length;
+    const used = session.contextTokens ?? session.tokens;
+    const share = Math.min(100, Math.round((used / Math.max(1, session.contextWindow)) * 100));
+    const meta = `${session.messages.length} message${session.messages.length === 1 ? "" : "s"} · ${openTodos} open task${openTodos === 1 ? "" : "s"} · ${changed} file${changed === 1 ? "" : "s"} changed · ${share}% context used`;
+    return { text, meta };
   }, [session]);
 
   const toggleTodo = (todoId: string) => {
@@ -162,47 +147,10 @@ export function ContextPanelContent({
             </section>
 
             {session.messages.length > 0 && (
-              <section className="panel-section panel-recap">
-                <h3>Recap</h3>
-                {recap.words.length > 0 && recap.user ? (
-                  <MessagePair
-                    className="panel-recap-pair"
-                    userMessage={recap.user}
-                    words={recap.words}
-                    visibleWords={recap.words.length}
-                    streaming={false}
-                    variant="bubble"
-                    onCopy={() => {
-                      navigator.clipboard?.writeText(recap.reply).catch(() => {});
-                      notify("Reply copied");
-                    }}
-                  />
-                ) : null}
-                {recap.recent.length > 0 && (
-                  <>
-                    <ScrollAnchor
-                      key={`${session.id}-${recap.recent.length}-${recapRun}`}
-                      className="panel-recap-scroll"
-                      messages={recap.recent}
-                      paused={recapPaused}
-                      onSettled={() => setRecapPaused(true)}
-                    />
-                    <button
-                      type="button"
-                      className="section-link panel-recap-toggle"
-                      onClick={() => {
-                        if (recapPaused) {
-                          setRecapRun((value) => value + 1);
-                          setRecapPaused(false);
-                        } else {
-                          setRecapPaused(true);
-                        }
-                      }}
-                    >
-                      {recapPaused ? "Replay recap" : "Pause recap"}
-                    </button>
-                  </>
-                )}
+              <section className="panel-section panel-overview">
+                <h3>Overview</h3>
+                <p className="panel-overview-text">{overview.text}</p>
+                <p className="panel-overview-meta">{overview.meta}</p>
               </section>
             )}
 
@@ -342,14 +290,6 @@ export function ContextPanelContent({
               )}
             </section>
 
-            <section className="panel-section panel-context-breakdown">
-              <ContextBreakdown
-                className="panel-context-card"
-                segments={contextSegments}
-                limit={session.contextWindow}
-              />
-            </section>
-
             {files.length > 0 && (
               <section className="panel-section">
                 <h3>Changed files</h3>
@@ -477,17 +417,10 @@ export function ContextPanelContent({
       </div>
 
       <div className="panel-foot">
-        <div className="context-meter">
+        <div className="context-meter" tabIndex={0} aria-describedby="context-usage-note">
           <div className="context-meter-top">
             <span>Context</span>
-            <span
-              className="mono"
-              title={
-                session
-                  ? `This context: ${formatTokens(usedTokens)}${session.usageEstimated ? " (estimated: the provider sent no usage)" : ""}${session.lastInputTokens !== undefined ? ` · input ${formatTokens(session.lastInputTokens)} · output ${formatTokens(session.lastOutputTokens ?? 0)}` : ""}`
-                  : undefined
-              }
-            >
+            <span className="mono">
               {session
                 ? `${formatTokens(usedTokens)} / ${formatTokens(session.contextWindow)}${session.usageEstimated ? " ≈" : ""}`
                 : "—"}
@@ -496,6 +429,11 @@ export function ContextPanelContent({
           <div className="context-bar">
             <span style={{ width: `${Math.max(percent, 2)}%` }} />
           </div>
+          <p className="context-bar-note" id="context-usage-note" role="tooltip">
+            {session
+              ? `This chat uses ${formatTokens(usedTokens)} of its ${formatTokens(session.contextWindow)} token context window (${percent}%). ${formatTokens(session.tokens)} tokens spent in this chat so far${session.usageEstimated ? "; the provider sent no usage, so this is an estimate" : ""}.`
+              : "Start a chat to see how much of its context window is used."}
+          </p>
         </div>
         <div className="panel-foot-meta">
           <span>

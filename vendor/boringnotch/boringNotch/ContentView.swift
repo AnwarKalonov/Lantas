@@ -107,13 +107,6 @@ struct ContentView: View {
                         : cornerRadiusInsets.closed.bottom
                     )
                     .padding([.horizontal, .bottom], vm.notchState == .open ? 12 : 0)
-                    // The height goes on the surface itself, before the fill
-                    // and the clip, so the black notch visibly grows from the
-                    // pill into the open panel while the page slides in.
-                    .frame(
-                        height: vm.notchState == .open ? vm.notchSize.height : nil,
-                        alignment: .top
-                    )
                     .background(Color.black)
                     .clipShape(currentNotchShape)
                     // No drop shadow around the notch: the dark halo read as a
@@ -125,7 +118,13 @@ struct ContentView: View {
                         vm.effectiveClosedNotchHeight == 0 ? 10 : 0
                     )
                 
+                // Same structure as upstream boring.notch: the open height is
+                // a frame on the finished layout (after the black fill and the
+                // clip), and the notch-state spring animates that frame. That
+                // grows and shrinks every pixel of the surface instead of
+                // swapping frames, so hover opens smoothly with no skip.
                 mainLayout
+                    .frame(height: vm.notchState == .open ? vm.notchSize.height : nil)
                     .conditionalModifier(true) { view in
                         let openAnimation = Animation.spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
                         let closeAnimation = Animation.spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0)
@@ -178,14 +177,19 @@ struct ContentView: View {
                                 guard !Task.isCancelled else { return }
                                 await MainActor.run {
                                     if self.vm.notchState == .open && !self.isHovering && !self.vm.isBatteryPopoverActive && !SharingStateManager.shared.preventNotchClose {
-                                        self.vm.close()
+                                        withAnimation(animationSpring) {
+                                            self.vm.close()
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                     .onChange(of: vm.notchState) { _, newState in
-                        syncNotchLayout(animated: false)
+                        // open() and close() already set the right height, so
+                        // this only syncs the helper window. It must not touch
+                        // notchSize, or the open/close spring would be cut short.
+                        resizeNotchWindows()
                         if newState == .closed && isHovering {
                             withAnimation {
                                 isHovering = false
@@ -202,12 +206,14 @@ struct ContentView: View {
                     }
                     .onReceive(NotificationCenter.default.publisher(for: .lantasNotchCollapseRequested)) { _ in
                         if vm.notchState == .open {
-                            vm.close()
+                            withAnimation(animationSpring) {
+                                vm.close()
+                            }
                         }
                     }
                     .onReceive(coordinator.$currentView.dropFirst()) { _ in
                         // Switching between the Lantas tab and the other tabs
-                        // changes the notch height. One resize keeps it instant.
+                        // changes the notch height with the same soft spring.
                         syncNotchLayout()
                     }
                     .onChange(of: vm.isBatteryPopoverActive) {
@@ -218,7 +224,9 @@ struct ContentView: View {
                                 guard !Task.isCancelled else { return }
                                 await MainActor.run {
                                     if !self.vm.isBatteryPopoverActive && !self.isHovering && self.vm.notchState == .open && !SharingStateManager.shared.preventNotchClose {
-                                        self.vm.close()
+                                        withAnimation(animationSpring) {
+                                            self.vm.close()
+                                        }
                                     }
                                 }
                             }
@@ -289,7 +297,9 @@ struct ContentView: View {
                     withAnimation(animationSpring) { isHovering = false }
                 }
                 if vm.notchState == .open {
-                    vm.close()
+                    withAnimation(animationSpring) {
+                        vm.close()
+                    }
                 }
             }
         }
@@ -315,7 +325,9 @@ struct ContentView: View {
 
                 vm.dropEvent = false
                 if !SharingStateManager.shared.preventNotchClose {
-                    vm.close()
+                    withAnimation(animationSpring) {
+                        vm.close()
+                    }
                 }
             }
         }
@@ -451,17 +463,15 @@ struct ContentView: View {
                         ShelfView()
                     }
                 }
-                // The page drops in from the top edge while the notch grows,
-                // so opening reads as a resize with motion instead of a swap.
-                // Tab switches only swap the VStack's body in place; the page
+                // Upstream boring.notch page transition: the page settles in
+                // from the top while the notch frame grows to hold it. Tab
+                // switches only swap the VStack's body in place; the page
                 // itself is not re-inserted, so tab clicks still land where
                 // they were aimed.
                 .transition(
-                    .asymmetric(
-                        insertion: .move(edge: .top).combined(with: .opacity),
-                        removal: .move(edge: .top).combined(with: .opacity)
-                    )
-                    .animation(.spring(response: 0.36, dampingFraction: 0.84, blendDuration: 0))
+                    .scale(scale: 0.8, anchor: .top)
+                    .combined(with: .opacity)
+                    .animation(.smooth(duration: 0.35))
                 )
                 .zIndex(1)
                 .allowsHitTesting(vm.notchState == .open)
@@ -647,13 +657,15 @@ struct ContentView: View {
         return openNotchSize
     }
 
-    /// Sets the open notch height for its tab, then resizes the helper window
-    /// once. A single resize per change keeps open and close instant.
+    /// Sets the open notch height for its tab with the same smooth spring the
+    /// notch itself uses. Called for tab switches and approval cards, never
+    /// from the open/close state change: open() and close() already carry the
+    /// upstream open and close springs.
     private func syncNotchLayout(animated: Bool = true) {
         let target = targetNotchSize
         if vm.notchState == .open, abs(vm.notchSize.height - target.height) > 0.5 {
             if animated {
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.9, blendDuration: 0)) {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.85, blendDuration: 0)) {
                     vm.notchSize = target
                 }
             } else {
@@ -663,22 +675,17 @@ struct ContentView: View {
         resizeNotchWindows()
     }
 
-    /// The notch window only needs a tall frame while a normal tab is open or
-    /// a waiting approval card shows. The Lantas tab and the closed notch stay
-    /// small so the transparent window never blocks clicks in the app below.
-    /// The top edge stays where the screen put it.
+    /// The helper window keeps one full-open height the whole time, so the
+    /// SwiftUI open and close springs are never clipped by a shrinking window:
+    /// the frame grows and shrinks every pixel inside it. Only a waiting
+    /// approval card (which hangs below the closed notch) needs more room.
+    /// Clicks outside the drawn notch pass through via LantasNotchHit, so the
+    /// extra transparent room never blocks the app below. The top edge stays
+    /// where the screen put it.
     private func resizeNotchWindows() {
-        let height: CGFloat
-        if vm.notchState == .open, coordinator.currentView == .coucou {
-            height = (lantasBridge.approval != nil
-                ? lantasApprovalNotchSize.height
-                : lantasNotchSizeFor(closedHeight: vm.closedNotchSize.height).height) + shadowPadding
-        } else if vm.notchState == .closed, lantasBridge.approval != nil {
-            // Room for the approval card and its edit fields below the notch.
-            height = lantasApprovalNotchSize.height
-        } else {
-            height = openNotchSize.height + shadowPadding
-        }
+        let height: CGFloat = lantasBridge.approval != nil
+            ? lantasApprovalNotchSize.height
+            : openNotchSize.height + shadowPadding
         for window in NSApp.windows
         where window is BoringNotchSkyLightWindow || window is BoringNotchWindow {
             let frame = window.frame
@@ -758,7 +765,9 @@ struct ContentView: View {
                     }
                     
                     if self.vm.notchState == .open && !self.vm.isBatteryPopoverActive && !SharingStateManager.shared.preventNotchClose {
-                        self.vm.close()
+                        withAnimation(animationSpring) {
+                            self.vm.close()
+                        }
                     }
                 }
             }
@@ -804,12 +813,16 @@ struct ContentView: View {
         }
 
         if translation > Defaults[.gestureSensitivity] {
-            withAnimation(animationSpring) {
-                isHovering = false
-            }
-            if !SharingStateManager.shared.preventNotchClose { 
-                gestureProgress = .zero
-                vm.close()
+            if !SharingStateManager.shared.preventNotchClose {
+                withAnimation(animationSpring) {
+                    isHovering = false
+                    gestureProgress = .zero
+                    vm.close()
+                }
+            } else {
+                withAnimation(animationSpring) {
+                    isHovering = false
+                }
             }
 
             if Defaults[.enableHaptics] {

@@ -31,6 +31,53 @@ export type AccentId = "blue" | "violet" | "green" | "amber" | "rose" | "mono";
 /** Chat text size in the thread and the composer. */
 export type ChatSize = "small" | "default" | "large";
 
+/** UI customisation the user (or the chat) can apply to the Lantas window. */
+export interface UiCustomization {
+  /** Corner roundness in pixels, 0 to 24. */
+  radius?: number;
+  /** Button shape across the chat and composer. */
+  buttons?: "rounded" | "pill" | "square";
+  /** Icon stroke weight. */
+  icons?: "line" | "bold" | "thin";
+  /** Chat wallpaper behind the thread and home page. */
+  backdrop?: "none" | "dots" | "grid" | "glow" | "aurora";
+  /** Window background colour, any hex colour. */
+  background?: string;
+  /** Chat-only background colour, any hex colour. */
+  chatBackground?: string;
+  /** Accent colour, any hex colour (overrides the preset accent). */
+  accentColor?: string;
+}
+
+/** Colour tokens for one theme mode. Every field is optional. */
+export interface ThemePalette {
+  bg?: string;
+  surface?: string;
+  raised?: string;
+  raised2?: string;
+  overlay?: string;
+  card?: string;
+  line?: string;
+  lineStrong?: string;
+  text?: string;
+  text2?: string;
+  text3?: string;
+  accent?: string;
+  accentInk?: string;
+  term?: string;
+}
+
+/** A shareable Lantas theme, saved as a `.lantas-theme` (JSON) file. */
+export interface ThemePack {
+  format: "lantas-theme";
+  version: 1;
+  name: string;
+  author?: string;
+  dark?: ThemePalette;
+  light?: ThemePalette;
+  ui?: UiCustomization;
+}
+
 /** Local neural speech (Kokoro), the macOS system voice, or a custom voice server. */
 export type VoiceEngine = "kokoro" | "system" | "custom";
 
@@ -683,6 +730,10 @@ export interface Settings {
   accent: AccentId;
   /** Text size in chat threads and the composer. */
   chatSize: ChatSize;
+  /** Custom look: corners, button shape, icon weight, wallpaper, colours. */
+  ui: UiCustomization;
+  /** Installed or created theme (colours for dark and light plus style). */
+  themePack: ThemePack | null;
   /** Voice conversation: listening language, spoken replies, voice and tuning. */
   voice: VoiceSettings;
   /** A built-in avatar id, or the id of one of `customAvatars`. */

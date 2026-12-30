@@ -223,11 +223,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleDragEntersNotchRegion(onScreen screen: NSScreen) {
         guard let uuid = screen.displayUUID else { return }
         
+        let spring = Animation.interactiveSpring(response: 0.38, dampingFraction: 0.8, blendDuration: 0)
         if Defaults[.showOnAllDisplays], let viewModel = viewModels[uuid] {
-            viewModel.open()
+            withAnimation(spring) {
+                viewModel.open()
+            }
             coordinator.currentView = .shelf
         } else if !Defaults[.showOnAllDisplays], let windowScreen = window?.screen, screen == windowScreen {
-            vm.open()
+            withAnimation(spring) {
+                vm.open()
+            }
             coordinator.currentView = .shelf
         }
     }
@@ -313,7 +318,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 LantasConceal.shared.revealForAWhile(12)
                 BoringViewCoordinator.shared.currentView = .coucou
-                self.vm.open()
+                withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.8, blendDuration: 0)) {
+                    self.vm.open()
+                }
             }
         }
 
@@ -322,7 +329,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             forName: .lantasNotchCloseRequested, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.vm.close()
+                withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.8, blendDuration: 0)) {
+                    self?.vm.close()
+                }
             }
         }
 
@@ -443,24 +452,31 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self.closeNotchTask?.cancel()
                 self.closeNotchTask = nil
 
+                let spring = Animation.interactiveSpring(response: 0.38, dampingFraction: 0.8, blendDuration: 0)
                 switch viewModel.notchState {
                 case .closed:
                     await MainActor.run {
-                        viewModel.open()
+                        withAnimation(spring) {
+                            viewModel.open()
+                        }
                     }
 
                     let task = Task { [weak viewModel] in
                         do {
                             try await Task.sleep(for: .seconds(3))
                             await MainActor.run {
-                                viewModel?.close()
+                                withAnimation(spring) {
+                                    viewModel?.close()
+                                }
                             }
                         } catch { }
                     }
                     self.closeNotchTask = task
                 case .open:
                     await MainActor.run {
-                        viewModel.close()
+                        withAnimation(spring) {
+                            viewModel.close()
+                        }
                     }
                 }
             }

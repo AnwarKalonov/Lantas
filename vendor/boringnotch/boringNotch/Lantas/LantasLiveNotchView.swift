@@ -1358,7 +1358,9 @@ struct LantasShowcaseChip: View {
     var body: some View {
         Button {
             coordinator.currentView = .coucou
-            vm.open()
+            withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.8, blendDuration: 0)) {
+                vm.open()
+            }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: iconName)

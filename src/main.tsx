@@ -44,6 +44,8 @@ import "./styles-preview-ext.css";
 import "./styles-voice-call.css";
 // assistant-ui element styles (scoped to the assistant-ui components).
 import "./components/assistant-ui/assistant-ui.css";
+// Last: user and chat UI customisation (shape, icons, wallpaper, themes).
+import "./styles-custom.css";
 
 const params = new URLSearchParams(window.location.search);
 

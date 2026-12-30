@@ -40,10 +40,11 @@ changes below.
   selection and window placement) and logs the chosen screen and frame to
   `~/.lantas/notch/helper.log`.
 - `LantasConceal` (in `LantasBridge.swift`): hides the notch windows by
-  sliding them up behind the top edge (`swallow`) and calling `orderOut` when
-  the slide ends, so a hidden notch is fully off screen and takes no clicks
-  or hover. `dropDown` orders the window back in with `orderFrontRegardless`,
-  `alphaValue = 1` and slides it down. It starts a 0.25 s timer and reacts to
+  sliding them up behind the top edge (`swallow`, 0.28 s ease-in) and calling
+  `orderOut` when the slide ends, so a hidden notch is fully off screen and
+  takes no clicks or hover. `dropDown` orders the window back in with
+  `orderFrontRegardless`, `alphaValue = 1` and slides it down (0.32 s
+  ease-out). Both directions move the whole window, with no fade. It starts a 0.25 s timer and reacts to
   app switches, workspace changes and the helper becoming or resigning
   active. It hides only when the hide-in-apps rule matches the app in front
   (`conceal.json` in `~/.lantas/notch/`, which `src-tauri/src/boring_notch.rs`
@@ -130,28 +131,31 @@ changes below.
     character, generated from `src/lib/mascot.ts` by
     `scripts/generate-lantas-mascot.mjs`. Used in the Lantas tab and the
     collapsed bar.
-- `boringNotch/boringNotchApp.swift`: the notch window starts at
-  `openNotchSize.height + shadowPadding`; `ContentView` grows it only for a
+- `boringNotch/boringNotchApp.swift`: the notch window stays one tall frame
+  (`openNotchSize.height + shadowPadding`, 190 + 20 px) and grows only for a
   waiting approval card (`lantasApprovalNotchSize`, 380 px; the closed
   approval bubble uses the same height). The Lantas tab itself is one line,
-  `lantasNotchSize` 92 px. The helper listens for
-  `.lantasNotchOpenRequested` (reveal, switch to the Lantas tab, open) and
-  `.lantasNotchCloseRequested` (close).
-- `boringNotch/ContentView.swift`: hosts the Lantas hooks (single window resize
-  per tab or notch-state change, approval handling, collapse request, closed
-  Lantas pill inside the notch, top-edge reveal, hide on concealed, the
-  `NotchHitReporter` and the pointer-on/off hover notifications) and the
-  Lantas and clipboard tab cases. The open height sits on the notch surface
-  itself, before the black fill and the clip shape, so the notch grows from
-  the pill to the panel; the open page keeps a `.move(edge: .top)` plus
-  opacity transition so opening reads as a resize with motion, while tab
-  switches swap the page in place. `extensions/PanGesture.swift` is drag
+  `lantasNotchSize` 92 px, drawn inside that same window. Every open and close
+  path wraps `vm.open()` / `vm.close()` in the shared soft spring. The helper
+  listens for `.lantasNotchOpenRequested` (reveal, switch to the Lantas tab,
+  open) and `.lantasNotchCloseRequested` (close).
+- `boringNotch/ContentView.swift`: hosts the Lantas hooks (approval handling,
+  collapse request, closed Lantas pill inside the notch, top-edge reveal, hide
+  on concealed, the `NotchHitReporter` and the pointer-on/off hover
+  notifications) and the Lantas and clipboard tab cases. Open and close copy
+  upstream Boring Notch `ContentView.swift`: the open height is a
+  `.frame(height: vm.notchState == .open ? vm.notchSize.height : nil)` on the
+  finished notch surface, AFTER the black fill, clip shape and bottom padding,
+  animated with `openAnimation` (0.42 s, damping 0.8) and `closeAnimation`
+  (0.45 s, damping 1.0) on `vm.notchState`, and the page enters with
+  `.scale(scale: 0.8, anchor: .top).combined(with: .opacity)`. Moving the frame
+  before the background or resizing the window during the transition makes the
+  notch snap open; do not do either. Hover opens after a 30 ms debounce and is
+  blocked only while the Hello animation runs
+  (`coordinator.helloAnimationRunning`), not by `firstLaunch`. Tab switches
+  keep one soft spring on `notchSize`. `extensions/PanGesture.swift` is drag
   only: the scroll-wheel monitor was removed so scrolling over the notch
-  never opens, closes or grows it. Open/close springs are the original Boring
-  Notch ones (0.42 s, damping 0.8 / 0.45 s, damping 1.0) and must stay soft
-  enough to see; the collapsed pill's `openDeck()` uses the same spring.
-  Hover opens with a 30 ms debounce. Hover is blocked only while the Hello animation runs
-  (`coordinator.helloAnimationRunning`), not by `firstLaunch`.
+  never opens, closes or grows it.
 - `boringNotch/components/Settings/SettingsView.swift`: shows the Lantas logo.
 - `boringNotch/models/BoringViewModel.swift`, `Constants.swift`,
   `enums/generic.swift`, `BoringViewCoordinator.swift`, `matters.swift`,

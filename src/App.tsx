@@ -137,6 +137,7 @@ import {
   parseImage,
 } from "./lib/chat";
 import { canSeeImages, isConfigured } from "./lib/providers";
+import { applyThemeVars } from "./lib/themes";
 import type { ChatTurn } from "./lib/providers";
 import {
   chromeChatReply,
@@ -654,11 +655,14 @@ export function App() {
             : "dark"
           : state.settings.theme;
       document.documentElement.dataset.theme = resolved;
+      // A custom theme or UI look writes its tokens on <html>; clearing them
+      // removes the inline variables so the built-in themes show again.
+      applyThemeVars(resolved, state.settings.themePack ?? null, state.settings.ui ?? {});
     };
     apply();
     query.addEventListener("change", apply);
     return () => query.removeEventListener("change", apply);
-  }, [state.settings.theme]);
+  }, [state.settings.theme, state.settings.themePack, state.settings.ui]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("reduce-motion", state.settings.reduceMotion);
@@ -3488,8 +3492,20 @@ export function App() {
               defaultAgent: state.settings.defaultAgent,
               provider,
               model,
+              accent: state.settings.accent,
+              chatSize: state.settings.chatSize,
+              // Getters read the live settings, so back-to-back look changes
+              // in one turn build on each other instead of a stale copy.
+              get ui() {
+                return stateRef.current.settings.ui ?? {};
+              },
+              get themePack() {
+                return stateRef.current.settings.themePack ?? null;
+              },
             },
             updateSettings: (patch) => setSettings(patch as never),
+            // Look and theme changes are a Lantas chat feature only.
+            uiCustomize: true,
             openSettings: (tab) => openSettings(tab as never),
             get todos() {
               const current = stateRef.current.sessions.find((item) => item.id === sessionId);
@@ -4975,17 +4991,6 @@ export function App() {
               onOpenFile={openFile}
             />
           </div>
-
-          {!demoOpen && (
-            <button
-              type="button"
-              className="demo-launch"
-              onClick={() => setDemoOpen(true)}
-              title="Open the assistant-ui product demo chat"
-            >
-              UI demo
-            </button>
-          )}
 
           {state.mode === "chat" && (
             <motion.div

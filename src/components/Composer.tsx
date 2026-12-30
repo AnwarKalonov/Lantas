@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { useStore } from "../lib/store";
 import { AGENTS, PROVIDERS, SLASH_COMMANDS } from "../lib/data";
-import { isConfigured, isFreeModel, prettyModel } from "../lib/providers";
+import { isConfigured, isFreeModel, listModels, prettyModel } from "../lib/providers";
 import { fileKind } from "../lib/workspace";
 import { COMPOSER_CONTEXT_EVENT, type SelectionContext } from "../lib/workbenchBus";
 import { isVoiceSupported } from "../lib/voice";
@@ -101,6 +101,53 @@ export function Composer({
   const barRef = useRef<HTMLDivElement>(null);
   const contextWrapRef = useRef<HTMLSpanElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const providersRef = useRef(state.settings.providers);
+  providersRef.current = state.settings.providers;
+
+  // A connected provider with no saved list (for example Ollama the first
+  // time) asks its own /models endpoint when the picker opens, so the menu
+  // lists the models really installed there. Local servers refresh on every
+  // open so removed models disappear instead of lingering.
+  useEffect(() => {
+    if (menu !== "model") return;
+    const targets = PROVIDERS.filter((meta) => {
+      const config = state.settings.providers[meta.id];
+      if (!isConfigured(meta.id, config)) return false;
+      return config.models.length === 0 || meta.id === "ollama" || meta.id === "lmstudio";
+    });
+    if (!targets.length) return;
+    let alive = true;
+    void Promise.all(
+      targets.map(async (meta) => {
+        const config = state.settings.providers[meta.id];
+        try {
+          const result = await listModels(meta.id, config);
+          return result.ok ? { id: meta.id, models: result.models ?? [] } : null;
+        } catch {
+          return null;
+        }
+      }),
+    ).then((found) => {
+      if (!alive) return;
+      const updates = found.filter(Boolean) as Array<{ id: ProviderId; models: string[] }>;
+      if (!updates.length) return;
+      const providers = { ...providersRef.current };
+      let changed = false;
+      for (const update of updates) {
+        const before = providers[update.id]?.models ?? [];
+        if (before.length === update.models.length && before.every((item, index) => item === update.models[index])) {
+          continue;
+        }
+        providers[update.id] = { ...providers[update.id], models: update.models };
+        changed = true;
+      }
+      if (changed) setSettings({ providers });
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menu]);
 
   // A highlight from the side Workbench lands in the draft as quoted context,
   // so the next request knows which file, page or element it refers to.

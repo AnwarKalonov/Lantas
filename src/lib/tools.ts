@@ -25,9 +25,23 @@ import type {
   ProviderId,
   Showcase,
   Skill,
+  ThemePack,
   Todo,
+  UiCustomization,
   WorkspaceFile,
 } from "./types";
+import {
+  THEME_EXTENSION,
+  cleanColor,
+  emptyThemePack,
+  parseThemeText,
+  parseThemeValue,
+  sanitizeThemePack,
+  sanitizeUi,
+  themeFileName,
+  themeFileText,
+  themeFromInput,
+} from "./themes";
 import { callLocalTools, callMcpTool, listMcpTools } from "./mcp";
 import {
   commitFile,
@@ -203,9 +217,19 @@ export interface ToolContext {
     defaultAgent: AgentId;
     provider: ProviderId;
     model: string;
+    accent?: string;
+    chatSize?: string;
+    ui?: UiCustomization;
+    themePack?: ThemePack | null;
   };
   /** Applies a settings change the assistant asked for. */
   updateSettings?: (patch: Record<string, unknown>) => void;
+  /**
+   * True only in the Lantas chat window, where the assistant may restyle the
+   * app and install themes. Other surfaces (notch chat, browser side chat)
+   * leave this unset so the look cannot be changed from there.
+   */
+  uiCustomize?: boolean;
   /** Opens a settings panel by name. */
   openSettings?: (tab: string) => void;
   /** The open thread's checklist, shown in the Context panel. */
@@ -3546,6 +3570,10 @@ async function runSettingsTool(
         `sendOnEnter=${current.sendOnEnter}`,
         `defaultAgent=${current.defaultAgent}`,
         `model=${current.provider}/${current.model}`,
+        `accent=${current.accent ?? "mono"}`,
+        `chatSize=${current.chatSize ?? "default"}`,
+        `look=${JSON.stringify(current?.ui ?? {})}`,
+        `themePack=${current.themePack?.name ?? "none"}`,
       ].join("\n"),
       resource,
     };
@@ -3596,9 +3624,31 @@ async function runSettingsTool(
     const key = flags[wanted];
     if (!key) {
       const value = String(args.value ?? "").toLowerCase();
-      if (["accent", "colour", "color"].includes(wanted) && ["blue", "violet", "green", "amber", "rose", "mono"].includes(value)) {
-        context.updateSettings({ accent: value });
-        return { ok: true, summary: `Accent · ${value}`, content: `The accent colour is now ${value}. It applied immediately.`, resource };
+      if (["accent", "colour", "color"].includes(wanted)) {
+        const hex = cleanColor(String(args.value ?? ""));
+        if (hex) {
+          if (!context.uiCustomize) {
+            return {
+              ok: false,
+              summary: "UI changes unavailable here",
+              content: "Custom colours can only be changed from the Lantas chat window.",
+              resource,
+            };
+          }
+          context.updateSettings({ ui: { ...(current?.ui ?? {}), accentColor: hex } });
+          return {
+            ok: true,
+            summary: `Accent · ${hex}`,
+            content: `The accent colour is now ${hex}. It applied immediately.`,
+            resource,
+          };
+        }
+        if (["blue", "violet", "green", "amber", "rose", "mono"].includes(value)) {
+          const nextUi: UiCustomization = { ...(current?.ui ?? {}) };
+          delete nextUi.accentColor;
+          context.updateSettings({ accent: value, ...(context.uiCustomize ? { ui: nextUi } : {}) });
+          return { ok: true, summary: `Accent · ${value}`, content: `The accent colour is now ${value}. It applied immediately.`, resource };
+        }
       }
       if (["chatsize", "chat size", "text size"].includes(wanted) && ["small", "default", "large"].includes(value)) {
         context.updateSettings({ chatSize: value });
@@ -3621,11 +3671,292 @@ async function runSettingsTool(
     };
   }
 
+  const uiUnavailable = (): ToolOutcome => ({
+    ok: false,
+    summary: "UI changes unavailable here",
+    content:
+      "Restyling Lantas and installing themes works only in the Lantas chat window, not from this surface.",
+    resource,
+  });
+
+  if (action === "ui" || action === "style" || action === "customize") {
+    if (!context.uiCustomize) return uiUnavailable();
+    if (args.reset === true || String(args.reset ?? "").toLowerCase() === "true") {
+      context.updateSettings({ ui: {}, themePack: null });
+      return {
+        ok: true,
+        summary: "UI reset",
+        content:
+          "The custom look is cleared: built-in colours, corners, buttons, icons and wallpaper are back. It applied immediately; confirm in one short line.",
+        resource,
+      };
+    }
+    const currentUi: UiCustomization = { ...(current?.ui ?? {}) };
+    const next: UiCustomization = { ...currentUi };
+    const changed: string[] = [];
+    const invalid: string[] = [];
+    const pick = (...keys: string[]) => {
+      for (const key of keys) if (args[key] !== undefined) return args[key];
+      return undefined;
+    };
+    const background = cleanColor(pick("background", "bg", "windowBackground"));
+    if (background) {
+      next.background = background;
+      changed.push(`background ${background}`);
+    }
+    const chatBackground = cleanColor(pick("chatBackground", "chat_bg", "chatBg", "chatColor"));
+    if (chatBackground) {
+      next.chatBackground = chatBackground;
+      changed.push(`chat background ${chatBackground}`);
+    }
+    const accentRaw = pick("accent", "accentColor", "colour", "color");
+    let accentPreset: string | undefined;
+    if (accentRaw !== undefined) {
+      const value = String(accentRaw).trim().toLowerCase();
+      if (["blue", "violet", "green", "amber", "rose", "mono"].includes(value)) {
+        accentPreset = value;
+      } else {
+        const hex = cleanColor(value);
+        if (hex) {
+          next.accentColor = hex;
+          changed.push(`accent ${hex}`);
+        } else {
+          invalid.push(`accent "${accentRaw}" (use a hex colour like #38bdf8 or a preset)`);
+        }
+      }
+    }
+    const radiusRaw = pick("radius", "corners", "roundness");
+    if (radiusRaw !== undefined) {
+      const value = Number(radiusRaw);
+      if (Number.isFinite(value)) {
+        next.radius = Math.max(0, Math.min(24, Math.round(value)));
+        changed.push(`corners ${next.radius}px`);
+      } else invalid.push(`radius "${radiusRaw}" (use a number from 0 to 24)`);
+    }
+    const buttonsRaw = pick("buttons", "buttonStyle", "buttonShape");
+    if (buttonsRaw !== undefined) {
+      const value = String(buttonsRaw).toLowerCase();
+      if (["rounded", "pill", "square"].includes(value)) {
+        next.buttons = value as UiCustomization["buttons"];
+        changed.push(`buttons ${value}`);
+      } else invalid.push(`buttons "${buttonsRaw}" (use rounded, pill or square)`);
+    }
+    const iconsRaw = pick("icons", "iconStyle", "iconWeight");
+    if (iconsRaw !== undefined) {
+      const value = String(iconsRaw).toLowerCase();
+      if (["line", "bold", "thin"].includes(value)) {
+        next.icons = value as UiCustomization["icons"];
+        changed.push(`icons ${value}`);
+      } else invalid.push(`icons "${iconsRaw}" (use line, bold or thin)`);
+    }
+    const backdropRaw = pick("backdrop", "wallpaper", "pattern", "bgPattern");
+    if (backdropRaw !== undefined) {
+      const value = String(backdropRaw).toLowerCase();
+      if (["none", "dots", "grid", "glow", "aurora"].includes(value)) {
+        next.backdrop = value as UiCustomization["backdrop"];
+        changed.push(`backdrop ${value}`);
+      } else invalid.push(`backdrop "${backdropRaw}" (use none, dots, grid, glow or aurora)`);
+    }
+    if (invalid.length) {
+      return {
+        ok: false,
+        summary: "Invalid look value",
+        content: `Could not apply: ${invalid.join("; ")}.`,
+        resource,
+      };
+    }
+    if (!changed.length && !accentPreset) {
+      return {
+        ok: false,
+        summary: "Nothing to change",
+        content:
+          'Give at least one look field: background "#0b1220", chatBackground "#0b1220", accent "#38bdf8" (or a preset), radius 0-24, buttons rounded|pill|square, icons line|bold|thin, backdrop none|dots|grid|glow|aurora. Or pass reset true.',
+        resource,
+      };
+    }
+    const patch: Record<string, unknown> = { ui: next };
+    if (accentPreset) {
+      delete next.accentColor;
+      patch.accent = accentPreset;
+      changed.push(`accent ${accentPreset}`);
+    }
+    context.updateSettings(patch);
+    return {
+      ok: true,
+      summary: `UI · ${changed.join(", ")}`,
+      content: `The Lantas look changed now: ${changed.join(", ")}. It applied immediately; confirm in one short line and do not send the user to Settings.`,
+      resource,
+    };
+  }
+
+  if (["create_theme", "save_theme", "make_theme"].includes(action)) {
+    if (!context.uiCustomize) return uiUnavailable();
+    const source: Record<string, unknown> = { ...args };
+    delete source.action;
+    const paletteInput = (value: unknown) => {
+      if (typeof value !== "string") return value;
+      try {
+        return JSON.parse(value);
+      } catch {
+        return undefined;
+      }
+    };
+    const input: Record<string, unknown> = {
+      name: source.name ?? source.title ?? "My Lantas theme",
+      author: source.author ?? source.by,
+      dark: paletteInput(source.dark),
+      light: paletteInput(source.light),
+      ui: { ...(current?.ui ?? {}) },
+    };
+    if (source.ui && typeof source.ui === "object" && !Array.isArray(source.ui)) {
+      input.ui = { ...(input.ui as object), ...(source.ui as object) };
+    }
+    if (source.style && typeof source.style === "object" && !Array.isArray(source.style)) {
+      input.ui = { ...(input.ui as object), ...(source.style as object) };
+    }
+    for (const key of [
+      "radius",
+      "buttons",
+      "icons",
+      "backdrop",
+      "background",
+      "chatBackground",
+      "accent",
+      "accentColor",
+    ]) {
+      if (source[key] !== undefined) input[key] = source[key];
+    }
+    const theme = themeFromInput(input);
+    if (!theme) {
+      return {
+        ok: false,
+        summary: "Theme not created",
+        content:
+          'Give the theme a name and at least one colour: dark {"bg":"#hex","accent":"#hex","text":"#hex"} and/or light {…}, or style fields such as background, accent, radius, buttons, icons, backdrop.',
+        resource,
+      };
+    }
+    context.updateSettings({ themePack: theme, ui: sanitizeUi(theme.ui ?? {}) });
+    let savedAt = "";
+    const wantFile = source.export !== false && String(source.export ?? "").toLowerCase() !== "false";
+    if (wantFile && context.writeAbsoluteFile) {
+      const target = `~/Downloads/${themeFileName(theme.name)}`;
+      const ok = await context.writeAbsoluteFile(target, themeFileText(theme));
+      if (ok) savedAt = target;
+    }
+    return {
+      ok: true,
+      summary: `Theme · ${theme.name}${savedAt ? " · saved" : ""}`,
+      content: `The theme "${theme.name}" is now active and applied immediately.${
+        savedAt
+          ? ` The shareable file is saved to ${savedAt}. It is a ${THEME_EXTENSION} JSON file; tell the user where it is so they can share it.`
+          : ""
+      } Confirm in one or two short lines.`,
+      resource,
+    };
+  }
+
+  if (["export_theme", "share_theme"].includes(action)) {
+    if (!context.uiCustomize) return uiUnavailable();
+    const base = current?.themePack ?? emptyThemePack("My Lantas theme");
+    const theme = sanitizeThemePack({
+      ...base,
+      name:
+        typeof args.name === "string" && args.name.trim()
+          ? args.name.trim().slice(0, 60)
+          : base.name,
+      ...(typeof args.author === "string" && args.author.trim()
+        ? { author: args.author.trim().slice(0, 60) }
+        : {}),
+      ui: { ...(base.ui ?? {}), ...(current?.ui ?? {}) },
+    });
+    if (!theme) {
+      return {
+        ok: false,
+        summary: "Nothing to export yet",
+        content:
+          'Set a look first (settings action ui or create_theme with colours), then export the theme.',
+        resource,
+      };
+    }
+    const file = themeFileName(theme.name);
+    if (context.writeAbsoluteFile) {
+      const target = `~/Downloads/${file}`;
+      const ok = await context.writeAbsoluteFile(target, themeFileText(theme));
+      if (ok) {
+        return {
+          ok: true,
+          summary: `Theme exported · ${theme.name}`,
+          content: `Saved the shareable theme to ${target}. It is a ${THEME_EXTENSION} JSON file; anyone can install it in Lantas from Settings > Appearance > Import theme, or by asking Lantas to install that file.`,
+          resource,
+        };
+      }
+    }
+    return {
+      ok: true,
+      summary: `Theme export · ${theme.name}`,
+      content: `Save the text between the lines as ${file} and share it:\n---\n${themeFileText(theme)}---`,
+      resource,
+    };
+  }
+
+  if (["install_theme", "import_theme", "apply_theme"].includes(action)) {
+    if (!context.uiCustomize) return uiUnavailable();
+    let raw: unknown = args.theme ?? args.data ?? args.content ?? args.json ?? args.text;
+    const pathRaw = args.path ?? args.file ?? args.filePath;
+    if (raw === undefined && typeof pathRaw === "string" && pathRaw.trim()) {
+      if (!context.readAbsoluteFile) {
+        return {
+          ok: false,
+          summary: "Theme file unavailable",
+          content: "Paste the theme JSON as content instead of a path.",
+          resource,
+        };
+      }
+      const trimmed = pathRaw.trim();
+      const full =
+        trimmed.startsWith("/") || trimmed.startsWith("~")
+          ? trimmed
+          : `${context.root.replace(/\/$/, "")}/${trimmed.replace(/^\.\//, "")}`;
+      const text = await context.readAbsoluteFile(full);
+      if (text == null) {
+        return {
+          ok: false,
+          summary: "Theme file not found",
+          content: `Could not read ${full}. Check the path, or paste the theme JSON as content.`,
+          resource,
+        };
+      }
+      raw = text;
+    }
+    if (raw === undefined) {
+      return {
+        ok: false,
+        summary: "No theme given",
+        content:
+          "Pass a .lantas-theme file path (path), paste its JSON (content), or pass the theme object (theme).",
+        resource,
+      };
+    }
+    const parsed = typeof raw === "string" ? parseThemeText(raw) : parseThemeValue(raw);
+    if (!parsed.ok) {
+      return { ok: false, summary: "Theme not installed", content: parsed.error, resource };
+    }
+    const theme = parsed.theme;
+    context.updateSettings({ themePack: theme, ui: sanitizeUi(theme.ui ?? {}) });
+    return {
+      ok: true,
+      summary: `Theme installed · ${theme.name}`,
+      content: `Installed and applied "${theme.name}"${theme.author ? ` by ${theme.author}` : ""}. It applied immediately; confirm in one short line.`,
+      resource,
+    };
+  }
+
   return {
     ok: false,
     summary: `Unknown settings action ${action}`,
     content:
-      "Use settings actions get, theme, flag, open, delete_chat, rename_chat, open_chat, new_chat, delete_all_chats, list_chats, delete_project, new_project, list_projects, permission, list_mcp, add_mcp, remove_mcp, toggle_mcp or update_mcp.",
+      "Use settings actions get, theme, flag, ui, create_theme, export_theme, install_theme, open, delete_chat, rename_chat, open_chat, new_chat, delete_all_chats, list_chats, delete_project, new_project, list_projects, permission, list_mcp, add_mcp, remove_mcp, toggle_mcp or update_mcp.",
     resource,
   };
 }
@@ -7158,7 +7489,7 @@ export const TOOL_MANUAL = [
   '- edit {"path","oldString","newString","replaceAll?"} — exact replacement; oldString must be unique. Batch several replacements in one call with {"replacements":[{"oldString","newString","replaceAll?"}]}; they apply in order. Aliases old_string/new_string/allowMultiple work too.',
   '- apply_patch {"input":"*** Begin Patch\\n*** Update File: src/app.ts\\n@@\\n-old line\\n+new line\\n*** End Patch"} — Codex-style patch for one or many files: *** Add File: path (lines start with +), *** Update File: path (unified @@ hunks with space context, - removed and + added lines), *** Delete File: path. Or pass {"operation":{"type":"create_file|update_file|delete_file","path":"…","diff":"…"}}. Use it for multi-hunk or multi-file changes.',
   '- skill {"action"?,"name"?,"query"?,"id"?,"url"?,"instructions"?} — skills. With just {"name"} it loads the full instructions of an enabled skill when the task matches it. action:"list" shows the library; action:"search" {"query"} searches skills.sh; action:"install" {"query"|"id"|"url"} downloads and turns on a skill (id is owner/repo/skill, url is a SKILL.md or GitHub link); action:"add" {"name","instructions"} writes a custom skill; action:"enable"|"disable"|"toggle"|"remove" {"name"} manages one. When the user asks for a skill Lantas does not have ("install the pdf skill", "get a react skill"), search and install it yourself, then load it.',
-  '- settings {"action","value"?,"flag"?,"panel"?,"name"?} — the app itself: get, theme {"value":"light|dark|system"}, flag {"flag":"reduceMotion|notifications|sendOnEnter|sound|telemetry","value":true|false}, accent {"flag":"accent","value":"blue|violet|green|amber|rose|mono"}, chatSize {"flag":"chatSize","value":"small|default|large"}, open {"panel":"appearance|providers|models|agents|permissions|general|notch|live|voice|local|skills|commands|integrations|studio"}, permission {"permission":"files|terminal|screen|control","value":true|false}, list_chats {}, delete_chat {"name"|"id"}, delete_all_chats {}, rename_chat {"name","to"}, open_chat {"name"}, new_chat {"title"?}, list_projects {}, delete_project {"name"}, new_project {"name","parent"?}, list_mcp {}, search_mcp {"query"}, add_mcp {"name","url"?|"command"?,"headers"?,"env"?} (a catalog or registry name alone works), remove_mcp {"name"}, toggle_mcp {"name","value":true|false}, update_mcp {"name","url"|"command"?}, list_skills {}, search_skills {"query"}, install_skill {"query"|"id"|"url"}, add_skill {"name","instructions"}, enable_skill|disable_skill|remove_skill {"name"}. Use it when the user asks for any change inside Lantas: look, behaviour, permissions, projects, chats (delete, rename, open, start), MCP servers or skills; it applies at once, so confirm in one line instead of telling them to open Settings.',
+  '- settings {"action","value"?,"flag"?,"panel"?,"name"?} — the app itself: get, theme {"value":"light|dark|system"}, flag {"flag":"reduceMotion|notifications|sendOnEnter|sound|telemetry","value":true|false}, accent {"flag":"accent","value":"blue|violet|green|amber|rose|mono"}, chatSize {"flag":"chatSize","value":"small|default|large"}, ui {"background"?,"chatBackground"?,"accent"?,"radius"?,"buttons"?,"icons"?,"backdrop"?,"reset"?} — restyle Lantas itself right now: background/chatBackground "#hex", accent "#hex" or blue|violet|green|amber|rose|mono, radius 0-24, buttons rounded|pill|square, icons line|bold|thin, backdrop none|dots|grid|glow|aurora, or reset true; create_theme {"name","author"?,"dark"?,"light"?,"background"?,"accent"?,"radius"?,"buttons"?,"icons"?,"backdrop"?} — build a shareable `.lantas-theme` (JSON) theme, apply it and save it to ~/Downloads; export_theme {"name"?,"author"?} — save the current look as a shareable `.lantas-theme` file in ~/Downloads; install_theme {"path"?|"content"?|"theme"?} — install and apply a `.lantas-theme` (or same-shape .json) file someone shared, from a file path, pasted JSON or object. In the Lantas chat window, when the user asks to change its buttons, icons, colours, background, shape or theme, or to create, share or install a theme, call ui/create_theme/export_theme/install_theme and confirm in one short line; do not send them to Settings. open {"panel":"appearance|providers|models|agents|permissions|general|notch|live|voice|local|skills|commands|integrations|studio"}, permission {"permission":"files|terminal|screen|control","value":true|false}, list_chats {}, delete_chat {"name"|"id"}, delete_all_chats {}, rename_chat {"name","to"}, open_chat {"name"}, new_chat {"title"?}, list_projects {}, delete_project {"name"}, new_project {"name","parent"?}, list_mcp {}, search_mcp {"query"}, add_mcp {"name","url"?|"command"?,"headers"?,"env"?} (a catalog or registry name alone works), remove_mcp {"name"}, toggle_mcp {"name","value":true|false}, update_mcp {"name","url"|"command"?}, list_skills {}, search_skills {"query"}, install_skill {"query"|"id"|"url"}, add_skill {"name","instructions"}, enable_skill|disable_skill|remove_skill {"name"}. Use it when the user asks for any change inside Lantas: look, behaviour, permissions, projects, chats (delete, rename, open, start), MCP servers or skills; it applies at once, so confirm in one line instead of telling them to open Settings.',
   '- todo {"action","items?","text?","id?","done?"} — the shared checklist in the Context panel that both the user and the assistant follow. Actions: list, set {"items":[{"text":"…","done":false}]}, add {"text":"…"} or {"items":[…]}, complete {"text"|"id","done"?}, remove {"text"|"id"}, clear. A request for a plan, checklist, to-do list, shopping list or task list is a todo call, not a paragraph: call todo {"action":"set","items":[…]} with every item (concise, one action per item) as the first thing you do, then answer with a short confirmation. Never answer with only a bulleted list in text: if you do, the checklist in the Context panel stays empty. When the user gives you several steps, write them with todo set or todo add too. Mark an item complete as soon as it is done and split a new step out when you discover one. The user sees this list live and can tick or add items themselves; check todo list when the user says something is missing.',
   '- digup {"action","query?","folders?","kind?","code?","limit?"} — DigUp searches the files on this Mac by what is inside them (PDFs, documents, images, audio, video, code) with a local AI model, faster and smarter than name search. search {"query":"a photo of a dog on the beach"} uses the local index; add "code":true to search code; status shows the index; index {"folders":["~/Documents"]} indexes folders in the background; setup installs the helper and the model (about 900 MB) once. Prefer digup search whenever the user asks to find a file; it returns a files card.',
   '- terminal {"command","timeoutMs?"} — run a command in the open workspace and return its real stdout and stderr. Use this for tests, builds and shell commands. Never claim a command ran without a terminal result.',

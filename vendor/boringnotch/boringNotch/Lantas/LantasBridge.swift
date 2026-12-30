@@ -1403,11 +1403,12 @@ final class LantasConceal: ObservableObject {
         if pending == nil
             || abs(pending!.x - target.x) > 0.5
             || abs(pending!.y - target.y) > 0.5 {
-            slide(window, to: target, duration: 0.16, curve: .easeIn)
+            // Slow enough to read as the notch rising up behind the top edge.
+            slide(window, to: target, duration: 0.28, curve: .easeIn)
         }
         // Take the window fully off screen when the slide is due to end. If a
         // newer slide took over, the next tick handles that instead.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { [weak self, weak window] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) { [weak self, weak window] in
             guard let self, let window, self.concealed, window.isVisible else { return }
             if let next = self.slideTargets.object(forKey: window)?.pointValue,
                abs(next.x - target.x) > 0.5 || abs(next.y - target.y) > 0.5 {
@@ -1426,12 +1427,13 @@ final class LantasConceal: ObservableObject {
         hiddenFrames.removeObject(forKey: window)
         window.orderFrontRegardless()
         window.alphaValue = 1
-        slide(window, to: target, duration: 0.2, curve: .easeOut)
+        // Drop back down from the top edge, a little softer than the rise.
+        slide(window, to: target, duration: 0.32, curve: .easeOut)
         // The notch can change height while it slides down (an approval card
         // or the open AI tab). Re-assert the resting spot for the window's
         // current height so a resize during the slide never leaves the notch
         // floating below the top edge.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) { [weak self, weak window] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self, weak window] in
             guard let self, let window, !self.concealed,
                   let resting = self.restingOrigin(for: window) else { return }
             let origin = window.frame.origin

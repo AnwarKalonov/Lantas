@@ -792,23 +792,3 @@
   overflow: auto;
   background: var(--bg, #171717);
 }
-
-.demo-launch {
-  position: fixed;
-  right: 76px;
-  bottom: 14px;
-  z-index: 40;
-  padding: 6px 11px;
-  border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
-  border-radius: 999px;
-  background: var(--raised, #1e1e1e);
-  color: var(--text-2, #b4b4b4);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.demo-launch:hover {
-  color: var(--text, #f2f2f2);
-  border-color: var(--line-strong, rgba(255, 255, 255, 0.24));
-}

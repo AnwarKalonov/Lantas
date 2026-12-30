@@ -28,6 +28,7 @@ import type {
 } from "./types";
 import { DEFAULT_SETTINGS, PROVIDERS, SKILL_SEEDS, seedState } from "./data";
 import { normalizeBoringNotch } from "./notchBoring";
+import { sanitizeThemePack, sanitizeUi } from "./themes";
 import { uid } from "./util";
 import { deleteWorkspacePath, writeWorkspacePath } from "./workspace";
 
@@ -248,6 +249,8 @@ function normalizeSettings(raw: any): Settings {
     chatSize: ["small", "default", "large"].includes(raw?.chatSize ?? "")
       ? (raw?.chatSize as Settings["chatSize"])
       : DEFAULT_SETTINGS.chatSize,
+    ui: sanitizeUi(raw?.ui),
+    themePack: sanitizeThemePack(raw?.themePack),
     controlPointer: raw?.controlPointer === "system" ? "system" : "ai",
     // Terminal access is on by default now. Existing installs that saved
     // terminalAccess:false before this default existed get the new default

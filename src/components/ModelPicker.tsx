@@ -78,11 +78,11 @@ export function ModelPicker({
     if (!open) return;
     const missing = PROVIDERS.filter((meta) => {
       const config = state.settings.providers[meta.id];
-      return (
-        isConfigured(meta.id, config) &&
-        config.models.length === 0 &&
-        !asked.current.has(meta.id)
-      );
+      if (!isConfigured(meta.id, config)) return false;
+      // Local servers are asked again on every open so models that were
+      // removed show as gone instead of lingering in the picker.
+      if (meta.id === "ollama" || meta.id === "lmstudio") return true;
+      return config.models.length === 0 && !asked.current.has(meta.id);
     });
     if (!missing.length) return;
     let alive = true;
@@ -118,7 +118,7 @@ export function ModelPicker({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, state.settings.providers]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;

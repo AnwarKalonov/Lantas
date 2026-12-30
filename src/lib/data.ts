@@ -286,7 +286,9 @@ export const PROVIDERS: ProviderMeta[] = [
     baseUrl: "http://localhost:11434",
     needsKey: false,
     local: true,
-    models: ["qwen3-coder:30b", "llama3.3:latest", "deepseek-r1:14b"],
+    // Ollama lists only the models actually pulled on this Mac (from
+    // /api/tags). A built-in list showed models that were never installed.
+    models: [],
     docs: "ollama.com",
   },
   {
@@ -339,6 +341,8 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: "dark",
   accent: "mono",
   chatSize: "default",
+  ui: {},
+  themePack: null,
   voice: {
     speakReplies: true,
     engine: "kokoro",

@@ -2,6 +2,21 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.59.0 — 30 December 2026
+
+### Notch
+- **Original open and close animation.** The notch surface now uses upstream boring.notch's exact layout: the open height is a `.frame(height:)` on the finished notch surface, after the black fill, clip shape and bottom padding, animated by the notch-state springs (open 0.42 s, damping 0.8; close 0.45 s, damping 1.0). The open page enters with `.scale(0.8, anchor: .top)` plus opacity. Hover opens through the same spring, so the notch grows smoothly instead of snapping open.
+- **Hide and show slide up and down.** Hiding slides the notch window up behind the top edge (0.28 s ease-in) and showing drops it back down (0.32 s ease-out). The window keeps one full-open height while the notch opens and closes, so the spring is never clipped; only a waiting approval card makes the window taller. Every open and close path (hover, click, hotkey, Lantas requests, drag and drop, swipe) uses the same soft spring.
+
+### Chat
+- **Dark chat is flat.** In dark mode the composer matches the window, user messages use one soft step, and code, shell, diff, file tree, artifact, web search, link and attachment blocks use the window background with a hairline instead of a second dark tone.
+- **UI demo button removed.** The home screen no longer shows a UI demo button.
+- **Overview replaces Recap.** The chat header's Overview button is gone. The Context panel shows a short Overview (latest ask, latest reply and counts) in place of Recap, and the context breakdown block is removed from the panel.
+- **Context bar hover paragraph.** The original context bar stays; hovering or focusing it shows a short paragraph with the share of the context window used and the tokens spent in the chat.
+- **Real Ollama models.** Ollama's built-in list of models that were not installed is empty. Model pickers ask the provider for its real list when opened, and Ollama and LM Studio refresh on every open so removed models disappear.
+- **Restyle Lantas from chat.** In the Lantas chat window only, the new `ui`, `create_theme`, `export_theme` and `install_theme` settings actions let Lantas change the accent, window and chat background, corner roundness, button shape, icon weight and chat wallpaper, or make and install a theme on request. The other surfaces (notch, browser side chat) cannot use them.
+- **Shareable `.lantas-theme` files.** Themes are UTF-8 JSON files (`format: "lantas-theme"`, `version: 1`, name, optional author, optional `dark`/`light` palettes and `ui` style fields). Export from chat or from Settings → Appearance, import a shared file there or through chat, and reset the look at any time.
+
 ## 1.58.0 — 30 December 2026
 
 ### Notch

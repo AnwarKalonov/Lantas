@@ -243,7 +243,10 @@
           setMsg("Opening " + name + "…");
           try {
             var redirectTo = new URL(nextPage, location.href).href;
-            var result = await client.auth.signInWithOAuth({ provider: provider, options: { redirectTo: redirectTo } });
+            var options = { redirectTo: redirectTo };
+            /* Supabase needs Microsoft to send the email address. */
+            if (provider === "azure") options.scopes = "email";
+            var result = await client.auth.signInWithOAuth({ provider: provider, options: options });
             if (result && result.error) setMsg(friendlyError(result.error, provider), "err");
           } catch (error) {
             setMsg(friendlyError(error, provider), "err");

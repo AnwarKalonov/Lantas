@@ -1,310 +1,284 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="dark">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Download Lantas for macOS, Windows and Linux</title>
-<meta name="description" content="Download Lantas for macOS, Windows or Linux. One free app with chat, code, a browser and computer control. No account, no subscription, no trial.">
-
-<link rel="stylesheet" href="assets/site.css">
-<link rel="stylesheet" href="assets/v2.css">
-<script>try{var t=localStorage.getItem("lantas-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(e){}</script>
-<link rel="stylesheet" href="assets/system.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#060607">
+  <title>Download Lantas 1.60.0 for macOS, Windows and Linux</title>
+  <meta name="description" content="Download Lantas 1.60.0 for macOS, Windows or Linux. One free app with chat, code, a browser, a notch and computer control. No account, no subscription, no trial.">
+  <link rel="icon" href="assets/img/mark.png" type="image/png">
+  <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/dm-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/lantas.css">
 </head>
-<body class="v2-page v2-download">
+<body data-page="download">
 
-<canvas class="medusae" aria-hidden="true"></canvas>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-arrow-ur" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5L12 4l8 6.5V19a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 19v-8.5z"/><path d="M9.5 20.5v-6h5v6"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M8 5v14M16 5v14M3.5 9.5h4.5M3.5 14.5h4.5M16 9.5h4.5M16 14.5h4.5"/></symbol>
+      <symbol id="i-notch" viewBox="0 0 24 24"><path d="M3.5 5.5h17v5.2a3 3 0 01-3 3H6.5a3 3 0 01-3-3z"/><circle cx="17.4" cy="8.2" r=".9" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-window" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 17v3.5"/></symbol>
+      <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M6 3.5l11.5 7-5 1.6 3.2 5.6-2.4 1.3-3.2-5.6L6 16.8z"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11l4.5 4.5L16.5 11M5 19.5h14"/></symbol>
+      <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19.5c-4 1.2-4-2-5.5-2.5M15 21v-3.2c0-.9-.1-1.3-.5-1.7 2.3-.3 4.6-1.2 4.6-5.1a4 4 0 00-1.1-2.8 3.7 3.7 0 00-.1-2.8s-.9-.3-3 1.1a10.3 10.3 0 00-5.4 0C7.4 5.1 6.5 5.4 6.5 5.4a3.7 3.7 0 00-.1 2.8 4 4 0 00-1.1 2.8c0 3.9 2.3 4.8 4.6 5.1-.4.4-.5.8-.5 1.7V21"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 00-1.5-1.5H6A1.5 1.5 0 004.5 6v8A1.5 1.5 0 006 15.5h2.5"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.4"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 9v5M12 17.5v.4M10.3 4.6 2.7 18a1.6 1.6 0 001.4 2.4h15.8a1.6 1.6 0 001.4-2.4L13.7 4.6a1.6 1.6 0 00-2.8 0z"/></symbol>
+      <symbol id="i-apple" viewBox="0 0 24 24"><path d="M16.4 12.7c0-2.5 2-3.7 2.1-3.8-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.6.9-.8 0-1.9-.9-3.1-.8-1.6 0-3.1.9-3.9 2.4-1.7 2.9-.4 7.2 1.2 9.5.8 1.1 1.7 2.4 3 2.4 1.2 0 1.7-.8 3.1-.8 1.4 0 1.8.8 3 .7 1.3 0 2.1-1.1 2.9-2.3.9-1.3 1.3-2.6 1.3-2.7-.1 0-2.5-1-2.5-3.6ZM14.1 5.3c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.8 1.4-.6.7-1.1 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3Z"/></symbol>
+      <symbol id="i-win" viewBox="0 0 24 24"><path d="M4 6.5 11 5v6H4zM12.5 4.8 20 4v7h-7.5zM4 12.5h7V19L4 17.5zM12.5 12.5H20V20l-7.5-1z"/></symbol>
+      <symbol id="i-linux" viewBox="0 0 24 24"><path d="M9.2 14.6c-1.2 1.7-2.6 3.3-3.4 4.4-.5.7 0 1.6.9 1.6h10.6c.9 0 1.4-.9.9-1.6-.8-1.1-2.2-2.7-3.4-4.4"/><path d="M9.4 5.6c0-2 1.2-3.1 2.6-3.1s2.6 1.1 2.6 3.1c0 2.4.6 3.6 1.6 5.3.6 1 .3 2.1-.6 2.8-.9.7-2.1 1.3-3.6 1.3s-2.7-.6-3.6-1.3c-.9-.7-1.2-1.8-.6-2.8 1-1.7 1.6-2.9 1.6-5.3Z"/><path d="M10.4 5.9h.01M13.6 5.9h.01"/></symbol>
+    </defs>
+  </svg>
 
-<div class="cursor-glow" aria-hidden="true"></div>
+  <canvas class="medusae" aria-hidden="true"></canvas>
 
-<header class="nav">
-  <div class="wrap nav-in">
-    <a class="brand" href="index.html" aria-label="Lantas home">Lantas</a>
-
-    <nav class="nav-links" aria-label="Sections">
-      <a href="index.html#demos">Demos</a>
-      <a href="index.html#surfaces">The app</a>
-      <a href="index.html#control">Computer control</a>
-      <a href="versions.html">Versions</a>
-      <a href="avatars.html">Avatars</a>
-      <a class="mob" href="docs.html">Docs</a>
-    </nav>
-
-    <div class="nav-right">
-      <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch to dark mode" title="Switch theme">
-        <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="17" height="17" aria-hidden="true"><path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1Z"/></svg>
-        <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="4.1"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"/></svg>
-      </button>
-      <a class="txt" href="docs.html">Docs</a>
-      <a class="txt" href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
-      <a class="btn btn-primary btn-sm" href="#builds">All builds</a>
-      <button class="menu-btn" aria-label="Menu" aria-expanded="false">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-      </button>
+  <header class="topbar">
+    <a href="index.html" class="brand" aria-label="Lantas home">
+      <img class="brand-mark" src="assets/img/mark.png" alt="" width="22" height="29">
+      <span>Lantas</span>
+    </a>
+    <div class="top-actions">
+      <a href="docs.html">Docs
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-ur"/></svg>
+      </a>
+      <a href="https://github.com/AnwarKalonov/Lantas" aria-label="Lantas on GitHub">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-github"/></svg>
+        <span class="lbl">GitHub</span>
+      </a>
     </div>
-  </div>
-</header>
+  </header>
 
-<main>
-
-<section class="v2-dl-hero">
-  <div class="wrap">
-    <p class="v2-kicker" data-reveal>Lantas <span data-version>1.60.0</span> for every computer</p>
-    <h1 class="v2-title" data-reveal style="--d:60ms">Download<br><em>Lantas.</em></h1>
-    <p class="v2-lede" data-reveal style="--d:120ms">One free app, on macOS, Windows and Linux. Chat, code, a browser and your own machine, in one window. There is no account and no trial.</p>
-
-    <div class="dl-picker" data-reveal style="--d:160ms" role="tablist" aria-label="Choose your computer">
-      <button type="button" role="tab" class="dl-tab" data-os="macos" aria-selected="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.4 12.7c0-2.5 2-3.7 2.1-3.8-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.6.9-.8 0-1.9-.9-3.1-.8-1.6 0-3.1.9-3.9 2.4-1.7 2.9-.4 7.2 1.2 9.5.8 1.1 1.7 2.4 3 2.4 1.2 0 1.7-.8 3.1-.8 1.4 0 1.8.8 3 .7 1.3 0 2.1-1.1 2.9-2.3.9-1.3 1.3-2.6 1.3-2.7-.1 0-2.5-1-2.5-3.6Z"/><path d="M14.1 5.3c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.8 1.4-.6.7-1.1 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3Z"/></svg>
-        macOS
-      </button>
-      <button type="button" role="tab" class="dl-tab" data-os="windows" aria-selected="false">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5 11 5v6H4zM12.5 4.8 20 4v7h-7.5zM4 12.5h7V19L4 17.5zM12.5 12.5H20V20l-7.5-1z"/></svg>
-        Windows
-      </button>
-      <button type="button" role="tab" class="dl-tab" data-os="linux" aria-selected="false">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.2 14.6c-1.2 1.7-2.6 3.3-3.4 4.4-.5.7 0 1.6.9 1.6h10.6c.9 0 1.4-.9.9-1.6-.8-1.1-2.2-2.7-3.4-4.4"/><path d="M9.4 5.6c0-2 1.2-3.1 2.6-3.1s2.6 1.1 2.6 3.1c0 2.4.6 3.6 1.6 5.3.6 1 .3 2.1-.6 2.8-.9.7-2.1 1.3-3.6 1.3s-2.7-.6-3.6-1.3c-.9-.7-1.2-1.8-.6-2.8 1-1.7 1.6-2.9 1.6-5.3Z"/><path d="M10.4 5.9h.01M13.6 5.9h.01"/></svg>
-        Linux
-      </button>
+  <nav class="dock" aria-label="Main">
+    <i aria-hidden="true"></i>
+    <div class="nav-links">
+      <a href="index.html#home"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></a>
+      <a href="index.html#demo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-film"/></svg><span>Demo</span></a>
+      <a href="index.html#notch"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-notch"/></svg><span>Notch</span></a>
+      <a href="index.html#tour"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-window"/></svg><span>Tour</span></a>
+      <a href="index.html#control"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cursor"/></svg><span>Control</span></a>
+      <a href="#home" aria-current="page"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg><span>Install</span></a>
     </div>
+  </nav>
 
-    <div class="dl-panels" data-reveal style="--d:200ms">
-      <div class="dl-panel" data-panel="macos" role="tabpanel">
-        <a class="btn btn-primary v2-btn" href="https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-arm64.dmg" data-dl="dmg">
-          Download for macOS
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11l4 4 4-4M5 19h14"/></svg>
-        </a>
-        <p class="dl-meta">Apple silicon, macOS 11 or newer. <span class="mono" data-file="dmg">Lantas-1.60.0-arm64.dmg</span> · <a href="https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-x64.dmg" data-dl="dmgIntel">Intel Mac</a></p>
-        <div class="dl-cmd">
-          <code id="cmd-macos">curl -fsSL https://lantasapp.vercel.app/install.sh | bash</code>
-          <button type="button" class="dl-copy" data-copy="cmd-macos">Copy</button>
+  <main id="home">
+    <section class="page-hero">
+      <div class="wrap">
+        <p class="eyebrow"><span class="dot"></span>Download · version 1.60.0 · free</p>
+        <h1>Download<br><em>Lantas 1.60.</em></h1>
+        <p class="lede">One free app, on macOS, Windows and Linux. Chat, code, a real browser, the notch and your own machine, in one window. There is no account and no trial.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-arm64.dmg" data-smart-download>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
+            <span data-smart-label>Download for macOS</span>
+          </a>
+          <a class="button glass" href="#builds">All builds</a>
+          <a class="button glass" href="docs.html#installation">Install guide</a>
         </div>
-        <p class="dl-cmd-note">Installs to Applications and clears the quarantine flag, so the first open has no warning.</p>
+        <p class="meta" style="margin-top:16px;font:400 12px/1.5 var(--mono);color:#8e909a">1.60.0 · released 30 December 2026 · about 10 MB on macOS, 8 MB on Windows, 85 MB on Linux</p>
+      </div>
+    </section>
+
+    <div class="wrap dl-grid" style="padding-bottom:clamp(40px,6vw,80px)">
+      <div class="os-grid">
+
+        <article class="os-card reveal" id="macos">
+          <header>
+            <svg class="ic glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-apple"/></svg>
+            <h2>macOS</h2>
+            <span class="tag">macOS 11+</span>
+          </header>
+          <p>Apple silicon and Intel, as two separate dmg files. Drag Lantas to Applications and open it once.</p>
+          <div class="hero-actions">
+            <a class="button primary" href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-arm64.dmg">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
+              Apple silicon · arm64
+            </a>
+            <a class="button glass" href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-x64.dmg">Intel · x64</a>
+          </div>
+          <div class="cmd">
+            <span class="prompt">$</span>
+            <code>curl -fsSL https://lantasapp.vercel.app/install.sh | bash</code>
+            <button class="copy-btn" type="button" data-copy="curl -fsSL https://lantasapp.vercel.app/install.sh | bash" aria-label="Copy the macOS install command">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-copy"/></svg>
+              <span class="label">Copy</span>
+            </button>
+          </div>
+          <div class="files">
+            <a href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-arm64.dmg">Lantas-1.60.0-arm64.dmg</a>
+            <a href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-x64.dmg">Lantas-1.60.0-x64.dmg</a>
+          </div>
+        </article>
+
+        <article class="os-card reveal" id="windows">
+          <header>
+            <svg class="ic glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-win"/></svg>
+            <h2>Windows</h2>
+            <span class="tag">Windows 10 · 11 · x64</span>
+          </header>
+          <p>One setup file. It installs per user, adds a Start menu entry and opens Lantas when it finishes. WebView2 is already part of Windows.</p>
+          <div class="hero-actions">
+            <a class="button primary" href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-x64-setup.exe">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
+              Download for Windows
+            </a>
+            <a class="button glass" href="docs.html#installation">Install notes</a>
+          </div>
+          <div class="cmd">
+            <span class="prompt">&gt;</span>
+            <code>irm https://lantasapp.vercel.app/install.ps1 | iex</code>
+            <button class="copy-btn" type="button" data-copy="irm https://lantasapp.vercel.app/install.ps1 | iex" aria-label="Copy the Windows install command">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-copy"/></svg>
+              <span class="label">Copy</span>
+            </button>
+          </div>
+          <div class="files">
+            <a href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-x64-setup.exe">Lantas-1.60.0-x64-setup.exe</a>
+          </div>
+        </article>
+
+        <article class="os-card reveal" id="linux">
+          <header>
+            <svg class="ic glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-linux"/></svg>
+            <h2>Linux</h2>
+            <span class="tag">x64 · Ubuntu 22.04+</span>
+          </header>
+          <p>Run the AppImage from one file, or install the .deb with your package manager. Fedora and Arch use the AppImage. WebKitGTK and GTK 3 are needed.</p>
+          <div class="hero-actions">
+            <a class="button primary" href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-amd64.AppImage">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
+              Download AppImage
+            </a>
+            <a class="button glass" href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-amd64.deb">.deb package</a>
+          </div>
+          <div class="cmd">
+            <span class="prompt">$</span>
+            <code>curl -fsSL https://lantasapp.vercel.app/install.sh | bash</code>
+            <button class="copy-btn" type="button" data-copy="curl -fsSL https://lantasapp.vercel.app/install.sh | bash" aria-label="Copy the Linux install command">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-copy"/></svg>
+              <span class="label">Copy</span>
+            </button>
+          </div>
+          <div class="files">
+            <a href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-amd64.AppImage">Lantas-1.60.0-amd64.AppImage</a>
+            <a href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-amd64.deb">Lantas-1.60.0-amd64.deb</a>
+          </div>
+        </article>
+
       </div>
 
-      <div class="dl-panel" data-panel="windows" role="tabpanel" hidden>
-        <a class="btn btn-primary v2-btn" href="https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-x64-setup.exe" data-dl="win">
-          Download for Windows
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11l4 4 4-4M5 19h14"/></svg>
-        </a>
-        <p class="dl-meta">Windows 10 and 11, x64. <span class="mono" data-file="win">Lantas-1.60.0-x64-setup.exe</span></p>
-        <div class="dl-cmd">
-          <code id="cmd-windows">irm https://lantasapp.vercel.app/install.ps1 | iex</code>
-          <button type="button" class="dl-copy" data-copy="cmd-windows">Copy</button>
+      <aside class="ver-side">
+        <div class="side-card">
+          <h3>First open</h3>
+          <p>The macOS build is ad-hoc signed, so macOS asks once. Open <b>System Settings → Privacy &amp; Security</b> and click <b>Open Anyway</b>. On Windows choose <b>More info → Run anyway</b>.</p>
+          <p class="meta">The terminal commands clear this for you.</p>
         </div>
-        <p class="dl-cmd-note">Paste it in PowerShell. It downloads the installer, runs it silently and opens Lantas.</p>
-      </div>
-
-      <div class="dl-panel" data-panel="linux" role="tabpanel" hidden>
-        <a class="btn btn-primary v2-btn" href="https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-amd64.AppImage" data-dl="appimage">
-          Download for Linux
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11l4 4 4-4M5 19h14"/></svg>
-        </a>
-        <p class="dl-meta">x64, Ubuntu 22.04 or newer, Fedora, Arch. <span class="mono" data-file="appimage">Lantas-1.60.0-amd64.AppImage</span> · <a href="https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-amd64.deb" data-dl="deb">.deb</a></p>
-        <div class="dl-cmd">
-          <code id="cmd-linux">curl -fsSL https://lantasapp.vercel.app/install.sh | bash</code>
-          <button type="button" class="dl-copy" data-copy="cmd-linux">Copy</button>
+        <div class="side-card">
+          <h3>Chrome extension</h3>
+          <p>Optional. It lets Lantas work in the Chrome you already use. Unzip it and load the folder from <code>chrome://extensions</code>.</p>
+          <div class="linkrow">
+            <a href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/chrome-extension.zip">chrome-extension.zip</a>
+            <a href="docs.html#extension">How to load it</a>
+          </div>
         </div>
-        <p class="dl-cmd-note">Installs the AppImage to <span class="mono">~/.local/bin/lantas</span>. No root needed.</p>
-      </div>
+        <div class="side-card">
+          <h3>Then give it a model</h3>
+          <p>Add a provider key in Settings → Providers: Anthropic, OpenAI, Google, NVIDIA NIM, OpenRouter or Groq. Or point it at Ollama or LM Studio, which need none.</p>
+          <div class="linkrow">
+            <a href="docs.html#models">Providers</a>
+            <a href="docs.html#quickstart">Quickstart</a>
+          </div>
+        </div>
+        <div class="side-card">
+          <h3>Versions</h3>
+          <p>Every release keeps its files. Lantas never replaces itself in the background.</p>
+          <div class="linkrow">
+            <a href="versions.html">All versions</a>
+            <a href="https://github.com/AnwarKalonov/Lantas/releases/tag/v1.60.0">v1.60.0 notes</a>
+          </div>
+        </div>
+      </aside>
     </div>
 
-    <p class="v2-micro" data-reveal style="--d:240ms">Free, no account. About 10 MB on macOS, 8 MB on Windows, 85 MB on Linux (its window engine is bundled).</p>
-
-    <div class="v2-dl-main">
-      <div class="v2-dl-card" data-reveal style="--d:260ms">
-        <span class="v2-dl-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11.2M7.8 10.6 12 14.8l4.2-4.2"/><path d="M5 18.5h14"/></svg>
-        </span>
+    <section class="wrap" id="builds" style="padding-bottom:clamp(40px,6vw,80px)">
+      <div class="sec-head reveal">
         <div>
-          <b>Lantas <span data-version>1.60.0</span></b>
-          <small>macOS, Windows and Linux. Same app, same thread, same files.</small>
+          <p class="eyebrow"><span class="dot"></span>every file</p>
+          <h2>All builds.</h2>
         </div>
-        <span class="v2-dl-meta">Free, no account</span>
+        <p>Pick the file that matches your computer. Every link goes to the <a href="https://github.com/AnwarKalonov/Lantas/releases/tag/v1.60.0">v1.60.0 release</a> on GitHub.</p>
       </div>
-    </div>
-  </div>
-</section>
-
-<div class="wrap v2-dl-main">
-
-  <section class="v2-dl-block" id="install">
-    <h2 data-reveal>Open it the first time</h2>
-    <p data-reveal style="--d:60ms">The package is small. The first open asks your system for permission once, then never again.</p>
-
-    <div class="dl-steps" data-reveal style="--d:80ms">
-      <div class="dl-steps-col">
-        <b>macOS</b>
-        <ol class="v2-dl-steps">
-          <li><span>01</span><b>Mount</b><p>Double-click the DMG. A Finder window opens with Lantas and Applications.</p></li>
-          <li><span>02</span><b>Drag</b><p>Drop Lantas onto Applications. Eject the disk image when the copy finishes.</p></li>
-          <li><span>03</span><b>Open</b><p>Launch it from Applications. This build is ad-hoc signed, so approve it once in Privacy and Security.</p></li>
-        </ol>
+      <div class="tablewrap reveal">
+        <table>
+          <thead><tr><th>System</th><th>File</th><th>Format</th><th></th></tr></thead>
+          <tbody>
+            <tr><td><span class="nm">macOS · Apple silicon</span></td><td><code>Lantas-1.60.0-arm64.dmg</code></td><td>DMG</td><td><a class="dl-link" href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-arm64.dmg">Download <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11l4 4 4-4M5 19h14"/></svg></a></td></tr>
+            <tr><td><span class="nm">macOS · Intel</span></td><td><code>Lantas-1.60.0-x64.dmg</code></td><td>DMG</td><td><a class="dl-link" href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-x64.dmg">Download <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11l4 4 4-4M5 19h14"/></svg></a></td></tr>
+            <tr><td><span class="nm">Windows · x64</span></td><td><code>Lantas-1.60.0-x64-setup.exe</code></td><td>EXE</td><td><a class="dl-link" href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-x64-setup.exe">Download <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11l4 4 4-4M5 19h14"/></svg></a></td></tr>
+            <tr><td><span class="nm">Linux · x64</span></td><td><code>Lantas-1.60.0-amd64.AppImage</code></td><td>AppImage</td><td><a class="dl-link" href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-amd64.AppImage">Download <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11l4 4 4-4M5 19h14"/></svg></a></td></tr>
+            <tr><td><span class="nm">Linux · Debian, Ubuntu</span></td><td><code>Lantas-1.60.0-amd64.deb</code></td><td>DEB</td><td><a class="dl-link" href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-amd64.deb">Download <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11l4 4 4-4M5 19h14"/></svg></a></td></tr>
+            <tr><td><span class="nm">Chrome 116+</span></td><td><code>chrome-extension.zip</code></td><td>ZIP</td><td><a class="dl-link" href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/chrome-extension.zip">Download <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11l4 4 4-4M5 19h14"/></svg></a></td></tr>
+          </tbody>
+        </table>
       </div>
-      <div class="dl-steps-col">
-        <b>Windows</b>
-        <ol class="v2-dl-steps">
-          <li><span>01</span><b>Run</b><p>Open the setup file. Windows may ask you to confirm the publisher; choose More info, then Run anyway.</p></li>
-          <li><span>02</span><b>Install</b><p>Keep the default folder. The installer adds a Start menu entry and a desktop shortcut.</p></li>
-          <li><span>03</span><b>Open</b><p>Launch Lantas from the Start menu. WebView2 is already part of Windows 10 and 11.</p></li>
-        </ol>
-      </div>
-      <div class="dl-steps-col">
-        <b>Linux</b>
-        <ol class="v2-dl-steps">
-          <li><span>01</span><b>Make it run</b><p>Right-click the AppImage, Properties, then allow it to run as a program. Or run <code>chmod +x</code> on it.</p></li>
-          <li><span>02</span><b>Install</b><p>Move it to <code>~/.local/bin</code> and rename it <code>lantas</code>. The .deb does this for you.</p></li>
-          <li><span>03</span><b>Open</b><p>Run Lantas. It needs WebKitGTK and GTK 3, which most desktops already have.</p></li>
-        </ol>
-      </div>
-    </div>
+      <p class="dl-note reveal">No telemetry. Keys stay in the app's own storage; requests go straight to the provider you picked. <a href="privacy.html">Privacy</a> and <a href="terms.html">Terms</a> list every detail.</p>
+    </section>
 
-    <div class="v2-dl-note" data-reveal>
-      <span>!</span>
-      <div>
-        <b>The system says it cannot verify the app</b>
-        <p>These builds are not signed with a paid store certificate yet. That warning does not mean the download is damaged. On macOS open <b>System Settings → Privacy &amp; Security</b> and click <b>Open Anyway</b>. On Windows choose <b>More info → Run anyway</b>. The terminal install commands on this page do this for you.</p>
-        <p><a href="docs.html#installation">Full installation notes</a>.</p>
+    <section class="wrap" id="open" style="padding-bottom:clamp(80px,10vw,130px)">
+      <div class="sec-head reveal">
+        <div>
+          <p class="eyebrow"><span class="dot"></span>the first open</p>
+          <h2>Open it once. Then it just runs.</h2>
+        </div>
+        <p>The package is small. The first open asks your system for permission once, then never again.</p>
       </div>
-    </div>
-  </section>
-
-  <section class="v2-dl-block" id="after">
-    <h2 data-reveal>Then give it a model</h2>
-    <p data-reveal style="--d:60ms">Lantas opens without an account. Add a provider key in Settings, or point it at a local model. The Chrome extension is optional: it lets Lantas work in the Chrome window you already have open.</p>
-
-    <div class="v2-dl-steps">
-      <li data-reveal><span>01</span><b>Providers</b><p>Anthropic, OpenAI, Google, NVIDIA NIM, OpenRouter, Groq, Ollama or LM Studio.</p></li>
-      <li data-reveal style="--d:60ms"><span>02</span><b>A folder</b><p>Choose a workspace for Code, or start in Chat and ask about anything.</p></li>
-      <li data-reveal style="--d:120ms"><span>03</span><b>MCP and skills</b><p>Add a server from the MCP market, or import a skill from a file or a folder.</p></li>
-    </div>
-  </section>
-
-  <section class="v2-dl-block" id="builds">
-    <h2 data-reveal>All builds</h2>
-    <p data-reveal style="--d:60ms">Pick the file that matches your computer. The AppImage runs from one file; the .deb installs into your package manager.</p>
-
-    <div class="v2-dl-table" data-reveal>
-      <div class="v2-dl-row"><span>System</span><span>File</span><span class="size">Format</span><span></span></div>
-      <div class="v2-dl-row">
-        <b>macOS</b>
-        <span class="muted mono" data-file="dmg">Lantas-1.60.0-arm64.dmg</span>
-        <span class="size">DMG</span>
-        <a href="https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-arm64.dmg" data-dl="dmg">Download</a>
+      <div class="cards">
+        <article class="card reveal">
+          <svg class="ic glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-apple"/></svg>
+          <h3>macOS</h3>
+          <p>Open the dmg, drag Lantas to Applications, then launch it from Applications. Approve it once in Privacy &amp; Security. The terminal command does all three.</p>
+        </article>
+        <article class="card reveal">
+          <svg class="ic glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-win"/></svg>
+          <h3>Windows</h3>
+          <p>Run the setup file. If Windows asks about the publisher, choose More info, then Run anyway. Keep the default folder. Lantas opens at the end.</p>
+        </article>
+        <article class="card reveal">
+          <svg class="ic glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-linux"/></svg>
+          <h3>Linux</h3>
+          <p>Allow the AppImage to run as a program, or install the .deb. The install script puts it in <code>~/.local/bin/lantas</code>, with no root needed.</p>
+        </article>
       </div>
-      <div class="v2-dl-row">
-        <b>macOS (Intel)</b>
-        <span class="muted mono" data-file="dmgIntel">Lantas-1.60.0-x64.dmg</span>
-        <span class="size">DMG</span>
-        <a href="https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-x64.dmg" data-dl="dmgIntel">Download</a>
+      <div class="callout reveal" style="margin-top:22px">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-warn"/></svg>
+        <span><b>The system says it cannot verify the app.</b> These builds are not signed with a paid store certificate yet, and that warning does not mean the download is damaged. On macOS click <b>Open Anyway</b> in Privacy &amp; Security; on Windows choose <b>More info → Run anyway</b>. More in the <a href="docs.html#installation">installation notes</a>.</span>
       </div>
-      <div class="v2-dl-row">
-        <b>Windows</b>
-        <span class="muted mono" data-file="win">Lantas-1.60.0-x64-setup.exe</span>
-        <span class="size">EXE</span>
-        <a href="https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-x64-setup.exe" data-dl="win">Download</a>
-      </div>
-      <div class="v2-dl-row">
-        <b>Linux</b>
-        <span class="muted mono" data-file="appimage">Lantas-1.60.0-amd64.AppImage</span>
-        <span class="size">AppImage</span>
-        <a href="https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-amd64.AppImage" data-dl="appimage">Download</a>
-      </div>
-      <div class="v2-dl-row">
-        <b>Linux</b>
-        <span class="muted mono" data-file="deb">Lantas-1.60.0-amd64.deb</span>
-        <span class="size">DEB</span>
-        <a href="https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-amd64.deb" data-dl="deb">Download</a>
-      </div>
-      <div class="v2-dl-row">
-        <b>Chrome</b>
-        <span class="muted mono" data-file="extension">chrome-extension.zip</span>
-        <span class="size">ZIP</span>
-        <a href="https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/chrome-extension.zip" data-dl="extension">Download</a>
-      </div>
-    </div>
+    </section>
+  </main>
 
-    <div class="v2-dl-foot">
-      <span>No telemetry. Keys stay in the app’s own storage; requests go straight to the provider.</span>
-      <span><a href="versions.html">Previous versions</a>, <a href="privacy.html">Privacy</a>, <a href="terms.html">Terms</a></span>
-    </div>
-  </section>
-
-</div>
-
-</main>
-
-<footer class="footer">
-  <div class="wrap">
-    <div class="foot-top">
-      <div class="foot-mark">
-        <img class="lockup lockup-ink" src="assets/img/lockup-ink.png" alt="Lantas" width="284" height="140">
-        <img class="lockup lockup-light" src="assets/img/lockup-light.png" alt="" aria-hidden="true" width="284" height="140">
-      </div>
-      <div class="foot-links">
+  <footer class="site-foot">
+    <div class="foot wrap">
+      <a class="brand" href="index.html"><img class="brand-mark" src="assets/img/mark.png" alt="" width="18" height="24"><span>Lantas</span></a>
+      <span class="copy-line">© 2026 Lantas · Free for macOS, Windows and Linux.</span>
+      <nav aria-label="Footer">
+        <a href="index.html">Home</a>
+        <a href="index.html#demo">Demo</a>
+        <a href="index.html#notch">Notch</a>
         <a href="docs.html">Docs</a>
-        <a href="download.html">Download</a>
         <a href="versions.html">Versions</a>
+        <a href="avatars.html">Avatars</a>
         <a href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
         <a href="docs.html#extension">Chrome extension</a>
         <a href="privacy.html">Privacy</a>
         <a href="terms.html">Terms</a>
         <a href="https://github.com/AnwarKalonov">Contact</a>
-      </div>
+      </nav>
     </div>
-    <div class="foot-bottom">
-      <span class="line">Chat, code, browser and your Mac. Free.</span>
-      <span class="mono">© 2026 Lantas</span>
-    </div>
-  </div>
-</footer>
+  </footer>
 
-<script>
-  /* Platform picker. The page is the same for everyone; only the file changes. */
-  (() => {
-    const tabs = Array.from(document.querySelectorAll(".dl-tab"));
-    const panels = Array.from(document.querySelectorAll(".dl-panel"));
-    if (!tabs.length) return;
-    const pick = (os) => {
-      tabs.forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.os === os)));
-      panels.forEach((panel) => { panel.hidden = panel.dataset.panel !== os; });
-    };
-    tabs.forEach((tab) => tab.addEventListener("click", () => pick(tab.dataset.os)));
-    const ua = (navigator.userAgent || "").toLowerCase();
-    const detected = ua.includes("win") ? "windows" : ua.includes("linux") ? "linux" : "macos";
-    pick(detected);
-
-    document.querySelectorAll(".dl-copy").forEach((button) => {
-      button.addEventListener("click", async () => {
-        const code = document.getElementById(button.dataset.copy);
-        if (!code) return;
-        try {
-          await navigator.clipboard.writeText(code.textContent.trim());
-          const was = button.textContent;
-          button.textContent = "Copied";
-          setTimeout(() => { button.textContent = was; }, 1600);
-        } catch {
-          button.textContent = "Select it";
-        }
-      });
-    });
-
-    const glow = document.querySelector(".cursor-glow");
-    if (glow && !matchMedia("(pointer: coarse)").matches && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      let raf = 0;
-      addEventListener("pointermove", (event) => {
-        if (raf) return;
-        raf = requestAnimationFrame(() => {
-          raf = 0;
-          glow.style.setProperty("--x", event.clientX + "px");
-          glow.style.setProperty("--y", event.clientY + "px");
-          glow.style.opacity = "1";
-        });
-      }, { passive: true });
-    }
-  })();
-</script>
-<script src="assets/particles.js" defer></script>
-<script src="assets/site.js"></script>
+  <script src="assets/particles.js" defer></script>
+  <script src="assets/lantas.js" defer></script>
 </body>
 </html>

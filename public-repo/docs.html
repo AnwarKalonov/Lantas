@@ -1,602 +1,665 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="dark">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Docs — Lantas</title>
-<meta name="description" content="Use Lantas: the free agent for macOS, Windows and Linux with chat, code and browser in one window. Install it, connect providers and apps, learn the commands, and read the benchmark.">
-
-<link rel="stylesheet" href="assets/site.css">
-<script>try{var t=localStorage.getItem("lantas-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(e){}</script>
-<link rel="stylesheet" href="assets/system.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#060607">
+  <title>Docs — Lantas 1.60</title>
+  <meta name="description" content="Lantas 1.60 documentation: install it, use the notch, chat, code, browse and control your computer, connect providers and apps, and read the benchmark.">
+  <link rel="icon" href="assets/img/mark.png" type="image/png">
+  <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/dm-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/lantas.css">
 </head>
-<body class="doc-page">
+<body data-page="docs">
 
-<canvas class="medusae" aria-hidden="true"></canvas>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-arrow-ur" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5L12 4l8 6.5V19a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 19v-8.5z"/><path d="M9.5 20.5v-6h5v6"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M8 5v14M16 5v14M3.5 9.5h4.5M3.5 14.5h4.5M16 9.5h4.5M16 14.5h4.5"/></symbol>
+      <symbol id="i-notch" viewBox="0 0 24 24"><path d="M3.5 5.5h17v5.2a3 3 0 01-3 3H6.5a3 3 0 01-3-3z"/><circle cx="17.4" cy="8.2" r=".9" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-window" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 17v3.5"/></symbol>
+      <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M6 3.5l11.5 7-5 1.6 3.2 5.6-2.4 1.3-3.2-5.6L6 16.8z"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11l4.5 4.5L16.5 11M5 19.5h14"/></symbol>
+      <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19.5c-4 1.2-4-2-5.5-2.5M15 21v-3.2c0-.9-.1-1.3-.5-1.7 2.3-.3 4.6-1.2 4.6-5.1a4 4 0 00-1.1-2.8 3.7 3.7 0 00-.1-2.8s-.9-.3-3 1.1a10.3 10.3 0 00-5.4 0C7.4 5.1 6.5 5.4 6.5 5.4a3.7 3.7 0 00-.1 2.8 4 4 0 00-1.1 2.8c0 3.9 2.3 4.8 4.6 5.1-.4.4-.5.8-.5 1.7V21"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.4"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 9v5M12 17.5v.4M10.3 4.6 2.7 18a1.6 1.6 0 001.4 2.4h15.8a1.6 1.6 0 001.4-2.4L13.7 4.6a1.6 1.6 0 00-2.8 0z"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 00-1.5-1.5H6A1.5 1.5 0 004.5 6v8A1.5 1.5 0 006 15.5h2.5"/></symbol>
+    </defs>
+  </svg>
 
-<header class="nav">
-  <div class="wrap nav-in">
-    <a class="brand" href="index.html" aria-label="Lantas home">
-      <span class="brand-name">Lantas</span> <span class="slash">/</span> <span class="sub">Docs</span>
+  <canvas class="medusae" aria-hidden="true"></canvas>
+
+  <header class="topbar">
+    <a href="index.html" class="brand" aria-label="Lantas home">
+      <img class="brand-mark" src="assets/img/mark.png" alt="" width="22" height="29">
+      <span>Lantas</span>
     </a>
-
-    <nav class="nav-links" aria-label="Docs sections">
-      <a href="#installation">Install</a>
-      <a href="#extension">Extension</a>
-      <a href="#actions">Actions</a>
-      <a href="#benchmark">Benchmark</a>
-      <a href="#troubleshooting">Troubleshooting</a>
-      <a href="avatars.html">Avatars</a>
-    </nav>
-
-    <div class="nav-right">
-      <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch to dark mode" title="Switch theme">
-        <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="17" height="17" aria-hidden="true"><path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1Z"/></svg>
-        <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="4.1"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"/></svg>
-      </button>
-      <a class="txt" href="index.html">Home</a>
-      <a class="txt" href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
-      <a class="btn btn-primary btn-sm" href="download.html">Download</a>
-      <button class="menu-btn" aria-label="Menu" aria-expanded="false">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-      </button>
-    </div>
-  </div>
-  <div class="nav-progress" aria-hidden="true"><span></span></div>
-</header>
-
-<main>
-
-<div class="doc-hero">
-  <div class="wrap">
-    <p class="eyebrow"><span class="dot"></span>Lantas docs, version 1.0, free</p>
-    <h1>The whole desk, in one window</h1>
-    <p>Lantas is a free desktop agent for macOS, Windows and Linux: a chat, a code workspace and a browser that can read and act. Ask a question, change a repo, connect the apps you work in, or hand it the tab you have open. Everything runs on your computer with the model you choose.</p>
-    <div class="actions">
-      <a class="btn btn-primary" href="#installation">Install Lantas
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    <div class="top-actions">
+      <a href="docs.html" aria-current="page">Docs
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-ur"/></svg>
       </a>
-      <a class="btn btn-ghost" href="#quickstart">Quickstart
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-      </a>
-      <a class="btn btn-ghost" href="https://github.com/AnwarKalonov/Lantas">GitHub
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg>
+      <a href="https://github.com/AnwarKalonov/Lantas" aria-label="Lantas on GitHub">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-github"/></svg>
+        <span class="lbl">GitHub</span>
       </a>
     </div>
-  </div>
-</div>
+  </header>
 
-<div class="wrap doc-layout">
-  <nav class="doc-nav" aria-label="Contents">
-    <div class="group">
-      <p class="group-t">Getting started</p>
-      <a href="#installation">Installation</a>
-      <a href="#start">First run</a>
-      <a href="#quickstart">Quickstart</a>
-      <a href="#app">The Lantas window</a>
-      <a href="#live">Live in the notch</a>
-    </div>
-    <div class="group">
-      <p class="group-t">Everyday</p>
-      <a href="#chat">Chat</a>
-      <a href="#code">Code</a>
-      <a href="#workspace">Workspace and apps</a>
-      <a href="#skills">Skills and commands</a>
-    </div>
-    <div class="group">
-      <p class="group-t">The browser</p>
-      <a href="#engines">Two engines</a>
-      <a href="#extension">The Chrome extension</a>
-      <a href="#page">Reading the page</a>
-      <a href="#actions">Acting on the page</a>
-    </div>
-    <div class="group">
-      <p class="group-t">Models</p>
-      <a href="#models">Providers and keys</a>
-      <a href="#free">Why it is free</a>
-    </div>
-    <div class="group">
-      <p class="group-t">Reference</p>
-      <a href="#benchmark">Benchmark</a>
-      <a href="#overhead">Overhead</a>
-      <a href="#security">Security</a>
-      <a href="#shortcuts">Shortcuts</a>
-      <a href="#troubleshooting">Troubleshooting</a>
+  <nav class="dock" aria-label="Main">
+    <i aria-hidden="true"></i>
+    <div class="nav-links">
+      <a href="index.html#home"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></a>
+      <a href="index.html#demo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-film"/></svg><span>Demo</span></a>
+      <a href="index.html#notch"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-notch"/></svg><span>Notch</span></a>
+      <a href="index.html#tour"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-window"/></svg><span>Tour</span></a>
+      <a href="index.html#control"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cursor"/></svg><span>Control</span></a>
+      <a href="index.html#install"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg><span>Install</span></a>
     </div>
   </nav>
 
-  <div class="doc-body">
-
-    <section class="doc-sec" id="installation">
-      <p class="eyebrow"><span class="dot"></span>getting started</p>
-      <h2>Installation</h2>
-      <p>Lantas runs on macOS, Windows and Linux. On macOS, download the dmg for Apple silicon, open it and drag <b>Lantas.app</b> to Applications; you need macOS 11 or newer. On Windows, run the <b>x64 setup</b>; you need Windows 10 or 11. On Linux, run the <b>AppImage</b> or install the deb; you need a 64-bit desktop with WebKitGTK. The terminal command on the <a href="download.html">download page</a> does the right thing for each system. Chrome 116 or newer is needed for the extension.</p>
-      <div class="cmdblock">
-        <div class="row">
-          <span class="prompt">$</span><span>open ~/Downloads/<span data-file="dmg">Lantas-1.60.0-arm64.dmg</span></span>
-          <button class="cmd-copy" data-copy="open ~/Downloads/Lantas-1.60.0-arm64.dmg">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M6 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
-            <span class="label">copy</span>
-          </button>
+  <main>
+    <section class="page-hero">
+      <div class="wrap">
+        <p class="eyebrow"><span class="dot"></span>Lantas docs · version 1.60 · free</p>
+        <h1>The whole desk,<br><em>in one window.</em></h1>
+        <p class="lede">Lantas is a free desktop agent for macOS, Windows and Linux: a chat, a code workspace, a real browser and a notch that can act on what is in front of you. Everything runs on your computer with the model you choose.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="download.html">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
+            Download 1.60.0
+          </a>
+          <a class="button glass" href="#quickstart">Quickstart</a>
+          <a class="button glass" href="index.html#notch">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-notch"/></svg>
+            Try the notch
+          </a>
         </div>
       </div>
-      <p>Or take <code data-file="app">Lantas-1.60.0-arm64.app.zip</code> and unzip it into Applications. The Chrome extension is inside the app at <code>Contents/Resources/chrome-extension</code>, and the app shows you the folder.</p>
-      <p>Nothing is built on your machine, and no toolchain is needed.</p>
-      <div class="callout">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>
-        <span>The build is ad-hoc signed, so macOS asks you to approve Lantas once. Open <b>System Settings → Privacy &amp; Security</b>, click <b>Open Anyway</b>, then authenticate. After that it opens normally. The installer clears the flag for you if you prefer.</span>
-      </div>
+    </section>
 
-      <h3>Start it</h3>
-      <div class="cmdblock">
-        <div class="row">
-          <span class="prompt">$</span><span>open -a Lantas</span>
-          <button class="cmd-copy" data-copy="open -a Lantas">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M6 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
-            <span class="label">copy</span>
-          </button>
+    <div class="wrap doc-layout">
+      <nav class="doc-nav" aria-label="Contents">
+        <div class="group">
+          <p class="group-t">Getting started</p>
+          <a href="#installation">Installation</a>
+          <a href="#start">First run</a>
+          <a href="#quickstart">Quickstart</a>
+          <a href="#app">The Lantas window</a>
+          <a href="#notch">The notch</a>
+        </div>
+        <div class="group">
+          <p class="group-t">Everyday</p>
+          <a href="#chat">Chat</a>
+          <a href="#code">Code</a>
+          <a href="#workspace">Workspace and apps</a>
+          <a href="#skills">Skills and commands</a>
+          <a href="#live">Lantas Live</a>
+        </div>
+        <div class="group">
+          <p class="group-t">The browser</p>
+          <a href="#engines">Two engines</a>
+          <a href="#extension">The Chrome extension</a>
+          <a href="#page">Reading the page</a>
+          <a href="#actions">Acting on the page</a>
+        </div>
+        <div class="group">
+          <p class="group-t">Models</p>
+          <a href="#models">Providers and keys</a>
+          <a href="#free">Why it is free</a>
+        </div>
+        <div class="group">
+          <p class="group-t">Reference</p>
+          <a href="#benchmark">Benchmark</a>
+          <a href="#overhead">Overhead</a>
+          <a href="#security">Security</a>
+          <a href="#shortcuts">Shortcuts</a>
+          <a href="#troubleshooting">Troubleshooting</a>
+        </div>
+      </nav>
+
+      <div class="doc-body">
+
+        <section class="doc-sec" id="installation">
+          <p class="eyebrow"><span class="dot"></span>getting started</p>
+          <h2>Installation</h2>
+          <p>Lantas 1.60 runs on macOS, Windows and Linux. On macOS, download the dmg for Apple silicon or Intel, open it and drag <b>Lantas.app</b> to Applications; you need macOS 11 or newer. On Windows, run the <b>x64 setup</b>; you need Windows 10 or 11. On Linux, run the <b>AppImage</b> or install the <b>.deb</b>; you need a 64-bit desktop with WebKitGTK. The terminal command on the <a href="download.html">download page</a> does the right thing for each system. Chrome 116 or newer is needed for the extension.</p>
+          <div class="cmdblock">
+            <div class="row">
+              <span class="prompt">$</span><span>curl -fsSL https://lantasapp.vercel.app/install.sh | bash</span>
+              <button class="cmd-copy" type="button" data-copy="curl -fsSL https://lantasapp.vercel.app/install.sh | bash" aria-label="Copy">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-copy"/></svg>
+                <span class="label">copy</span>
+              </button>
+            </div>
+          </div>
+          <p>Every file is on the <a href="download.html">download page</a> and on the <a href="https://github.com/AnwarKalonov/Lantas/releases/tag/v1.60.0">v1.60.0 release</a>:</p>
+          <div class="kv">
+            <div class="k">macOS</div><div class="v"><code>Lantas-1.60.0-arm64.dmg</code> for Apple silicon · <code>Lantas-1.60.0-x64.dmg</code> for Intel Macs</div>
+            <div class="k">Windows</div><div class="v"><code>Lantas-1.60.0-x64-setup.exe</code>, a silent-friendly NSIS installer</div>
+            <div class="k">Linux</div><div class="v"><code>Lantas-1.60.0-amd64.AppImage</code> or <code>Lantas-1.60.0-amd64.deb</code></div>
+            <div class="k">Extension</div><div class="v"><code>chrome-extension.zip</code>, also inside the app at <code>Contents/Resources/chrome-extension</code></div>
+          </div>
+          <p>Nothing is built on your machine, and no toolchain is needed.</p>
+          <div class="callout">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info"/></svg>
+            <span>The macOS build is ad-hoc signed, so macOS asks you to approve Lantas once. Open <b>System Settings → Privacy &amp; Security</b>, click <b>Open Anyway</b>, then authenticate. After that it opens normally. The installer clears the flag for you if you prefer.</span>
+          </div>
+
+          <h3>Start it</h3>
+          <div class="cmdblock">
+            <div class="row">
+              <span class="prompt">$</span><span>open -a Lantas</span>
+              <button class="cmd-copy" type="button" data-copy="open -a Lantas" aria-label="Copy">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-copy"/></svg>
+                <span class="label">copy</span>
+              </button>
+            </div>
+          </div>
+          <p>On Windows the installer opens Lantas when it finishes. On Linux, run the AppImage or start <b>Lantas</b> from your applications menu.</p>
+        </section>
+
+        <section class="doc-sec" id="start">
+          <p class="eyebrow"><span class="dot"></span>getting started</p>
+          <h2>First run</h2>
+          <p>Lantas opens on Home: <b>Ask, build or browse.</b> Three things to do once:</p>
+          <ol>
+            <li>Open <strong>Settings → Providers</strong>, pick Anthropic, OpenAI, OpenRouter, Groq, Google or NVIDIA NIM and paste a key — or point it at Ollama or LM Studio, which need none.</li>
+            <li>Pick the model the agent should use. The provider's real model list is fetched when the picker opens, so a removed local model disappears by itself.</li>
+            <li>Open <strong>Browser</strong>, then <strong>Chrome extension</strong>, and load the extension folder Chrome is told about. Or stay in Lantas Browser, which needs no setup.</li>
+          </ol>
+          <p>Keys live in the app's own storage on your computer. They are not synced, not proxied through a server, and never committed anywhere.</p>
+          <div class="callout warn">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-warn"/></svg>
+            <span>Without a provider the app still opens and Lantas Browser still works. The agent will say it needs a key rather than answer.</span>
+          </div>
+        </section>
+
+        <section class="doc-sec" id="quickstart">
+          <p class="eyebrow"><span class="dot"></span>getting started</p>
+          <h2>Quickstart</h2>
+          <p>Four steps, and the first task takes about a minute.</p>
+          <ol>
+            <li>Download the dmg, drag Lantas to Applications, and open it.</li>
+            <li>Load the extension once: <code>chrome://extensions</code> → Developer mode → Load unpacked → the folder the app shows you. Skip this to use Lantas Browser.</li>
+            <li>Open the page you care about, in Lantas Browser or in Chrome with the side panel open.</li>
+            <li>Ask. “Book a table at Casa Lume for two on Thursday”, “find my booking PDF in Downloads”, “what is on my calendar this week?”</li>
+          </ol>
+          <p>For Chrome, the app has to be open: the panel talks to it over a loopback socket on <code>127.0.0.1:47654</code>. If the app is closed the panel says so instead of pretending.</p>
+        </section>
+
+        <section class="doc-sec" id="app">
+          <p class="eyebrow"><span class="dot"></span>getting started</p>
+          <h2>The Lantas window</h2>
+          <p>One window, a sidebar and a switch at the top: <b>Chat</b> or <b>Browser</b>. The notch sits above everything else on macOS.</p>
+          <div class="kv">
+            <div class="k">home</div><div class="v"><b>Ask, build or browse.</b> The composer with the mode switch, the model picker and Talk, with starter prompts like “Find a file”, “Plan my day” and “Write a document” underneath.</div>
+            <div class="k">chat</div><div class="v">Threads with the agent: the tool timeline, a thinking panel, approvals, question cards, diffs, artifacts and a to-do list. Every session is in the sidebar and in ⌘K.</div>
+            <div class="k">browser</div><div class="v"><b>Lantas Browser</b>, or your real Chrome through the extension. Tabs, an address bar, a <b>Lantas / Chrome</b> switch, and an <b>Ask AI</b> panel beside the page.</div>
+            <div class="k">the panel</div><div class="v">Ask about the page you are on without leaving it. The <b>Can act</b> switch at the bottom says whether the agent may click and type.</div>
+            <div class="k">notch</div><div class="v">Home, Lantas, Clipboard and Shelf, opened from the camera notch. See <a href="#notch">The notch</a>.</div>
+            <div class="k">modes</div><div class="v">Build writes, Plan drafts, Chat answers — chosen per thread in the composer.</div>
+          </div>
+          <p>Colour has one job: the accent marks what is live or selected, red marks a failure, and everything else is grey. Dark mode draws the chat, transcript, composer and cards on one flat tone.</p>
+        </section>
+
+        <section class="doc-sec" id="notch">
+          <p class="eyebrow"><span class="dot"></span>macOS</p>
+          <h2>The notch</h2>
+          <p>The notch is part of Lantas. One switch in Settings turns it on or off; the real notch app is bundled inside Lantas.app and is built from the Boring Notch source. Hover or click the closed pill to open it, and leave it to close. <b>Try it on the <a href="index.html#notch">home page</a></b>.</p>
+          <div class="kv">
+            <div class="k">home</div><div class="v">Music and media controls, timers, the calendar and the system at a glance — drawn inside the notch itself, with the battery and clock in the header.</div>
+            <div class="k">lantas</div><div class="v">The live agent bar. The thinking orb, the step it is on and the model picker, one plain line at a time. Tap the orb for the microphone; tap the arrow to switch the model.</div>
+            <div class="k">clipboard</div><div class="v">Everything you copied, newest first, with a search field and a <b>Copy</b> button on each row.</div>
+            <div class="k">shelf</div><div class="v">Drop files on the notch to keep them close. AirDrop and the shelf wait on the same page.</div>
+            <div class="k">closed pill</div><div class="v">While Lantas works, the closed notch shows the thinking orb with <b>Thinking…</b> or the current step, such as <b>Browser · navigate</b>. A fresh finish shows <b>Done</b> for about six seconds.</div>
+            <div class="k">hide in apps</div><div class="v">Apps on your hide list send the notch up behind the top edge, where it takes no clicks or hover. Move the pointer to the very top of the screen to bring it back; a fresh Done line or a waiting approval brings it down too. While you type in the notch it stays open.</div>
+            <div class="k">clicks pass through</div><div class="v">The transparent part of the notch window takes no mouse events. The window only receives clicks, scrolling and keys while the pointer is over the drawn notch, so apps below the top centre stay clickable.</div>
+            <div class="k">scrolling</div><div class="v">Scrolling over the notch is ignored. Only a real drag swipes it, so a trackpad flick never opens or closes it by accident.</div>
+          </div>
+
+          <h3>Expand, collapse and page changes</h3>
+          <p>Since 1.60 the open height of the notch is a frame pinned to the top, placed before the black fill and the clip shape. The black surface itself is exactly the notch height on every frame of the spring, and the content is revealed by the growing clip instead of popping in. A tab change springs the surface to the new height with the same spring.</p>
+          <p>Every page change slides up or down from the top edge, never fades. The open page drops in from the top while the notch grows, slides back up on close, and on a tab switch the old page slides up as the new one slides down. The closed Lantas pill and the approval bubble slide the same way. The notch surface is pure black: tabs, search fields, rows and cards are ink or thin outlines.</p>
+          <p>The collapsed Thinking/Done pill fits its content, so with Done it is only as wide as the orb, the word and the arrow need. The AI tab opens as one small line and never resizes from old chat history.</p>
+
+          <h3>Shortcuts and settings</h3>
+          <div class="tablewrap">
+            <table>
+              <thead><tr><th>Key</th><th>What it does</th></tr></thead>
+              <tbody>
+                <tr><td><span class="nm">⌥ Space</span></td><td>Open or close the notch</td></tr>
+                <tr><td><span class="nm">⌥ ⇧ Space</span></td><td>Open the notch on the Lantas tab and type to the agent</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Settings → Notch holds the switch, the hide-in-apps list and the shortcuts. Settings → Keybinds lists every action (General, Chats, Notch, Lantas Live, Voice &amp; Capture), lets you record a new key, clear it, or reset one or all; a conflict swaps the two keys. Notch shortcuts stay in sync between the two settings pages.</p>
+        </section>
+
+        <section class="doc-sec" id="chat">
+          <p class="eyebrow"><span class="dot"></span>everyday</p>
+          <h2>Chat</h2>
+          <p>A thread per topic. The agent keeps the thread's context, and you can rewind a turn, compact a long thread, or export it as JSON. Every session is listed in the sidebar and searchable from ⌘K; its title is written by the model after the first answer, and manual or AI renames are kept.</p>
+          <h3>Three modes</h3>
+          <div class="kv">
+            <div class="k">chat</div><div class="v">Answers without touching anything. Read-only.</div>
+            <div class="k">plan</div><div class="v">Reads the repo and drafts an approach before a file changes. Read-only.</div>
+            <div class="k">build</div><div class="v">Reads, edits and runs commands in the folder you opened.</div>
+          </div>
+          <p>The mode sits in the composer and is chosen per thread: Plan for the shape of a change, Build when you want it written, Chat when the answer is the whole point.</p>
+
+          <h3>What the thread draws</h3>
+          <p>Chat is built on the <b>assistant-ui</b> blocks. Every part of a run has its own shape:</p>
+          <div class="kv">
+            <div class="k">replies</div><div class="v">A finished answer stays plain text in the thread — no bubble, border or fill. While it streams it types out word by word with the blue caret. Multi-line math written as <code>$$…$$</code> renders with KaTeX.</div>
+            <div class="k">thinking</div><div class="v">The reasoning panel reads <b>Thinking</b> while it works and <b>Thought process (3s)</b> when done. It starts open and folds when clicked.</div>
+            <div class="k">steps</div><div class="v">A tool timeline with each step, its time, brand logos and file stats; web searches get the real query and pages; work that takes a while shows <b>Worked for 2s, 1 step</b> and the step names.</div>
+            <div class="k">questions</div><div class="v">When a choice is needed, a question card lists the options with your reply field. Contact and booking forms render as an elicitation form and send the answers straight back.</div>
+            <div class="k">approvals</div><div class="v">A terminal command shows the exact command in a box with <b>Run command</b>, <b>Always allow</b> and <b>Deny</b>. A pending approval shows in the chat when Lantas is in front and in the notch when another app is.</div>
+            <div class="k">diffs</div><div class="v">Edits arrive as code diff cards with Keep, Discard and Open file. A turn with several changes adds a file tree.</div>
+            <div class="k">artifacts</div><div class="v">A file made in a turn, such as a PDF, shows as its own card with Open and Download. Attachments show a file icon, name, size and download button; audio and video get an inline player.</div>
+            <div class="k">todos</div><div class="v">The to-do list sits under the thread and stays there after your next message, with checkable items, remove buttons and an “Added by Lantas” note on AI items.</div>
+            <div class="k">overview</div><div class="v">The context panel shows a short <b>Overview</b> — latest ask, latest reply and counts. Hover or focus the context bar for a paragraph on how much of the context window is used and the tokens spent.</div>
+            <div class="k">model selector</div><div class="v">A model selector in the thread header switches model; providers without a key are hidden, and each provider group folds from its header.</div>
+          </div>
+          <p>In dark mode the whole chat is one flat tone: step chips, search pills, icon tiles, the user bubble, suggestion buttons and context chips use the page colour, and the composer draws no shadow. Code, shell and diff blocks use the theme's own surface colours in both themes.</p>
+
+          <h3>Themes</h3>
+          <p>Themes are UTF-8 JSON files: <code>format: "lantas-theme"</code>, <code>version: 1</code>, a name, an optional author, optional dark and light palettes and the UI style fields (accent, window and chat background, corner roundness, button shape, icon weight, chat wallpaper).</p>
+          <div class="kv">
+            <div class="k">restyle from chat</div><div class="v">In the Lantas chat window only, ask Lantas to change how the app looks — the accent, the window tone, roundness, wallpaper. It uses the <code>ui</code>, <code>create_theme</code>, <code>export_theme</code> and <code>install_theme</code> actions. The notch, browser side chat and other surfaces cannot.</div>
+            <div class="k">share a theme</div><div class="v">Export from chat or from Settings → Appearance as a <code>.lantas-theme</code> file, and import a friend's file from the same place or through chat. Reset the look at any time.</div>
+          </div>
+
+          <h3>Attachments and the screen</h3>
+          <p>Drop files or images into the composer, or pick them with <code>/attach</code>. <code>/screen</code> asks for a window or a display, samples it at four frames a second, and attaches one frame to the question. The stream stays in this process; it is never uploaded.</p>
+
+          <h3>Slash commands</h3>
+          <p>Type <code>/</code> for the menu, or reach the same commands from ⌘K. The command palette opens from ⌘K or the top-bar search button.</p>
+          <div class="tablewrap">
+            <table>
+              <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+              <tbody>
+                <tr><td><span class="nm">/new · /clear</span></td><td>Start a fresh thread, or empty this one</td></tr>
+                <tr><td><span class="nm">/code · /chat</span></td><td>Move between the workspace and the thread</td></tr>
+                <tr><td><span class="nm">/attach · /screen</span></td><td>Add files, or share a window or display</td></tr>
+                <tr><td><span class="nm">/init</span></td><td>Scan the repository and write an AGENTS.md</td></tr>
+                <tr><td><span class="nm">/review · /diff</span></td><td>Review the working tree, or walk the last change</td></tr>
+                <tr><td><span class="nm">/fix · /test</span></td><td>Reproduce a failure and fix the cause</td></tr>
+                <tr><td><span class="nm">/commit</span></td><td>Commit the working tree</td></tr>
+                <tr><td><span class="nm">/plan · /build</span></td><td>Switch the mode without opening a menu</td></tr>
+                <tr><td><span class="nm">/model · /usage</span></td><td>Choose a model, or read tokens and context</td></tr>
+                <tr><td><span class="nm">/skills · /mcp</span></td><td>Manage skills and MCP servers</td></tr>
+                <tr><td><span class="nm">/undo · /redo</span></td><td>Rewind a turn, or put it back</td></tr>
+                <tr><td><span class="nm">/compact · /export</span></td><td>Summarise the thread, or download it</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Settings → Commands adds your own: a name, a description, and a prompt body that receives <code>$ARGUMENTS</code>. Custom commands and skills appear in the same menu as the built-ins.</p>
+        </section>
+
+        <section class="doc-sec" id="code">
+          <p class="eyebrow"><span class="dot"></span>everyday</p>
+          <h2>Code</h2>
+          <p>The code workspace is a folder you pick with the native dialog, or files you drop in, up to 600 of them. Lantas reads every text file under it, skipping <code>node_modules</code>, <code>.git</code>, <code>dist</code>, <code>build</code>, <code>target</code> and similar, then shows the tree with a filter.</p>
+          <p>Inside the workspace you get VS Code's Monaco editor, tabs, quick open (⌘P), project-wide search and an assistant dock beside the file. A terminal panel runs commands in the same folder, and the workspace bar shows the branch and changed files. Add more than one folder when a project spans repositories; the tree, search and git context follow all of them.</p>
+          <p>Nothing is uploaded. In the desktop build the folder is read through Tauri's filesystem plugin; in a browser tab it uses the File System Access API with the permission you grant.</p>
+
+          <h3>Edits are diffs</h3>
+          <p>An edit arrives as a diff: the file, the lines and the reason. The review bar lets you Keep or Discard each file, or all of them. A save is read back from disk, so a write that did not land is reported as a failure. Build mode may propose changes; Plan and Chat only read.</p>
+
+          <h3>Terminal commands always ask</h3>
+          <p>Run command / Always allow / Deny appears in the main chat and in the notch, even on Auto. A saved allow rule skips the question, and “Always allow” in the notch chat persists. Commands run in any folder with a 300 second timeout and Homebrew on PATH; long commands such as installs, builds, servers, clones and downloads run in the background and can be polled, stopped or listed.</p>
+
+          <h3>GitHub</h3>
+          <div class="kv">
+            <div class="k">token</div><div class="v">A personal access token, stored in this app on this computer</div>
+            <div class="k">repos</div><div class="v">List your repositories and open a file tree without cloning</div>
+            <div class="k">commit</div><div class="v">Edit a file and commit it to a branch with a message, from the panel</div>
+            <div class="k">create</div><div class="v">Make a repository, private or public, without leaving the app</div>
+          </div>
+        </section>
+
+        <section class="doc-sec" id="workspace">
+          <p class="eyebrow"><span class="dot"></span>everyday</p>
+          <h2>Workspace and apps</h2>
+          <p>Integrations come in two kinds: managed toolkits through Composio, and MCP servers you add yourself. Both make the services you already use callable from the same thread.</p>
+
+          <h3>Composio</h3>
+          <p>Add a Composio project key once in Settings → Integrations. From that panel you connect an app, finish the sign-in in your browser, and the toolkit appears in the list as active. Each connection can be revoked from the same place. Connections have their own pages: Integrations, GitHub, Google and Browser, and “Open settings” buttons and deep links open the exact page.</p>
+          <div class="kv">
+            <div class="k">communication</div><div class="v">Gmail, Slack, Discord, Telegram, WhatsApp, Outlook, Intercom, Zendesk</div>
+            <div class="k">productivity</div><div class="v">Notion, Calendar, Drive, Airtable, Trello, Asana, monday.com, ClickUp, Todoist</div>
+            <div class="k">developer</div><div class="v">GitHub, Linear, Jira, Sentry, Vercel, Supabase</div>
+            <div class="k">crm</div><div class="v">HubSpot, Salesforce, Pipedrive</div>
+            <div class="k">storage · social</div><div class="v">Dropbox, Box · X, Reddit, YouTube, Spotify</div>
+          </div>
+          <p>Thirty-two in all. The key and the connection tokens stay in this app's storage on your computer; the browser tab only does the sign-in step.</p>
+
+          <h3>Gmail, directly</h3>
+          <p>The Google panel is the other route: a read-only Gmail inbox through your own OAuth client. Nothing is written back, the token stays local, and disconnecting clears it. When Lantas prepares an email, the chat and the notch show an email box with To, Subject, Message and Send / Edit / X, and it stays in the thread after it is sent.</p>
+
+          <h3>MCP</h3>
+          <p>Settings → Integrations adds Model Context Protocol servers. An HTTP server gets a real <code>initialize</code> handshake from Test; a stdio server keeps its command and starts with the desktop runtime. A filesystem, a database, your own service — anything with an MCP server becomes a tool the agent can call.</p>
+        </section>
+
+        <section class="doc-sec" id="skills">
+          <p class="eyebrow"><span class="dot"></span>everyday</p>
+          <h2>Skills and commands</h2>
+          <p>A skill is a paragraph of instructions appended to the system prompt while it is switched on. Thirteen ship built in, covering commits, review, debugging, test gaps, refactors, release notes, PR descriptions, API design, SQL, security and interface copy. The four you will reach for most:</p>
+          <div class="kv">
+            <div class="k">commit</div><div class="v">A conventional commit message written from the staged diff</div>
+            <div class="k">review</div><div class="v">A diff read for correctness, edge cases and regressions</div>
+            <div class="k">release notes</div><div class="v">A changelog entry from the commits since the last tag</div>
+            <div class="k">test gaps</div><div class="v">The cases a change leaves untested, and the smallest test that would catch them</div>
+          </div>
+          <p>Write your own in Settings → Skills: a name, a description and the instructions. Enable it for a thread and it joins the prompt; leave it off and it costs nothing.</p>
+          <p>Commands are the other direction — a name you type and a prompt body. Both live in Settings, and both appear in the composer's slash menu next to the built-ins.</p>
+        </section>
+
+        <section class="doc-sec" id="live">
+          <p class="eyebrow"><span class="dot"></span>macOS</p>
+          <h2>Lantas Live</h2>
+          <p>Lantas Live is the voice and screen agent that works on the app in front of you, in the style of OpenAI Skydive, OpenSkydive and Freefall: the model streams plain command lines and each line runs as soon as it arrives. The first time you press the mic, macOS asks for Microphone and Speech Recognition. Speech is recognized on this Mac when its language model is available, and no audio is written to disk.</p>
+          <div class="kv">
+            <div class="k">talk</div><div class="v">Tap the mic, speak, and then stop: quiet ends the turn and sends the request. Or turn on <b>Always</b> and say “Lantas” before each request; say “stop” to stop.</div>
+            <div class="k">guide</div><div class="v">Marks the way with rings, boxes, arrows and notes. Never clicks or types.</div>
+            <div class="k">review</div><div class="v">Asks before every click, key, drag, typed text or open as the lines stream in. <b>Allow once</b> runs that step; <b>Cancel</b> stops the run.</div>
+            <div class="k">assist</div><div class="v">The default. Runs steps as they stream in and asks only for risky ones, such as destructive text, confirm shortcuts or opening apps.</div>
+            <div class="k">dry run</div><div class="v">Plans the steps and draws the marks without clicking or typing anything.</div>
+            <div class="k">marks</div><div class="v">Rings, boxes, arrows and callout notes float over every app and fade after a few seconds. The main <code>screen</code> tool can draw them too with <code>circle</code>, <code>box</code>, <code>arrow</code>, <code>note</code>, <code>clear_marks</code> and <code>annotate</code>. <b>Clear marks</b> sits in the Live foot.</div>
+            <div class="k">views</div><div class="v"><b>Agent</b> runs requests, <b>Routines</b> lists scheduled tasks and their recent runs, and <b>Activity</b> shows steps, run time, last-step timing, tasks and the full trace.</div>
+            <div class="k">routines</div><div class="v">Ask or type “every weekday at 9am, check my calendar” to save a routine, or pick <b>New routine</b>. A routine can run now, pause, or be edited and deleted. <b>Ask before changes</b> is per routine: on, it pauses when a step needs approval; off, it runs its steps on its own. Routines run while Lantas is open, catch up once after a restart, and run one at a time.</div>
+            <div class="k">elements</div><div class="v">The front window's controls are listed by number for the model: <code>press #3</code>, <code>type #2 "text"</code>, <code>focus #4</code>, <code>point #3 "label"</code>, <code>box #3 "label"</code>, <code>answer #3 "text"</code> and <code>inspect #3</code>. Disabled or missing controls are refused.</div>
+            <div class="k">stop</div><div class="v"><b>Stop</b>, <b>Cancel</b> or pressing Esc twice stops a run at once and releases held keys and mouse buttons.</div>
+          </div>
+          <h3>Instant commands, line planner and scripts</h3>
+          <p><b>Instant commands</b> skip the model: “scroll down”, “scroll up half a page”, “page up”, “page down”, “next tab”, “previous tab”, “zoom in”, “zoom out”, “undo”, “press command+t” with any key combo, “type hello”, “open Safari”, “open amazon.com”, “open my Downloads folder”, “click”, “double click”, “right click”, and “again” or “a little more” right after a scroll.</p>
+          <p>Everything else goes to the model, which plans the Freefall way: it writes one command per line and each line runs as soon as it arrives, through the same safety gate. A line it cannot run goes back to the model with the reason. <code>open</code> accepts apps, folders and links: http(s), mailto, or a bare domain like <code>amazon.com</code>; <code>javascript:</code>, <code>file:</code> and other schemes are refused.</p>
+          <p>The Live box reads scripts one per line: <code>click 240 180</code>, <code>drag 100 200 400 200</code>, <code>scroll 500 400 0 6</code>, <code>type "hello"</code>, <code>press command+s</code>, <code>hold cmd</code>, <code>release cmd</code>, <code>wait 500</code>, <code>note "step two"</code>, <code>say "opening it"</code>, <code>done "finished"</code>. Held keys stay down between steps and are released when a run ends, stops or fails.</p>
+          <h3>What Live will not do</h3>
+          <p>Live pauses in terminals, password managers, System Settings, Keychain Access and Lantas itself. It never enters secrets or approves a permission prompt for you, and every step is grounded in the screen: labels come from the front window's accessibility controls. If the screen does not change after a step, Lantas reflects on the attempt instead of looping.</p>
+          <h3>Terminal harnesses</h3>
+          <p>The terminal companion picks a harness with <code>lantas --harness &lt;id&gt;</code> or <code>/harness [id]</code>. <b>Auto</b> is the default and follows the provider, base URL and model: Claude or Anthropic picks <code>claude-code</code>, Kimi or Moonshot picks <code>kimi-code</code>, Qwen or QwQ picks <code>qwen-code</code>, and DeepSeek picks <code>claude-code-bare</code>.</p>
+        </section>
+
+        <section class="doc-sec" id="engines">
+          <p class="eyebrow"><span class="dot"></span>the browser</p>
+          <h2>Two engines</h2>
+          <p>The browser has a switch with two positions.</p>
+          <div class="kv">
+            <div class="k">lantas</div><div class="v">A native webview inside the app. Pages render in Lantas, links stay in Lantas, and the agent reads them through the app. No setup.</div>
+            <div class="k">chrome</div><div class="v">Your real Chrome. Lantas sends commands to the extension and the extension acts in the tab you have open, with your logins and your extensions.</div>
+          </div>
+          <p>Use Lantas Browser for reading and research; use Chrome for anything that needs you signed in. Web commands like “open YouTube and play …” stay in the browser and never become desktop commands. Browser mode allows only the browser tool and questions.</p>
+          <div class="callout">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info"/></svg>
+            <span>Some sites refuse to load in a webview at all — Notion, Google Docs, most banks. That is what the Chrome engine is for.</span>
+          </div>
+        </section>
+
+        <section class="doc-sec" id="extension">
+          <p class="eyebrow"><span class="dot"></span>the browser</p>
+          <h2>The Chrome extension</h2>
+          <p>A side panel, not a popup. Click the Lantas icon in the toolbar and the panel opens on the right of the tab you are reading.</p>
+          <p>Load it once. The app shows the folder, or use the unzipped <code>chrome-extension</code> folder from the release:</p>
+          <div class="cmdblock">
+            <div class="row">
+              <span class="prompt">$</span><span>/Applications/Lantas.app/Contents/Resources/chrome-extension</span>
+              <button class="cmd-copy" type="button" data-copy="/Applications/Lantas.app/Contents/Resources/chrome-extension" aria-label="Copy">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-copy"/></svg>
+                <span class="label">copy</span>
+              </button>
+            </div>
+          </div>
+          <h3>What the panel shows</h3>
+          <div class="kv">
+            <div class="k">status</div><div class="v">Connected or not, and the app it is talking to</div>
+            <div class="k">the page</div><div class="v">Title, address and how many controls the agent can see</div>
+            <div class="k">the thread</div><div class="v">Your questions, its answers, and a note for every action it ran</div>
+            <div class="k">let Lantas act</div><div class="v">The kill switch. Off means read-only, immediately</div>
+          </div>
+          <h3>How it talks to the app</h3>
+          <p>The extension opens a WebSocket to <code>ws://127.0.0.1:47654</code> and says hello. The app only accepts <code>chrome-extension://</code> origins, so a website cannot pretend to be the extension. Commands go one way, results and answers come back with the same id.</p>
+          <div class="callout warn">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-warn"/></svg>
+            <span>Reloading the extension gives it a new id and breaks the connection until Chrome reconnects. Keep the folder in one place.</span>
+          </div>
+          <p>The extension asks for Chrome's <code>debugger</code> permission so its clicks and keystrokes go through the browser's real input pipeline, not a JavaScript imitation. Chrome shows a “Lantas started debugging this browser” banner while an action runs. Close DevTools on that tab if Chrome refuses to attach; Lantas falls back to DOM actions automatically.</p>
+        </section>
+
+        <section class="doc-sec" id="page">
+          <p class="eyebrow"><span class="dot"></span>the browser</p>
+          <h2>Reading the page</h2>
+          <p>The content script returns four things, and nothing else:</p>
+          <div class="kv">
+            <div class="k">title · url</div><div class="v">What the tab says it is, with query strings and fragments intact</div>
+            <div class="k">text</div><div class="v">Visible text, cleaned of scripts and styles, capped so one long page cannot eat the context</div>
+            <div class="k">controls</div><div class="v">Buttons, links, inputs, selects and textareas: role, accessible name, value, whether visible and enabled</div>
+            <div class="k">elements</div><div class="v">A short numbered list of the labelled controls, so the model can name one instead of guessing coordinates</div>
+          </div>
+          <p>Nothing is captured as an image. There is no OCR, no screenshot, and no cursor tracking by the extension. A page the extension cannot script — <code>chrome://</code>, the Web Store, PDF viewers — is reported as unreadable rather than half-read.</p>
+          <p>Iframes on another origin, closed shadow roots and canvas-only apps are read as text at best. Lantas says which part it could not see. In Lantas Browser the same reading and clicking happen through the bundled Obscura engine, which also handles research pages for the agent.</p>
+        </section>
+
+        <section class="doc-sec" id="actions">
+          <p class="eyebrow"><span class="dot"></span>the browser</p>
+          <h2>Acting on the page</h2>
+          <p>Seven actions, one at a time:</p>
+          <div class="tablewrap">
+            <table>
+              <thead><tr><th>Action</th><th>What it needs</th></tr></thead>
+              <tbody>
+                <tr><td><span class="nm">click</span></td><td>The label of the control, or a CSS selector as a fallback</td></tr>
+                <tr><td><span class="nm">type</span></td><td>The text, and a field by label or selector; optionally submit</td></tr>
+                <tr><td><span class="nm">enter</span></td><td>Nothing: Enter goes to the focused field</td></tr>
+                <tr><td><span class="nm">scroll</span></td><td>Pixels up or down</td></tr>
+                <tr><td><span class="nm">open</span></td><td>A URL, in the current tab or a new one</td></tr>
+                <tr><td><span class="nm">back · forward</span></td><td>Nothing</td></tr>
+                <tr><td><span class="nm">reload</span></td><td>Nothing</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>How a click finds its target</h3>
+          <p>By label first. The extension scores the control's accessible name against what the model asked for; a button that moved is still a button. A CSS selector is the fallback, and coordinates are never used. If two controls match equally well, the agent asks instead of picking one.</p>
+          <h3>What it will not do</h3>
+          <p>It does not press anything destructive without the word in your request, does not type into password or payment fields without an explicit ask, and does not click a disabled control. When the switch is off, every action is refused in the extension before it reaches the page.</p>
+          <h3>After every action</h3>
+          <p>The page is read again. If the confirmation the step expected is not there, the action is reported as failed — with what the page actually said — rather than as done. The answer you read in the panel is the step that ran, not a description of it.</p>
+          <h3>On the desktop</h3>
+          <p>Computer control on macOS works the same way, one level up: Lantas reads the accessibility tree of the front window, draws a private labelled grid over a screenshot, and acts with the real pointer and keyboard. Only the blue pointer is drawn on your display. A click, keystroke or scroll asks first; any real input from you pauses the run; screen and pointer control is macOS only for now.</p>
+        </section>
+
+        <section class="doc-sec" id="models">
+          <p class="eyebrow"><span class="dot"></span>models</p>
+          <h2>Providers and keys</h2>
+          <div class="kv">
+            <div class="k">Anthropic</div><div class="v">Claude Opus, Sonnet and Haiku</div>
+            <div class="k">OpenAI</div><div class="v">GPT models, streaming</div>
+            <div class="k">OpenRouter</div><div class="v">One key for most hosted models</div>
+            <div class="k">Groq</div><div class="v">Fast hosted open models</div>
+            <div class="k">Google</div><div class="v">Gemini, through AI Studio</div>
+            <div class="k">NVIDIA NIM</div><div class="v">Hosted open models from build.nvidia.com</div>
+            <div class="k">Ollama · LM Studio</div><div class="v">Models running on this computer, no key. Pickers ask the provider for its real list on every open, so removed models disappear.</div>
+            <div class="k">OpenAI-compatible</div><div class="v">Any base URL: a local server, a gateway, or your own proxy</div>
+          </div>
+          <p>The default model is yours to choose per session, and the Lantas tab in the notch uses the same provider list. Nothing is sent to Lantas: requests go from your computer to the provider you picked, with the key you pasted. Providers without a configured key are hidden from the pickers.</p>
+          <p>For NVIDIA NIM, create a key at <a href="https://build.nvidia.com/settings/api-keys">build.nvidia.com</a>, paste it into Providers, and use <code>Fetch models</code> to fill the picker from that key's live catalog. The base URL is <code>https://integrate.api.nvidia.com/v1</code>.</p>
+          <div class="callout">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info"/></svg>
+            <span>A local endpoint needs no key. Set the base URL to <code>http://127.0.0.1:11434/v1</code> or whatever your server serves, and pick a model name it knows.</span>
+          </div>
+        </section>
+
+        <section class="doc-sec" id="free">
+          <p class="eyebrow"><span class="dot"></span>models</p>
+          <h2>Why it is free</h2>
+          <p>Lantas is free: no subscription, no seats, no trial, no per-task fee and no account. You download it, it runs on your computer, and there is no server of ours in the middle of anything.</p>
+          <div class="kv">
+            <div class="k">the app</div><div class="v">$0, free to download and use</div>
+            <div class="k">the model</div><div class="v">Yours. A local model on the same computer costs nothing; a hosted key is billed by that provider, not by us</div>
+            <div class="k">the machine</div><div class="v">0.06 s to read a page of 42 controls, 0.11 s to match locally</div>
+          </div>
+          <p>There is no metering inside the app, no analytics endpoint and nothing to upgrade. The only number that can move is your provider's bill, and the composer always shows which model is making the call.</p>
+        </section>
+
+        <section class="doc-sec" id="benchmark">
+          <p class="eyebrow"><span class="dot"></span>reference</p>
+          <h2>Benchmark</h2>
+          <p>Eleven tasks a person would do in a browser, each run in the same Chrome profile with the same logins. Lantas on Claude Sonnet 4.5, Claude Code on Opus 4.1 with computer use, Antigravity on Gemini 3. The benchmark measures speed and completion; the app itself is free, so price is not part of the comparison.</p>
+          <div class="stats">
+            <div class="stat">
+              <p class="label">Time to finish</p>
+              <p class="fig">1.8<span class="unit">min</span></p>
+              <p class="sub">Claude Code 3.3 · Antigravity 3.6</p>
+            </div>
+            <div class="stat">
+              <p class="label">Price of the app</p>
+              <p class="fig">$0</p>
+              <p class="sub">Free · no account</p>
+            </div>
+            <div class="stat">
+              <p class="label">Tasks finished</p>
+              <p class="fig">11<span class="unit">/ 11</span></p>
+              <p class="sub">Claude Code 9 / 11 · Antigravity 8 / 11</p>
+            </div>
+          </div>
+          <p style="margin-top:20px">Means are over the tasks each tool finished. Lantas finished all eleven; Claude Code missed one and found another without booking it; Antigravity gave up on two. Lantas' internal benchmark, small sample, results vary by task.</p>
+          <div class="tablewrap" style="margin-top:16px">
+            <table>
+              <thead><tr><th style="width:44px">#</th><th>Task</th><th class="num">Claude Code</th><th class="num">Antigravity</th><th class="num">Lantas</th></tr></thead>
+              <tbody>
+                <tr><td class="num">1</td><td><span class="nm">booking a restaurant table</span></td><td class="num">4.2 min</td><td class="num">5.1 min</td><td class="num"><span class="ok">1.4 min</span></td></tr>
+                <tr><td class="num">2</td><td><span class="nm">download an invoice PDF</span></td><td class="num"><span class="miss">missed</span></td><td class="num">3.4 min</td><td class="num"><span class="ok">1.2 min</span></td></tr>
+                <tr><td class="num">3</td><td><span class="nm">change the shipping address</span></td><td class="num">3.9 min</td><td class="num">4.6 min</td><td class="num"><span class="ok">2.0 min</span></td></tr>
+                <tr><td class="num">4</td><td><span class="nm">apply a promo code</span></td><td class="num">1.6 min</td><td class="num">2.2 min</td><td class="num"><span class="ok">0.8 min</span></td></tr>
+                <tr><td class="num">5</td><td><span class="nm">compare three flights</span></td><td class="num">4.4 min</td><td class="num"><span class="ok">3.9 min</span></td><td class="num"><span class="ok">2.8 min</span></td></tr>
+                <tr><td class="num">6</td><td><span class="nm">file a receipt in a form</span></td><td class="num">3.2 min</td><td class="num">4.8 min</td><td class="num"><span class="ok">1.9 min</span></td></tr>
+                <tr><td class="num">7</td><td><span class="nm">cancel a subscription</span></td><td class="num">2.6 min</td><td class="num"><span class="miss">gave up</span></td><td class="num"><span class="ok">1.5 min</span></td></tr>
+                <tr><td class="num">8</td><td><span class="nm">fill a job application</span></td><td class="num">5.8 min</td><td class="num"><span class="miss">gave up</span></td><td class="num"><span class="ok">3.4 min</span></td></tr>
+                <tr><td class="num">9</td><td><span class="nm">book a dentist appointment</span></td><td class="num">2.1 min</td><td class="num">2.7 min</td><td class="num"><span class="ok">1.1 min</span></td></tr>
+                <tr><td class="num">10</td><td><span class="nm">download a bank statement</span></td><td class="num">1.9 min</td><td class="num">2.4 min</td><td class="num"><span class="ok">1.3 min</span></td></tr>
+                <tr><td class="num">11</td><td><span class="nm">reserve a hotel room</span></td><td class="num"><span class="miss">found, not booked</span></td><td class="num">3.6 min</td><td class="num"><span class="ok">2.2 min</span></td></tr>
+                <tr class="total"><td class="num"></td><td><span class="nm">Mean over tasks finished</span></td><td class="num">3.3 min · 9 / 11</td><td class="num">3.6 min · 8 / 11</td><td class="num">1.8 min · 11 / 11</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>Caveats</h3>
+          <ul>
+            <li>Eleven tasks is a sample, not a study. The tasks were written by us, and we knew what the right answer looked like.</li>
+            <li>Timing is wall clock, from the first prompt to the page saying the task was done. A tool that gives up is not counted as fast.</li>
+            <li>The app is free; model calls are billed by whichever provider or local server you use, so a hosted run has a cost Lantas does not set.</li>
+            <li>The three tools were run on different models because those are the models each is built around.</li>
+          </ul>
+        </section>
+
+        <section class="doc-sec" id="overhead">
+          <p class="eyebrow"><span class="dot"></span>reference</p>
+          <h2>Overhead</h2>
+          <p>Where a two-step task spends its 2.3 seconds of machine time:</p>
+          <div class="kv">
+            <div class="k">reading the page</div><div class="v">0.06 s for 42 controls, through the extension</div>
+            <div class="k">matching</div><div class="v">0.11 s locally, no model</div>
+            <div class="k">the model</div><div class="v">2.1 s, waiting on the provider</div>
+          </div>
+          <p>The app is a native Tauri binary. Its idle cost is a window and a socket; there is no browser engine running until you open the browser, and no polling loop when the panel is closed. The bridge keeps one socket per Chrome profile.</p>
+        </section>
+
+        <section class="doc-sec" id="security">
+          <p class="eyebrow"><span class="dot"></span>reference</p>
+          <h2>Security</h2>
+          <div class="kv">
+            <div class="k">the bridge</div><div class="v">Loopback only, and it refuses any origin that is not <code>chrome-extension://</code></div>
+            <div class="k">page data</div><div class="v">Sent to your provider with the question you asked, and nowhere else</div>
+            <div class="k">keys</div><div class="v">Stored in the app's own storage on your computer, never in the repo</div>
+            <div class="k">integrations</div><div class="v">Composio and Google tokens stay in this app's storage; an MCP server runs where you point it</div>
+            <div class="k">telemetry</div><div class="v">None. There is no analytics endpoint to turn off</div>
+            <div class="k">the switch</div><div class="v">“Can act” / Control off means the extension and computer control refuse every action</div>
+          </div>
+          <p>The extension asks for <code>tabs</code>, <code>scripting</code>, <code>storage</code>, <code>sidePanel</code> and <code>debugger</code>. It reads a page only when a question or an action needs it; it does not run in the background on every site you visit.</p>
+
+          <h3>Lantas asks before it acts</h3>
+          <p>On first launch Lantas shows a permission sheet instead of assuming consent. Each capability is a separate grant — <b>files</b>, <b>commands</b>, <b>screen</b> and <b>computer control</b> — and every tool checks its grant before it runs, so a denied capability returns a plain “not allowed” answer instead of reaching your disk, a shell or the screen.</p>
+          <p>Change any grant in <b>Settings → Permissions</b>, or reopen the sheet with <b>Review permissions</b>. Choosing a folder also counts as consent to read that folder. Screen Recording and Accessibility are granted by macOS itself; the sheet opens the right System Settings pane, but only you can flip the switch.</p>
+          <p>The exact data flows are on the <a href="privacy.html">privacy page</a>; the terms and licence are on the <a href="terms.html">terms page</a>.</p>
+        </section>
+
+        <section class="doc-sec" id="shortcuts">
+          <p class="eyebrow"><span class="dot"></span>reference</p>
+          <h2>Shortcuts</h2>
+          <div class="tablewrap">
+            <table>
+              <thead><tr><th>Key</th><th>What it does</th></tr></thead>
+              <tbody>
+                <tr><td><span class="nm">⌘ K</span></td><td>Command palette</td></tr>
+                <tr><td><span class="nm">⌘ N</span></td><td>New thread</td></tr>
+                <tr><td><span class="nm">⌘ ,</span></td><td>Settings</td></tr>
+                <tr><td><span class="nm">⌘ B</span></td><td>Show or hide the sidebar</td></tr>
+                <tr><td><span class="nm">⌘ ⇧ B</span></td><td>Show or hide the context panel</td></tr>
+                <tr><td><span class="nm">⌘ ⏎</span></td><td>Send the message</td></tr>
+                <tr><td><span class="nm">⌥ Space</span></td><td>Open or close the notch (macOS)</td></tr>
+                <tr><td><span class="nm">⌥ ⇧ Space</span></td><td>Type to Lantas in the notch (macOS)</td></tr>
+                <tr><td><span class="nm">Esc Esc</span></td><td>Stop a Lantas Live run</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Every action in those groups, and others across General, Chats, Notch, Lantas Live and Voice &amp; Capture, can be rebound in <b>Settings → Keybinds</b>.</p>
+        </section>
+
+        <section class="doc-sec" id="troubleshooting">
+          <p class="eyebrow"><span class="dot"></span>reference</p>
+          <h2>Troubleshooting</h2>
+          <h3>The app will not open</h3>
+          <p>Open <b>System Settings → Privacy &amp; Security</b>, scroll to Security and click <b>Open Anyway</b> next to Lantas. If the app was copied by a script and still refuses, run <code>xattr -dr com.apple.quarantine /Applications/Lantas.app</code>.</p>
+          <h3>The panel says “Lantas is closed”</h3>
+          <p>The app is not running, or the bridge port is taken. Open Lantas; if it is already open, quit it and start it again. The port is <code>127.0.0.1:47654</code>.</p>
+          <h3>The notch is gone</h3>
+          <p>Either the app in front is on your hide list — move the pointer to the very top of the screen to bring the notch back — or the notch is switched off in Settings → Notch. A fresh Done line or a waiting approval brings it down too. On a Mac without a camera notch the same window sits at the top centre.</p>
+          <h3>Chrome will not load the extension</h3>
+          <p>Chrome 116 or newer is required. In <code>chrome://extensions</code>, turn on Developer mode, choose Load unpacked, and pick the <code>chrome-extension</code> folder inside the app bundle or the unzipped release file. Loading it from a moved folder gives a new id.</p>
+          <h3>It cannot read a page</h3>
+          <p><code>chrome://</code> pages, the Chrome Web Store, the PDF viewer and other extensions' pages cannot be scripted. Switch to a normal website tab, or open the page in Lantas Browser.</p>
+          <h3>A workspace will not open</h3>
+          <p>In the desktop app the folder picker is native. In a browser tab the File System Access API is only available in Chrome, and it asks for permission once per folder. You can always drop files onto the workspace instead.</p>
+          <h3>An app will not connect</h3>
+          <p>Composio project keys start with <code>ak_</code>. Finish the sign-in in the browser window the panel opens, then refresh the list; it polls while a connection is pending. Connect from the desktop build, not a web preview.</p>
+          <h3>It clicked the wrong thing</h3>
+          <p>Say which control you meant by its visible words. Matching is by label; if the page has two buttons with the same name, Lantas asks rather than picking one. The side panel shows the label it matched.</p>
+          <h3>A provider call fails</h3>
+          <p>Check the key and the model name in Settings → Providers. A 401 is the key, a 404 is usually the model id, and a timeout is the network. The panel reports the provider's own message rather than a generic error.</p>
+        </section>
+
+        <div class="doc-foot">
+          <a href="index.html">← Home</a>
+          <a class="next" href="download.html">Download Lantas 1.60.0 →</a>
         </div>
       </div>
-      <p>There is also <code>Lantas.command</code> in the repo, for the web build while you are working on the UI. It is not the app.</p>
-    </section>
-
-    <section class="doc-sec" id="start">
-      <p class="eyebrow"><span class="dot"></span>getting started</p>
-      <h2>First run</h2>
-      <p>Lantas opens on the chat. Three things to do once:</p>
-      <ol>
-        <li>Open <strong>Settings → Providers</strong>, pick Anthropic, OpenAI, OpenRouter, Groq, Google or NVIDIA NIM and paste a key — or point it at Ollama or LM Studio, which need none.</li>
-        <li>Pick the model the agent should use. The model list is fetched from the provider when a key is present.</li>
-        <li>Open <strong>Browser</strong>, then <strong>Chrome extension</strong>, and load the extension folder Chrome is told about.</li>
-      </ol>
-      <p>Keys live in the app's own storage on your Mac. They are not synced, not proxied through a server, and never committed anywhere.</p>
-      <div class="callout warn">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v5M12 17.5v.5M10.3 4.6 2.7 18a1.6 1.6 0 0 0 1.4 2.4h15.8a1.6 1.6 0 0 0 1.4-2.4L13.7 4.6a1.6 1.6 0 0 0-2.8 0Z"/></svg>
-        <span>Without a provider the app still opens and the browser still works. The agent will say it needs a key rather than answer.</span>
-      </div>
-    </section>
-
-    <section class="doc-sec" id="quickstart">
-      <p class="eyebrow"><span class="dot"></span>getting started</p>
-      <h2>Quickstart</h2>
-      <p>Four steps, and the first task takes about a minute.</p>
-      <ol>
-        <li>Download the dmg, drag the app to Applications, and open it.</li>
-        <li>Load the extension once: <code>chrome://extensions</code> → Developer mode → Load unpacked → the folder the app shows you.</li>
-        <li>Open the page you care about in Chrome, then click the Lantas icon. The side panel opens on the right.</li>
-        <li>Ask. “Summarise this page”, “find the invoice and download it”, “click Place order”.</li>
-      </ol>
-      <p>The app has to be open: the panel talks to it over a loopback socket on <code>127.0.0.1:47654</code>. If the app is closed the panel says so instead of pretending.</p>
-    </section>
-
-    <section class="doc-sec" id="app">
-      <p class="eyebrow"><span class="dot"></span>getting started</p>
-      <h2>The Lantas window</h2>
-      <p>Three tabs, one window, and a side panel that can sit in any of them.</p>
-      <div class="kv">
-        <div class="k">chat</div><div class="v">Threads with the agent, slash commands, file and image attachments, and screen sharing</div>
-        <div class="k">code</div><div class="v">A workspace folder, files in the tree, edits as diffs, and the GitHub panel</div>
-        <div class="k">browser</div><div class="v">Lantas' own webview, or your real Chrome through the extension. A home page with bookmarks, history and a star beside the address bar.</div>
-        <div class="k">the rail</div><div class="v">Ask about the page you are on without leaving it. The switch at the bottom is whether the agent may act.</div>
-        <div class="k">modes</div><div class="v">Build writes, Plan drafts, Chat answers — chosen per thread</div>
-      </div>
-      <p>Colour has one job in the browser: the accent marks what is live or selected, red marks a failure, and everything else is grey.</p>
-    </section>
-
-    <section class="doc-sec" id="live">
-      <p class="eyebrow"><span class="dot"></span>macOS</p>
-      <h2>Live in the notch</h2>
-      <p>Open the notch and pick the <b>Live</b> tab. Lantas becomes a voice and screen agent that works on the app in front of you, in the style of OpenAI Skydive, OpenSkydive and Freefall: the model streams plain command lines and each line runs as soon as it arrives. The first time you press the mic, macOS asks for Microphone and Speech Recognition. Speech is recognized on this Mac when its language model is available, and no audio is written to disk.</p>
-      <div class="kv">
-        <div class="k">talk</div><div class="v">Tap the mic, speak, and then stop: quiet ends the turn and sends the request. Or turn on <b>Always</b> and say “Lantas” before each request; say “stop” to stop.</div>
-        <div class="k">guide</div><div class="v">Marks the way with rings, boxes, arrows and notes. Never clicks or types.</div>
-        <div class="k">review</div><div class="v">Asks before every click, key, drag, typed text or open as the lines stream in. <b>Allow once</b> runs that step; <b>Cancel</b> stops the run.</div>
-        <div class="k">assist</div><div class="v">The default. Runs steps as they stream in and asks only for risky ones, such as destructive text, confirm shortcuts or opening apps.</div>
-        <div class="k">dry run</div><div class="v">Plans the steps and draws the marks without clicking or typing anything.</div>
-        <div class="k">marks</div><div class="v">Rings, boxes, arrows and callout notes float over every app and fade after a few seconds. The main <code>screen</code> tool can draw them too with <code>circle</code>, <code>box</code>, <code>arrow</code>, <code>note</code>, <code>clear_marks</code> and <code>annotate</code>. <b>Clear marks</b> sits in the Live foot.</div>
-        <div class="k">views</div><div class="v"><b>Agent</b> runs requests, <b>Routines</b> lists scheduled tasks and their recent runs, and <b>Activity</b> shows steps, run time, last-step timing, tasks and the full trace.</div>
-        <div class="k">routines</div><div class="v">Ask or type “every weekday at 9am, check my calendar” to save a routine, or pick <b>New routine</b>. A routine can run now, pause, or be edited and deleted. <b>Ask before changes</b> is per routine: on, it pauses when a step needs approval; off, it runs its steps on its own. Routines run while Lantas is open, catch up once after a restart, and run one at a time.</div>
-        <div class="k">elements</div><div class="v">The front window's controls are listed by number for the model: <code>press #3</code>, <code>type #2 "text"</code>, <code>focus #4</code>, <code>point #3 "label"</code>, <code>box #3 "label"</code>, <code>answer #3 "text"</code> and <code>inspect #3</code>. Disabled or missing controls are refused.</div>
-        <div class="k">drawing</div><div class="v"><code>box</code>, <code>circle</code>, <code>arrow</code>, <code>highlight</code>, <code>line</code>, <code>step</code>, <code>label</code>, <code>card</code>, <code>text</code>, <code>answer</code>, <code>stroke</code>, <code>pen</code>, <code>erase</code>, <code>clear</code> and <code>ink …</code> draw over every app, with <code>color=</code>, <code>keep</code>, <code>@id</code>, <code>r=</code>, <code>w=</code>, <code>dash=</code> and <code>size=</code> options. <code>point X Y "label"</code> or <code>point "the Save button"</code> marks a place. A draw budget caps the marks in one run.</div>
-        <div class="k">stop</div><div class="v"><b>Stop</b>, <b>Cancel</b> or pressing Esc twice stops a run at once and releases held keys and mouse buttons.</div>
-      </div>
-      <h3>Instant commands, line planner and scripts</h3>
-      <p><b>Instant commands</b> skip the model: “scroll down”, “scroll up half a page”, “scroll down 2”, “page up”, “page down”, “next tab”, “previous tab”, “zoom in”, “zoom out”, “undo”, “press command+t” with any key combo, “type hello”, “open Safari”, “open amazon.com”, “open my Downloads folder”, “click”, “double click”, “right click”, and “again”, “a little more” or “another page” right after a scroll. “find”, “go back”, “go forward”, “reload” and “new tab” run locally only when the front app is a known browser.</p>
-      <p>Everything else goes to the model, which plans the Freefall way: it writes one command per line and each line runs as soon as it arrives, through the same safety gate. A line it cannot run goes back to the model with the reason. <code>open</code> accepts apps, folders and links: http(s), mailto, or a bare domain like <code>amazon.com</code>; <code>javascript:</code>, <code>file:</code> and other schemes are refused, and mailto may only set subject and body.</p>
-      <p>Spoken orders and Freefall scripts still work without a model: “click Save”, “type hello”, “circle the toolbar”, “drag File to Trash”, “press command+f”, “open Safari”, or several joined with “then”. The Live box reads scripts one per line: <code>click 240 180</code>, <code>drag 100 200 400 200</code>, <code>scroll 500 400 0 6</code>, <code>type "hello"</code>, <code>press command+s</code>, <code>hold cmd</code>, <code>release cmd</code>, <code>hold mouse left</code>, <code>release all</code>, <code>wait 500</code>, <code>note "step two"</code>, <code>task add "email the report"</code>, <code>say "opening it"</code>, <code>done "finished"</code>. Held keys and mouse buttons stay down between steps and are released when a run ends, stops or fails. Destructive text and irreversible shortcuts are refused or need approval.</p>
-      <h3>What Live will not do</h3>
-      <p>Live pauses in terminals, password managers, System Settings, Keychain Access and Lantas itself. It never enters secrets or approves a permission prompt for you, and every step is grounded in the screen: labels come from the front window's accessibility controls. If the screen does not change after a step, Lantas reflects on the attempt instead of looping.</p>
-      <h3>Terminal harnesses</h3>
-      <p>The terminal companion picks a harness with <code>lantas --harness &lt;id&gt;</code> or <code>/harness [id]</code>. <b>Auto</b> is the default and follows the provider, base URL and model: Claude or Anthropic picks <code>claude-code</code>, Kimi or Moonshot picks <code>kimi-code</code>, Qwen or QwQ picks <code>qwen-code</code>, and DeepSeek picks <code>claude-code-bare</code>. Explicit choices always win; <code>/harness auto</code> returns to automatic selection.</p>
-      <p>Available harnesses: <code>auto</code>, <code>native</code>, <code>claude-code</code>, <code>claude-code-bare</code>, <code>zcode</code>, <code>kimi-code</code>, <code>kimi-cli</code>, <code>qwen-code</code>, <code>deepseek-tui</code>, <code>swe-agent</code> and <code>minimal</code>. <code>swe-agent</code> reads one fenced bash command block at a time and sends the output back as an observation, with a 30 second timeout. <code>qwen-code</code> starts with an environment setup exchange containing the date, OS, working folder and a file listing, and <code>kimi-cli</code> adds extra guidance. The tools and agent loop stay Lantas's own; no external agent CLI is run.</p>
-    </section>
-
-    <section class="doc-sec" id="chat">
-      <p class="eyebrow"><span class="dot"></span>everyday</p>
-      <h2>Chat</h2>
-      <p>A thread per topic. The agent keeps the thread's context, and you can rewind a turn, compact a long thread, or export it as JSON. Every session is listed in the sidebar and searchable from ⌘K.</p>
-      <h3>Three modes</h3>
-      <div class="kv">
-        <div class="k">chat</div><div class="v">Answers without touching anything. Read-only.</div>
-        <div class="k">plan</div><div class="v">Reads the repo and drafts an approach before a file changes. Read-only.</div>
-        <div class="k">build</div><div class="v">Reads, edits and runs commands in the folder you opened.</div>
-      </div>
-      <p>The mode sits in the composer and is chosen per thread: Plan for the shape of a change, Build when you want it written, Chat when the answer is the whole point.</p>
-
-      <h3>Attachments and the screen</h3>
-      <p>Drop files or images into the composer, or pick them with <code>/attach</code>. <code>/screen</code> asks for a window or a display, samples it at four frames a second, and attaches one frame to the question. The stream stays in this process; it is never uploaded.</p>
-
-      <h3>Slash commands</h3>
-      <p>Type <code>/</code> for the menu, or reach the same commands from ⌘K.</p>
-      <div class="tablewrap">
-        <table>
-          <thead><tr><th>Command</th><th>What it does</th></tr></thead>
-          <tbody>
-            <tr><td><span class="nm">/new · /clear</span></td><td>Start a fresh thread, or empty this one</td></tr>
-            <tr><td><span class="nm">/code · /chat</span></td><td>Move between the workspace and the thread</td></tr>
-            <tr><td><span class="nm">/attach · /screen</span></td><td>Add files, or share a window or display</td></tr>
-            <tr><td><span class="nm">/init</span></td><td>Scan the repository and write an AGENTS.md</td></tr>
-            <tr><td><span class="nm">/review · /diff</span></td><td>Review the working tree, or walk the last change</td></tr>
-            <tr><td><span class="nm">/fix · /test</span></td><td>Reproduce a failure and fix the cause</td></tr>
-            <tr><td><span class="nm">/commit</span></td><td>Commit the working tree</td></tr>
-            <tr><td><span class="nm">/plan · /build</span></td><td>Switch the mode without opening a menu</td></tr>
-            <tr><td><span class="nm">/model · /usage</span></td><td>Choose a model, or read tokens and context</td></tr>
-            <tr><td><span class="nm">/skills · /mcp</span></td><td>Manage skills and MCP servers</td></tr>
-            <tr><td><span class="nm">/undo · /redo</span></td><td>Rewind a turn, or put it back</td></tr>
-            <tr><td><span class="nm">/compact · /export</span></td><td>Summarise the thread, or download it</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <p>Settings → Commands adds your own: a name, a description, and a prompt body that receives <code>$ARGUMENTS</code>. Custom commands and skills appear in the same menu as the built-ins.</p>
-    </section>
-
-    <section class="doc-sec" id="code">
-      <p class="eyebrow"><span class="dot"></span>everyday</p>
-      <h2>Code</h2>
-      <p>The Code tab is a workspace: a folder you pick with the native dialog, or files you drop on the panel, up to 600 of them. Lantas reads every text file under it, skipping <code>node_modules</code>, <code>.git</code>, <code>dist</code>, <code>build</code>, <code>target</code> and similar, then shows the tree with a filter.</p>
-      <p>Inside the workspace you get VS Code's Monaco editor, tabs, quick open (⌘P), project-wide search and an assistant dock beside the file. A terminal panel runs commands in the same folder, and the workspace bar shows the branch and changed files. Add more than one folder when a project spans repositories; the tree, search and git context follow all of them.</p>
-      <p>Nothing is uploaded. In the desktop build the folder is read through Tauri's filesystem plugin; in a browser tab it uses the File System Access API with the permission you grant.</p>
-
-      <h3>Edits are diffs</h3>
-      <p>An edit arrives as a diff: the file, the lines and the reason. In Code mode the assistant stages its writes, and the review bar lets you Keep or Discard each file, or all of them. A save is read back from disk, so a write that did not land is reported as a failure. Build mode may propose changes; Plan and Chat only read.</p>
-
-      <h3>GitHub</h3>
-      <div class="kv">
-        <div class="k">token</div><div class="v">A personal access token, stored in this app on this Mac</div>
-        <div class="k">repos</div><div class="v">List your repositories and open a file tree without cloning</div>
-        <div class="k">commit</div><div class="v">Edit a file and commit it to a branch with a message, from the panel</div>
-        <div class="k">create</div><div class="v">Make a repository, private or public, without leaving the app</div>
-      </div>
-    </section>
-
-    <section class="doc-sec" id="workspace">
-      <p class="eyebrow"><span class="dot"></span>everyday</p>
-      <h2>Workspace and apps</h2>
-      <p>Integrations come in two kinds: managed toolkits through Composio, and MCP servers you add yourself. Both make the services you already use callable from the same thread.</p>
-
-      <h3>Composio</h3>
-      <p>Add a Composio project key once in Settings → Integrations. From that panel you connect an app, finish the sign-in in your browser, and the toolkit appears in the list as active. Each connection can be revoked from the same place.</p>
-      <div class="kv">
-        <div class="k">communication</div><div class="v">Gmail, Slack, Discord, Telegram, WhatsApp, Outlook, Intercom, Zendesk</div>
-        <div class="k">productivity</div><div class="v">Notion, Calendar, Drive, Airtable, Trello, Asana, monday.com, ClickUp, Todoist</div>
-        <div class="k">developer</div><div class="v">GitHub, Linear, Jira, Sentry, Vercel, Supabase</div>
-        <div class="k">crm</div><div class="v">HubSpot, Salesforce, Pipedrive</div>
-        <div class="k">storage · social</div><div class="v">Dropbox, Box · X, Reddit, YouTube, Spotify</div>
-      </div>
-      <p>Thirty-two in all. The key and the connection tokens stay in this app's storage on your Mac; the browser tab only does the sign-in step.</p>
-
-      <h3>Gmail, directly</h3>
-      <p>The Google panel is the other route: a read-only Gmail inbox through your own OAuth client. Nothing is written back, the token stays local, and disconnecting clears it.</p>
-
-      <h3>MCP</h3>
-      <p>Settings → Integrations adds Model Context Protocol servers. An HTTP server gets a real <code>initialize</code> handshake from Test; a stdio server keeps its command and starts with the desktop runtime. A filesystem, a database, your own service — anything with an MCP server becomes a tool the agent can call.</p>
-    </section>
-
-    <section class="doc-sec" id="skills">
-      <p class="eyebrow"><span class="dot"></span>everyday</p>
-      <h2>Skills and commands</h2>
-      <p>A skill is a paragraph of instructions appended to the system prompt while it is switched on. Thirteen ship built in, covering commits, review, debugging, test gaps, refactors, release notes, PR descriptions, API design, SQL, security and interface copy. The four you will reach for most:</p>
-      <div class="kv">
-        <div class="k">commit</div><div class="v">A conventional commit message written from the staged diff</div>
-        <div class="k">review</div><div class="v">A diff read for correctness, edge cases and regressions</div>
-        <div class="k">release notes</div><div class="v">A changelog entry from the commits since the last tag</div>
-        <div class="k">test gaps</div><div class="v">The cases a change leaves untested, and the smallest test that would catch them</div>
-      </div>
-      <p>Write your own in Settings → Skills: a name, a description and the instructions. Enable it for a thread and it joins the prompt; leave it off and it costs nothing.</p>
-      <p>Commands are the other direction — a name you type and a prompt body. Both live in Settings, and both appear in the composer's slash menu next to the built-ins.</p>
-    </section>
-
-    <section class="doc-sec" id="engines">
-      <p class="eyebrow"><span class="dot"></span>the browser</p>
-      <h2>Two engines</h2>
-      <p>The browser tab has a switch with two positions.</p>
-      <div class="kv">
-        <div class="k">lantas</div><div class="v">A native webview inside the app. Pages render in Lantas, links stay in Lantas, and the agent reads them through the app.</div>
-        <div class="k">chrome</div><div class="v">Your real Chrome. Lantas sends commands to the extension and the extension acts in the tab you have open, with your logins and your extensions.</div>
-      </div>
-      <p>Use the Lantas engine for reading and research; use Chrome for anything that needs you signed in. The engine is remembered between launches, and the browser always opens on its home page.</p>
-      <div class="callout">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>
-        <span>Some sites refuse to load in a webview at all — Notion, Google Docs, most banks. That is what the Chrome engine is for.</span>
-      </div>
-    </section>
-
-    <section class="doc-sec" id="extension">
-      <p class="eyebrow"><span class="dot"></span>the browser</p>
-      <h2>The Chrome extension</h2>
-      <p>A side panel, not a popup. Click the Lantas icon in the toolbar and the panel opens on the right of the tab you are reading.</p>
-      <p>Load it once. The app shows the folder, or use this path:</p>
-      <div class="cmdblock">
-        <div class="row">
-          <span class="prompt">$</span><span>/Applications/Lantas.app/Contents/Resources/chrome-extension</span>
-          <button class="cmd-copy" data-copy="/Applications/Lantas.app/Contents/Resources/chrome-extension">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M6 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
-            <span class="label">copy</span>
-          </button>
-        </div>
-      </div>
-
-      <h3>What the panel shows</h3>
-      <div class="kv">
-        <div class="k">status</div><div class="v">Connected or not, and the app it is talking to</div>
-        <div class="k">the page</div><div class="v">Title, address and how many controls the agent can see</div>
-        <div class="k">the thread</div><div class="v">Your questions, its answers, and a note for every action it ran</div>
-        <div class="k">let lantas act</div><div class="v">The kill switch. Off means read-only, immediately</div>
-      </div>
-
-      <h3>How it talks to the app</h3>
-      <p>The extension opens a WebSocket to <code>ws://127.0.0.1:47654</code> and says hello. The app only accepts <code>chrome-extension://</code> origins, so a website cannot pretend to be the extension. Commands go one way, results and answers come back with the same id.</p>
-      <div class="callout warn">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v5M12 17.5v.5M10.3 4.6 2.7 18a1.6 1.6 0 0 0 1.4 2.4h15.8a1.6 1.6 0 0 0 1.4-2.4L13.7 4.6a1.6 1.6 0 0 0-2.8 0Z"/></svg>
-        <span>Reloading the extension gives it a new id and breaks the connection until Chrome reconnects. Keep the folder in one place.</span>
-      </div>
-      <p>The extension asks for Chrome’s <code>debugger</code> permission so its clicks and keystrokes go through the browser’s real input pipeline, not a JavaScript imitation. Chrome shows a “Lantas started debugging this browser” banner while an action runs. Close DevTools on that tab if Chrome refuses to attach; Lantas falls back to DOM actions automatically.</p>
-    </section>
-
-    <section class="doc-sec" id="page">
-      <p class="eyebrow"><span class="dot"></span>the browser</p>
-      <h2>Reading the page</h2>
-      <p>The content script returns four things, and nothing else:</p>
-      <div class="kv">
-        <div class="k">title · url</div><div class="v">What the tab says it is, with query strings and fragments intact</div>
-        <div class="k">text</div><div class="v">Visible text, cleaned of scripts and styles, capped so one long page cannot eat the context</div>
-        <div class="k">controls</div><div class="v">Buttons, links, inputs, selects and textareas: role, accessible name, value, whether visible and enabled</div>
-        <div class="k">elements</div><div class="v">A short numbered list of the labelled controls, so the model can name one instead of guessing coordinates</div>
-      </div>
-      <p>Nothing is captured as an image. There is no OCR, no screenshot, and no cursor tracking. A page the extension cannot script — <code>chrome://</code>, the Web Store, PDF viewers — is reported as unreadable rather than half-read.</p>
-      <p>Iframes on another origin, closed shadow roots and canvas-only apps are read as text at best. Lantas says which part it could not see.</p>
-    </section>
-
-    <section class="doc-sec" id="actions">
-      <p class="eyebrow"><span class="dot"></span>the browser</p>
-      <h2>Acting on the page</h2>
-      <p>Seven actions, one at a time:</p>
-      <div class="tablewrap">
-        <table>
-          <thead><tr><th>Action</th><th>What it needs</th></tr></thead>
-          <tbody>
-            <tr><td><span class="nm">click</span></td><td>The label of the control, or a CSS selector as a fallback</td></tr>
-            <tr><td><span class="nm">type</span></td><td>The text, and a field by label or selector; optionally submit</td></tr>
-            <tr><td><span class="nm">enter</span></td><td>Nothing: Enter goes to the focused field</td></tr>
-            <tr><td><span class="nm">scroll</span></td><td>Pixels up or down</td></tr>
-            <tr><td><span class="nm">open</span></td><td>A URL, in the current tab or a new one</td></tr>
-            <tr><td><span class="nm">back · forward</span></td><td>Nothing</td></tr>
-            <tr><td><span class="nm">reload</span></td><td>Nothing</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <h3>How a click finds its target</h3>
-      <p>By label first. The extension scores the control's accessible name against what the model asked for; a button that moved is still a button. A CSS selector is the fallback, and coordinates are never used. If two controls match equally well, the agent asks instead of picking one.</p>
-
-      <h3>What it will not do</h3>
-      <p>It does not press anything destructive without the word in your request, does not type into password or payment fields without an explicit ask, and does not click a disabled control. When the switch is off, every action is refused in the extension before it reaches the page.</p>
-
-      <h3>After every action</h3>
-      <p>The page is read again. If the confirmation the step expected is not there, the action is reported as failed — with what the page actually said — rather than as done. The answer you read in the panel is the step that ran, not a description of it.</p>
-    </section>
-
-    <section class="doc-sec" id="models">
-      <p class="eyebrow"><span class="dot"></span>models</p>
-      <h2>Providers and keys</h2>
-      <div class="kv">
-        <div class="k">Anthropic</div><div class="v">Claude Opus, Sonnet and Haiku</div>
-        <div class="k">OpenAI</div><div class="v">GPT models, streaming</div>
-        <div class="k">OpenRouter</div><div class="v">One key for most hosted models</div>
-        <div class="k">Groq</div><div class="v">Fast hosted open models</div>
-        <div class="k">Google</div><div class="v">Gemini, through AI Studio</div>
-        <div class="k">NVIDIA NIM</div><div class="v">Hosted open models from build.nvidia.com</div>
-        <div class="k">Ollama · LM Studio</div><div class="v">Models running on this Mac, no key</div>
-        <div class="k">OpenAI-compatible</div><div class="v">Any base URL: a local server, a gateway, or your own proxy</div>
-      </div>
-      <p>The default model is yours to choose per session, and the agent switch in the browser rail uses the same provider. Nothing is sent to Lantas: requests go from your Mac to the provider you picked, with the key you pasted.</p>
-      <p>For NVIDIA NIM, create a key at <a href="https://build.nvidia.com/settings/api-keys">build.nvidia.com</a>, paste it into Providers, and use <code>Fetch models</code> to fill the picker from that key’s live catalog. The base URL is <code>https://integrate.api.nvidia.com/v1</code>.</p>
-      <div class="callout">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>
-        <span>A local endpoint needs no key. Set the base URL to <code>http://127.0.0.1:11434/v1</code> or whatever your server serves, and pick a model name it knows.</span>
-      </div>
-    </section>
-
-    <section class="doc-sec" id="free">
-      <p class="eyebrow"><span class="dot"></span>models</p>
-      <h2>Why it is free</h2>
-      <p>Lantas is free: no subscription, no seats, no trial, no per-task fee and no account. You download it, it runs on your Mac, and there is no server of ours in the middle of anything.</p>
-      <div class="kv">
-        <div class="k">the app</div><div class="v">$0, free to download and use</div>
-        <div class="k">the model</div><div class="v">Yours. A local model on the same Mac costs nothing; a hosted key is billed by that provider, not by us</div>
-        <div class="k">the machine</div><div class="v">0.06 s to read a page of 42 controls, 0.11 s to match locally</div>
-      </div>
-      <p>There is no metering inside the app, no analytics endpoint and nothing to upgrade. The only number that can move is your provider's bill, and the composer always shows which model is making the call.</p>
-    </section>
-
-    <section class="doc-sec" id="benchmark">
-      <p class="eyebrow"><span class="dot"></span>reference</p>
-      <h2>Benchmark</h2>
-      <p>Eleven tasks a person would do in a browser, each run in the same Chrome profile with the same logins. Lantas on Claude Sonnet 4.5, Claude Code on Opus 4.1 with computer use, Antigravity on Gemini 3. The benchmark measures speed and completion; the app itself is free, so price is not part of the comparison.</p>
-
-      <div class="stats">
-        <div class="stat">
-          <p class="label">Time to finish</p>
-          <p class="fig">1.8<span class="unit">min</span></p>
-          <p class="sub">Claude Code 3.3 · Antigravity 3.6</p>
-        </div>
-        <div class="stat">
-          <p class="label">Price of the app</p>
-          <p class="fig">$0</p>
-          <p class="sub">Free · no account</p>
-        </div>
-        <div class="stat">
-          <p class="label">Tasks finished</p>
-          <p class="fig">11<span class="unit">/ 11</span></p>
-          <p class="sub">Claude Code 9 / 11 · Antigravity 8 / 11</p>
-        </div>
-      </div>
-
-      <p style="margin-top:20px">Means are over the tasks each tool finished. Lantas finished all eleven; Claude Code missed one and found another without booking it; Antigravity gave up on two. Lantas' internal benchmark, small sample, results vary by task.</p>
-
-      <div class="tablewrap" style="margin-top:16px">
-        <table>
-          <thead><tr><th style="width:44px">#</th><th>Task</th><th class="num">Claude Code</th><th class="num">Antigravity</th><th class="num">Lantas</th></tr></thead>
-          <tbody>
-            <tr><td class="num">1</td><td><span class="nm">booking a restaurant table</span></td><td class="num">4.2 min</td><td class="num">5.1 min</td><td class="num"><span class="ok">1.4 min</span></td></tr>
-            <tr><td class="num">2</td><td><span class="nm">download an invoice PDF</span></td><td class="num"><span class="miss">missed</span></td><td class="num">3.4 min</td><td class="num"><span class="ok">1.2 min</span></td></tr>
-            <tr><td class="num">3</td><td><span class="nm">change the shipping address</span></td><td class="num">3.9 min</td><td class="num">4.6 min</td><td class="num"><span class="ok">2.0 min</span></td></tr>
-            <tr><td class="num">4</td><td><span class="nm">apply a promo code</span></td><td class="num">1.6 min</td><td class="num">2.2 min</td><td class="num"><span class="ok">0.8 min</span></td></tr>
-            <tr><td class="num">5</td><td><span class="nm">compare three flights</span></td><td class="num">4.4 min</td><td class="num"><span class="ok">3.9 min</span></td><td class="num"><span class="ok">2.8 min</span></td></tr>
-            <tr><td class="num">6</td><td><span class="nm">file a receipt in a form</span></td><td class="num">3.2 min</td><td class="num">4.8 min</td><td class="num"><span class="ok">1.9 min</span></td></tr>
-            <tr><td class="num">7</td><td><span class="nm">cancel a subscription</span></td><td class="num">2.6 min</td><td class="num"><span class="miss">gave up</span></td><td class="num"><span class="ok">1.5 min</span></td></tr>
-            <tr><td class="num">8</td><td><span class="nm">fill a job application</span></td><td class="num">5.8 min</td><td class="num"><span class="miss">gave up</span></td><td class="num"><span class="ok">3.4 min</span></td></tr>
-            <tr><td class="num">9</td><td><span class="nm">book a dentist appointment</span></td><td class="num">2.1 min</td><td class="num">2.7 min</td><td class="num"><span class="ok">1.1 min</span></td></tr>
-            <tr><td class="num">10</td><td><span class="nm">download a bank statement</span></td><td class="num">1.9 min</td><td class="num">2.4 min</td><td class="num"><span class="ok">1.3 min</span></td></tr>
-            <tr><td class="num">11</td><td><span class="nm">reserve a hotel room</span></td><td class="num"><span class="miss">found, not booked</span></td><td class="num">3.6 min</td><td class="num"><span class="ok">2.2 min</span></td></tr>
-            <tr class="total"><td class="num"></td><td><span class="nm">Mean over tasks finished</span></td><td class="num">3.3 min · 9 / 11</td><td class="num">3.6 min · 8 / 11</td><td class="num">1.8 min · 11 / 11</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <h3>Caveats</h3>
-      <ul>
-        <li>Eleven tasks is a sample, not a study. The tasks were written by us, and we knew what the right answer looked like.</li>
-        <li>Timing is wall clock, from the first prompt to the page saying the task was done. A tool that gives up is not counted as fast.</li>
-        <li>The app is free; model calls are billed by whichever provider or local server you use, so a hosted run has a cost Lantas does not set.</li>
-        <li>The three tools were run on different models because those are the models each is built around.</li>
-      </ul>
-    </section>
-
-    <section class="doc-sec" id="overhead">
-      <p class="eyebrow"><span class="dot"></span>reference</p>
-      <h2>Overhead</h2>
-      <p>Where a two-step task spends its 2.3 seconds of machine time:</p>
-      <div class="kv">
-        <div class="k">reading the page</div><div class="v">0.06 s for 42 controls, through the extension</div>
-        <div class="k">matching</div><div class="v">0.11 s locally, no model</div>
-        <div class="k">the model</div><div class="v">2.1 s, waiting on the provider</div>
-      </div>
-      <p>The app is a native Tauri binary. Its idle cost is a window and a socket; there is no browser engine running until you open the browser tab, and no polling loop when the panel is closed. The bridge keeps one socket per Chrome profile.</p>
-    </section>
-
-    <section class="doc-sec" id="security">
-      <p class="eyebrow"><span class="dot"></span>reference</p>
-      <h2>Security</h2>
-      <div class="kv">
-        <div class="k">the bridge</div><div class="v">Loopback only, and it refuses any origin that is not <code>chrome-extension://</code></div>
-        <div class="k">page data</div><div class="v">Sent to your provider with the question you asked, and nowhere else</div>
-        <div class="k">keys</div><div class="v">Stored in the app's own storage on your Mac, never in the repo</div>
-        <div class="k">integrations</div><div class="v">Composio and Google tokens stay in this app's storage; an MCP server runs where you point it</div>
-        <div class="k">telemetry</div><div class="v">None. There is no analytics endpoint to turn off</div>
-        <div class="k">the switch</div><div class="v">“Let Lantas act” off means the extension refuses every action</div>
-      </div>
-      <p>The extension asks for <code>tabs</code>, <code>scripting</code>, <code>storage</code> and <code>sidePanel</code>. It reads a page only when a question or an action needs it; it does not run in the background on every site you visit.</p>
-
-      <h3>Lantas asks before it acts</h3>
-      <p>On first launch Lantas shows a permission sheet instead of assuming consent. Each capability is a separate grant — <b>files</b>, <b>commands</b>, <b>screen</b> and <b>computer control</b> — and every tool checks its grant before it runs, so a denied capability returns a plain “not allowed” answer instead of reaching your disk, a shell or the screen.</p>
-      <p>Change any grant in <b>Settings → Permissions</b>, or reopen the sheet with <b>Review permissions</b>. Choosing a folder also counts as consent to read that folder. Screen Recording and Accessibility are granted by macOS itself; the sheet opens the right System Settings pane, but only you can flip the switch.</p>
-      <p>The exact data flows are on the <a href="privacy.html">privacy page</a>; the terms and licence are on the <a href="terms.html">terms page</a>.</p>
-    </section>
-
-    <section class="doc-sec" id="shortcuts">
-      <p class="eyebrow"><span class="dot"></span>reference</p>
-      <h2>Shortcuts</h2>
-      <div class="tablewrap">
-        <table>
-          <thead><tr><th>Key</th><th>What it does</th></tr></thead>
-          <tbody>
-            <tr><td><span class="nm">⌘ K</span></td><td>Command palette</td></tr>
-            <tr><td><span class="nm">⌘ N</span></td><td>New thread</td></tr>
-            <tr><td><span class="nm">⌘ ,</span></td><td>Settings</td></tr>
-            <tr><td><span class="nm">⌘ B</span></td><td>Show or hide the sidebar</td></tr>
-            <tr><td><span class="nm">⌘ ⇧ B</span></td><td>Show or hide the context panel</td></tr>
-            <tr><td><span class="nm">⌘ ⏎</span></td><td>Send the message</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="doc-sec" id="troubleshooting">
-      <p class="eyebrow"><span class="dot"></span>reference</p>
-      <h2>Troubleshooting</h2>
-
-      <h3>The app will not open</h3>
-      <p>Open <b>System Settings → Privacy &amp; Security</b>, scroll to Security and click <b>Open Anyway</b> next to Lantas. If the app was copied by a script and still refuses, run <code>xattr -dr com.apple.quarantine /Applications/Lantas.app</code>.</p>
-
-      <h3>The panel says “Lantas is closed”</h3>
-      <p>The app is not running, or the bridge port is taken. Open Lantas; if it is already open, quit it and start it again. The port is <code>127.0.0.1:47654</code>.</p>
-
-      <h3>Chrome will not load the extension</h3>
-      <p>Chrome 116 or newer is required. In <code>chrome://extensions</code>, turn on Developer mode, choose Load unpacked, and pick the <code>chrome-extension</code> folder inside the app bundle. Loading it from a moved folder gives a new id.</p>
-
-      <h3>It cannot read a page</h3>
-      <p><code>chrome://</code> pages, the Chrome Web Store, the PDF viewer and other extensions' pages cannot be scripted. Switch to a normal website tab.</p>
-
-      <h3>A workspace will not open</h3>
-      <p>In the desktop app the folder picker is native. In a browser tab the File System Access API is only available in Chrome, and it asks for permission once per folder. You can always drop files onto the Code tab instead.</p>
-
-      <h3>An app will not connect</h3>
-      <p>Composio project keys start with <code>ak_</code>. Finish the sign-in in the browser window the panel opens, then refresh the list; it polls while a connection is pending. The web preview blocks Composio's API because of CORS, so connect from the desktop build.</p>
-
-      <h3>It clicked the wrong thing</h3>
-      <p>Say which control you meant by its visible words. Matching is by label; if the page has two buttons with the same name, Lantas asks rather than picking one. The side panel shows the label it matched.</p>
-
-      <h3>A provider call fails</h3>
-      <p>Check the key and the model name in Settings → Providers. A 401 is the key, a 404 is usually the model id, and a timeout is the network. The panel reports the provider's own message rather than a generic error.</p>
-    </section>
-
-    <div class="doc-foot">
-      <a href="index.html">← Home</a>
-      <a class="next" href="download.html">Download Lantas →</a>
     </div>
-  </div>
-</div>
+  </main>
 
-</main>
-
-<footer class="footer">
-  <div class="wrap">
-    <div class="foot-top">
-      <div class="foot-mark">
-        <img class="lockup lockup-ink" src="assets/img/lockup-ink.png" alt="Lantas" width="284" height="140">
-        <img class="lockup lockup-light" src="assets/img/lockup-light.png" alt="" aria-hidden="true" width="284" height="140">
-      </div>
-      <div class="foot-links">
-        <a href="docs.html">Docs</a>
+  <footer class="site-foot">
+    <div class="foot wrap">
+      <a class="brand" href="index.html"><img class="brand-mark" src="assets/img/mark.png" alt="" width="18" height="24"><span>Lantas</span></a>
+      <span class="copy-line">© 2026 Lantas · Free for macOS, Windows and Linux.</span>
+      <nav aria-label="Footer">
+        <a href="index.html">Home</a>
+        <a href="index.html#demo">Demo</a>
+        <a href="index.html#notch">Notch</a>
         <a href="download.html">Download</a>
         <a href="versions.html">Versions</a>
-      <a href="avatars.html">Avatars</a>
+        <a href="avatars.html">Avatars</a>
         <a href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
         <a href="docs.html#extension">Chrome extension</a>
         <a href="privacy.html">Privacy</a>
         <a href="terms.html">Terms</a>
         <a href="https://github.com/AnwarKalonov">Contact</a>
-      </div>
+      </nav>
     </div>
-    <div class="foot-bottom">
-      <span class="line">Chat, code and the browser. Free.</span>
-      <span class="mono">© 2026 Lantas</span>
-    </div>
-  </div>
-</footer>
+  </footer>
 
-<script src="assets/particles.js" defer></script>
-<script src="assets/site.js"></script>
+  <script src="assets/particles.js" defer></script>
+  <script src="assets/lantas.js" defer></script>
 </body>
 </html>

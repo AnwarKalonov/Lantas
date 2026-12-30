@@ -1,96 +1,71 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="dark">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Terms — Lantas</title>
-<meta name="description" content="The terms that apply to the Lantas app and website, including the Lantas License 1.0: free to use, no copying, no resale, and forks must be open source with credit.">
-<meta name="robots" content="index, follow">
-
-<link rel="stylesheet" href="assets/site.css">
-<style>
-  .legal-hero { padding-block: clamp(48px, 6vw, 78px) clamp(20px, 3vw, 30px); border-bottom: 1px solid var(--line); background: radial-gradient(110% 130% at 86% 0%, var(--green-wash), transparent 58%); }
-  .legal-kicker { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; font-family: var(--mono); font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
-  .legal-kicker .dot { display: none; }
-  .legal-hero h1 { margin: 0 0 16px; font-family: var(--serif); font-weight: 400; font-size: clamp(40px, 4.6vw, 60px); line-height: .98; letter-spacing: -.025em; }
-  .legal-hero h1 em { font-style: italic; color: var(--green); }
-  .legal-dek { max-width: 60ch; margin: 0; color: var(--ink-2); font-size: 16px; line-height: 26px; }
-  .legal-meta { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 22px; font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); }
-  .legal-meta b { color: var(--ink-2); font-weight: 500; }
-
-  .legal-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 56px; padding-block: clamp(38px, 4.5vw, 58px) 96px; align-items: start; }
-  .legal { max-width: 70ch; }
-  .legal section { padding-bottom: 34px; margin-bottom: 34px; border-bottom: 1px solid var(--line); }
-  .legal section:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
-  .legal h2 { margin: 0 0 12px; font-family: var(--serif); font-weight: 400; font-size: clamp(23px, 2.4vw, 29px); line-height: 1.15; letter-spacing: -.012em; }
-  .legal h3 { margin: 20px 0 6px; font-size: 14.5px; font-weight: 600; }
-  .legal p, .legal li { color: var(--ink-2); font-size: 14px; line-height: 23px; }
-  .legal p + p { margin-top: 11px; }
-  .legal ul, .legal ol { margin: 10px 0 0; padding-left: 20px; }
-  .legal li + li { margin-top: 7px; }
-  .legal code { padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper-2); font-family: var(--mono); font-size: .88em; color: var(--ink-2); }
-  .legal a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--green); text-underline-offset: 3px; }
-  .legal-rules { margin: 14px 0 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
-  .legal-rules li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; margin: 0; padding: 12px 16px; font-size: 13.5px; line-height: 21px; }
-  .legal-rules li + li { border-top: 1px solid var(--line); }
-  .legal-rules b { color: var(--ink); font-weight: 600; }
-  .legal-rules .mark { font-family: var(--mono); font-size: 11px; padding-top: 2px; color: var(--green); }
-  .legal-rules li.no .mark { color: var(--terra); }
-  .legal-aside { position: sticky; top: 84px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
-  .legal-aside h3 { margin: 0 0 10px; font-family: var(--mono); font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); font-weight: 500; }
-  .legal-aside a { display: block; padding: 5px 0; color: var(--ink-2); font-size: 12.5px; text-decoration: none; }
-  .legal-aside a:hover { color: var(--ink); }
-  .legal-aside .aside-foot { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 11.5px; line-height: 18px; color: var(--ink-3); }
-  .legal-aside .aside-foot a { display: inline; padding: 0; color: var(--ink-2); text-decoration: underline; }
-
-  @media (max-width: 900px) { .legal-wrap { grid-template-columns: 1fr; gap: 26px; } .legal-aside { position: static; order: -1; } }
-</style>
-<script>try{var t=localStorage.getItem("lantas-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(e){}</script>
-<link rel="stylesheet" href="assets/system.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#060607">
+  <title>Terms — Lantas</title>
+  <meta name="description" content="The terms that apply to the Lantas app and website, including the Lantas License 1.0: free to use, no copying, no resale, and forks must be open source with credit.">
+  <meta name="robots" content="index, follow">
+  <link rel="icon" href="assets/img/mark.png" type="image/png">
+  <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/dm-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/lantas.css">
 </head>
-<body>
+<body data-page="terms">
 
-<canvas class="medusae" aria-hidden="true"></canvas>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-arrow-ur" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5L12 4l8 6.5V19a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 19v-8.5z"/><path d="M9.5 20.5v-6h5v6"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M8 5v14M16 5v14M3.5 9.5h4.5M3.5 14.5h4.5M16 9.5h4.5M16 14.5h4.5"/></symbol>
+      <symbol id="i-notch" viewBox="0 0 24 24"><path d="M3.5 5.5h17v5.2a3 3 0 01-3 3H6.5a3 3 0 01-3-3z"/><circle cx="17.4" cy="8.2" r=".9" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-window" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 17v3.5"/></symbol>
+      <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M6 3.5l11.5 7-5 1.6 3.2 5.6-2.4 1.3-3.2-5.6L6 16.8z"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11l4.5 4.5L16.5 11M5 19.5h14"/></symbol>
+      <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19.5c-4 1.2-4-2-5.5-2.5M15 21v-3.2c0-.9-.1-1.3-.5-1.7 2.3-.3 4.6-1.2 4.6-5.1a4 4 0 00-1.1-2.8 3.7 3.7 0 00-.1-2.8s-.9-.3-3 1.1a10.3 10.3 0 00-5.4 0C7.4 5.1 6.5 5.4 6.5 5.4a3.7 3.7 0 00-.1 2.8 4 4 0 00-1.1 2.8c0 3.9 2.3 4.8 4.6 5.1-.4.4-.5.8-.5 1.7V21"/></symbol>
+    </defs>
+  </svg>
 
-<header class="nav">
-  <div class="wrap nav-in">
-    <a class="brand" href="index.html" aria-label="Lantas home">
-      <span class="brand-name">Lantas</span> <span class="slash">/</span> <span class="sub">Terms</span>
+  <canvas class="medusae" aria-hidden="true"></canvas>
+
+  <header class="topbar">
+    <a href="index.html" class="brand" aria-label="Lantas home">
+      <img class="brand-mark" src="assets/img/mark.png" alt="" width="22" height="29">
+      <span>Lantas</span>
     </a>
-
-    <nav class="nav-links" aria-label="Sections">
-      <a href="index.html#features">Features</a>
-      <a href="docs.html">Docs</a>
-      <a href="download.html">Download</a>
-      <a href="versions.html">Versions</a>
-      <a href="avatars.html">Avatars</a>
-    </nav>
-
-    <div class="nav-right">
-      <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch to dark mode" title="Switch theme">
-        <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="17" height="17" aria-hidden="true"><path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1Z"/></svg>
-        <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="4.1"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"/></svg>
-      </button>
-      <a class="txt" href="index.html">Home</a>
-      <a class="txt" href="https://github.com/AnwarKalonov">GitHub</a>
-      <a class="btn btn-primary btn-sm" href="download.html">Download</a>
-      <button class="menu-btn" aria-label="Menu" aria-expanded="false">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-      </button>
+    <div class="top-actions">
+      <a href="docs.html">Docs
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-ur"/></svg>
+      </a>
+      <a href="https://github.com/AnwarKalonov/Lantas" aria-label="Lantas on GitHub">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-github"/></svg>
+        <span class="lbl">GitHub</span>
+      </a>
     </div>
-  </div>
-  <div class="nav-progress" aria-hidden="true"><span></span></div>
-</header>
+  </header>
 
-<main>
+  <nav class="dock" aria-label="Main">
+    <i aria-hidden="true"></i>
+    <div class="nav-links">
+      <a href="index.html#home"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></a>
+      <a href="index.html#demo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-film"/></svg><span>Demo</span></a>
+      <a href="index.html#notch"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-notch"/></svg><span>Notch</span></a>
+      <a href="index.html#tour"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-window"/></svg><span>Tour</span></a>
+      <a href="index.html#control"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cursor"/></svg><span>Control</span></a>
+      <a href="download.html"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg><span>Install</span></a>
+    </div>
+  </nav>
 
+  <main>
 <div class="legal-hero">
   <div class="wrap">
     <p class="legal-kicker"><span class="dot"></span>Lantas · legal</p>
     <h1>Free to use. <em>Not to take.</em></h1>
     <p class="legal-dek">These terms cover the app, the Chrome extension and this website. The short version: use Lantas for your own work, keep our name on it, and if you build on it in public, publish your source and credit us.</p>
     <div class="legal-meta">
-      <span><b>Effective</b> 25 November 2026</span>
+      <span><b>Effective</b> 30 December 2026 · Lantas 1.60</span>
       <span><b>Licence</b> Lantas License 1.0</span>
       <span><b>Contact</b> <a href="https://github.com/AnwarKalonov">github.com/AnwarKalonov</a></span>
     </div>
@@ -218,31 +193,28 @@
 
 </main>
 
-<footer class="footer">
-  <div class="wrap">
-    <div class="foot-top">
-      <div class="foot-mark">
-        <img class="lockup lockup-ink" src="assets/img/lockup-ink.png" alt="Lantas" width="284" height="140">
-        <img class="lockup lockup-light" src="assets/img/lockup-light.png" alt="" aria-hidden="true" width="284" height="140">
-      </div>
-      <div class="foot-links">
+  <footer class="site-foot">
+    <div class="foot wrap">
+      <a class="brand" href="index.html"><img class="brand-mark" src="assets/img/mark.png" alt="" width="18" height="24"><span>Lantas</span></a>
+      <span class="copy-line">© 2026 Lantas · Free for macOS, Windows and Linux.</span>
+      <nav aria-label="Footer">
+        <a href="index.html">Home</a>
+        <a href="index.html#demo">Demo</a>
+        <a href="index.html#notch">Notch</a>
         <a href="docs.html">Docs</a>
         <a href="download.html">Download</a>
         <a href="versions.html">Versions</a>
-        <a href="https://github.com/AnwarKalonov">GitHub</a>
+        <a href="avatars.html">Avatars</a>
+        <a href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
         <a href="docs.html#extension">Chrome extension</a>
         <a href="privacy.html">Privacy</a>
-        <a href="terms.html">Terms</a>
-      </div>
+        <a href="terms.html" aria-current="page">Terms</a>
+        <a href="https://github.com/AnwarKalonov">Contact</a>
+      </nav>
     </div>
-    <div class="foot-bottom">
-      <span class="line">chat, code, and the browser · free</span>
-      <span class="mono">© 2026 Lantas</span>
-    </div>
-  </div>
-</footer>
+  </footer>
 
-<script src="assets/particles.js" defer></script>
-<script src="assets/site.js"></script>
+  <script src="assets/particles.js" defer></script>
+  <script src="assets/lantas.js" defer></script>
 </body>
 </html>

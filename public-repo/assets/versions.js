@@ -8,7 +8,7 @@
 const REPO = "AnwarKalonov/Lantas";
 const API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
 const RELEASES = `https://github.com/${REPO}/releases`;
-const CACHE_KEY = "lantas:releases:v3";
+const CACHE_KEY = "lantas:releases:v4";
 const CACHE_MS = 10 * 60 * 1000;
 
 const pick = (sel, root = document) => root.querySelector(sel);
@@ -268,7 +268,7 @@ async function load() {
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
     const raw = await response.json();
     const releases = (Array.isArray(raw) ? raw : [])
-      .filter((release) => !release.draft)
+      .filter((release) => !release.draft && !release.prerelease && release.tag_name !== "dev-latest")
       .map(normalise)
       .filter((release) => release.version && release.builds.length);
     writeCache(releases);

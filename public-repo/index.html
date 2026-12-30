@@ -1,535 +1,513 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="dark">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lantas — one window for chat, code, browser and your computer</title>
-<meta name="description" content="Lantas is a free agent in one window for macOS, Windows and Linux. Chat with any model, edit a real codebase, drive a browser; on a Mac it can control the screen too, with one switch and a visible blue pointer.">
-
-<link rel="stylesheet" href="assets/site.css">
-<link rel="stylesheet" href="assets/v2.css">
-<link rel="stylesheet" href="assets/notch.css">
-<script>try{var t=localStorage.getItem("lantas-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(e){}</script>
-<link rel="stylesheet" href="assets/system.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#060607">
+  <title>Lantas — Ask, build or browse. Free for macOS, Windows and Linux.</title>
+  <meta name="description" content="Lantas 1.60 is a free desktop agent: chat, code, a real browser and computer control in one window, with a notch that lives where your camera already is. No account.">
+  <link rel="icon" href="assets/img/mark.png" type="image/png">
+  <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/dm-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/lantas.css">
 </head>
-<body class="v2-page">
+<body data-page="home">
 
-<canvas class="medusae" aria-hidden="true"></canvas>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 5.5l11 6.5-11 6.5v-13z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-arrow-ur" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol>
+      <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M6.5 13.5L12 19l5.5-5.5"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5L12 4l8 6.5V19a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 19v-8.5z"/><path d="M9.5 20.5v-6h5v6"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M8 5v14M16 5v14M3.5 9.5h4.5M3.5 14.5h4.5M16 9.5h4.5M16 14.5h4.5"/></symbol>
+      <symbol id="i-notch" viewBox="0 0 24 24"><path d="M3.5 5.5h17v5.2a3 3 0 01-3 3H6.5a3 3 0 01-3-3z"/><circle cx="17.4" cy="8.2" r=".9" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-window" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 17v3.5"/></symbol>
+      <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M6 3.5l11.5 7-5 1.6 3.2 5.6-2.4 1.3-3.2-5.6L6 16.8z"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11l4.5 4.5L16.5 11M5 19.5h14"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5c2.6-.8 5.3-.6 8 1 2.7-1.6 5.4-1.8 8-1v12.5c-2.6-.8-5.3-.6-8 1-2.7-1.6-5.4-1.8-8-1z"/><path d="M12 6.5v12.5"/></symbol>
+      <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19.5c-4 1.2-4-2-5.5-2.5M15 21v-3.2c0-.9-.1-1.3-.5-1.7 2.3-.3 4.6-1.2 4.6-5.1a4 4 0 00-1.1-2.8 3.7 3.7 0 00-.1-2.8s-.9-.3-3 1.1a10.3 10.3 0 00-5.4 0C7.4 5.1 6.5 5.4 6.5 5.4a3.7 3.7 0 00-.1 2.8 4 4 0 00-1.1 2.8c0 3.9 2.3 4.8 4.6 5.1-.4.4-.5.8-.5 1.7V21"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 00-1.5-1.5H6A1.5 1.5 0 004.5 6v8A1.5 1.5 0 006 15.5h2.5"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5l1.9 5.6 5.6 1.9-5.6 1.9L12 18.5l-1.9-5.6L4.5 11l5.6-1.9z"/><path d="M18.5 4v3M17 5.5h3"/></symbol>
+      <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 100 17c1.3 0 2-.8 2-1.8 0-1.4-1-1.7-1-2.9 0-.9.7-1.5 1.7-1.5h1.9a4 4 0 004-4c0-3.8-3.8-6.8-8.6-6.8z"/><circle cx="7.8" cy="11" r=".9" fill="currentColor" stroke="none"/><circle cx="10.5" cy="7.6" r=".9" fill="currentColor" stroke="none"/><circle cx="15" cy="7.8" r=".9" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.6v5.6c0 4.2-2.9 7.2-7 8.8-4.1-1.6-7-4.6-7-8.8V6.1z"/><path d="M9 12l2.2 2.2L15.2 10"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.4"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5L12 3.5l4 4M5 13v5.5a1.5 1.5 0 001.5 1.5h11a1.5 1.5 0 001.5-1.5V13"/></symbol>
+      <symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="5.5" y="4.5" width="13" height="16" rx="2"/><path d="M9 4.5h6v2.6H9zM9 11h6M9 15h4"/></symbol>
+    </defs>
+  </svg>
 
+  <canvas class="medusae" aria-hidden="true"></canvas>
 
-<div class="skyfield" aria-hidden="true">
-  <div class="sky sky-blob" data-depth="0.05" style="--x:-8%;--y:6%;--s:640px;--o:.55"></div>
-  <div class="sky sky-blob" data-depth="-0.04" style="--x:66%;--y:40%;--s:560px;--o:.4"></div>
-  <div class="sky sky-blob" data-depth="0.08" style="--x:28%;--y:82%;--s:520px;--o:.32"></div>
-
-  <!-- a slow field of cloud particles that answers the pointer -->
-  <div class="spectral" data-spectral>
-    <div class="spectral-light"></div>
-    <canvas class="spectral-particles" data-spectral-canvas></canvas>
-  </div>
-</div>
-
-<!-- the low shore sits on the bottom of the screen, whatever the scroll -->
-<div class="shore-cloud" aria-hidden="true">
-  <img src="assets/img/cloud-horizon-cut.webp" alt="" width="1568" height="300">
-</div>
-
-<header class="nav">
-  <div class="wrap nav-in">
-    <a class="brand" href="index.html" aria-label="Lantas home">Lantas</a>
-
-    <nav class="nav-links" aria-label="Sections">
-      <a href="#demos">Demos</a>
-      <a href="#notch">Notch</a>
-      <a href="#surfaces">The app</a>
-      <a href="#control">Computer control</a>
-      <a href="#install">Install</a>
-      <a href="avatars.html">Avatars</a>
-      <a class="mob" href="docs.html">Docs</a>
-      <a class="mob" href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
-    </nav>
-
-    <div class="nav-right">
-      <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch to dark mode" title="Switch theme">
-        <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="17" height="17" aria-hidden="true"><path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1Z"/></svg>
-        <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="4.1"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"/></svg>
-      </button>
-      <a class="txt" href="docs.html">Docs</a>
-      <a class="txt" href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
-      <a class="btn btn-primary btn-sm" href="download.html">Download</a>
-      <button class="menu-btn" aria-label="Menu" aria-expanded="false">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-      </button>
-    </div>
-  </div>
-</header>
-
-<main>
-
-<!-- hero -->
-<section class="v2-hero">
-  <div class="v2-cloud-wrap" aria-hidden="true">
-    <img class="v2-cloud sky-light" src="assets/img/cloud-hero-light.webp" alt="" width="856" height="480" fetchpriority="high">
-    <img class="v2-cloud sky-dark" src="assets/img/cloud-hero-dark.webp" alt="" width="1109" height="620">
-  </div>
-
-  <div class="wrap">
-    <p class="v2-kicker" data-reveal>Lantas <span data-version>1.60.0</span>, free on macOS, Windows and Linux</p>
-
-    <h1 class="v2-title" data-reveal style="--d:60ms">Your Mac,<br><em>with an agent in it.</em></h1>
-
-    <p class="v2-lede" data-reveal style="--d:120ms">
-      Chat, code, a real browser and your own screen — not four apps pretending to be one.
-      Bring any model. Lantas keeps the thread while you keep the wheel.
-    </p>
-
-    <div class="v2-actions" data-reveal style="--d:180ms">
-      <a class="btn btn-primary v2-btn" href="download.html" data-smart-download>
-        <span data-smart-label>Download Lantas</span>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11l4 4 4-4M5 19h14"/></svg>
+  <header class="topbar">
+    <a href="#home" class="brand" aria-label="Lantas home">
+      <img class="brand-mark" src="assets/img/mark.png" alt="" width="22" height="29">
+      <span>Lantas</span>
+    </a>
+    <div class="top-actions">
+      <a href="docs.html" aria-label="Documentation">Docs
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-ur"/></svg>
       </a>
-      <a class="v2-play" href="#demos">
-        <span class="v2-play-icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 6.5v11l9-5.5-9-5.5Z"/></svg></span>
-        Watch it work
+      <a href="https://github.com/AnwarKalonov/Lantas" aria-label="Lantas on GitHub">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-github"/></svg>
+        <span class="lbl">GitHub</span>
       </a>
     </div>
+  </header>
 
-    <p class="v2-micro" data-reveal style="--d:220ms">macOS 11+, Windows 10, or any x64 Linux. About 10 MB. No account.</p>
+  <nav class="dock" aria-label="Main">
+    <i aria-hidden="true"></i>
+    <div class="nav-links">
+      <a href="#home" data-nav="home"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></a>
+      <a href="#demo" data-nav="demo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-film"/></svg><span>Demo</span></a>
+      <a href="#notch" data-nav="notch"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-notch"/></svg><span>Notch</span></a>
+      <a href="#tour" data-nav="tour"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-window"/></svg><span>Tour</span></a>
+      <a href="#control" data-nav="control"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cursor"/></svg><span>Control</span></a>
+      <a href="#install" data-nav="install"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg><span>Install</span></a>
+    </div>
+  </nav>
 
-    <figure class="v2-hero-shot" data-reveal style="--d:260ms">
-      <div class="v2-window">
-        <div class="v2-window-body">
-          <img src="assets/img/app-chat.png" alt="Lantas Chat: a real thread with its tool steps, an edited file, a passing build, and the context panel beside it" width="1440" height="900" fetchpriority="high">
+  <main>
+    <!-- ============================================================ hero -->
+    <section class="hero" id="home">
+      <div class="scenery" aria-hidden="true">
+        <div class="sky"></div>
+        <div class="stars" data-stars></div>
+        <div class="horizon"><div class="flare"></div></div>
+      </div>
+
+      <div class="hero-inner">
+        <div class="crest"><img class="crest-mark" src="assets/img/mark.png" alt="" width="90" height="120"></div>
+        <p class="kicker">Lantas 1.60 · Free for macOS, Windows and Linux</p>
+        <h1>Lantas</h1>
+        <p class="lede"><b>Ask, build or browse.</b> Chat, code, a real browser and your own screen in one app — with a notch that lives where the camera already is.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="download.html" data-smart-download>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
+            <span data-smart-label>Download Lantas</span>
+          </a>
+          <a class="button glass" href="#demo">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg>
+            Watch the demo
+          </a>
         </div>
-      </div>
-      <figcaption>A real screenshot from Lantas: the thread, the files it touched and the build it ran.</figcaption>
-    </figure>
-
-    <div class="v2-model-line" data-reveal style="--d:320ms">
-      <span>Any model</span>
-      <p>Claude, GPT, Gemini, Llama, Qwen, Mistral, local</p>
-    </div>
-  </div>
-</section>
-
-<!-- live demos -->
-<section class="v2-sec v2-demos" id="demos">
-  <div class="wrap">
-    <header class="v2-head">
-      <p class="v2-kicker" data-reveal><span class="dot"></span>Live demos</p>
-      <h2 data-reveal style="--d:60ms">Watch it work.<br><em>No cuts.</em></h2>
-      <p class="v2-dek" data-reveal style="--d:120ms">These are captures from the app, not drawings. Switch the tab to see the chat, the code workspace and the browser as they open on your computer.</p>
-    </header>
-
-    <div class="v2-player" data-shots data-reveal>
-      <div class="v2-player-top">
-        <div class="v2-demo-tabs" role="tablist" aria-label="Screens from the app">
-          <button type="button" role="tab" class="is-on" data-shot-tab="chat" aria-selected="true">Chat</button>
-          <button type="button" role="tab" data-shot-tab="code" aria-selected="false">Code</button>
-          <button type="button" role="tab" data-shot-tab="browser" aria-selected="false">Browser</button>
-        </div>
-        <span class="v2-player-status">Captured from the app</span>
+        <p class="hero-note">1.60.0 · about 10 MB · no account</p>
       </div>
 
-      <div class="v2-player-stage">
-        <figure class="v2-shot is-on" data-shot-panel="chat" data-caption="Chat · a request becomes steps you can read, a file you can open, and a build that passed.">
-          <img src="assets/img/app-chat.png" alt="Lantas Chat: a real thread with its tool steps, an edited file, a passing build and the context panel" width="1440" height="900" loading="lazy">
-        </figure>
-        <figure class="v2-shot" data-shot-panel="code" data-caption="Code · the file tree, a real file in the editor, and the assistant beside it." hidden>
-          <img src="assets/img/app-code.png" alt="Lantas Code: the file tree, an editor with a real file open, and the assistant panel" width="1440" height="900" loading="lazy">
-        </figure>
-        <figure class="v2-shot" data-shot-panel="browser" data-caption="Browser · a real tab, the pages you had open, and the assistant ready to read it." hidden>
-          <img src="assets/img/app-browser.png" alt="Lantas Browser: a new tab with recent sites, and the assistant beside it ready to read the page" width="1440" height="900" loading="lazy">
-        </figure>
-      </div>
-
-      <div class="v2-player-bottom">
-        <p data-shot-caption>Chat · a request becomes steps you can read, a file you can open, and a build that passed.</p>
-      </div>
-    </div>
-
-  </div>
-</section>
-
-<!-- the notch -->
-<section class="v2-sec v2-notch" id="notch">
-  <div class="wrap v2-notch-grid">
-    <div class="v2-notch-copy">
-      <p class="v2-kicker" data-reveal><span class="dot"></span>The notch</p>
-      <h2 data-reveal style="--d:60ms">Your Mac's notch.<br><em>The whole desk.</em></h2>
-      <p class="v2-dek" data-reveal style="--d:120ms">It sits where the camera already is, and it is part of Lantas: one switch in Settings turns it on or off. Open it and the work is there: what is playing, what is next, which agent is running, what is on your shelf. Close it and it is a bar again.</p>
-      <ul class="v2-notch-list" data-reveal style="--d:180ms">
-        <li>Music, calendar, timers and system stats, without a window</li>
-        <li>Claude Code, Codex, Antigravity and OpenCode in one agent list</li>
-        <li>MCP servers and skills installed from the marketplace</li>
-        <li>Drop files on the shelf, mirror the camera, pin widgets</li>
-        <li>The chat lives inside the notch, in its own shortcut — not a second window</li>
-      </ul>
-      <div class="v2-notch-keys" data-reveal style="--d:220ms">
-        <span><kbd>⌥</kbd><kbd>Space</kbd> notch</span>
-        <span><kbd>⌥</kbd><kbd>⇧</kbd><kbd>Space</kbd> chat in the notch</span>
-      </div>
-    </div>
-
-    <div class="v2-notch-stage" data-reveal style="--d:100ms">
-      <div class="nt-fit" data-nt-fit>
-        <div class="nt" data-notch data-open="true">
-          <div class="nt-bar" data-nt-bar>
-            <div class="nt-left">
-              <div class="nt-tabs" role="tablist" aria-label="Notch sections">
-                <button class="nt-tab is-on" type="button" role="tab" aria-selected="true" aria-label="Home" data-nt-tab="home">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>
-                </button>
-                <button class="nt-tab" type="button" role="tab" aria-selected="false" aria-label="Today" data-nt-tab="today">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M8 3.5v4M16 3.5v4M4 10h16"/></svg>
-                </button>
-                <button class="nt-tab" type="button" role="tab" aria-selected="false" aria-label="Agents" data-nt-tab="agents">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3.5"/><path d="M12 3.5V7M8.5 12.5h.01M15.5 12.5h.01M9 16h6"/></svg>
-                </button>
-                <button class="nt-tab" type="button" role="tab" aria-selected="false" aria-label="Shelf" data-nt-tab="shelf">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 13h4l1.5 2.5h5L16 13h4"/><path d="M5.5 5h13l1.5 8v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4z"/></svg>
-                </button>
-                <button class="nt-tab" type="button" role="tab" aria-selected="false" aria-label="Connect" data-nt-tab="connect">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0zM12 16.5V21"/></svg>
-                </button>
-                <button class="nt-tab" type="button" role="tab" aria-selected="false" aria-label="Widgets" data-nt-tab="widgets">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>
-                </button>
-              </div>
-            </div>
-            <div class="nt-camera" aria-hidden="true"></div>
-            <div class="nt-actions">
-              <button class="nt-round" type="button" aria-label="Open the side chat" title="Side chat">
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 13.7 9l5.5 1.7-5.5 1.7L12 18l-1.7-5.6L4.8 10.7 10.3 9z"/></svg>
-              </button>
-              <button class="nt-round" type="button" aria-label="Collapse the notch" title="Collapse" data-nt-collapse>
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-              </button>
-            </div>
-            <div class="nt-idle" aria-hidden="true"><span>14:32</span><i></i><span>2 agents</span></div>
+      <figure class="hero-shot reveal" data-tilt="15">
+        <div class="frame">
+          <div class="frame-bar" aria-hidden="true">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <span class="title">Lantas — Home</span>
+            <span class="tag">1.60</span>
           </div>
-
-          <div class="nt-deck">
-            <div class="nt-pane is-on" data-nt-pane="home">
-              <div class="nt-home">
-                <div class="nt-media">
-                  <div class="nt-art">
-                    <img src="assets/img/weightless.jpg" alt="Weightless album art" width="148" height="148" loading="lazy">
-                  </div>
-                  <div class="nt-media-main">
-                    <div class="nt-media-top"><b>Weightless</b><span>Marconi Union</span></div>
-                    <div class="nt-track"><span style="--p:38%"></span></div>
-                    <div class="nt-times"><span>1:42</span><span>−2:51</span></div>
-                    <div class="nt-transport">
-                      <button type="button" aria-label="Previous"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M7 5h2v14H7zM19 5v14l-9-7z"/></svg></button>
-                      <button type="button" class="is-play" aria-label="Pause"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></button>
-                      <button type="button" aria-label="Next"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M15 5h2v14h-2zM5 5v14l9-7z"/></svg></button>
-                    </div>
-                  </div>
-                </div>
-                <div class="nt-next">
-                  <span class="nt-label">Up next</span>
-                  <div class="nt-event is-past"><i>09:00</i><div><b>Standup</b><span>Engineering · 15m</span></div></div>
-                  <div class="nt-event"><i>10:30</i><div><b>Design review</b><span>Studio · 25m</span></div></div>
-                  <div class="nt-event"><i>13:00</i><div><b>Notch motion pass</b><span>Focus · 50m</span></div></div>
-                </div>
-              </div>
-              <div class="nt-dock">
-                <span class="nt-timer">25:00</span>
-                <div class="nt-presets"><button type="button">5</button><button type="button" class="is-on">15</button><button type="button">25</button><button type="button">50</button></div>
-                <span class="nt-dock-right">2 agents running</span>
-              </div>
-            </div>
-
-            <div class="nt-pane" data-nt-pane="today">
-              <div class="nt-today">
-                <div class="nt-date"><span>Friday</span><b>12</b><small>December 2026</small></div>
-                <div class="nt-agenda">
-                  <div class="nt-agenda-row is-now"><i>10:30</i><div><b>Design review</b><span>Studio · in 12 minutes</span></div></div>
-                  <div class="nt-agenda-row"><i>13:00</i><div><b>Notch motion pass</b><span>Focus block · 50 minutes</span></div></div>
-                  <div class="nt-agenda-row"><i>16:15</i><div><b>Ship 1.3.1</b><span>Release · tag, build, notarize</span></div></div>
-                  <div class="nt-agenda-row"><i>18:00</i><div><b>Call Mira</b><span>Personal · 30 minutes</span></div></div>
-                </div>
-              </div>
-            </div>
-
-            <div class="nt-pane" data-nt-pane="agents">
-              <div class="nt-agents">
-                <div class="nt-agent">
-                  <span class="nt-agent-mark">C</span>
-                  <div class="nt-agent-main"><b>Claude Code</b><span>notch motion pass · editing NotchApp.tsx</span></div>
-                  <div class="nt-agent-bar"><span style="--p:62%"></span></div>
-                  <span class="nt-agent-state">62%</span>
-                </div>
-                <div class="nt-agent">
-                  <span class="nt-agent-mark">X</span>
-                  <div class="nt-agent-main"><b>Codex</b><span>widget schema · running the test suite</span></div>
-                  <div class="nt-agent-bar"><span style="--p:28%"></span></div>
-                  <span class="nt-agent-state">28%</span>
-                </div>
-                <div class="nt-agent">
-                  <span class="nt-agent-mark">A</span>
-                  <div class="nt-agent-main"><b>Antigravity</b><span>idle · last run 18m ago</span></div>
-                  <div class="nt-agent-bar"><span style="--p:100%"></span></div>
-                  <span class="nt-agent-state">Done</span>
-                </div>
-                <div class="nt-agent">
-                  <span class="nt-agent-mark">O</span>
-                  <div class="nt-agent-main"><b>OpenCode</b><span>local model · qwen2.5-coder</span></div>
-                  <div class="nt-agent-bar"><span style="--p:8%"></span></div>
-                  <span class="nt-agent-state">8%</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="nt-pane" data-nt-pane="shelf">
-              <div class="nt-shelf">
-                <div class="nt-file"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg><b>brief.pdf</b><small>2.4 MB</small></div>
-                <div class="nt-file"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 15 5-4 4 3 3-2 6 4"/></svg><b>hero.png</b><small>1.1 MB</small></div>
-                <div class="nt-file"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><b>release</b><small>Folder</small></div>
-                <div class="nt-file"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg><b>mix.wav</b><small>8.2 MB</small></div>
-                <div class="nt-file"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M9 12h6M9 16h4"/></svg><b>notes.md</b><small>12 KB</small></div>
-                <div class="nt-file"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16v12H4z"/><path d="M4 7l8 6 8-6"/></svg><b>invoice</b><small>88 KB</small></div>
-              </div>
-            </div>
-
-            <div class="nt-pane" data-nt-pane="connect">
-              <div class="nt-connect">
-                <div class="nt-col">
-                  <div class="nt-col-head"><span>Lantas</span><em>2 live</em></div>
-                  <div class="nt-kv"><span>Model</span><b>Claude Sonnet 4.6</b></div>
-                  <div class="nt-kv"><span>Provider</span><b>Anthropic</b></div>
-                  <div class="nt-kv"><span>MCP</span><b>4/6 connected</b></div>
-                  <div class="nt-kv"><span>Skills</span><b>11 on</b></div>
-                  <div class="nt-kv"><span>Threads</span><b>24</b></div>
-                  <button class="nt-connect-btn" type="button">Open Lantas</button>
-                </div>
-                <div class="nt-col">
-                  <div class="nt-col-head"><span>On this Mac</span></div>
-                  <div class="nt-cli"><span class="nt-cli-mark is-on">✓</span><b>Claude Code</b><span>2.1.4</span></div>
-                  <div class="nt-cli"><span class="nt-cli-mark is-on">✓</span><b>Codex</b><span>0.48.0</span></div>
-                  <div class="nt-cli"><span class="nt-cli-mark is-on">✓</span><b>Antigravity</b><span>1.0.2</span></div>
-                  <div class="nt-cli"><span class="nt-cli-mark is-on">✓</span><b>OpenCode</b><span>0.9.1</span></div>
-                  <div class="nt-cli"><span class="nt-cli-mark">–</span><b>Gemini CLI</b><span>Not found</span></div>
-                </div>
-                <div class="nt-col">
-                  <div class="nt-col-head"><span>MCP</span><em>+</em></div>
-                  <div class="nt-cli"><b>GitHub</b><span>Connected</span></div>
-                  <div class="nt-cli"><b>Linear</b><span>Connected</span></div>
-                  <div class="nt-cli"><b>Figma</b><span>Not tested</span></div>
-                  <div class="nt-cli"><b>Postgres</b><span>Connected</span></div>
-                  <div class="nt-cli"><b>Notion</b><span>Off</span></div>
-                  <button class="nt-connect-btn" type="button">Marketplace</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="nt-pane" data-nt-pane="widgets">
-              <div class="nt-widgets">
-                <div class="nt-widget"><div class="nt-widget-head">Deploys today</div><strong>3</strong><small>Last one 12m ago</small></div>
-                <div class="nt-widget"><div class="nt-widget-head">CI status</div><strong>Passing</strong><small>main · 4m ago</small></div>
-                <div class="nt-widget"><div class="nt-widget-head">Disk free</div><strong>280<small> GB</small></strong><small>57% available</small></div>
-                <div class="nt-widget is-text"><div class="nt-widget-head">Pinned note</div><p>Ship the notch motion pass before Friday.</p></div>
-              </div>
-            </div>
+          <div class="frame-body">
+            <img src="assets/img/app-home-dark.png" alt="Lantas Home in dark mode: the composer, starter prompts and the sidebar" width="1920" height="1080" fetchpriority="high">
           </div>
         </div>
-      </div>
-      <p class="v2-notch-caption">The notch, at its real 640 × 223. Click a tab, or close it.</p>
-    </div>
-  </div>
-</section>
-
-<!-- three surfaces, stacked by scroll -->
-<section class="v2-sec v2-surfaces v2-stack" id="surfaces" data-stack>
-  <div class="wrap">
-    <header class="v2-head is-wide">
-      <div>
-        <p class="v2-kicker" data-reveal><span class="dot"></span>The whole desk</p>
-        <h2 data-reveal style="--d:60ms">Three surfaces.<br><em>One thread.</em></h2>
-      </div>
-      <p class="v2-dek" data-reveal style="--d:120ms">Move from a question to the file to the page without losing the conversation. Keep scrolling and the three settle into one window — every read, edit and command stays in the same thread.</p>
-    </header>
-  </div>
-
-  <div class="v2-stack-track">
-    <div class="v2-stack-sticky">
-      <div class="v2-stack-stage">
-        <figure class="v2-stack-card is-a">
-          <img src="assets/img/app-chat.png" alt="Lantas Chat: a project thread with its tool steps, a passing build, and Chats and Projects kept as separate lists" width="1440" height="900" loading="lazy">
-        </figure>
-        <figure class="v2-stack-card is-b">
-          <img src="assets/img/app-code.png" alt="Lantas Code: the file tree, an editor with a real file open, and the assistant panel" width="1440" height="900" loading="lazy">
-        </figure>
-        <figure class="v2-stack-card is-c">
-          <img src="assets/img/app-browser.png" alt="Lantas Browser: a new tab with recent sites, and the assistant beside it ready to read the page" width="1440" height="900" loading="lazy">
-        </figure>
-      </div>
-
-      <div class="wrap v2-stack-legend">
-        <div>
-          <span>01</span><b>Chat</b>
-          <p>Attach a file, a screenshot or the page in front of you. Rewind a turn, compact a long thread, or switch models mid-task.</p>
-          <span class="v2-tag">attachments</span><span class="v2-tag">rewind</span><span class="v2-tag">⌘K</span>
-        </div>
-        <div>
-          <span>02</span><b>Code</b>
-          <p>Reads the tree, edits as diffs you can inspect or roll back, runs the check and tells you the result.</p>
-          <span class="v2-tag">diffs</span><span class="v2-tag">terminal</span><span class="v2-tag">GitHub</span>
-        </div>
-        <div>
-          <span>03</span><b>Browser</b>
-          <p>Its own browser, or your Chrome through the extension. It reads the live page, clicks by label and re-reads the result.</p>
-          <span class="v2-tag">DOM read</span><span class="v2-tag">scripts</span><span class="v2-tag">screenshots</span>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- how it works -->
-<section class="v2-sec v2-loop">
-  <div class="wrap v2-loop-grid">
-    <div>
-      <p class="v2-kicker" data-reveal><span class="dot"></span>The loop</p>
-      <h2 data-reveal style="--d:60ms">Ask. Watch.<br><em>Take over.</em></h2>
-      <p class="v2-dek" data-reveal style="--d:120ms">No hidden queue and no black box. You see the step, the tool and the result while it happens, and one key takes the wheel back.</p>
-      <a class="v2-text-link" href="docs.html">Read how it works <span>→</span></a>
-    </div>
-
-    <ol class="v2-steps-list">
-      <li data-reveal><span>01</span><div><b>Say what you want</b><p>One sentence is enough. Lantas picks the surface and the tools, and asks only when it genuinely needs a detail.</p></div></li>
-      <li data-reveal style="--d:60ms"><span>02</span><div><b>Watch the work</b><p>Reads, edits, clicks and checks appear as steps with real output. The blue pointer shows where it is on a page or on your Mac.</p></div></li>
-      <li data-reveal style="--d:120ms"><span>03</span><div><b>Take over any time</b><p>Type, scroll or press Esc. The run pauses, Lantas re-reads the changed state, and continues from where you left it.</p></div></li>
-    </ol>
-  </div>
-</section>
-
-<!-- computer control -->
-<section class="v2-sec v2-control" id="control">
-  <div class="wrap v2-control-grid">
-    <div class="v2-control-copy">
-      <p class="v2-kicker" data-reveal><span class="dot"></span>Computer control</p>
-      <h2 data-reveal style="--d:60ms">It can use your Mac.<br><em>You can take it back.</em></h2>
-      <p class="v2-dek" data-reveal style="--d:120ms">Lantas reads the accessibility tree of the front window, draws a private labelled grid over a screenshot, and acts with the real pointer and keyboard. Only the blue pointer is drawn on your display; the picture stays private.</p>
-      <ul class="v2-checks" data-reveal style="--d:180ms">
-        <li><span class="v2-check"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>Click, type, scroll, drag and switch windows by control name</li>
-        <li><span class="v2-check"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>One Control switch shared by the composer, browser and screen card</li>
-        <li><span class="v2-check"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>Any real input pauses the run; nothing continues behind your back</li>
-      </ul>
-      <p class="v2-note" data-reveal style="--d:200ms">Screen and pointer control is macOS only for now. Chat, code and the browser work the same on Windows and Linux.</p>
-      <a class="v2-text-link" href="docs.html#screen">Screen control docs <span>→</span></a>
-    </div>
-
-    <div class="v2-control-card" data-reveal style="--d:100ms">
-      <div class="v2-control-head"><span class="v2-card-dot"></span><b>Lantas screen</b><small>beta</small></div>
-      <figure class="v2-control-shot">
-        <img src="assets/img/app-chat.png" alt="The app's context panel, where Screen, Control and Approvals live, cropped from a real capture of Lantas" width="1440" height="900" loading="lazy">
       </figure>
-      <div class="v2-control-foot">
-        <span><span class="v2-card-dot"></span>Control on</span>
-        <span class="v2-control-step">A real crop</span>
+    </section>
+
+    <!-- ============================================================ about -->
+    <section class="section about" id="about">
+      <div class="story reveal">
+        <div>
+          <h2>Welcome to<br>Lantas.</h2>
+          <p class="stamp">Version 1.60 · December 30, 2026</p>
+        </div>
+        <div class="copy">
+          <p>Lantas is a free desktop agent for macOS, Windows and Linux. One window holds the <strong>chat</strong>, a <strong>code workspace</strong>, a real <strong>browser</strong> and control of your own screen. It runs on your computer with the model you choose.</p>
+          <p>Ask in one sentence, watch each step arrive as it happens, and take the wheel back at any time. Edits come as diffs you can keep or drop, pages are read and clicked by label, and nothing is hidden in a queue.</p>
+          <p>There is no account, no trial and no telemetry. Keys stay in the app on your computer.</p>
+        </div>
       </div>
-      <p class="v2-control-note">Screen, Control and the step log, as the app draws them. Every click is preceded by a read and followed by a fresh one.</p>
-    </div>    </div>
-  </div>
-</section>
 
-<!-- install -->
-<section class="v2-install" id="install">
-  <div class="v2-install-cloud" aria-hidden="true"><img src="assets/img/cloud-hero-light.webp" alt="" width="856" height="480" loading="lazy"></div>
-  <div class="wrap v2-install-inner">
-    <p class="v2-kicker" data-reveal><span class="dot"></span>Free, and not in the trial sense</p>
-    <h2 data-reveal style="--d:60ms">One download.<br><em>Then it is yours.</em></h2>
-    <p class="v2-dek" data-reveal style="--d:120ms">No subscription, no seats, no metering. Bring a hosted key and that provider is the only thing that bills you. Run a local model and a task costs nothing at all.</p>
-    <div class="v2-actions is-center" data-reveal style="--d:180ms">
-      <a class="btn btn-primary v2-btn" href="download.html">
-        Download Lantas
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11l4 4 4-4M5 19h14"/></svg>
-      </a>
-      <a class="v2-play" href="docs.html">Read the docs <span>→</span></a>
-    </div>
-    <p class="v2-micro" data-reveal style="--d:220ms">macOS 11+, Windows 10 or any x64 Linux. Version <span data-version>1.60.0</span>. Free, no account.</p>
-  </div>
-</section>
-
-</main>
-
-<footer class="footer">
-  <div class="wrap">
-    <div class="foot-top">
-      <div class="foot-mark">
-        <a class="foot-brand" href="index.html">Lantas<span>One window for chat, code, the browser and your Mac.</span></a>
+      <div class="story reveal">
+        <div>
+          <h3>On this page.</h3>
+        </div>
+        <div class="index">
+          <a href="#demo">The demo film <span>29 s</span></a>
+          <a href="#notch">The notch <span>live</span></a>
+          <a href="#tour">Home, chat and browser <span>4 screens</span></a>
+          <a href="#control">Computer control <span>macOS</span></a>
+          <a href="#new">What's new in 1.60 <span>release</span></a>
+          <a href="docs.html">Documentation <span>1.60</span></a>
+        </div>
       </div>
-      <div class="foot-links">
+
+      <div class="story reveal">
+        <div>
+          <h3>Get started.</h3>
+          <p class="stamp">One download. Then it is yours.</p>
+        </div>
+        <div class="copy">
+          <p>Pick the build for your computer on the <a class="inline-link" href="download.html">download page</a>, or run the installer in a terminal:</p>
+          <div class="cmd" style="margin-top:16px">
+            <span class="prompt">$</span>
+            <code>curl -fsSL https://lantasapp.vercel.app/install.sh | bash</code>
+            <button class="copy-btn" type="button" data-copy="curl -fsSL https://lantasapp.vercel.app/install.sh | bash" aria-label="Copy the install command">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span>
+            </button>
+          </div>
+          <p style="margin-top:18px">Then add a provider key in <strong>Settings → Providers</strong> — or point Lantas at Ollama or LM Studio, which need none — and ask for your first task.</p>
+          <a class="button glass" href="docs.html#quickstart">Quickstart
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-ur"/></svg>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ demo -->
+    <section class="section" id="demo">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="eyebrow"><span class="dot"></span>The film · 29 seconds</p>
+          <h2 class="sec-title">See it work.</h2>
+          <p class="sec-lede">Four real tasks, recorded in Lantas 1.60 and cut into one short film: book a table at Casa Lume, plan a three-day trip to Lisbon, find the booking PDF, and check what is on the calendar this week. No sound. Use a chapter to jump in.</p>
+        </div>
+
+        <div class="player reveal" data-tilt="0">
+          <span class="player-corner"><i></i>Lantas 1.60 · demo</span>
+          <video src="assets/demos/lantas-1.60-demo.mp4" poster="assets/demos/lantas-1.60-demo-poster.jpg" controls playsinline preload="metadata" width="1920" height="1080" aria-label="Lantas 1.60 demo film"></video>
+        </div>
+        <div class="chapters reveal" data-chapters role="group" aria-label="Chapters">
+          <button type="button" data-at="3.2" class="on"><em>01</em>Book a table at Casa Lume</button>
+          <button type="button" data-at="12.97"><em>02</em>Plan a 3-day trip to Lisbon</button>
+          <button type="button" data-at="18"><em>03</em>Find the booking PDF</button>
+          <button type="button" data-at="20.67"><em>04</em>What's on my calendar this week?</button>
+        </div>
+        <div class="player-foot reveal">
+          <span>Intro · four tasks · outro</span>
+          <span>1920 × 1080 · 30 fps · no sound · 29 s</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ notch -->
+    <section class="section" id="notch">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="eyebrow"><span class="dot"></span>The notch · macOS</p>
+          <h2 class="sec-title">Your Mac's notch.<br><em>Now part of Lantas.</em></h2>
+          <p class="sec-lede">The real notch is the app's front door. Open it and the work is there: what is playing, the live agent, your clipboard and a shelf for files. Pick a tab and it plays here — or let the tour switch for you.</p>
+        </div>
+
+        <div class="notch-grid">
+          <div class="notch-player reveal" data-notch>
+            <div class="notch-stage">
+              <video data-notch-video muted loop playsinline autoplay preload="auto" poster="assets/notch/home.jpg" width="1276" height="596" aria-label="The Lantas notch, recorded on a Mac"></video>
+            </div>
+            <div class="notch-bar" role="tablist" aria-label="Notch tabs">
+              <div class="tabs">
+                <button type="button" role="tab" data-notch-tab="home" aria-selected="true">Home</button>
+                <button type="button" role="tab" data-notch-tab="lantas" aria-selected="false">Lantas</button>
+                <button type="button" role="tab" data-notch-tab="clipboard" aria-selected="false">Clipboard</button>
+                <button type="button" role="tab" data-notch-tab="shelf" aria-selected="false">Shelf</button>
+                <button type="button" role="tab" data-notch-tab="full" aria-selected="false">Full clip</button>
+                <button type="button" role="tab" data-notch-tab="collapsed" aria-selected="false">Closed</button>
+              </div>
+              <button type="button" class="auto" data-notch-auto aria-pressed="true"><i></i><span>Auto tour</span></button>
+            </div>
+            <p class="notch-cap" data-notch-cap aria-live="polite"><b>Home.</b> Music, timers and the system at a glance, drawn inside the notch itself.</p>
+          </div>
+
+          <div class="notch-side reveal" style="--d:80ms">
+            <h3>Open it. It is already there.</h3>
+            <div class="copy">
+              <p>The notch sits where the camera already is. Hover or click the closed pill and it opens; leave it and it closes. One switch in Settings turns the whole notch on or off.</p>
+            </div>
+            <ul class="checklist plain">
+              <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span><b>Home, Lantas, Clipboard, Shelf.</b> Four tabs on one pure black surface, each a single line of work.</span></li>
+              <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-spark"/></svg><span><b>The Lantas tab.</b> The thinking orb, the step it is on and the model picker. Idle, it types example prompts by itself.</span></li>
+              <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clipboard"/></svg><span><b>Clipboard and Shelf.</b> Everything you copied, one tap to copy again — and a shelf for files, with AirDrop next to it.</span></li>
+              <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"/></svg><span><b>Slides, never fades.</b> The surface springs open and closed, and every page slides up or down from the top edge.</span></li>
+              <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shield"/></svg><span><b>Hide in apps.</b> In the apps you choose, the notch slips behind the top edge and takes no clicks; the rest of the screen stays clickable.</span></li>
+            </ul>
+            <a class="text-link" href="docs.html#notch" style="margin-top:20px">Read the notch docs
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-ur"/></svg>
+            </a>
+          </div>
+        </div>
+
+        <div class="states reveal">
+          <figure class="state">
+            <div class="state-media"><img src="assets/img/notch-state-thinking.jpg" alt="The closed notch showing Thinking… while Lantas works" width="625" height="46" loading="lazy"></div>
+            <figcaption><b>Thinking…</b>The closed pill while Lantas works</figcaption>
+          </figure>
+          <figure class="state">
+            <div class="state-media"><img src="assets/img/notch-state-browser.jpg" alt="The closed notch showing Browser · navigate" width="625" height="46" loading="lazy"></div>
+            <figcaption><b>Browser · navigate</b>The live step, in the closed notch</figcaption>
+          </figure>
+          <figure class="state">
+            <div class="state-media"><img src="assets/img/notch-state-done.jpg" alt="The closed notch showing Done" width="625" height="46" loading="lazy"></div>
+            <figcaption><b>Done</b>A fresh finish slides down for a few seconds</figcaption>
+          </figure>
+          <figure class="state">
+            <div class="state-media"><img src="assets/img/notch-state-home.jpg" alt="The open notch on the Home tab with the music player" width="637" height="214" loading="lazy"></div>
+            <figcaption><b>Home</b>Music, timers and the system inside the notch</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ tour -->
+    <section class="section" id="tour">
+      <div class="wrap" data-tour>
+        <div class="tour-head reveal">
+          <div class="section-head" style="margin-bottom:0">
+            <p class="eyebrow"><span class="dot"></span>The app · real screenshots</p>
+            <h2 class="sec-title">Three surfaces.<br><em>One thread.</em></h2>
+          </div>
+          <div class="switches">
+            <div class="seg" role="group" aria-label="Surface">
+              <button type="button" data-tour-surface="home" aria-pressed="true">Home &amp; chat</button>
+              <button type="button" data-tour-surface="browser" aria-pressed="false">Lantas Browser</button>
+            </div>
+            <div class="seg" role="group" aria-label="Theme">
+              <button type="button" data-tour-theme="dark" aria-pressed="true">Dark</button>
+              <button type="button" data-tour-theme="light" aria-pressed="false">Light</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="tour-frame reveal" data-tilt="5">
+          <div class="frame">
+            <div class="frame-bar" aria-hidden="true">
+              <span class="dots"><i></i><i></i><i></i></span>
+              <span class="title" data-tour-bar>Lantas — Home · dark</span>
+              <span class="tag">1.60</span>
+            </div>
+            <div class="frame-body shots">
+              <img data-tour-img src="assets/img/app-home-dark.png" alt="Lantas Home in dark mode" width="1920" height="1080" loading="lazy">
+            </div>
+          </div>
+        </div>
+
+        <div class="tour-meta reveal">
+          <div>
+            <h3 data-tour-title>Home and chat</h3>
+            <p data-tour-text>One thread for the folder, the screen and the page in front of you. Ask, watch each step arrive, and switch model mid-task. The chat is one flat tone in dark mode, with plain replies and a thinking panel you can fold.</p>
+          </div>
+          <div class="chips" data-tour-chips>
+            <span>Attachments</span><span>Rewind a turn</span><span>⌘ K palette</span><span>LaTeX answers</span><span>To-do list</span>
+          </div>
+        </div>
+
+        <div class="cards reveal" style="margin-top:clamp(40px,5vw,70px)">
+          <article class="card">
+            <div class="glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-spark"/></svg></div>
+            <p class="tagline">01 · Chat</p>
+            <h3>Answers you can read, steps you can check.</h3>
+            <p>Attach a file, a screenshot or the page in front of you. Questions with choices use a question card, edits come as diffs, and a finished reply stays plain text. Switch the model in the header.</p>
+          </article>
+          <article class="card">
+            <div class="glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-window"/></svg></div>
+            <p class="tagline">02 · Browser</p>
+            <h3>Its own browser, or your real Chrome.</h3>
+            <p>Lantas Browser renders pages inside the app. Or load the Chrome extension and Lantas works in the tab you already have open, with your logins. It clicks by label and reads the page again after every step.</p>
+          </article>
+          <article class="card">
+            <div class="glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-palette"/></svg></div>
+            <p class="tagline">03 · Themes</p>
+            <h3>Make it yours, then share it.</h3>
+            <p>Ask Lantas to change the accent, the window tone or the corner roundness, or import a <code>.lantas-theme</code> file from Settings → Appearance. Export your own and hand it to a friend.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ control -->
+    <section class="section" id="control">
+      <div class="wrap">
+        <div class="control-grid">
+          <div class="reveal">
+            <p class="eyebrow"><span class="dot"></span>Computer control · macOS</p>
+            <h2 class="sec-title">It can use your Mac.<br><em>You can take it back.</em></h2>
+            <p class="sec-lede">Lantas reads the accessibility tree of the front window, draws a private labelled grid over a screenshot, and acts with the real pointer and keyboard. Only the blue pointer is drawn on your display; the picture stays private.</p>
+            <div class="steps" style="margin-top:26px">
+              <div class="step"><em>01</em><div><b>Say what you want</b><span>One sentence is enough. Lantas picks the surface and the tool, and asks only when it needs a detail.</span></div></div>
+              <div class="step"><em>02</em><div><b>Watch the work</b><span>Reads, edits, clicks and checks appear as steps with real output. The blue pointer shows where it is on a page or on your Mac.</span></div></div>
+              <div class="step"><em>03</em><div><b>Take over any time</b><span>Type, scroll or press Esc. The run pauses, Lantas re-reads the changed state, and continues from where you left it.</span></div></div>
+            </div>
+            <p class="note-line"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info"/></svg><span>Screen and pointer control is macOS only for now. Chat, code and the browser work the same on Windows and Linux.</span></p>
+            <a class="text-link" href="docs.html#actions" style="margin-top:14px">How acting works
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-ur"/></svg>
+            </a>
+          </div>
+
+          <div class="reveal" style="--d:90ms">
+            <div class="card" style="padding:28px 26px">
+              <div class="glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cursor"/></svg></div>
+              <p class="tagline">Control · one switch</p>
+              <h3>On, it acts. Off, it only reads.</h3>
+              <p>One Control switch is shared by the composer, the browser and the screen card. A click, a keystroke or a scroll needs a yes the first time; “Always allow” or a saved rule lets a step skip the question. Terminal commands always ask.</p>
+              <p>Any real input from you pauses the run at once. Nothing continues behind your back, and held keys are released when a run stops.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ new -->
+    <section class="section" id="new">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="eyebrow"><span class="dot"></span>What's new</p>
+          <h2 class="sec-title">1.60: a smoother notch,<br><em>one flat dark chat.</em></h2>
+          <p class="sec-lede">The current release makes the notch open, close and switch pages with a soft spring, and removes the last second dark tone from the dark chat. Every change below is in the build you download today.</p>
+        </div>
+
+        <div class="cards reveal">
+          <article class="card">
+            <div class="glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-notch"/></svg></div>
+            <p class="tagline">Notch · 1.60</p>
+            <h3>Expand and collapse on a spring.</h3>
+            <p>The black surface itself is the notch height on every frame. The open height sits before the fill and the clip shape, pinned to the top, so the content is revealed by the growing clip instead of popping in. A tab change springs to the new height with the same spring.</p>
+          </article>
+          <article class="card">
+            <div class="glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-down"/></svg></div>
+            <p class="tagline">Notch · 1.60</p>
+            <h3>Pages slide up and down. Never fade.</h3>
+            <p>The open page drops in from the top edge while the notch grows and slides back up on close. On a tab switch the old page slides up as the new one slides down. The closed Lantas pill and the approval bubble slide the same way.</p>
+          </article>
+          <article class="card">
+            <div class="glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-palette"/></svg></div>
+            <p class="tagline">Chat · 1.60</p>
+            <h3>One flat dark tone.</h3>
+            <p>Step chips, web search pills, icon tiles, the user bubble, suggestion buttons, context chips and the composer shadow no longer draw a second dark tone. Only text and hairlines stay on the page. Light mode is unchanged.</p>
+          </article>
+        </div>
+
+        <div class="timeline reveal">
+          <a href="https://github.com/AnwarKalonov/Lantas/releases/tag/v1.60.0">
+            <span class="v">1.60.0</span><span class="d">30 Dec 2026</span>
+            <span class="t"><b>Smooth notch expand and collapse, slide-only page changes, one flat dark chat.</b></span>
+            <span class="go">Release notes ↗</span>
+          </a>
+          <a href="https://github.com/AnwarKalonov/Lantas/releases/tag/v1.59.0">
+            <span class="v">1.59.0</span><span class="d">30 Dec 2026</span>
+            <span class="t">Original notch springs, hide and show slides, Overview in the context panel, restyle from chat and <code>.lantas-theme</code> files.</span>
+            <span class="go">Release notes ↗</span>
+          </a>
+          <a href="https://github.com/AnwarKalonov/Lantas/releases/tag/v1.58.0">
+            <span class="v">1.58.0</span><span class="d">30 Dec 2026</span>
+            <span class="t">The notch grows open again, scrolling over it is ignored, artifact cards and the context breakdown return, LaTeX renders.</span>
+            <span class="go">Release notes ↗</span>
+          </a>
+          <a href="https://github.com/AnwarKalonov/Lantas/releases/tag/v1.57.0">
+            <span class="v">1.57.0</span><span class="d">29 Dec 2026</span>
+            <span class="t">Compact Done pill, hide-in-apps works again, clicks pass through the transparent part of the notch window.</span>
+            <span class="go">Release notes ↗</span>
+          </a>
+          <a href="https://github.com/AnwarKalonov/Lantas/releases/tag/v1.56.0">
+            <span class="v">1.56.0</span><span class="d">29 Dec 2026</span>
+            <span class="t">Hidden apps stay hidden, the hide rule always reaches the helper, one flat black notch surface.</span>
+            <span class="go">Release notes ↗</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ install -->
+    <section class="section" id="install">
+      <div class="wrap">
+        <div class="install-card reveal">
+          <p class="eyebrow"><span class="dot"></span>Install · version 1.60.0</p>
+          <h2>Lantas 1.60.0.</h2>
+          <p>Free for macOS, Windows and Linux. About 10 MB. No account, no trial, no telemetry.</p>
+          <div class="hero-actions">
+            <a class="button primary" href="download.html" data-smart-download>
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
+              <span data-smart-label>Download Lantas</span>
+            </a>
+            <a class="button glass" href="download.html">All builds &amp; checksums</a>
+          </div>
+          <div class="os-row">
+            <a href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-arm64.dmg">macOS · Apple silicon</a>
+            <a href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-x64.dmg">macOS · Intel</a>
+            <a href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-x64-setup.exe">Windows · x64</a>
+            <a href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-amd64.AppImage">Linux · AppImage</a>
+            <a href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-amd64.deb">Linux · .deb</a>
+            <a href="https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/chrome-extension.zip">Chrome extension</a>
+          </div>
+          <div class="cmd">
+            <span class="prompt">$</span>
+            <code>curl -fsSL https://lantasapp.vercel.app/install.sh | bash</code>
+            <button class="copy-btn" type="button" data-copy="curl -fsSL https://lantasapp.vercel.app/install.sh | bash" aria-label="Copy the install command">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span>
+            </button>
+          </div>
+          <p class="meta">macOS 11+ · Windows 10 and 11 · Linux x64 with WebKitGTK · Chrome 116+ for the extension</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ faq -->
+    <section class="section faq wrap" id="faq">
+      <div class="reveal">
+        <h2>Questions,<br>answered.</h2>
+        <a class="text-link" href="docs.html">Open the documentation
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-ur"/></svg>
+        </a>
+      </div>
+      <div class="answers reveal" style="--d:80ms">
+        <details open>
+          <summary><span class="question">Is Lantas free?</span><span class="expand" aria-hidden="true"></span></summary>
+          <div class="folding"><p>Yes. The app is free to download and use, with no account, no subscription and no trial. Hosted models are billed by the provider whose key you use; a local model through Ollama or LM Studio costs nothing to run.</p></div>
+        </details>
+        <details>
+          <summary><span class="question">Which computers does it run on?</span><span class="expand" aria-hidden="true"></span></summary>
+          <div class="folding"><p>macOS 11 or newer on Apple silicon or Intel, Windows 10 and 11 x64, and Linux x64 with WebKitGTK (AppImage or .deb). The notch and screen control are macOS only for now; chat, code and the browser work on all three.</p></div>
+        </details>
+        <details>
+          <summary><span class="question">What happens to my data?</span><span class="expand" aria-hidden="true"></span></summary>
+          <div class="folding"><p>Keys, chats, settings and themes stay in the app's own storage on your computer. There is no Lantas account and no analytics endpoint. Requests go from your computer straight to the provider you picked. The <a class="inline-link" href="privacy.html">privacy page</a> lists every moment something can leave your computer.</p></div>
+        </details>
+        <details>
+          <summary><span class="question">Which models can I use?</span><span class="expand" aria-hidden="true"></span></summary>
+          <div class="folding"><p>Anthropic, OpenAI, OpenRouter, Groq, Google, NVIDIA NIM, any OpenAI-compatible base URL, and local Ollama or LM Studio. Pick the model per chat and switch it in the thread header.</p></div>
+        </details>
+        <details>
+          <summary><span class="question">Can it really control my computer?</span><span class="expand" aria-hidden="true"></span></summary>
+          <div class="folding"><p>On macOS, yes — with the Control switch on. Lantas reads the front window's controls, acts with the real pointer and keyboard, and asks before a click or keystroke the first time. Any input from you pauses the run, and terminal commands always ask.</p></div>
+        </details>
+        <details>
+          <summary><span class="question">What is new in the notch in 1.60?</span><span class="expand" aria-hidden="true"></span></summary>
+          <div class="folding"><p>The open height is now a frame pinned to the top, so the black surface springs open and closed smoothly and the content is revealed by the growing clip. Every page change slides up or down from the top edge, and the closed Lantas pill and approval bubble slide the same way. Try the tabs in the <a class="inline-link" href="#notch">notch section</a>.</p></div>
+        </details>
+        <details>
+          <summary><span class="question">How do updates work?</span><span class="expand" aria-hidden="true"></span></summary>
+          <div class="folding"><p>Nothing installs itself. Lantas checks the public release feed, shows a notice when a newer version exists, and waits for you. Every build stays on the <a class="inline-link" href="versions.html">versions page</a>.</p></div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="foot wrap">
+      <a class="brand" href="#home"><img class="brand-mark" src="assets/img/mark.png" alt="" width="18" height="24"><span>Lantas</span></a>
+      <span class="copy-line">© 2026 Lantas · Free for macOS, Windows and Linux.</span>
+      <nav aria-label="Footer">
+        <a href="#home">Home</a>
+        <a href="#demo">Demo</a>
+        <a href="#notch">Notch</a>
         <a href="docs.html">Docs</a>
         <a href="download.html">Download</a>
         <a href="versions.html">Versions</a>
-      <a href="avatars.html">Avatars</a>
+        <a href="avatars.html">Avatars</a>
         <a href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
         <a href="docs.html#extension">Chrome extension</a>
         <a href="privacy.html">Privacy</a>
         <a href="terms.html">Terms</a>
         <a href="https://github.com/AnwarKalonov">Contact</a>
-      </div>
+      </nav>
     </div>
-    <div class="foot-bottom">
-      <span class="line">Chat, code, browser and your Mac. Free.</span>
-      <span class="mono">© 2026 Lantas</span>
-    </div>
-  </div>
-</footer>
+  </footer>
 
-<div class="cursor-glow" aria-hidden="true"></div>
-<script>
-  /* A soft light that follows the pointer. Kept from the first build: the page
-     is black lacquer, and this is the only thing on it that moves with you. */
-  (() => {
-    const glow = document.querySelector(".cursor-glow");
-    if (!glow) return;
-    if (matchMedia("(pointer: coarse)").matches) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const smart = document.querySelector("[data-smart-download]");
-    const smartLabel = document.querySelector("[data-smart-label]");
-    if (smart && smartLabel) {
-      const ua = (navigator.userAgent || "").toLowerCase();
-      const base =
-        "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/";
-      if (ua.includes("win")) {
-        smart.href = base + "Lantas-1.60.0-x64-setup.exe";
-        smart.dataset.dl = "win";
-        smartLabel.textContent = "Download for Windows";
-      } else if (ua.includes("linux")) {
-        smart.href = base + "Lantas-1.60.0-amd64.AppImage";
-        smart.dataset.dl = "appimage";
-        smartLabel.textContent = "Download for Linux";
-      } else {
-        smart.href = base + "Lantas-1.60.0-arm64.dmg";
-        smart.dataset.dl = "dmg";
-        smartLabel.textContent = "Download for macOS";
-      }
-    }
-
-    let raf = 0;
-    addEventListener(
-      "pointermove",
-      (event) => {
-        if (raf) return;
-        raf = requestAnimationFrame(() => {
-          raf = 0;
-          glow.style.setProperty("--x", event.clientX + "px");
-          glow.style.setProperty("--y", event.clientY + "px");
-          glow.style.opacity = "1";
-        });
-      },
-      { passive: true },
-    );
-  })();
-</script>
-<script src="assets/particles.js" defer></script>
-<script src="assets/site.js"></script>
-<script src="assets/v2.js"></script>
-<script src="assets/notch.js" defer></script>
-<script src="assets/spectral.js" defer></script>
+  <script src="assets/particles.js" defer></script>
+  <script src="assets/lantas.js" defer></script>
 </body>
 </html>

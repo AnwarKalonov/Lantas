@@ -41,6 +41,7 @@ export type {
   ModelSelectorListProps,
   ModelSelectorEmptyProps,
   ModelSelectorGroupProps,
+  ModelSelectorGroupData,
   ModelSelectorSeparatorProps,
   ModelSelectorItemProps,
   ModelSelectorEffortProps,
@@ -72,6 +73,13 @@ function ModelSelectorGroup(props: Shared.ModelSelectorGroupProps) {
 
 function ModelSelectorSeparator(props: Shared.ModelSelectorSeparatorProps) {
   return <Shared.ModelSelectorSeparator {...props} commands={CommandParts} />;
+}
+
+function ModelSelectorGroups(props: {
+  groups: readonly Shared.ModelSelectorGroupData[];
+  query?: string;
+}) {
+  return <Shared.ModelSelectorGroups {...props} commands={CommandParts} />;
 }
 
 function ModelSelectorItem(props: Shared.ModelSelectorItemProps) {
@@ -235,6 +243,7 @@ export {
   ModelSelectorList,
   ModelSelectorEmpty,
   ModelSelectorGroup,
+  ModelSelectorGroups,
   ModelSelectorSeparator,
   ModelSelectorItem,
   ModelSelectorEffort,

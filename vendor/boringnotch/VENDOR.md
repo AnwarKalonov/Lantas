@@ -72,7 +72,13 @@ changes below.
   off the notch also posts `.lantasPointerOnNotch` / `.lantasPointerOffNotch`,
   which drive hover open and close in `ContentView` next to SwiftUI's
   `onHover`. `dropDown` does not force `ignoresMouseEvents = false`; the
-  pointer state decides.
+  pointer state decides. A 25 Hz `pointerTimer` in `LantasConceal` also calls
+  `updateHitTesting()`, so a fast move or a swallowed event never leaves the
+  notch unclickable. The hit test adds a 4-point margin around the drawn
+  notch, and while the notch is visible an empty rect (mid-resize) keeps the
+  last state instead of flipping the window to click-through. The hover
+  close grace timer in `ContentView` re-checks `LantasConceal.pointerIsOnNotch`
+  and stays open when the pointer is still on the notch.
 
 ## Lantas features
 
@@ -135,7 +141,13 @@ changes below.
   per tab or notch-state change, approval handling, collapse request, closed
   Lantas pill inside the notch, top-edge reveal, hide on concealed, the
   `NotchHitReporter` and the pointer-on/off hover notifications) and the
-  Lantas and clipboard tab cases. Open/close springs are the original Boring
+  Lantas and clipboard tab cases. The open height sits on the notch surface
+  itself, before the black fill and the clip shape, so the notch grows from
+  the pill to the panel; the open page keeps a `.move(edge: .top)` plus
+  opacity transition so opening reads as a resize with motion, while tab
+  switches swap the page in place. `extensions/PanGesture.swift` is drag
+  only: the scroll-wheel monitor was removed so scrolling over the notch
+  never opens, closes or grows it. Open/close springs are the original Boring
   Notch ones (0.42 s, damping 0.8 / 0.45 s, damping 1.0) and must stay soft
   enough to see; the collapsed pill's `openDeck()` uses the same spring.
   Hover opens with a 30 ms debounce. Hover is blocked only while the Hello animation runs

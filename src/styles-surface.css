@@ -299,14 +299,51 @@ html.is-resizing-rail iframe {
   position: sticky;
   top: 0;
   z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
   padding: 7px 8px 4px;
+  border: 0;
+  border-radius: 6px;
   background: var(--overlay);
   font-family: var(--font-ui);
   font-size: 10px;
   font-weight: 500;
   letter-spacing: 0;
+  text-align: left;
   text-transform: none;
   color: var(--text-4);
+  cursor: pointer;
+}
+
+button.mp-group-head:hover {
+  color: var(--text-2);
+}
+
+.mp-group-head svg {
+  flex: 0 0 auto;
+  opacity: 0.7;
+  transition: transform 140ms ease;
+}
+
+.mp-group-head[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+.mp-group-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-group-count {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  opacity: 0.7;
 }
 
 .mp-row {

@@ -1,13 +1,14 @@
 "use client";
 
-import type {
-  ComponentPropsWithoutRef,
-  FC,
-  KeyboardEvent,
-  ReactNode,
+import {
+  useState,
+  type ComponentPropsWithoutRef,
+  type FC,
+  type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
-import { CheckIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import type * as CommandParts from "../../ui/command";
 import { cn } from "../../../lib/utils";
 import {
@@ -355,6 +356,83 @@ export function ModelSelectorSeparator({
   ...props
 }: ModelSelectorSeparatorProps & CommandProps) {
   return <CommandSeparator data-slot="model-selector-separator" {...props} />;
+}
+
+export type ModelSelectorGroupData = {
+  id: string;
+  label: string;
+  models: readonly ModelOption[];
+};
+
+/**
+ * Models grouped by provider, each group foldable from its header. While a
+ * search is active every group stays open so a folded provider can still
+ * turn up in the results.
+ */
+export function ModelSelectorGroups({
+  commands,
+  groups,
+  query = "",
+}: CommandProps & {
+  groups: readonly ModelSelectorGroupData[];
+  query?: string;
+}) {
+  const { CommandGroup } = commands;
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const searching = query.trim().length > 0;
+  const toggle = (id: string) =>
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  return (
+    <>
+      {groups.map((group) => {
+        const closed = !searching && collapsed.has(group.id);
+        return (
+          <CommandGroup
+            key={group.id}
+            data-slot="model-selector-group"
+            forceMount={closed || undefined}
+            className="p-1"
+          >
+            <button
+              type="button"
+              data-slot="model-selector-group-toggle"
+              aria-expanded={!closed}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => toggle(group.id)}
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium outline-none focus-visible:ring-1"
+            >
+              <ChevronRightIcon
+                className={cn(
+                  "size-3 shrink-0 transition-transform",
+                  !closed && "rotate-90",
+                )}
+              />
+              <span className="min-w-0 flex-1 truncate text-start">
+                {group.label}
+              </span>
+              <span className="text-muted-foreground/70 shrink-0 text-[10px] tabular-nums">
+                {group.models.length}
+              </span>
+            </button>
+            {!closed &&
+              group.models.map((model) => (
+                <ModelSelectorItem
+                  commands={commands}
+                  key={model.id}
+                  model={model}
+                />
+              ))}
+          </CommandGroup>
+        );
+      })}
+    </>
+  );
 }
 
 export function ModelSelectorItem({

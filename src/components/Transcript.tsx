@@ -34,9 +34,11 @@ import {
   CodeDiff,
   DaySeparator,
   ErrorState,
+  FileDownload,
   FileIconDisplay,
   FileName,
   FilePlayer,
+  FileRoot,
   FileSize,
   FileTree,
   GuardrailNotice,
@@ -216,7 +218,8 @@ function stepName(part: Part): string | null {
   if (part.kind === "tool") return STEP_NAMES[part.tool] ?? part.tool;
   if (part.kind === "shell") return "terminal";
   if (part.kind === "diff") return "edit";
-  if (part.kind === "artifact") return "file";
+  // An artifact is its own card in the thread, never a step inside the run.
+  if (part.kind === "artifact") return null;
   return null;
 }
 
@@ -728,14 +731,39 @@ export function Markdown({
           }
           return <CodeBlock key={index} language={part.language ?? ""} code={part.value} />;
         }
-        const blocks = part.value.split(/\n{2,}/).filter((block) => block.trim());
-        return blocks.map((block, blockIndex) => {
+        // Display math can span several lines and blank lines. Take every
+        // $$…$$ and \[…\] out before the prose is split into blocks, so a
+        // multi-line equation stays one KaTeX block instead of two paragraphs.
+        const chunks: Array<{ kind: "prose" | "math"; value: string }> = [];
+        const mathFence = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g;
+        let mathAt = 0;
+        let mathMatch: RegExpExecArray | null;
+        while ((mathMatch = mathFence.exec(part.value))) {
+          if (mathMatch.index > mathAt) {
+            chunks.push({ kind: "prose", value: part.value.slice(mathAt, mathMatch.index) });
+          }
+          chunks.push({ kind: "math", value: mathMatch[1] ?? mathMatch[2] ?? "" });
+          mathAt = mathMatch.index + mathMatch[0].length;
+        }
+        if (mathAt < part.value.length) {
+          chunks.push({ kind: "prose", value: part.value.slice(mathAt) });
+        }
+        return chunks.map((chunk, chunkIndex) => {
+          if (chunk.kind === "math") {
+            return (
+              <div key={`${index}-math-${chunkIndex}`} className="md-math-block">
+                <MathSpan tex={chunk.value} display />
+              </div>
+            );
+          }
+          const blocks = chunk.value.split(/\n{2,}/).filter((block) => block.trim());
+          return blocks.map((block, blockIndex) => {
           const displayMath =
             /^\$\$([\s\S]+?)\$\$$/.exec(block.trim()) ??
             /^\\\[([\s\S]+?)\\\]$/.exec(block.trim());
           if (displayMath) {
             return (
-              <div key={`${index}-${blockIndex}`} className="md-math-block">
+              <div key={`${index}-${chunkIndex}-${blockIndex}`} className="md-math-block">
                 <MathSpan tex={displayMath[1]} display />
               </div>
             );
@@ -745,14 +773,14 @@ export function Markdown({
             const level = Math.min(4, heading[1].length);
             const Tag = `h${level}` as "h1" | "h2" | "h3" | "h4";
             return (
-              <Tag key={`${index}-${blockIndex}`}>
+              <Tag key={`${index}-${chunkIndex}-${blockIndex}`}>
                 <Inline text={heading[2]} onOpenFile={onOpenFile} />
               </Tag>
             );
           }
           if (/^[-*]\s+/m.test(block)) {
             return (
-              <ul key={`${index}-${blockIndex}`}>
+              <ul key={`${index}-${chunkIndex}-${blockIndex}`}>
                 {block.split("\n").map((line, lineIndex) => (
                   <li key={lineIndex}>
                     <Inline text={line.replace(/^[-*]\s+/, "")} onOpenFile={onOpenFile} />
@@ -763,7 +791,7 @@ export function Markdown({
           }
           if (/^\d+[.)]\s+/m.test(block)) {
             return (
-              <ol key={`${index}-${blockIndex}`}>
+              <ol key={`${index}-${chunkIndex}-${blockIndex}`}>
                 {block.split("\n").map((line, lineIndex) => (
                   <li key={lineIndex}>
                     <Inline text={line.replace(/^\d+[.)]\s+/, "")} onOpenFile={onOpenFile} />
@@ -774,16 +802,17 @@ export function Markdown({
           }
           if (block.startsWith("> ")) {
             return (
-              <blockquote key={`${index}-${blockIndex}`}>
+              <blockquote key={`${index}-${chunkIndex}-${blockIndex}`}>
                 <Inline text={block.replace(/^>\s?/gm, "")} onOpenFile={onOpenFile} />
               </blockquote>
             );
           }
           return (
-            <p key={`${index}-${blockIndex}`}>
+            <p key={`${index}-${chunkIndex}-${blockIndex}`}>
               <Inline text={block} onOpenFile={onOpenFile} />
             </p>
           );
+          });
         });
       })}
     </div>
@@ -1346,23 +1375,30 @@ function UserMessage({
           return <img key={file.id} className="msg-image" src={file.body} alt={file.name} />;
         }
         const mime = attachmentMime(file);
+        const hasData = typeof file.body === "string" && file.body.length > 0;
         if ((mime.startsWith("audio/") || mime.startsWith("video/")) && file.body.startsWith("data:")) {
           return (
-            <FilePlayer
-              key={file.id}
-              className="msg-file-player"
-              data={file.body}
-              mimeType={mime}
-              filename={file.name}
-            />
+            <div key={file.id} className="msg-media">
+              <FilePlayer
+                className="msg-file-player"
+                data={file.body}
+                mimeType={mime}
+                filename={file.name}
+              />
+              <div className="msg-media-foot">
+                {file.size > 0 ? <FileSize bytes={file.size} /> : null}
+                <FileDownload data={file.body} mimeType={mime} filename={file.name} />
+              </div>
+            </div>
           );
         }
         return (
-          <span className="msg-file" key={file.id}>
+          <FileRoot key={file.id} variant="outline" size="sm" className="msg-file">
             <FileIconDisplay mimeType={mime} />
             <FileName>{file.name}</FileName>
             {file.size > 0 ? <FileSize bytes={file.size} /> : null}
-          </span>
+            {hasData ? <FileDownload data={file.body} mimeType={mime} filename={file.name} /> : null}
+          </FileRoot>
         );
       })}
     </div>

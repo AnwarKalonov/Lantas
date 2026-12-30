@@ -2,6 +2,24 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.58.0 — 30 December 2026
+
+### Notch
+- **The notch grows open again.** Opening plays the soft spring resize again: the notch surface animates from the pill to the open panel with the page sliding in from the top edge, instead of just fading in. Only the open and close uses this transition; tab switches still swap in place.
+- **Scrolling over the notch is ignored.** The scroll-wheel and trackpad monitor is gone from the swipe gesture, so scrolling with the pointer on the notch never opens, closes or grows it. Only a real drag swipes it.
+- **Steadier pointer handling.** The notch window now also checks the pointer on a 25 Hz tick beside the mouse events, keeps a 4-point margin around the drawn notch, and keeps its last state while the hit area is empty mid-resize. A hover exit that arrives while the pointer is still on the notch no longer closes it.
+
+### Chat
+- **No random gaps.** The Web Search block only renders while a query runs or results exist, and stops reserving its old fixed empty height, so the long empty spans in the thread are gone.
+- **Artifact cards are back.** Artifacts (for example a PDF made in a turn) render as their own card with Open and Download instead of being folded into the step summary.
+- **Standalone file pieces.** Attachments in a thread show a file icon, name, size and a download button; audio and video files also get an inline player with a size and download footer.
+- **To-do list in the context panel.** The Todos section now uses the shared task list with checkable items, remove buttons and an "Added by Lantas" note on AI items. Lantas is told to use its to-do tool when you ask for a list, and a plain bullet reply to a list request is added to the tasks too.
+- **Context breakdown.** The context panel shows the context breakdown (your messages, replies, tools and thinking, files, headroom) from the same calculation as the composer meter below.
+- **Shorter model selector.** Providers without a configured key are hidden, and each provider group folds and unfolds from its header, both in the composer picker and in the thread's model selector.
+- **LaTeX.** Lantas is told to write math as LaTeX, and multi-line `$$…$$` display math now renders with KaTeX.
+- **Command palette.** ⌘K and the top-bar search button open the command palette; its search field no longer draws the browser's white focus outline.
+- **No black blocks.** Code, shell and diff blocks, source chips, attachment chips, file cards and artifact cards use the theme's own surface colors in both themes instead of the old hard-coded near-black fills.
+
 ## 1.57.0 — 29 December 2026
 
 ### Notch

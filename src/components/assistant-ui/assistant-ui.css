@@ -244,8 +244,8 @@ button.context-pct {
 }
 
 .msg-file [data-slot="file-icon"] svg {
-  width: 12px;
-  height: 12px;
+  width: 16px;
+  height: 16px;
 }
 
 .attach-chip [data-slot="file-name"] {
@@ -266,8 +266,88 @@ button.context-pct {
   opacity: 0.6;
 }
 
+.msg-file [data-slot="file-download"] {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--text-3);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.msg-file [data-slot="file-download"]:hover {
+  background: var(--raised-2);
+  color: var(--text);
+}
+
+.msg-file [data-slot="file-download"] svg {
+  width: 13px;
+  height: 13px;
+}
+
+.msg-media {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  max-width: min(100%, 30rem);
+}
+
+.msg-media-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.msg-media-foot [data-slot="file-download"] {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--text-3);
+}
+
+.msg-media-foot [data-slot="file-download"]:hover {
+  background: var(--raised-2);
+  color: var(--text);
+}
+
+.msg-media-foot [data-slot="file-download"] svg {
+  width: 13px;
+  height: 13px;
+}
+
 .msg-file-player {
   max-width: min(100%, 30rem);
+}
+
+/* Context panel: assistant-ui to-do list and context breakdown. */
+.panel-todos[data-slot="todo-list"] {
+  max-width: 100%;
+  gap: 8px;
+  margin: 4px 0 2px;
+}
+
+.panel-context-breakdown {
+  padding-top: 4px;
+}
+
+.panel-context-card[data-slot="context-breakdown"] {
+  max-width: 100%;
+  padding: 14px;
+  border-radius: 16px;
+}
+
+.panel-context-card[data-slot="context-breakdown"] .text-\[13\.5px\],
+.panel-context-card[data-slot="context-breakdown"] .text-\[13px\] {
+  font-size: 12px;
 }
 
 /* Real chat thread: day rules, typed replies, tasks in the reply, errors. */
@@ -422,4 +502,15 @@ button.context-pct {
   max-width: 100%;
   border-radius: 18px;
   background: var(--overlay);
+}
+
+/* One search field, no browser focus ring inside the palette card. */
+.palette.palette-aui input:focus,
+.palette.palette-aui input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.palette.palette-aui [data-slot="command-palette"] > div:first-child:focus-within {
+  box-shadow: inset 0 -1px 0 var(--line);
 }

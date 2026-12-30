@@ -58,7 +58,13 @@ export function WebSearch({
           </span>
         )}
       </div>
-      <div className="flex min-h-[5.75rem] flex-col">
+      {(searching || results.length > 0) && (
+        <div
+          className={cn(
+            "flex flex-col",
+            (searching || results.length > visibleResults) && "min-h-[5.75rem]",
+          )}
+        >
         {take(results, visibleResults).map((result) => (
           <div
             key={`${cycle}-${result.domain}`}
@@ -75,7 +81,8 @@ export function WebSearch({
             </span>
           </div>
         ))}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -978,11 +978,20 @@ final class LantasConceal: ObservableObject {
     @Published private(set) var revealedAtTop = false
 
     private var timer: Timer?
+    /// Fast pointer tick (25 Hz). The event monitors are the instant path;
+    /// this tick backs them up so a fast move, a window warp or a swallowed
+    /// event never leaves the notch unclickable or stuck open.
+    private var pointerTimer: Timer?
     private var observers: [NSObjectProtocol] = []
     private var mouseMonitors: [Any] = []
     /// True while the pointer is over the drawn notch. Only then does the
     /// notch window take mouse events.
     private var pointerOnNotch = false
+
+    /// True while the pointer is on the drawn notch and the notch is not
+    /// hidden. Read by the hover grace timer so a hover exit that only came
+    /// from a hit-test flip never closes the notch under the pointer.
+    var pointerIsOnNotch: Bool { pointerOnNotch && !concealed }
     /// After a switch to a listed app the pointer may already sit at the top
     /// edge; the notch still goes up first and the edge must be hit again.
     private var edgeBlocked = false
@@ -1148,6 +1157,15 @@ final class LantasConceal: ObservableObject {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        // Pointer hit testing runs on its own faster tick. It only reads the
+        // mouse position and one rect, so it stays cheap.
+        let pointer = Timer(timeInterval: 0.04, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.updateHitTesting()
+            }
+        }
+        RunLoop.main.add(pointer, forMode: .common)
+        self.pointerTimer = pointer
     }
 
     /// Reads the hide rule from `~/.lantas/notch/conceal.json` when it changed.
@@ -1470,7 +1488,15 @@ final class LantasConceal: ObservableObject {
     /// True while the pointer is over the drawn notch (never while hidden).
     private func updateHitTesting(posts: Bool = true) {
         let rect = LantasNotchHit.shared.rect
-        let onNotch = !concealed && !rect.isEmpty && rect.contains(NSEvent.mouseLocation)
+        // While the notch is visible an empty rect only means the view is
+        // between layouts (opening, closing, resizing a tab). Keep the last
+        // state instead of flipping the window to click-through and
+        // dropping hover in the middle of the animation.
+        if !concealed && rect.isEmpty { return }
+        // A small margin around the drawn notch so the edge of a click on
+        // the pill or a rounded corner still lands on the notch.
+        let target = rect.insetBy(dx: -4, dy: -4)
+        let onNotch = !concealed && !rect.isEmpty && target.contains(NSEvent.mouseLocation)
         let windows = notchWindows()
         if concealed {
             for window in windows where !window.ignoresMouseEvents {

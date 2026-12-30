@@ -107,6 +107,13 @@ struct ContentView: View {
                         : cornerRadiusInsets.closed.bottom
                     )
                     .padding([.horizontal, .bottom], vm.notchState == .open ? 12 : 0)
+                    // The height goes on the surface itself, before the fill
+                    // and the clip, so the black notch visibly grows from the
+                    // pill into the open panel while the page slides in.
+                    .frame(
+                        height: vm.notchState == .open ? vm.notchSize.height : nil,
+                        alignment: .top
+                    )
                     .background(Color.black)
                     .clipShape(currentNotchShape)
                     // No drop shadow around the notch: the dark halo read as a
@@ -119,7 +126,6 @@ struct ContentView: View {
                     )
                 
                 mainLayout
-                    .frame(height: vm.notchState == .open ? vm.notchSize.height : nil)
                     .conditionalModifier(true) { view in
                         let openAnimation = Animation.spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
                         let closeAnimation = Animation.spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0)
@@ -445,8 +451,18 @@ struct ContentView: View {
                         ShelfView()
                     }
                 }
-                // Tabs swap in place with no slide transition: the whole page
-                // moving out from under the pointer made tab clicks miss.
+                // The page drops in from the top edge while the notch grows,
+                // so opening reads as a resize with motion instead of a swap.
+                // Tab switches only swap the VStack's body in place; the page
+                // itself is not re-inserted, so tab clicks still land where
+                // they were aimed.
+                .transition(
+                    .asymmetric(
+                        insertion: .move(edge: .top).combined(with: .opacity),
+                        removal: .move(edge: .top).combined(with: .opacity)
+                    )
+                    .animation(.spring(response: 0.36, dampingFraction: 0.84, blendDuration: 0))
+                )
                 .zIndex(1)
                 .allowsHitTesting(vm.notchState == .open)
                 .opacity(gestureProgress != 0 ? 1.0 - min(abs(gestureProgress) * 0.1, 0.3) : 1.0)
@@ -727,6 +743,16 @@ struct ContentView: View {
                 guard !Task.isCancelled else { return }
                 
                 await MainActor.run {
+                    // A hover exit can arrive while the pointer is still on
+                    // the notch (the notch window flips its hit testing while
+                    // it grows). Trust the real pointer position before
+                    // closing, so the notch never shuts under the cursor.
+                    if self.lantasConceal.pointerIsOnNotch {
+                        withAnimation(animationSpring) {
+                            self.isHovering = true
+                        }
+                        return
+                    }
                     withAnimation(animationSpring) {
                         self.isHovering = false
                     }

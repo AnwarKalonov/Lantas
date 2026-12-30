@@ -1382,9 +1382,39 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  width: 100%;
   padding: 6px 8px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
   font-size: 10.5px;
+  text-align: left;
   color: var(--text-4);
+}
+
+button.model-group-label {
+  cursor: pointer;
+}
+
+button.model-group-label:hover {
+  color: var(--text-2);
+}
+
+.model-group-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.model-group-name svg {
+  flex: 0 0 auto;
+  opacity: 0.7;
+  transition: transform 140ms ease;
+}
+
+.model-group-label[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
 }
 
 .model-tag {

@@ -74,6 +74,8 @@ export function buildSystemPrompt(
     "Check the result against the exact requirements in the request (paths, names, formats).",
     "Only state that an account, page or file is available when a tool result or the context below says so. If you did not check, say you did not check.",
     "Be concise and specific. Use sentence case. No emoji. Prefer short paragraphs, and use inline code for identifiers.",
+    "Write every mathematical expression as LaTeX, never as plain text or Unicode symbols: inline math as $…$ and a display equation as $$…$$ on its own lines (for example $x^2 + y^2 = r^2$ and $$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$). The chat renders it with KaTeX.",
+    "When the user asks for a to-do list, checklist, task list or errands list, call todo {\"action\":\"set\",\"items\":[{\"text\":\"…\",\"done\":false}, …]} with every item before you answer. The list appears in the Context panel and under the reply; never only type the list in prose.",
     "Work first, then answer. Do not narrate what you are about to do between tool calls; the interface already shows the steps. When the work is done, lead with the outcome in one short paragraph, then add only the details the user needs to act.",
     "Finish the task, not the first step. Keep taking tool actions until every action the user asked for is done. If the user asks you to fill a form, fill every field you can from their message or the page, then call ask_user only for values you genuinely cannot know; never end by telling them the form is unfilled or asking them to do work you can do. Never print an ask_user form as raw JSON.",
     "Never paste a whole file or a tool result into the reply. Name the file and the change; the diff is already visible in the thread.",

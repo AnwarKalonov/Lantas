@@ -93,6 +93,7 @@ export function Composer({
   const [menu, setMenu] = useState<"agent" | "model" | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
   const [modelQuery, setModelQuery] = useState("");
+  const [foldedProviders, setFoldedProviders] = useState<ReadonlySet<string>>(() => new Set());
   const [slashIndex, setSlashIndex] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
   const call = useSyncExternalStore(subscribeVoiceCall, getVoiceCall, getVoiceCall);
@@ -714,7 +715,17 @@ export function Composer({
                 {PROVIDERS.map((meta) => {
                   const config = state.settings.providers[meta.id];
                   const ready = isConfigured(meta.id, config);
-                  const all = Array.from(new Set([...config.models, ...meta.models, model]));
+                  // Only connected providers are listed. A provider without a
+                  // key stays out of the menu instead of adding dozens of
+                  // rows that cannot run; "Manage providers" below connects it.
+                  if (!ready) return null;
+                  const all = Array.from(
+                    new Set([
+                      ...config.models,
+                      ...meta.models,
+                      ...(meta.id === provider ? [model] : []),
+                    ]),
+                  );
                   const models = all
                     .filter(
                       (entry) =>
@@ -734,22 +745,36 @@ export function Composer({
                   // of hiding all but eight behind the search box.
                   const shown = models.slice(0, 200);
                   // While searching, only groups with a hit are worth showing.
-                  if (query !== "" && (!ready || shown.length === 0)) return null;
+                  if (query !== "" && shown.length === 0) return null;
+                  // Folded providers stay folded until the user searches.
+                  const folded = query === "" && foldedProviders.has(meta.id);
 
                   return (
-                    <div className="model-group" key={meta.id}>
-                      <div className="model-group-label">
-                        <span>{meta.name}</span>
+                    <div className={cx("model-group", folded && "is-folded")} key={meta.id}>
+                      <button
+                        type="button"
+                        className="model-group-label"
+                        aria-expanded={!folded}
+                        onClick={() =>
+                          setFoldedProviders((current) => {
+                            const next = new Set(current);
+                            if (next.has(meta.id)) next.delete(meta.id);
+                            else next.add(meta.id);
+                            return next;
+                          })
+                        }
+                      >
+                        <span className="model-group-name">
+                          <Icon name="chevronDown" size={11} />
+                          {meta.name}
+                        </span>
                         {meta.local ? (
                           <span className="model-tag">local</span>
-                        ) : ready ? (
-                          <span className="model-tag">{all.length}</span>
                         ) : (
-                          <span className="model-tag">needs key</span>
+                          <span className="model-tag">{all.length}</span>
                         )}
-                      </div>
-                      {ready ? (
-                        shown.map((entry) => (
+                      </button>
+                      {!folded && shown.map((entry) => (
                           <button
                             key={`${meta.id}-${entry}`}
                             type="button"
@@ -784,21 +809,8 @@ export function Composer({
                               <Icon name="check" size={14} />
                             )}
                           </button>
-                        ))
-                      ) : (
-                        <button
-                          type="button"
-                          className="popover-row model-option is-muted"
-                          onClick={() => {
-                            setMenu(null);
-                            onOpenProviders();
-                          }}
-                        >
-                          <span className="popover-title">Connect {meta.name}</span>
-                          <Icon name="chevronRight" size={14} />
-                        </button>
-                      )}
-                      {ready && shown.length < all.length && query === "" && (
+                        ))}
+                      {!folded && shown.length < all.length && query === "" && (
                         <p className="popover-hint">
                           {all.length - shown.length} more — search to narrow
                         </p>

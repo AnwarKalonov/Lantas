@@ -11,9 +11,14 @@ import { Transcript } from "./Transcript";
 import { DaySeparator, type ContextSegment, type DatedMessage } from "./assistant-ui";
 import {
   ModelSelectorContent,
+  ModelSelectorEmpty,
+  ModelSelectorGroups,
+  ModelSelectorList,
   ModelSelectorRoot,
+  ModelSelectorSearch,
   ModelSelectorTrigger,
 } from "./assistant-ui/elements/model-selector";
+import { contextSegmentsFor } from "../lib/context";
 import { liveMood, settledMood, type MascotExpression } from "../lib/mascot";
 import { cx } from "../lib/util";
 
@@ -77,13 +82,28 @@ export function SessionView({
   const [reaction, setReaction] = useState<{ expression: MascotExpression; label: string } | null>(
     null,
   );
+  const [modelQuery, setModelQuery] = useState("");
   const agentName = AGENTS.find((item) => item.id === session.agent)?.name ?? "Agent";
   const currentModelId = `${session.provider}/${session.model}`;
+  // Only providers the user connected are listed. A provider without a key
+  // adds just the model this thread already runs, so the trigger still
+  // names it and the popover stays short.
   const modelOptions = useMemo(() => {
     const options: Array<{ id: string; name: string; description?: string; disabled?: boolean }> = [];
     for (const meta of PROVIDERS) {
       const config = state.settings.providers[meta.id];
       const connected = isConfigured(meta.id, config);
+      if (!connected) {
+        if (meta.id === session.provider) {
+          options.push({
+            id: currentModelId,
+            name: prettyModel(session.model),
+            description: meta.name,
+            disabled: true,
+          });
+        }
+        continue;
+      }
       const list = config.models.length ? config.models : meta.models;
       for (const entry of list) {
         const id = `${meta.id}/${entry}`;
@@ -92,7 +112,6 @@ export function SessionView({
           id,
           name: prettyModel(entry),
           description: meta.name,
-          disabled: !connected && id !== currentModelId,
         });
       }
     }
@@ -101,49 +120,28 @@ export function SessionView({
     }
     return options;
   }, [state.settings.providers, currentModelId, session.model, session.provider]);
-  const contextSegments = useMemo<ContextSegment[]>(() => {
-    let user = 0;
-    let replies = 0;
-    let work = 0;
-    let files = 0;
-    for (const message of session.messages) {
-      if (message.role === "user") {
-        for (const part of message.parts) {
-          if (part.kind === "text") user += Math.ceil(part.text.length / 4);
-        }
-        user += (message.attachments ?? []).reduce(
-          (sum, file) => sum + Math.ceil((file.body?.length ?? 0) / 4),
-          0,
-        );
-      } else {
-        for (const part of message.parts) {
-          if (part.kind === "text") replies += Math.ceil(part.text.length / 4);
-          else if (part.kind === "reasoning") work += Math.ceil(part.text.length / 4);
-          else if (part.kind === "tool")
-            work += Math.ceil((part.label.length + (part.detail?.length ?? 0)) / 4);
-          else if (part.kind === "shell")
-            work += Math.ceil((part.command.length + part.output.join("").length) / 4);
-          else if (part.kind === "diff")
-            work += part.lines.reduce((sum, line) => sum + Math.ceil(line.text.length / 4), 0);
-          else if (part.kind === "artifact") files += Math.ceil(part.bytes / 4);
-          else if (part.kind === "showcase") files += 20 + (part.showcase.files?.length ?? 0) * 40;
-        }
+  const modelGroups = useMemo(() => {
+    const groups: Array<{ id: string; label: string; models: typeof modelOptions }> = [];
+    for (const option of modelOptions) {
+      const cut = option.id.indexOf("/");
+      const providerId = cut > 0 ? option.id.slice(0, cut) : option.id;
+      let group = groups.find((entry) => entry.id === providerId);
+      if (!group) {
+        group = {
+          id: providerId,
+          label: PROVIDERS.find((meta) => meta.id === providerId)?.name ?? providerId,
+          models: [],
+        };
+        groups.push(group);
       }
+      group.models.push(option);
     }
-    const raw: ContextSegment[] = [
-      { label: "Your messages", tokens: user, tint: "var(--brand)" },
-      { label: "Replies", tokens: replies, tint: "#60a5fa" },
-      { label: "Tools and thinking", tokens: work, tint: "#a78bfa" },
-      { label: "Files", tokens: files, tint: "#34d399" },
-    ].filter((segment) => segment.tokens > 0);
-    if (!raw.length) return [];
-    const total = raw.reduce((sum, segment) => sum + segment.tokens, 0);
-    const real = session.tokens && session.tokens > 0 ? session.tokens : total;
-    return raw.map((segment) => ({
-      ...segment,
-      tokens: Math.max(1, Math.round((segment.tokens / total) * real)),
-    }));
-  }, [session.messages, session.tokens]);
+    return groups;
+  }, [modelOptions]);
+  const contextSegments = useMemo<ContextSegment[]>(
+    () => (session ? contextSegmentsFor(session) : []),
+    [session],
+  );
   // Day-grouped timeline for the assistant-ui DaySeparator overview popover.
   const datedMessages = useMemo<DatedMessage[]>(() => {
     const now = new Date();
@@ -364,6 +362,9 @@ export function SessionView({
           <ModelSelectorRoot
             models={modelOptions}
             value={currentModelId}
+            onOpenChange={(open) => {
+              if (!open) setModelQuery("");
+            }}
             onValueChange={(id) => {
               const cut = id.indexOf("/");
               if (cut <= 0) return;
@@ -371,7 +372,17 @@ export function SessionView({
             }}
           >
             <ModelSelectorTrigger variant="ghost" size="sm" className="aui-model-trigger" />
-            <ModelSelectorContent align="start" searchable className="aui-model-content" />
+            <ModelSelectorContent align="start" searchable className="aui-model-content">
+              <ModelSelectorSearch
+                placeholder="Search models..."
+                value={modelQuery}
+                onValueChange={setModelQuery}
+              />
+              <ModelSelectorList>
+                <ModelSelectorEmpty />
+                <ModelSelectorGroups groups={modelGroups} query={modelQuery} />
+              </ModelSelectorList>
+            </ModelSelectorContent>
           </ModelSelectorRoot>
         </span>
         </div>

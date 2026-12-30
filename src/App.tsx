@@ -172,6 +172,7 @@ import {
   writeWorkspacePath,
 } from "./lib/workspace";
 import { looksLikePath } from "./lib/paths";
+import { asksForTodoList, todosFromReply } from "./lib/todos";
 import { playChime } from "./lib/chime";
 import { gitStatus } from "./lib/git";
 import { getLinkedRepo, publishLinkedRepo } from "./lib/githubFlow";
@@ -3444,6 +3445,7 @@ export function App() {
           // The checklist is shared live with the panel and the model: keep a
           // local copy so back-to-back todo calls in one turn see each other.
           let todosLive: Todo[] = snapshot?.todos ?? [];
+          let todosTouched = false;
           const toolCtx: ToolContext = {
             files: toolFiles,
             root: active.root,
@@ -3494,6 +3496,7 @@ export function App() {
               return current ? current.todos : todosLive;
             },
             setTodos: (todos) => {
+              todosTouched = true;
               todosLive = todos;
               updateSession(sessionId, (current) => ({ ...current, todos }));
             },
@@ -4273,6 +4276,21 @@ export function App() {
           // adds its prompt and completion tokens to the total spent, and the
           // last round's input + output is what the context window holds now.
           flushText();
+          // A checklist request always lands in the shared to-do list. If the
+          // model wrote the list in its reply and never called the todo tool,
+          // take the reply's items so the Context panel and the thread show it.
+          if (!todosTouched && asksForTodoList(text)) {
+            const captured = todosFromReply(streamed);
+            if (captured.length >= 2) {
+              const existing = new Set(todosLive.map((todo) => todo.text.trim().toLowerCase()));
+              const added = captured.filter((todo) => !existing.has(todo.text.toLowerCase()));
+              if (added.length > 0) {
+                const list = [...todosLive.filter((todo) => todo.by === "user"), ...added];
+                todosLive = list;
+                updateSession(sessionId, (current) => ({ ...current, todos: list }));
+              }
+            }
+          }
           const estimatedPrompt = Math.max(1, Math.round((system.length + text.length) / 4) + 200);
           const estimatedOutput = Math.max(1, Math.round(streamed.length / 4) + 20);
           const tokens = usageSeen && spentInput + spentOutput > 0 ? spentInput + spentOutput : estimatedPrompt + estimatedOutput;

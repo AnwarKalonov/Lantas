@@ -22,14 +22,20 @@ export function TodoList({
   title = "Todos",
   description,
   maxVisible,
+  onToggle,
+  onRemove,
   className,
   ...props
-}: Omit<ComponentProps<"div">, "children" | "items" | "revision" | "title"> & {
+}: Omit<ComponentProps<"div">, "children" | "items" | "revision" | "title" | "onToggle" | "onRemove"> & {
   items: readonly TodoItem[];
   revision?: number | undefined;
   title?: string | undefined;
   description?: string | undefined;
   maxVisible?: number | undefined;
+  /** When set, the status mark is a button that flips the item. */
+  onToggle?: ((item: TodoItem) => void) | undefined;
+  /** When set, each row gets a remove button. */
+  onRemove?: ((item: TodoItem) => void) | undefined;
 }) {
   const done = items.filter((item) => item.status === "done").length;
   const total = items.filter((item) => item.status !== "cancelled").length;
@@ -79,32 +85,50 @@ export function TodoList({
             index >= visibleCount &&
             item.status !== "active" &&
             item.status !== "failed";
+          const statusMark =
+            item.status === "done" ? (
+              <span className="border-foreground/20 bg-foreground/[0.06] flex size-3.5 items-center justify-center rounded-[5px] border">
+                <CheckIcon className="text-muted-foreground size-2.5" />
+              </span>
+            ) : item.status === "failed" ? (
+              <span className="flex size-3.5 items-center justify-center rounded-[5px] border border-red-600/25 bg-red-600/[0.08] dark:border-red-400/25 dark:bg-red-400/[0.08]">
+                <XIcon className="size-2.5 text-red-600 dark:text-red-400" />
+              </span>
+            ) : item.status === "cancelled" ? (
+              <span className="border-foreground/15 text-muted-foreground flex size-3.5 items-center justify-center rounded-[5px] border">
+                <MinusIcon className="size-2.5" />
+              </span>
+            ) : item.status === "active" ? (
+              <Loader2Icon className="size-3.5 animate-spin text-blue-500 motion-reduce:animate-none dark:text-blue-400" />
+            ) : (
+              <span className="border-foreground/15 size-3.5 rounded-[5px] border" />
+            );
           const rowClassName =
             "fade-in slide-in-from-bottom-1 animate-in fill-mode-both flex items-start gap-2.5 py-0.5 text-[13.5px] duration-300 motion-reduce:animate-none";
           const row = (
             <>
-              <span
-                aria-hidden
-                className="flex size-4 h-5 shrink-0 items-center justify-center"
-              >
-                {item.status === "done" ? (
-                  <span className="border-foreground/20 bg-foreground/[0.06] flex size-3.5 items-center justify-center rounded-[5px] border">
-                    <CheckIcon className="text-muted-foreground size-2.5" />
-                  </span>
-                ) : item.status === "failed" ? (
-                  <span className="flex size-3.5 items-center justify-center rounded-[5px] border border-red-600/25 bg-red-600/[0.08] dark:border-red-400/25 dark:bg-red-400/[0.08]">
-                    <XIcon className="size-2.5 text-red-600 dark:text-red-400" />
-                  </span>
-                ) : item.status === "cancelled" ? (
-                  <span className="border-foreground/15 text-muted-foreground flex size-3.5 items-center justify-center rounded-[5px] border">
-                    <MinusIcon className="size-2.5" />
-                  </span>
-                ) : item.status === "active" ? (
-                  <Loader2Icon className="size-3.5 animate-spin text-blue-500 motion-reduce:animate-none dark:text-blue-400" />
-                ) : (
-                  <span className="border-foreground/15 size-3.5 rounded-[5px] border" />
-                )}
-              </span>
+              {onToggle ? (
+                <button
+                  type="button"
+                  aria-label={
+                    item.status === "done"
+                      ? `Mark ${item.text} as not done`
+                      : `Mark ${item.text} as done`
+                  }
+                  aria-pressed={item.status === "done"}
+                  onClick={() => onToggle(item)}
+                  className="flex size-4 h-5 shrink-0 cursor-pointer items-center justify-center"
+                >
+                  {statusMark}
+                </button>
+              ) : (
+                <span
+                  aria-hidden
+                  className="flex size-4 h-5 shrink-0 items-center justify-center"
+                >
+                  {statusMark}
+                </span>
+              )}
               <span className="sr-only">{item.status}</span>
               <div className="min-w-0 flex-1 leading-5 break-words">
                 <span
@@ -133,6 +157,17 @@ export function TodoList({
                   </p>
                 ) : null}
               </div>
+              {onRemove ? (
+                <button
+                  type="button"
+                  aria-label={`Remove ${item.text}`}
+                  title="Remove task"
+                  onClick={() => onRemove(item)}
+                  className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] flex size-5 shrink-0 items-center justify-center self-start rounded-md opacity-60 transition-opacity hover:opacity-100"
+                >
+                  <XIcon className="size-3" />
+                </button>
+              ) : null}
             </>
           );
 

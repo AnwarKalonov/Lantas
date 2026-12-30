@@ -33,6 +33,7 @@ export function ModelPicker({
   const { state, setSettings } = useStore();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [discovering, setDiscovering] = useState(false);
   const asked = useRef<Set<string>>(new Set());
   const root = useRef<HTMLDivElement>(null);
@@ -195,32 +196,54 @@ export function ModelPicker({
           </label>
 
           <div className="mp-list">
-            {groups.map(({ meta, models }) => (
-              <div className="mp-group" key={meta.id}>
-                <div className="mp-group-head">{meta.name}</div>
-                {models.map((entry) => {
-                  const active = meta.id === provider && entry === model;
-                  return (
-                    <button
-                      key={`${meta.id}-${entry}`}
-                      type="button"
-                      className={cx("mp-row", active && "is-active")}
-                      role="option"
-                      aria-selected={active}
-                      onClick={() => {
-                        onPick(meta.id, entry);
-                        setOpen(false);
-                        setQuery("");
-                      }}
-                    >
-                      <span className="mp-row-name">{prettyModel(entry)}</span>
-                      {isFreeModel(meta.id, entry) && <span className="mp-free">free</span>}
-                      {active && <Icon name="check" size={12} />}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
+            {groups.map(({ meta, models }) => {
+              // A folded provider stays folded until the user searches, so
+              // a search never hides a matching model in a closed group.
+              const closed = !term && collapsed.has(meta.id);
+              return (
+                <div className={cx("mp-group", closed && "is-collapsed")} key={meta.id}>
+                  <button
+                    type="button"
+                    className="mp-group-head"
+                    aria-expanded={!closed}
+                    onClick={() =>
+                      setCollapsed((current) => {
+                        const next = new Set(current);
+                        if (next.has(meta.id)) next.delete(meta.id);
+                        else next.add(meta.id);
+                        return next;
+                      })
+                    }
+                  >
+                    <Icon name="chevronDown" size={11} />
+                    <span className="mp-group-name">{meta.name}</span>
+                    <span className="mp-group-count">{models.length}</span>
+                  </button>
+                  {!closed &&
+                    models.map((entry) => {
+                      const active = meta.id === provider && entry === model;
+                      return (
+                        <button
+                          key={`${meta.id}-${entry}`}
+                          type="button"
+                          className={cx("mp-row", active && "is-active")}
+                          role="option"
+                          aria-selected={active}
+                          onClick={() => {
+                            onPick(meta.id, entry);
+                            setOpen(false);
+                            setQuery("");
+                          }}
+                        >
+                          <span className="mp-row-name">{prettyModel(entry)}</span>
+                          {isFreeModel(meta.id, entry) && <span className="mp-free">free</span>}
+                          {active && <Icon name="check" size={12} />}
+                        </button>
+                      );
+                    })}
+                </div>
+              );
+            })}
 
             {groups.length === 0 && (
               <p className="mp-empty">

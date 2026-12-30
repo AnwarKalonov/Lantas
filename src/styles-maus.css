@@ -259,6 +259,55 @@
   background: var(--card-bg);
 }
 
+/* The ReUI sheet paints code, shell, diff, source and file cards near-black
+   (#0e0e0e to #161616). Those were black blocks on the light theme and a
+   different black on the dark ramp; they all read from the theme steps now. */
+.session.chat .md-code,
+.session.chat .diff-block,
+.session.chat .shell-block {
+  border-color: var(--line);
+  background: var(--raised);
+  color: var(--text-2);
+}
+
+.session.chat .md-code-head {
+  border-bottom-color: var(--line);
+  background: var(--surface);
+  color: var(--text-3);
+}
+
+.session.chat .md-code code,
+.session.chat .md-code-copy {
+  color: var(--text-3);
+}
+
+.session.chat .md-code-copy:hover {
+  color: var(--text);
+}
+
+.session.chat .source-chip,
+.session.chat .attach-chip,
+.session.chat .msg-file {
+  border-color: var(--line);
+  background: var(--raised);
+  color: var(--text-2);
+}
+
+.session.chat .source-chip:hover {
+  border-color: var(--line-strong);
+  background: var(--raised-2);
+}
+
+.session.chat .source-fav {
+  background: var(--raised-2);
+  color: var(--text-3);
+}
+
+.session.chat .artifact-card {
+  border-color: var(--line);
+  background: var(--card-bg);
+}
+
 [data-theme="dark"] .slash-menu,
 [data-theme="dark"] .popover {
   border-color: var(--line-strong);

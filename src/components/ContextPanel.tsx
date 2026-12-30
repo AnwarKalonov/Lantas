@@ -5,7 +5,14 @@ import { getProvider, isConfigured, prettyModel } from "../lib/providers";
 import { useStore } from "../lib/store";
 import { cx, formatCost, formatTokens } from "../lib/util";
 import { Icon } from "./Icons";
-import { MessagePair, ScrollAnchor, type ScrollAnchorMessage } from "./assistant-ui";
+import { contextSegmentsFor } from "../lib/context";
+import {
+  ContextBreakdown,
+  MessagePair,
+  ScrollAnchor,
+  TodoList,
+  type ScrollAnchorMessage,
+} from "./assistant-ui";
 
 export function ContextPanelContent({
   session,
@@ -32,6 +39,7 @@ export function ContextPanelContent({
   const workspaceFiles = state.workspace.filter((file) => !file.dir);
   const todos = session?.todos ?? [];
   const files = session?.files ?? [];
+  const contextSegments = session ? contextSegmentsFor(session) : [];
   const [recapPaused, setRecapPaused] = useState(false);
   const [recapRun, setRecapRun] = useState(0);
   const textOf = (message: Message) =>
@@ -289,42 +297,25 @@ export function ContextPanelContent({
             </section>
 
             <section className="panel-section">
-              <h3>
-                Todos
-                <span className="section-count">
-                  {todos.filter((todo) => todo.done).length}/{todos.length}
-                </span>
-              </h3>
+              <h3>Todos</h3>
               {todos.length > 0 && (
-                <div className="todo-list">
-                  {todos.map((todo) => (
-                    <div className="todo-item" key={todo.id}>
-                      <button
-                        type="button"
-                        className={cx("todo-row", todo.done && "is-done", todo.active && "is-active")}
-                        onClick={() => toggleTodo(todo.id)}
-                        aria-pressed={todo.done}
-                      >
-                        <span className="todo-box">
-                          {todo.done ? <Icon name="check" size={11} /> : null}
-                        </span>
-                        <span className="todo-text">
-                          {todo.text}
-                          {todo.by === "ai" ? <span className="todo-by">AI</span> : null}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="todo-remove"
-                        onClick={() => removeTodo(todo.id)}
-                        aria-label={`Remove ${todo.text}`}
-                        title="Remove task"
-                      >
-                        <Icon name="close" size={10} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                <TodoList
+                  className="panel-todos"
+                  title="Shared tasks"
+                  maxVisible={8}
+                  items={todos.map((todo) => ({
+                    id: todo.id,
+                    text: todo.text,
+                    status: todo.done
+                      ? ("done" as const)
+                      : todo.active
+                        ? ("active" as const)
+                        : ("pending" as const),
+                    description: todo.by === "ai" ? "Added by Lantas" : undefined,
+                  }))}
+                  onToggle={(item) => toggleTodo(item.id)}
+                  onRemove={(item) => removeTodo(item.id)}
+                />
               )}
               <form
                 className="todo-add"
@@ -349,6 +340,14 @@ export function ContextPanelContent({
                   Ask Lantas for a checklist, or add a task here. Both of you see the same list.
                 </p>
               )}
+            </section>
+
+            <section className="panel-section panel-context-breakdown">
+              <ContextBreakdown
+                className="panel-context-card"
+                segments={contextSegments}
+                limit={session.contextWindow}
+              />
             </section>
 
             {files.length > 0 && (

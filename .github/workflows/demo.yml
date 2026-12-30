@@ -121,6 +121,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          # Only the DMGs: the Lantas Live helper artifact is an internal build
+          # input for the app jobs, not something to attach to the release.
+          pattern: Lantas-Demo-*
           path: demo-assets
           merge-multiple: true
 

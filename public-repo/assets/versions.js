@@ -8,7 +8,7 @@
 const REPO = "AnwarKalonov/Lantas";
 const API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
 const RELEASES = `https://github.com/${REPO}/releases`;
-const CACHE_KEY = "lantas:releases:v4";
+const CACHE_KEY = "lantas:releases:v5";
 const CACHE_MS = 10 * 60 * 1000;
 
 const pick = (sel, root = document) => root.querySelector(sel);
@@ -87,6 +87,9 @@ function buildsOf(release) {
   const intel = (name) => name.includes("x64") || name.includes("x86_64") || name.includes("intel");
   const armDmg = find((name) => arm(name) && name.endsWith(".dmg"));
   const intelDmg = find((name) => intel(name) && name.endsWith(".dmg"));
+  const winExe = find((name) => name.endsWith(".exe") && intel(name));
+  const appImage = find((name) => name.endsWith(".appimage") && (name.includes("amd64") || intel(name)));
+  const deb = find((name) => name.endsWith(".deb") && (name.includes("amd64") || intel(name)));
   const armZip = find((name) => arm(name) && name.endsWith(".zip") && !name.includes("extension"));
   const intelZip = find((name) => intel(name) && name.endsWith(".zip") && !name.includes("extension"));
   const extension = find((name) => name.includes("extension") && name.endsWith(".zip"));
@@ -94,6 +97,9 @@ function buildsOf(release) {
   return [
     pick(armDmg, "Apple silicon · dmg", "mac"),
     pick(intelDmg, "Intel · dmg", "mac"),
+    pick(winExe, "Windows · setup", "win"),
+    pick(appImage, "Linux · AppImage", "linux"),
+    pick(deb, "Linux · deb", "linux"),
     pick(armZip, "Apple silicon · app.zip", "mac"),
     pick(intelZip, "Intel · app.zip", "mac"),
     pick(extension, "Chrome extension", "ext"),

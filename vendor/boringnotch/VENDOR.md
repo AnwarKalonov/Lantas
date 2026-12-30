@@ -142,20 +142,26 @@ changes below.
 - `boringNotch/ContentView.swift`: hosts the Lantas hooks (approval handling,
   collapse request, closed Lantas pill inside the notch, top-edge reveal, hide
   on concealed, the `NotchHitReporter` and the pointer-on/off hover
-  notifications) and the Lantas and clipboard tab cases. Open and close copy
-  upstream Boring Notch `ContentView.swift`: the open height is a
-  `.frame(height: vm.notchState == .open ? vm.notchSize.height : nil)` on the
-  finished notch surface, AFTER the black fill, clip shape and bottom padding,
-  animated with `openAnimation` (0.42 s, damping 0.8) and `closeAnimation`
-  (0.45 s, damping 1.0) on `vm.notchState`, and the page enters with
-  `.scale(scale: 0.8, anchor: .top).combined(with: .opacity)`. Moving the frame
-  before the background or resizing the window during the transition makes the
-  notch snap open; do not do either. Hover opens after a 30 ms debounce and is
-  blocked only while the Hello animation runs
-  (`coordinator.helloAnimationRunning`), not by `firstLaunch`. Tab switches
-  keep one soft spring on `notchSize`. `extensions/PanGesture.swift` is drag
-  only: the scroll-wheel monitor was removed so scrolling over the notch
-  never opens, closes or grows it.
+  notifications) and the Lantas and clipboard tab cases. Open and close (1.60.0):
+  the height `.frame(height: vm.notchState == .open ? vm.notchSize.height : nil,
+  alignment: .top)` sits BEFORE the black fill and the clip shape, so the black
+  surface itself is exactly `notchSize.height` on every frame and the content
+  is pinned to the top and revealed by the growing clip. It is animated with
+  `openAnimation` (0.42 s, damping 0.8) and `closeAnimation` (0.45 s, damping
+  1.0) on `vm.notchState`, and with the same spring on `vm.notchSize` so a tab
+  change springs the surface to the new height. Every page and element change
+  is a vertical slide only, never a fade: the open page sits in a
+  `ZStack(alignment: .top)` with `.id(coordinator.currentView)`,
+  `.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)` and
+  `.transition(.asymmetric(insertion: .move(edge: .top), removal: .move(edge:
+  .top)))`, animated on `coordinator.currentView`; the closed Lantas pill and
+  the approval bubble use `.lantasFromTop`, which is `.move(edge: .top)` in
+  both directions; `NotchHomeView` slides the same way. Do not resize the
+  helper window during the transition. Hover opens after a 30 ms debounce and
+  is blocked only while the Hello animation runs
+  (`coordinator.helloAnimationRunning`), not by `firstLaunch`.
+  `extensions/PanGesture.swift` is drag only: the scroll-wheel monitor was
+  removed so scrolling over the notch never opens, closes or grows it.
 - `boringNotch/components/Settings/SettingsView.swift`: shows the Lantas logo.
 - `boringNotch/models/BoringViewModel.swift`, `Constants.swift`,
   `enums/generic.swift`, `BoringViewCoordinator.swift`, `matters.swift`,

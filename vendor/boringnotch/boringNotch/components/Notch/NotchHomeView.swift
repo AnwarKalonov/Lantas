@@ -431,8 +431,8 @@ struct NotchHomeView: View {
                 mainContent
             }
         }
-        // simplified: use a straightforward opacity transition
-        .transition(.opacity)
+        // Slide up and down only; no fade.
+        .transition(.move(edge: .top))
     }
 
     private var shouldShowCamera: Bool {
@@ -461,7 +461,7 @@ struct NotchHomeView: View {
                     .animation(.interactiveSpring(response: 0.32, dampingFraction: 0.76, blendDuration: 0), value: shouldShowCamera)
             }
         }
-        .transition(.asymmetric(insertion: .opacity.combined(with: .move(edge: .top)), removal: .opacity))
+        .transition(.asymmetric(insertion: .move(edge: .top), removal: .move(edge: .top)))
     }
 }
 

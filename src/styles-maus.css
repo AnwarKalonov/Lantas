@@ -938,17 +938,70 @@ html[data-window-idle="true"] *::after {
   background: transparent;
 }
 
-[data-theme="dark"] #root .session.chat .user-card {
-  background: var(--raised);
-}
-
 [data-theme="dark"] #root .session.chat .composer,
 [data-theme="dark"] #root .home .composer {
   background: var(--bg);
 }
 
 [data-theme="dark"] #root .session.chat .run-head:hover {
-  background: var(--sel);
+  background: var(--bg);
+}
+
+/* ==========================================================================
+   1.60.0 — dark chat: one tone, no shapes
+   The 1.59.0 pass flattened the named blocks. What was left were small
+   pills and tiles drawn by Tailwind token classes (bg-foreground/[0.06],
+   bg-muted, dark:bg-popover), the showcase cards and the user bubble, plus
+   black shadows and a mascot drop shadow. On the #171717 dark page each one
+   read as a shape of another dark tone; in light mode the same pieces are
+   white on white, so the problem never showed there. In the dark chat only
+   text and hairlines stay: every tinted fill is cleared and no black shadow
+   is drawn.
+   ========================================================================== */
+
+[data-theme="dark"] #root .session.chat .showcase-card,
+[data-theme="dark"] #root .session.chat .showcase-head-icon,
+[data-theme="dark"] #root .session.chat .showcase-finder-head,
+[data-theme="dark"] #root .session.chat .chat-jump {
+  background: var(--bg);
+  box-shadow: none;
+}
+
+[data-theme="dark"] #root .session.chat .user-card {
+  border-color: var(--line-strong);
+  background: var(--bg);
+}
+
+[data-theme="dark"] #root .home .suggestion,
+[data-theme="dark"] #root .home .suggestion:hover {
+  background: transparent;
+}
+
+[data-theme="dark"] #root .session.chat .composer,
+[data-theme="dark"] #root .home .composer,
+[data-theme="dark"] #root .session.chat .composer:focus-within,
+[data-theme="dark"] #root .home .composer:focus-within {
+  box-shadow: none;
+}
+
+[data-theme="dark"] #root .home .home-mascot {
+  filter: none;
+}
+
+/* Tailwind token chips, tiles and cards inside the dark chat: transparent,
+   so only their hairline border and text remain. */
+[data-theme="dark"] #root .session.chat .transcript [class*="bg-foreground/"],
+[data-theme="dark"] #root .session.chat .transcript [class*="bg-muted"],
+[data-theme="dark"] #root .session.chat .transcript [class*="bg-accent"],
+[data-theme="dark"] #root .session.chat .transcript [class*="bg-secondary"],
+[data-theme="dark"] #root .session.chat .transcript [class*="bg-popover"],
+[data-theme="dark"] #root .session.chat .transcript [class*="bg-card"],
+[data-theme="dark"] #root .session.chat .transcript [class*="bg-input"],
+[data-theme="dark"] #root .session.chat .transcript [class*="bg-background"],
+[data-theme="dark"] #root .context-panel [class*="bg-foreground/"],
+[data-theme="dark"] #root .home [class*="bg-foreground/"],
+[data-theme="dark"] #root .home [class*="bg-muted"] {
+  background-color: transparent !important;
 }
 
 /* ── Context panel: Overview summary + context-bar hover paragraph ───────── */

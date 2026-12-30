@@ -97,7 +97,16 @@ struct ContentView: View {
         
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
+                // The height frame sits BEFORE the black fill and the clip, so
+                // the black surface itself is exactly as tall as the notch on
+                // every frame of the spring. The content is pinned to the top
+                // and revealed by the growing clip, instead of the surface
+                // snapping to its new size first and the frame catching up.
                 let mainLayout = NotchLayout()
+                    .frame(
+                        height: vm.notchState == .open ? vm.notchSize.height : nil,
+                        alignment: .top
+                    )
                     .frame(alignment: .top)
                     .padding(
                         .horizontal,
@@ -118,19 +127,22 @@ struct ContentView: View {
                         vm.effectiveClosedNotchHeight == 0 ? 10 : 0
                     )
                 
-                // Same structure as upstream boring.notch: the open height is
-                // a frame on the finished layout (after the black fill and the
-                // clip), and the notch-state spring animates that frame. That
-                // grows and shrinks every pixel of the surface instead of
-                // swapping frames, so hover opens smoothly with no skip.
                 mainLayout
-                    .frame(height: vm.notchState == .open ? vm.notchSize.height : nil)
                     .conditionalModifier(true) { view in
                         let openAnimation = Animation.spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
                         let closeAnimation = Animation.spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0)
                         
                         return view
                             .animation(vm.notchState == .open ? openAnimation : closeAnimation, value: vm.notchState)
+                            // A tab change can ask for a taller or shorter
+                            // notch. Spring the surface to the new height too,
+                            // using the same open or close spring as the state.
+                            .animation(
+                                vm.notchState == .open
+                                    ? openAnimation
+                                    : closeAnimation,
+                                value: vm.notchSize
+                            )
                             .animation(.smooth, value: gestureProgress)
                     }
                     .contentShape(Rectangle())
@@ -451,7 +463,7 @@ struct ContentView: View {
               }
               .zIndex(2)
             if vm.notchState == .open {
-                VStack {
+                ZStack(alignment: .top) {
                     switch coordinator.currentView {
                     case .home:
                         NotchHomeView(albumArtNamespace: albumArtNamespace)
@@ -463,15 +475,19 @@ struct ContentView: View {
                         ShelfView()
                     }
                 }
-                // Upstream boring.notch page transition: the page settles in
-                // from the top while the notch frame grows to hold it. Tab
-                // switches only swap the VStack's body in place; the page
-                // itself is not re-inserted, so tab clicks still land where
-                // they were aimed.
+                .id(coordinator.currentView)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // Up or down only, never a fade. The page drops in from the
+                // top edge while the black surface grows, slides back up when
+                // the notch closes, and on a tab switch the old page slides up
+                // as the new one slides down. The tab buttons live in the
+                // header, outside this view, so they keep their clicks.
                 .transition(
-                    .scale(scale: 0.8, anchor: .top)
-                    .combined(with: .opacity)
-                    .animation(.smooth(duration: 0.35))
+                    .asymmetric(
+                        insertion: .move(edge: .top),
+                        removal: .move(edge: .top)
+                    )
+                    .animation(.spring(response: 0.38, dampingFraction: 0.86, blendDuration: 0))
                 )
                 .zIndex(1)
                 .allowsHitTesting(vm.notchState == .open)
@@ -481,6 +497,7 @@ struct ContentView: View {
         .onDrop(of: [.fileURL, .url, .utf8PlainText, .plainText, .data], delegate: GeneralDropTargetDelegate(isTargeted: $vm.generalDropTargeting))
         .animation(.spring(response: 0.3, dampingFraction: 0.86, blendDuration: 0), value: collapsedActive)
         .animation(.spring(response: 0.3, dampingFraction: 0.86, blendDuration: 0), value: lantasBridge.approval?.id)
+        .animation(.spring(response: 0.38, dampingFraction: 0.86, blendDuration: 0), value: coordinator.currentView)
     }
 
     @ViewBuilder
@@ -903,10 +920,11 @@ struct NotchHitReporter: NSViewRepresentable {
 
 private extension AnyTransition {
     /// Comes down from the notch's top edge, and goes back up when it leaves.
+    /// Slide only: no opacity fade.
     static var lantasFromTop: AnyTransition {
         .asymmetric(
-            insertion: .move(edge: .top).combined(with: .opacity),
-            removal: .move(edge: .top).combined(with: .opacity)
+            insertion: .move(edge: .top),
+            removal: .move(edge: .top)
         )
     }
 }

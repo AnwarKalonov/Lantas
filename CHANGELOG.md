@@ -2,6 +2,15 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.60.0 — 30 December 2026
+
+### Notch
+- **Smooth expand and collapse.** The open height frame now sits before the black fill and the clip shape, pinned to the top, so the black surface itself is the notch height on every frame of the spring and the content is revealed by the growing clip. A tab change springs the surface to the new height with the same open or close spring.
+- **Pages slide up and down only.** The open page is keyed by the current tab and uses a top-edge move transition in both directions: it drops in from the top while the notch grows, slides back up on close, and on a tab switch the old page slides up as the new one slides down. The scale-plus-fade transition is removed. The closed Lantas pill and the approval bubble slide the same way with no opacity fade.
+
+### Chat
+- **Dark chat is one flat tone.** The small pills and tiles drawn by Tailwind token classes (step chips, web search query pills, icon tiles, checkboxes), the showcase cards, the user bubble, the home suggestion buttons, the context panel chips, the composer's black shadow and the mascot drop shadow no longer draw a second dark tone in dark mode. Only text and hairlines stay on the `#171717` page.
+
 ## 1.59.0 — 30 December 2026
 
 ### Notch

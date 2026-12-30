@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#060607">
+  <title>Community forum — Lantas</title>
+  <meta name="description" content="The Lantas community forum: ask a question, report an issue or share a setup. Reading is open to everyone; sign in to post.">
+  <link rel="icon" href="assets/img/mark.png" type="image/png">
+  <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/dm-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/lantas.css">
+</head>
+<body data-page="forum">
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-arrow-ur" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol>
+      <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5L12 4l8 6.5V19a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 19v-8.5z"/><path d="M9.5 20.5v-6h5v6"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M8 5v14M16 5v14M3.5 9.5h4.5M3.5 14.5h4.5M16 9.5h4.5M16 14.5h4.5"/></symbol>
+      <symbol id="i-notch" viewBox="0 0 24 24"><path d="M3.5 5.5h17v5.2a3 3 0 01-3 3H6.5a3 3 0 01-3-3z"/><circle cx="17.4" cy="8.2" r=".9" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-window" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 17v3.5"/></symbol>
+      <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M6 3.5l11.5 7-5 1.6 3.2 5.6-2.4 1.3-3.2-5.6L6 16.8z"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11l4.5 4.5L16.5 11M5 19.5h14"/></symbol>
+      <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19.5c-4 1.2-4-2-5.5-2.5M15 21v-3.2c0-.9-.1-1.3-.5-1.7 2.3-.3 4.6-1.2 4.6-5.1a4 4 0 00-1.1-2.8 3.7 3.7 0 00-.1-2.8s-.9-.3-3 1.1a10.3 10.3 0 00-5.4 0C7.4 5.1 6.5 5.4 6.5 5.4a3.7 3.7 0 00-.1 2.8 4 4 0 00-1.1 2.8c0 3.9 2.3 4.8 4.6 5.1-.4.4-.5.8-.5 1.7V21"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.4"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.6v5.6c0 4.2-2.9 7.2-7 8.8-4.1-1.6-7-4.6-7-8.8V6.1z"/><path d="M9 12l2.2 2.2L15.2 10"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    </defs>
+  </svg>
+
+  <canvas class="medusae" aria-hidden="true"></canvas>
+
+  <header class="topbar">
+    <a href="index.html" class="brand" aria-label="Lantas home">
+      <img class="brand-mark" src="assets/img/mark.png" alt="" width="22" height="29">
+      <span>Lantas</span>
+    </a>
+    <div class="top-actions">
+      <a href="forum.html" aria-current="page">Forum</a>
+      <a href="docs.html">Docs
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-ur"/></svg>
+      </a>
+      <a href="https://github.com/AnwarKalonov/Lantas" aria-label="Lantas on GitHub">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-github"/></svg>
+        <span class="lbl">GitHub</span>
+      </a>
+      <a href="signup.html" data-auth-link><span data-auth-label>Sign in</span></a>
+    </div>
+  </header>
+
+  <nav class="dock" aria-label="Main">
+    <i aria-hidden="true"></i>
+    <div class="nav-links">
+      <a href="index.html#home"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></a>
+      <a href="index.html#demo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-film"/></svg><span>Demo</span></a>
+      <a href="index.html#notch"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-notch"/></svg><span>Notch</span></a>
+      <a href="index.html#tour"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-window"/></svg><span>Tour</span></a>
+      <a href="index.html#control"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cursor"/></svg><span>Control</span></a>
+      <a href="download.html"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg><span>Install</span></a>
+    </div>
+  </nav>
+
+  <main>
+    <section class="page-hero" style="padding-bottom:clamp(6px,1.2vw,14px)">
+      <div class="wrap">
+        <p class="eyebrow"><span class="dot"></span>Community forum</p>
+        <h1>Ask. Report.<br><em>Share.</em></h1>
+        <p class="lede">Questions, issues and ideas about Lantas. Reading is open to everyone. Sign in with your account to start a thread or reply.</p>
+        <div class="hero-actions">
+          <button type="button" class="button primary" data-new-thread>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
+            New thread
+          </button>
+          <a class="button glass" href="signup.html">Create an account</a>
+          <a class="button glass" href="docs.html">Read the docs</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap forum-layout">
+      <div class="forum-main">
+
+        <div data-forum-list>
+          <div class="forum-bar">
+            <div class="filter-chips" role="group" aria-label="Filter threads">
+              <button type="button" data-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-filter="question" aria-pressed="false">Questions</button>
+              <button type="button" data-filter="issue" aria-pressed="false">Issues</button>
+              <button type="button" data-filter="idea" aria-pressed="false">Ideas</button>
+            </div>
+            <div class="forum-search">
+              <input type="search" data-forum-search placeholder="Search threads" aria-label="Search threads">
+            </div>
+          </div>
+          <div class="thread-list" data-threads></div>
+          <p class="forum-empty" data-forum-empty hidden>Loading threads…</p>
+        </div>
+
+        <div data-forum-thread hidden>
+          <button type="button" class="back-link" data-back-to-list>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:15px;height:15px"><use href="#i-arrow-left"/></svg>
+            All threads
+          </button>
+          <article class="forum-panel" data-thread style="margin-top:0"></article>
+
+          <div class="forum-panel">
+            <h3 style="font-size:1.2rem;font-weight:560;letter-spacing:-.03em;margin-bottom:6px">Replies</h3>
+            <div data-replies></div>
+
+            <form data-reply-form hidden novalidate style="margin-top:18px;border-top:1px solid var(--edge-soft);padding-top:18px">
+              <div class="field">
+                <label for="reply-body">Your reply</label>
+                <textarea id="reply-body" name="body" maxlength="8000" placeholder="Add an answer, a detail or a workaround."></textarea>
+              </div>
+              <button class="button primary sm" type="submit"><span>Post reply</span></button>
+              <div class="form-msg" data-reply-msg hidden role="status" aria-live="polite"></div>
+            </form>
+            <p data-reply-gate hidden style="margin-top:16px;color:#9a9ca8;font-size:14px;line-height:1.6;border-top:1px solid var(--edge-soft);padding-top:16px">
+              <a class="inline-link" href="signup.html?next=forum.html" style="color:var(--light);text-decoration:underline">Sign in</a> to reply to this thread.
+            </p>
+          </div>
+        </div>
+
+        <div data-forum-form hidden>
+          <button type="button" class="back-link" data-back-to-list>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:15px;height:15px"><use href="#i-arrow-left"/></svg>
+            All threads
+          </button>
+          <div class="forum-panel" style="margin-top:0">
+            <h2 style="font-size:clamp(1.5rem,2.4vw,2rem);font-weight:560;letter-spacing:-.04em">New thread</h2>
+            <p style="margin-top:6px;color:#9a9ca8;font-size:14px;line-height:1.6">A clear title helps people find it. Add the Lantas version and the steps for an issue.</p>
+            <form data-new-thread-form novalidate style="margin-top:18px">
+              <div class="field">
+                <label for="nt-cat">Category</label>
+                <select id="nt-cat" name="category">
+                  <option value="question">Question — how do I…</option>
+                  <option value="issue">Issue — something broke</option>
+                  <option value="idea">Idea — a feature or a fix</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="nt-title">Title</label>
+                <input id="nt-title" name="title" type="text" maxlength="140" required placeholder="Chrome extension does not connect on Linux">
+              </div>
+              <div class="field">
+                <label for="nt-body">Details</label>
+                <textarea id="nt-body" name="body" maxlength="8000" required placeholder="What did you try? What did you expect? What happened?"></textarea>
+                <span class="field-hint">Up to 8000 characters. Do not paste keys or private data.</span>
+              </div>
+              <button class="button primary" type="submit"><span>Post thread</span></button>
+              <div class="form-msg" data-new-thread-msg hidden role="status" aria-live="polite"></div>
+            </form>
+          </div>
+        </div>
+
+      </div>
+
+      <aside class="ver-side">
+        <div class="side-card">
+          <h3>How it works</h3>
+          <p>Reading is open to everyone. Posting a thread or a reply needs a free <a class="inline-link" href="signup.html?next=forum.html" style="color:var(--light);text-decoration:underline">account</a>.</p>
+          <p class="meta">Posts are stored in Supabase. Only the author can edit or delete a post.</p>
+        </div>
+        <div class="side-card">
+          <h3>Be helpful</h3>
+          <p>One topic per thread. Search first. Add your version, your system and the exact steps. No spam, no private information, no keys.</p>
+        </div>
+        <div class="side-card">
+          <h3>Your account</h3>
+          <p>Your display name and username come from your profile.</p>
+          <div class="linkrow">
+            <a href="account.html">Account</a>
+            <a href="signup.html">Sign in</a>
+          </div>
+        </div>
+        <div class="side-card">
+          <h3>Before you post</h3>
+          <p>Many answers are already in the docs: install, providers, the notch, the browser and shortcuts.</p>
+          <div class="linkrow">
+            <a href="docs.html#troubleshooting">Troubleshooting</a>
+            <a href="docs.html">All docs</a>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <div class="foot wrap">
+      <a class="brand" href="index.html"><img class="brand-mark" src="assets/img/mark.png" alt="" width="18" height="24"><span>Lantas</span></a>
+      <span class="copy-line">© 2026 Lantas · Free for macOS, Windows and Linux.</span>
+      <nav aria-label="Footer">
+        <a href="index.html">Home</a>
+        <a href="index.html#demo">Demo</a>
+        <a href="docs.html">Docs</a>
+        <a href="forum.html">Forum</a>
+        <a href="download.html">Download</a>
+        <a href="versions.html">Versions</a>
+        <a href="avatars.html">Avatars</a>
+        <a href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="assets/particles.js" defer></script>
+  <script src="assets/lantas.js" defer></script>
+  <script src="assets/vendor/supabase.js" defer></script>
+  <script src="assets/account.js" defer></script>
+  <script src="assets/forum.js" defer></script>
+</body>
+</html>

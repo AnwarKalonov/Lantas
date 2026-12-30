@@ -4,6 +4,16 @@ dist-ssr
 *.local
 .DS_Store
 
+# Not part of the public repository (kept on the author's machine)
+/MLDebugging/
+/artifacts/
+/.agents/
+/out/
+*.log
+*.pid
+/CHECKLIST-*.md
+/skills-lock.json
+
 # Rust / Tauri
 src-tauri/target
 src-tauri/gen

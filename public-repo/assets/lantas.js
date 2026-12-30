@@ -207,94 +207,6 @@
     });
   });
 
-  /* ---------------------------------------------------------------- interactive notch */
-  $$("[data-notch]").forEach((root) => {
-    const video = $("[data-notch-video]", root);
-    const cap = $("[data-notch-cap]", root);
-    const autoBtn = $("[data-notch-auto]", root);
-    const tabs = $$("[data-notch-tab]", root);
-    if (!video || !tabs.length) return;
-    const clips = {
-      home: { src: "assets/notch/home.mp4", title: "Home", text: "Music, timers and the system at a glance, drawn inside the notch itself." },
-      lantas: { src: "assets/notch/lantas.mp4", title: "Lantas", text: "The live agent bar: the thinking orb, the current step and the model picker, one line at a time." },
-      clipboard: { src: "assets/notch/clipboard.mp4", title: "Clipboard", text: "Everything you copied, newest first, with one tap to copy it again." },
-      shelf: { src: "assets/notch/shelf.mp4", title: "Shelf", text: "Drop files on the notch to keep them close. AirDrop and the shelf wait right where the camera is." },
-      full: { src: "assets/notch/full.mp4", title: "The whole tour", text: "Home, Lantas, Clipboard and Shelf in one go. Pick a tab above to take over." },
-      collapsed: { src: "assets/notch/collapsed.mp4", title: "Closed", text: "Closed, the notch is a bar again. While Lantas works it shows Thinking…, the current step, or Done." },
-    };
-    const order = ["home", "lantas", "clipboard", "shelf", "full", "collapsed"];
-    let current = "home";
-    let auto = !reduceMotion.matches;
-    let timer = 0;
-    const paintAuto = () => {
-      if (!autoBtn) return;
-      autoBtn.setAttribute("aria-pressed", auto ? "true" : "false");
-      const txt = $("span", autoBtn);
-      if (txt) txt.textContent = auto ? "Auto tour" : "Auto tour off";
-    };
-    const schedule = () => {
-      window.clearTimeout(timer);
-      if (!auto) return;
-      timer = window.setTimeout(() => {
-        if (current === "full" || current === "collapsed") {
-          pick("home", true);
-        } else {
-          pick(order[(order.indexOf(current) + 1) % 4], true);
-        }
-      }, 5200);
-    };
-    function pick(name, fromAuto) {
-      const clip = clips[name];
-      if (!clip) return;
-      current = name;
-      tabs.forEach((t) => t.setAttribute("aria-selected", t.dataset.notchTab === name ? "true" : "false"));
-      if (video.dataset.clip !== name) {
-        video.dataset.clip = name;
-        video.poster = "assets/notch/" + name + ".jpg";
-        video.src = clip.src;
-        video.load();
-      }
-      const p = video.play();
-      if (p && p.catch) p.catch(() => {});
-      if (cap) cap.innerHTML = "<b>" + clip.title + ".</b> " + clip.text;
-      if (!fromAuto) {
-        auto = false;
-        window.clearTimeout(timer);
-      } else {
-        schedule();
-      }
-      paintAuto();
-    }
-    tabs.forEach((tab) => {
-      tab.addEventListener("click", () => pick(tab.dataset.notchTab, false));
-    });
-    if (autoBtn) {
-      autoBtn.addEventListener("click", () => {
-        auto = !auto;
-        paintAuto();
-        if (auto) {
-          schedule();
-          const p = video.play();
-          if (p && p.catch) p.catch(() => {});
-        } else {
-          window.clearTimeout(timer);
-        }
-      });
-    }
-    video.addEventListener("pointerenter", () => window.clearTimeout(timer));
-    video.addEventListener("pointerleave", () => {
-      if (auto) schedule();
-    });
-    video.addEventListener("ended", () => {
-      if (current === "full" || current === "collapsed") {
-        window.clearTimeout(timer);
-        timer = window.setTimeout(() => pick("home", true), 1400);
-      }
-    });
-    paintAuto();
-    pick("home", true);
-  });
-
   /* ---------------------------------------------------------------- app tour */
   $$("[data-tour]").forEach((root) => {
     const img = $("[data-tour-img]", root);
@@ -303,7 +215,7 @@
     const chips = $("[data-tour-chips]", root);
     const bar = $("[data-tour-bar]", root);
     if (!img) return;
-    const state = { surface: "home", theme: "dark" };
+    const state = { surface: "home" };
     const copy = {
       home: {
         title: "Home and chat",
@@ -317,15 +229,15 @@
       },
     };
     const apply = (instant) => {
-      const src = "assets/img/app-" + state.surface + "-" + state.theme + ".png";
+      const src = "assets/img/app-" + state.surface + "-dark.png";
       const info = copy[state.surface];
       if (title) title.textContent = info.title;
-      if (bar) bar.textContent = "Lantas — " + (state.surface === "home" ? "Home" : "Lantas Browser") + " · " + state.theme;
+      if (bar) bar.textContent = "Lantas — " + (state.surface === "home" ? "Home" : "Lantas Browser");
       if (text) text.textContent = info.text;
       if (chips) chips.innerHTML = info.chips.map((c) => "<span>" + c + "</span>").join("");
       const show = () => {
         img.src = src;
-        img.alt = (state.surface === "home" ? "Lantas Home" : "Lantas Browser") + " in " + state.theme + " mode";
+        img.alt = (state.surface === "home" ? "Lantas Home" : "Lantas Browser") + " in dark mode";
       };
       if (instant || reduceMotion.matches) {
         show();
@@ -347,13 +259,6 @@
       btn.addEventListener("click", () => {
         state.surface = btn.dataset.tourSurface;
         $$("[data-tour-surface]", root).forEach((b) => b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
-        apply(false);
-      });
-    });
-    $$("[data-tour-theme]", root).forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.theme = btn.dataset.tourTheme;
-        $$("[data-tour-theme]", root).forEach((b) => b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
         apply(false);
       });
     });

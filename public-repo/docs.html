@@ -38,6 +38,7 @@
       <span>Lantas</span>
     </a>
     <div class="top-actions">
+      <a href="forum.html">Forum</a>
       <a href="docs.html" aria-current="page">Docs
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-ur"/></svg>
       </a>
@@ -45,6 +46,7 @@
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-github"/></svg>
         <span class="lbl">GitHub</span>
       </a>
+      <a href="signup.html" data-auth-link><span data-auth-label>Sign in</span></a>
     </div>
   </header>
 
@@ -74,7 +76,7 @@
           <a class="button glass" href="#quickstart">Quickstart</a>
           <a class="button glass" href="index.html#notch">
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-notch"/></svg>
-            Try the notch
+            Watch the notch
           </a>
         </div>
       </div>
@@ -111,6 +113,10 @@
           <a href="#free">Why it is free</a>
         </div>
         <div class="group">
+          <p class="group-t">Community</p>
+          <a href="#community">Account and forum</a>
+        </div>
+        <div class="group">
           <p class="group-t">Reference</p>
           <a href="#benchmark">Benchmark</a>
           <a href="#overhead">Overhead</a>
@@ -125,7 +131,7 @@
         <section class="doc-sec" id="installation">
           <p class="eyebrow"><span class="dot"></span>getting started</p>
           <h2>Installation</h2>
-          <p>Lantas 1.60 runs on macOS, Windows and Linux. On macOS, download the dmg for Apple silicon or Intel, open it and drag <b>Lantas.app</b> to Applications; you need macOS 11 or newer. On Windows, run the <b>x64 setup</b>; you need Windows 10 or 11. On Linux, run the <b>AppImage</b> or install the <b>.deb</b>; you need a 64-bit desktop with WebKitGTK. The terminal command on the <a href="download.html">download page</a> does the right thing for each system. Chrome 116 or newer is needed for the extension.</p>
+          <p>Lantas 1.60 runs on macOS, Windows and Linux. On macOS, download the dmg for Apple silicon or Intel, open it and drag <b>Lantas.app</b> to Applications; you need macOS 11 or newer. On Windows, run the <b>x64 setup</b>; you need Windows 10 or 11. On Linux, run the <b>AppImage</b> or install the <b>.deb</b>; you need a 64-bit desktop with WebKitGTK. The terminal command on the <a href="download.html">download page</a> does the right thing for each system. Chrome 116 or newer is needed for the extension. macOS is fully tested. The Windows and Linux builds are new in 1.60 and are not fully tested yet: try them, and report anything that goes wrong in the <a href="forum.html">forum</a>.</p>
           <div class="cmdblock">
             <div class="row">
               <span class="prompt">$</span><span>curl -fsSL https://lantasapp.vercel.app/install.sh | bash</span>
@@ -182,7 +188,7 @@
           <h2>Quickstart</h2>
           <p>Four steps, and the first task takes about a minute.</p>
           <ol>
-            <li>Download the dmg, drag Lantas to Applications, and open it.</li>
+            <li>Download the build for your computer on the <a href="download.html">download page</a> and open it. On macOS, drag Lantas to Applications first.</li>
             <li>Load the extension once: <code>chrome://extensions</code> → Developer mode → Load unpacked → the folder the app shows you. Skip this to use Lantas Browser.</li>
             <li>Open the page you care about, in Lantas Browser or in Chrome with the side panel open.</li>
             <li>Ask. “Book a table at Casa Lume for two on Thursday”, “find my booking PDF in Downloads”, “what is on my calendar this week?”</li>
@@ -208,7 +214,7 @@
         <section class="doc-sec" id="notch">
           <p class="eyebrow"><span class="dot"></span>macOS</p>
           <h2>The notch</h2>
-          <p>The notch is part of Lantas. One switch in Settings turns it on or off; the real notch app is bundled inside Lantas.app and is built from the Boring Notch source. Hover or click the closed pill to open it, and leave it to close. <b>Try it on the <a href="index.html#notch">home page</a></b>.</p>
+          <p>The notch is part of Lantas. One switch in Settings turns it on or off; the real notch app is bundled inside Lantas.app and is built from the Boring Notch source. Hover or click the closed pill to open it, and leave it to close. <b>Watch it on the <a href="index.html#notch">home page</a></b>.</p>
           <div class="kv">
             <div class="k">home</div><div class="v">Music and media controls, timers, the calendar and the system at a glance — drawn inside the notch itself, with the battery and clock in the header.</div>
             <div class="k">lantas</div><div class="v">The live agent bar. The thinking orb, the step it is on and the model picker, one plain line at a time. Tap the orb for the microphone; tap the arrow to switch the model.</div>
@@ -487,6 +493,7 @@
           </div>
           <p>The default model is yours to choose per session, and the Lantas tab in the notch uses the same provider list. Nothing is sent to Lantas: requests go from your computer to the provider you picked, with the key you pasted. Providers without a configured key are hidden from the pickers.</p>
           <p>For NVIDIA NIM, create a key at <a href="https://build.nvidia.com/settings/api-keys">build.nvidia.com</a>, paste it into Providers, and use <code>Fetch models</code> to fill the picker from that key's live catalog. The base URL is <code>https://integrate.api.nvidia.com/v1</code>.</p>
+          <p>To use OpenAI models you need an API key from <a href="https://platform.openai.com/api-keys">platform.openai.com</a>. Signing in with a ChatGPT Plus account as a provider is not part of 1.60.</p>
           <div class="callout">
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info"/></svg>
             <span>A local endpoint needs no key. Set the base URL to <code>http://127.0.0.1:11434/v1</code> or whatever your server serves, and pick a model name it knows.</span>
@@ -496,13 +503,27 @@
         <section class="doc-sec" id="free">
           <p class="eyebrow"><span class="dot"></span>models</p>
           <h2>Why it is free</h2>
-          <p>Lantas is free: no subscription, no seats, no trial, no per-task fee and no account. You download it, it runs on your computer, and there is no server of ours in the middle of anything.</p>
+          <p>Lantas is free: no subscription, no seats, no trial, no per-task fee and no account needed for the app. You download it, it runs on your computer, and there is no server of ours in the middle of anything. (The website has an optional account for the community forum only.)</p>
           <div class="kv">
             <div class="k">the app</div><div class="v">$0, free to download and use</div>
             <div class="k">the model</div><div class="v">Yours. A local model on the same computer costs nothing; a hosted key is billed by that provider, not by us</div>
             <div class="k">the machine</div><div class="v">0.06 s to read a page of 42 controls, 0.11 s to match locally</div>
           </div>
           <p>There is no metering inside the app, no analytics endpoint and nothing to upgrade. The only number that can move is your provider's bill, and the composer always shows which model is making the call.</p>
+        </section>
+
+
+        <section class="doc-sec" id="community">
+          <p class="eyebrow"><span class="dot"></span>community</p>
+          <h2>Account and forum</h2>
+          <p>The Lantas app needs no account and never asks for one. This website has an optional free account for the <a href="forum.html">community forum</a>, where you can ask questions, report issues and share ideas. Reading the forum needs no account; posting a thread or a reply does.</p>
+          <div class="kv">
+            <div class="k">sign up</div><div class="v">Email and password on the <a href="signup.html">sign up page</a>, or a button for Google, GitHub, Apple or Microsoft</div>
+            <div class="k">profile</div><div class="v">A display name and a username, used on your threads and replies</div>
+            <div class="k">your data</div><div class="v">Email, display name, username and posts are stored in Supabase. Only you can change or delete your own posts</div>
+            <div class="k">the app</div><div class="v">No account, no sign-in and nothing from your chats, keys or files is ever sent to the website</div>
+          </div>
+          <p>OAuth buttons (Google, GitHub, Apple, Microsoft) light up on the sign up page once each provider is switched on the server. Until then, email and password works. To delete your account, ask through the contact link on the <a href="privacy.html">privacy page</a>.</p>
         </section>
 
         <section class="doc-sec" id="benchmark">
@@ -627,6 +648,8 @@
           <p>Composio project keys start with <code>ak_</code>. Finish the sign-in in the browser window the panel opens, then refresh the list; it polls while a connection is pending. Connect from the desktop build, not a web preview.</p>
           <h3>It clicked the wrong thing</h3>
           <p>Say which control you meant by its visible words. Matching is by label; if the page has two buttons with the same name, Lantas asks rather than picking one. The side panel shows the label it matched.</p>
+          <h3>Something is broken on Windows or Linux</h3>
+          <p>The Windows and Linux builds are new in 1.60 and are not fully tested yet. If a window is blank, the installer stops or a feature is missing, tell us what happened in the <a href="forum.html">forum</a> with your system version and the exact steps. The macOS build is the fully tested one.</p>
           <h3>A provider call fails</h3>
           <p>Check the key and the model name in Settings → Providers. A 401 is the key, a 404 is usually the model id, and a timeout is the network. The panel reports the provider's own message rather than a generic error.</p>
         </section>
@@ -652,6 +675,8 @@
         <a href="avatars.html">Avatars</a>
         <a href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
         <a href="docs.html#extension">Chrome extension</a>
+        <a href="forum.html">Forum</a>
+        <a href="signup.html">Sign in</a>
         <a href="privacy.html">Privacy</a>
         <a href="terms.html">Terms</a>
         <a href="https://github.com/AnwarKalonov">Contact</a>
@@ -661,5 +686,6 @@
 
   <script src="assets/particles.js" defer></script>
   <script src="assets/lantas.js" defer></script>
+  <script src="assets/account.js" defer></script>
 </body>
 </html>

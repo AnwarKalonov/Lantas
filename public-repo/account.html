@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#060607">
+  <title>Your account — Lantas</title>
+  <meta name="description" content="Your Lantas account: profile, forum posts and sign out.">
+  <link rel="icon" href="assets/img/mark.png" type="image/png">
+  <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/dm-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/lantas.css">
+</head>
+<body data-page="account">
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-arrow-ur" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5L12 4l8 6.5V19a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 19v-8.5z"/><path d="M9.5 20.5v-6h5v6"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M8 5v14M16 5v14M3.5 9.5h4.5M3.5 14.5h4.5M16 9.5h4.5M16 14.5h4.5"/></symbol>
+      <symbol id="i-notch" viewBox="0 0 24 24"><path d="M3.5 5.5h17v5.2a3 3 0 01-3 3H6.5a3 3 0 01-3-3z"/><circle cx="17.4" cy="8.2" r=".9" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-window" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 17v3.5"/></symbol>
+      <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M6 3.5l11.5 7-5 1.6 3.2 5.6-2.4 1.3-3.2-5.6L6 16.8z"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11l4.5 4.5L16.5 11M5 19.5h14"/></symbol>
+      <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19.5c-4 1.2-4-2-5.5-2.5M15 21v-3.2c0-.9-.1-1.3-.5-1.7 2.3-.3 4.6-1.2 4.6-5.1a4 4 0 00-1.1-2.8 3.7 3.7 0 00-.1-2.8s-.9-.3-3 1.1a10.3 10.3 0 00-5.4 0C7.4 5.1 6.5 5.4 6.5 5.4a3.7 3.7 0 00-.1 2.8 4 4 0 00-1.1 2.8c0 3.9 2.3 4.8 4.6 5.1-.4.4-.5.8-.5 1.7V21"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.4"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.6v5.6c0 4.2-2.9 7.2-7 8.8-4.1-1.6-7-4.6-7-8.8V6.1z"/><path d="M9 12l2.2 2.2L15.2 10"/></symbol>
+    </defs>
+  </svg>
+
+  <canvas class="medusae" aria-hidden="true"></canvas>
+
+  <header class="topbar">
+    <a href="index.html" class="brand" aria-label="Lantas home">
+      <img class="brand-mark" src="assets/img/mark.png" alt="" width="22" height="29">
+      <span>Lantas</span>
+    </a>
+    <div class="top-actions">
+      <a href="forum.html">Forum</a>
+      <a href="docs.html">Docs
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-ur"/></svg>
+      </a>
+      <a href="https://github.com/AnwarKalonov/Lantas" aria-label="Lantas on GitHub">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-github"/></svg>
+        <span class="lbl">GitHub</span>
+      </a>
+      <a href="account.html" data-auth-link aria-current="page"><span data-auth-label>Account</span></a>
+    </div>
+  </header>
+
+  <nav class="dock" aria-label="Main">
+    <i aria-hidden="true"></i>
+    <div class="nav-links">
+      <a href="index.html#home"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></a>
+      <a href="index.html#demo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-film"/></svg><span>Demo</span></a>
+      <a href="index.html#notch"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-notch"/></svg><span>Notch</span></a>
+      <a href="index.html#tour"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-window"/></svg><span>Tour</span></a>
+      <a href="index.html#control"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cursor"/></svg><span>Control</span></a>
+      <a href="download.html"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg><span>Install</span></a>
+    </div>
+  </nav>
+
+  <main>
+    <section class="page-hero" style="padding-bottom:clamp(8px,1.5vw,18px)">
+      <div class="wrap">
+        <p class="eyebrow"><span class="dot"></span>Your account</p>
+        <h1>Account.</h1>
+        <p class="lede">Your profile and your posts in the community forum.</p>
+      </div>
+    </section>
+
+    <div class="wrap" style="padding-bottom:clamp(50px,8vw,110px);max-width:900px">
+      <div class="auth-gate" data-gate hidden>
+        <h2 style="font-size:clamp(1.5rem,2.6vw,2rem);font-weight:560;letter-spacing:-.045em">Sign in to see your account.</h2>
+        <p style="margin:10px auto 0;color:#9a9ca8;font-size:15px;line-height:1.6;max-width:34em">Use the email and password you signed up with, or one of the social buttons.</p>
+        <div class="hero-actions" style="justify-content:center">
+          <a class="button primary" href="signup.html?next=account.html&amp;mode=signin">Sign in</a>
+          <a class="button glass" href="signup.html?next=account.html">Create account</a>
+        </div>
+      </div>
+
+      <div data-panel hidden>
+        <div class="forum-panel" style="margin-top:0">
+          <div class="profile-row">
+            <span class="k">Email</span>
+            <span class="v" data-email>—</span>
+          </div>
+          <div class="profile-row">
+            <span class="k">Member since</span>
+            <span class="v" data-since>—</span>
+          </div>
+          <div class="profile-row" style="border-bottom:0">
+            <span class="k">Account ID</span>
+            <span class="v" style="font-family:var(--mono);font-size:12.5px;color:#9a9ca8" data-uid>—</span>
+          </div>
+        </div>
+
+        <div class="forum-panel">
+          <h2 style="font-size:1.45rem;font-weight:560;letter-spacing:-.04em">Your public profile</h2>
+          <p style="margin-top:6px;color:#9a9ca8;font-size:14px;line-height:1.6">This name shows on your forum threads and replies. It is not shared with the app.</p>
+          <form data-profile-form novalidate style="margin-top:18px">
+            <div class="field">
+              <label for="pf-name">Display name</label>
+              <input id="pf-name" name="display_name" type="text" maxlength="60" autocomplete="nickname" placeholder="Ada Lovelace">
+            </div>
+            <div class="field">
+              <label for="pf-user">Username</label>
+              <input id="pf-user" name="username" type="text" maxlength="24" autocomplete="username" pattern="[A-Za-z0-9_]{3,24}" placeholder="ada_l">
+              <span class="field-hint">3 to 24 letters, numbers or underscores. Use it as @username.</span>
+            </div>
+            <button class="button primary sm" type="submit"><span>Save profile</span></button>
+            <div class="form-msg" data-profile-msg hidden role="status" aria-live="polite"></div>
+          </form>
+        </div>
+
+        <div class="forum-panel">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+            <h2 style="font-size:1.45rem;font-weight:560;letter-spacing:-.04em">Your threads</h2>
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+              <a class="button primary sm" href="forum.html#new">New thread</a>
+              <a class="button glass sm" href="forum.html">Open the forum</a>
+            </div>
+          </div>
+          <div data-my-threads style="margin-top:14px"></div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;margin-top:18px">
+          <p style="color:#8e909a;font-size:13px;line-height:1.55;max-width:34em">Signing out ends this session on this device only. The Lantas app on your computer is not affected.</p>
+          <button class="button glass sm" type="button" data-signout>Sign out</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <div class="foot wrap">
+      <a class="brand" href="index.html"><img class="brand-mark" src="assets/img/mark.png" alt="" width="18" height="24"><span>Lantas</span></a>
+      <span class="copy-line">© 2026 Lantas · Free for macOS, Windows and Linux.</span>
+      <nav aria-label="Footer">
+        <a href="index.html">Home</a>
+        <a href="index.html#demo">Demo</a>
+        <a href="docs.html">Docs</a>
+        <a href="forum.html">Forum</a>
+        <a href="download.html">Download</a>
+        <a href="versions.html">Versions</a>
+        <a href="avatars.html">Avatars</a>
+        <a href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="assets/particles.js" defer></script>
+  <script src="assets/lantas.js" defer></script>
+  <script src="assets/vendor/supabase.js" defer></script>
+  <script src="assets/account.js" defer></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      "use strict";
+      var A = window.LantasAuth;
+      if (!A) return;
+      var client = A.client, $ = A.$, friendlyError = A.friendlyError, timeAgo = A.timeAgo, escapeHtml = A.escapeHtml;
+      var gate = $("[data-gate]");
+      var panel = $("[data-panel]");
+      var profileForm = $("[data-profile-form]");
+      var profileMsg = $("[data-profile-msg]");
+      var myThreads = $("[data-my-threads]");
+      var CATS = { question: "Question", issue: "Issue", idea: "Idea" };
+      var user = null;
+
+      function setMsg(el, text, kind) {
+        if (!el) return;
+        if (!text) { el.hidden = true; el.textContent = ""; el.className = "form-msg"; return; }
+        el.hidden = false;
+        el.className = "form-msg" + (kind ? " " + kind : "");
+        el.textContent = text;
+      }
+
+      function showGate() {
+        if (gate) gate.hidden = false;
+        if (panel) panel.hidden = true;
+      }
+
+      async function loadProfile() {
+        var result = await client.from("profiles").select("display_name,username,created_at").eq("id", user.id).maybeSingle();
+        var profile = result.data || {};
+        profileForm.elements.display_name.value = profile.display_name || "";
+        profileForm.elements.username.value = profile.username || "";
+      }
+
+      async function loadMine() {
+        if (!myThreads) return;
+        var result = await client
+          .from("forum_threads")
+          .select("id,title,category,created_at,forum_replies(count)")
+          .eq("user_id", user.id)
+          .order("created_at", { ascending: false })
+          .limit(50);
+        var rows = result.data || [];
+        if (!rows.length) {
+          myThreads.innerHTML = '<p class="forum-empty" style="margin-top:4px">You have not posted a thread yet. <a class="inline-link" href="forum.html#new" style="color:var(--light);text-decoration:underline">Start one</a>.</p>';
+          return;
+        }
+        myThreads.innerHTML = rows.map(function (t) {
+          var count = Array.isArray(t.forum_replies) && t.forum_replies[0] ? t.forum_replies[0].count : 0;
+          return '<a class="thread-item" href="forum.html#t-' + encodeURIComponent(t.id) + '">' +
+            '<span><span class="cat ' + escapeHtml(t.category) + '">' + escapeHtml(CATS[t.category] || t.category) + '</span>' +
+            '<span class="thread-title" style="display:block;margin-top:6px">' + escapeHtml(t.title) + '</span>' +
+            '<span class="thread-meta" style="margin-top:6px">' + escapeHtml(timeAgo(t.created_at)) + '</span></span>' +
+            '<span class="thread-replies">' + count + (count === 1 ? ' reply' : ' replies') + '</span></a>';
+        }).join("");
+      }
+
+      async function boot() {
+        if (!client) return showGate();
+        user = await A.getUser();
+        if (!user) return showGate();
+        if (gate) gate.hidden = true;
+        if (panel) panel.hidden = false;
+        $("[data-email]").textContent = user.email || "—";
+        $("[data-uid]").textContent = user.id;
+        var since = user.created_at ? new Date(user.created_at).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) : "—";
+        $("[data-since]").textContent = since;
+        await Promise.all([loadProfile(), loadMine()]);
+      }
+
+      if (profileForm) {
+        profileForm.addEventListener("submit", async function (event) {
+          event.preventDefault();
+          if (!user) return;
+          var display_name = (profileForm.elements.display_name.value || "").trim();
+          var username = (profileForm.elements.username.value || "").trim();
+          if (display_name.length > 60) return setMsg(profileMsg, "Keep the display name under 60 characters.", "err");
+          if (username && !/^[A-Za-z0-9_]{3,24}$/.test(username)) return setMsg(profileMsg, "A username is 3 to 24 letters, numbers or underscores.", "err");
+          var button = profileForm.querySelector("button[type=submit]");
+          button.disabled = true;
+          setMsg(profileMsg, "Saving…");
+          var result = await client.from("profiles").update({ display_name: display_name || null, username: username || null }).eq("id", user.id);
+          button.disabled = false;
+          if (result.error) return setMsg(profileMsg, friendlyError(result.error), "err");
+          setMsg(profileMsg, "Profile saved.", "ok");
+        });
+      }
+
+      var signOutBtn = $("[data-signout]");
+      if (signOutBtn) {
+        signOutBtn.addEventListener("click", async function () {
+          await A.signOut();
+          location.href = "index.html";
+        });
+      }
+
+      boot();
+    });
+  </script>
+</body>
+</html>

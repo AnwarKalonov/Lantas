@@ -47,6 +47,7 @@
       <span>Lantas</span>
     </a>
     <div class="top-actions">
+      <a href="forum.html">Forum</a>
       <a href="docs.html" aria-label="Documentation">Docs
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-ur"/></svg>
       </a>
@@ -54,6 +55,7 @@
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-github"/></svg>
         <span class="lbl">GitHub</span>
       </a>
+      <a href="signup.html" data-auth-link><span data-auth-label>Sign in</span></a>
     </div>
   </header>
 
@@ -93,7 +95,7 @@
             Watch the demo
           </a>
         </div>
-        <p class="hero-note">1.60.0 · about 10 MB · no account</p>
+        <p class="hero-note">1.60.0 · free · no account needed</p>
       </div>
 
       <figure class="hero-shot reveal" data-tilt="15">
@@ -166,7 +168,7 @@
         <div class="section-head reveal">
           <p class="eyebrow"><span class="dot"></span>The film · 29 seconds</p>
           <h2 class="sec-title">See it work.</h2>
-          <p class="sec-lede">Four real tasks, recorded in Lantas 1.60 and cut into one short film: book a table at Casa Lume, plan a three-day trip to Lisbon, find the booking PDF, and check what is on the calendar this week. No sound. Use a chapter to jump in.</p>
+          <p class="sec-lede">Four real tasks, recorded in Lantas 1.60 and cut into one short film: book a table at Casa Lume, plan a three-day trip to Lisbon, find the booking PDF, and check what is on the calendar this week. With music and narration. Use a chapter to jump in.</p>
         </div>
 
         <div class="player reveal" data-tilt="0">
@@ -181,7 +183,7 @@
         </div>
         <div class="player-foot reveal">
           <span>Intro · four tasks · outro</span>
-          <span>1920 × 1080 · 30 fps · no sound · 29 s</span>
+          <span>1920 × 1080 · 30 fps · with music and narration · 29 s</span>
         </div>
       </div>
     </section>
@@ -192,26 +194,14 @@
         <div class="section-head reveal">
           <p class="eyebrow"><span class="dot"></span>The notch · macOS</p>
           <h2 class="sec-title">Your Mac's notch.<br><em>Now part of Lantas.</em></h2>
-          <p class="sec-lede">The real notch is the app's front door. Open it and the work is there: what is playing, the live agent, your clipboard and a shelf for files. Pick a tab and it plays here — or let the tour switch for you.</p>
+          <p class="sec-lede">The real notch is the app's front door. Open it and the work is there: what is playing, the live agent, your clipboard and a shelf for files. It plays here on a loop, recorded on a Mac.</p>
         </div>
 
         <div class="notch-grid">
-          <div class="notch-player reveal" data-notch>
+          <div class="notch-player reveal">
             <div class="notch-stage">
-              <video data-notch-video muted loop playsinline autoplay preload="auto" poster="assets/notch/home.jpg" width="1276" height="596" aria-label="The Lantas notch, recorded on a Mac"></video>
+              <video src="assets/notch/full.mp4" poster="assets/notch/full.jpg" muted loop playsinline autoplay preload="auto" width="1276" height="596" aria-label="The Lantas notch, recorded on a Mac: Home, Lantas, Clipboard and Shelf"></video>
             </div>
-            <div class="notch-bar" role="tablist" aria-label="Notch tabs">
-              <div class="tabs">
-                <button type="button" role="tab" data-notch-tab="home" aria-selected="true">Home</button>
-                <button type="button" role="tab" data-notch-tab="lantas" aria-selected="false">Lantas</button>
-                <button type="button" role="tab" data-notch-tab="clipboard" aria-selected="false">Clipboard</button>
-                <button type="button" role="tab" data-notch-tab="shelf" aria-selected="false">Shelf</button>
-                <button type="button" role="tab" data-notch-tab="full" aria-selected="false">Full clip</button>
-                <button type="button" role="tab" data-notch-tab="collapsed" aria-selected="false">Closed</button>
-              </div>
-              <button type="button" class="auto" data-notch-auto aria-pressed="true"><i></i><span>Auto tour</span></button>
-            </div>
-            <p class="notch-cap" data-notch-cap aria-live="polite"><b>Home.</b> Music, timers and the system at a glance, drawn inside the notch itself.</p>
           </div>
 
           <div class="notch-side reveal" style="--d:80ms">
@@ -232,24 +222,6 @@
           </div>
         </div>
 
-        <div class="states reveal">
-          <figure class="state">
-            <div class="state-media"><img src="assets/img/notch-state-thinking.jpg" alt="The closed notch showing Thinking… while Lantas works" width="625" height="46" loading="lazy"></div>
-            <figcaption><b>Thinking…</b>The closed pill while Lantas works</figcaption>
-          </figure>
-          <figure class="state">
-            <div class="state-media"><img src="assets/img/notch-state-browser.jpg" alt="The closed notch showing Browser · navigate" width="625" height="46" loading="lazy"></div>
-            <figcaption><b>Browser · navigate</b>The live step, in the closed notch</figcaption>
-          </figure>
-          <figure class="state">
-            <div class="state-media"><img src="assets/img/notch-state-done.jpg" alt="The closed notch showing Done" width="625" height="46" loading="lazy"></div>
-            <figcaption><b>Done</b>A fresh finish slides down for a few seconds</figcaption>
-          </figure>
-          <figure class="state">
-            <div class="state-media"><img src="assets/img/notch-state-home.jpg" alt="The open notch on the Home tab with the music player" width="637" height="214" loading="lazy"></div>
-            <figcaption><b>Home</b>Music, timers and the system inside the notch</figcaption>
-          </figure>
-        </div>
       </div>
     </section>
 
@@ -266,10 +238,6 @@
               <button type="button" data-tour-surface="home" aria-pressed="true">Home &amp; chat</button>
               <button type="button" data-tour-surface="browser" aria-pressed="false">Lantas Browser</button>
             </div>
-            <div class="seg" role="group" aria-label="Theme">
-              <button type="button" data-tour-theme="dark" aria-pressed="true">Dark</button>
-              <button type="button" data-tour-theme="light" aria-pressed="false">Light</button>
-            </div>
           </div>
         </div>
 
@@ -277,7 +245,7 @@
           <div class="frame">
             <div class="frame-bar" aria-hidden="true">
               <span class="dots"><i></i><i></i><i></i></span>
-              <span class="title" data-tour-bar>Lantas — Home · dark</span>
+              <span class="title" data-tour-bar>Lantas — Home</span>
               <span class="tag">1.60</span>
             </div>
             <div class="frame-body shots">
@@ -417,7 +385,7 @@
         <div class="install-card reveal">
           <p class="eyebrow"><span class="dot"></span>Install · version 1.60.0</p>
           <h2>Lantas 1.60.0.</h2>
-          <p>Free for macOS, Windows and Linux. About 10 MB. No account, no trial, no telemetry.</p>
+          <p>Free for macOS, Windows and Linux. No account, no trial, no telemetry.</p>
           <div class="hero-actions">
             <a class="button primary" href="download.html" data-smart-download>
               <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
@@ -440,7 +408,7 @@
               <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-label">Copy</span>
             </button>
           </div>
-          <p class="meta">macOS 11+ · Windows 10 and 11 · Linux x64 with WebKitGTK · Chrome 116+ for the extension</p>
+          <p class="meta">macOS 11+ · Windows 10 and 11 · Linux x64 with WebKitGTK · Chrome 116+ for the extension<br>macOS is fully tested. The Windows and Linux builds are new and not fully tested yet.</p>
         </div>
       </div>
     </section>
@@ -456,15 +424,15 @@
       <div class="answers reveal" style="--d:80ms">
         <details open>
           <summary><span class="question">Is Lantas free?</span><span class="expand" aria-hidden="true"></span></summary>
-          <div class="folding"><p>Yes. The app is free to download and use, with no account, no subscription and no trial. Hosted models are billed by the provider whose key you use; a local model through Ollama or LM Studio costs nothing to run.</p></div>
+          <div class="folding"><p>Yes. The app is free to download and use, with no subscription and no trial. Hosted models are billed by the provider whose key you use; a local model through Ollama or LM Studio costs nothing to run.</p></div>
         </details>
         <details>
           <summary><span class="question">Which computers does it run on?</span><span class="expand" aria-hidden="true"></span></summary>
-          <div class="folding"><p>macOS 11 or newer on Apple silicon or Intel, Windows 10 and 11 x64, and Linux x64 with WebKitGTK (AppImage or .deb). The notch and screen control are macOS only for now; chat, code and the browser work on all three.</p></div>
+          <div class="folding"><p>macOS 11 or newer on Apple silicon or Intel, Windows 10 and 11 x64, and Linux x64 with WebKitGTK (AppImage or .deb). macOS is fully tested; the Windows and Linux builds are new and not fully tested yet. The notch and screen control are macOS only for now; chat, code and the browser work on all three.</p></div>
         </details>
         <details>
           <summary><span class="question">What happens to my data?</span><span class="expand" aria-hidden="true"></span></summary>
-          <div class="folding"><p>Keys, chats, settings and themes stay in the app's own storage on your computer. There is no Lantas account and no analytics endpoint. Requests go from your computer straight to the provider you picked. The <a class="inline-link" href="privacy.html">privacy page</a> lists every moment something can leave your computer.</p></div>
+          <div class="folding"><p>Keys, chats, settings and themes stay in the app's own storage on your computer. The app needs no Lantas account and has no analytics endpoint. Requests go from your computer straight to the provider you picked. The <a class="inline-link" href="privacy.html">privacy page</a> lists every moment something can leave your computer.</p></div>
         </details>
         <details>
           <summary><span class="question">Which models can I use?</span><span class="expand" aria-hidden="true"></span></summary>
@@ -476,7 +444,11 @@
         </details>
         <details>
           <summary><span class="question">What is new in the notch in 1.60?</span><span class="expand" aria-hidden="true"></span></summary>
-          <div class="folding"><p>The open height is now a frame pinned to the top, so the black surface springs open and closed smoothly and the content is revealed by the growing clip. Every page change slides up or down from the top edge, and the closed Lantas pill and approval bubble slide the same way. Try the tabs in the <a class="inline-link" href="#notch">notch section</a>.</p></div>
+          <div class="folding"><p>The open height is now a frame pinned to the top, so the black surface springs open and closed smoothly and the content is revealed by the growing clip. Every page change slides up or down from the top edge, and the closed Lantas pill and approval bubble slide the same way. Watch it in the <a class="inline-link" href="#notch">notch section</a>.</p></div>
+        </details>
+        <details>
+          <summary><span class="question">Do I need an account?</span><span class="expand" aria-hidden="true"></span></summary>
+          <div class="folding"><p>No. The app works without one. An account on this site is optional: it lets you post in the <a class="inline-link" href="forum.html">community forum</a>.</p></div>
         </details>
         <details>
           <summary><span class="question">How do updates work?</span><span class="expand" aria-hidden="true"></span></summary>
@@ -500,6 +472,8 @@
         <a href="avatars.html">Avatars</a>
         <a href="https://github.com/AnwarKalonov/Lantas">GitHub</a>
         <a href="docs.html#extension">Chrome extension</a>
+        <a href="forum.html">Forum</a>
+        <a href="signup.html">Sign in</a>
         <a href="privacy.html">Privacy</a>
         <a href="terms.html">Terms</a>
         <a href="https://github.com/AnwarKalonov">Contact</a>
@@ -509,5 +483,6 @@
 
   <script src="assets/particles.js" defer></script>
   <script src="assets/lantas.js" defer></script>
+  <script src="assets/account.js" defer></script>
 </body>
 </html>

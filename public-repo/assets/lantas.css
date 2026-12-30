@@ -1174,6 +1174,9 @@ body.page-avatars .av-gallery-sec, body.page-avatars .av-stage-sec, body.page-av
   letter-spacing: -.02em;
 }
 .oauth-btn:hover { background: #ffffff18; border-color: #ffffff55; color: #fff; }
+.oauth-btn:disabled { opacity: .5; cursor: not-allowed; background: #ffffff05; border-color: #ffffff1c; color: #a9abb6; }
+.oauth-btn:disabled:hover { background: #ffffff05; border-color: #ffffff1c; color: #a9abb6; }
+.oauth-btn .soon { font: 500 9.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; padding: 3px 5px; border-radius: 5px; border: 1px solid #ffffff33; color: #c2c3cc; }
 .oauth-btn svg { width: 18px; height: 18px; flex: none; }
 .auth-or { display: flex; align-items: center; gap: 12px; margin: 20px 0 16px; color: #8e909a; font: 400 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
 .auth-or:before, .auth-or:after { content: ""; flex: 1; height: 1px; background: var(--edge-soft); }

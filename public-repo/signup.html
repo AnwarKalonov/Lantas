@@ -106,7 +106,7 @@
             <span>Microsoft</span>
           </button>
         </div>
-        <p class="field-hint" style="margin-top:10px">Social sign-in opens the provider's own page. If a provider is not switched on yet, a note appears below.</p>
+        <p class="field-hint" style="margin-top:10px" data-oauth-hint>Social sign-in opens the provider's own page. Each provider shows "Soon" until it is switched on in Supabase; email sign-up works today.</p>
 
         <div class="auth-or">or with email</div>
 
@@ -209,10 +209,37 @@
         }
       });
 
+      /* Turn off the social buttons that Supabase has not enabled yet, so a click
+         never lands on a raw JSON error page. */
+      A.getEnabledProviders().then(function (external) {
+        $$("[data-provider]").forEach(function (btn) {
+          var provider = btn.dataset.provider;
+          if (external[provider] === true) return;
+          var name = A.providerNames[provider] || provider;
+          btn.disabled = true;
+          btn.title = name + " sign-in is not switched on yet.";
+          var soon = document.createElement("span");
+          soon.className = "soon";
+          soon.textContent = "Soon";
+          btn.appendChild(soon);
+        });
+        var hint = $("[data-oauth-hint]");
+        if (hint) {
+          var anyOn = Object.keys(A.providerNames).some(function (p) { return external[p] === true; });
+          hint.textContent = anyOn
+            ? "Social sign-in opens the provider's own page. Email sign-up works too."
+            : "Google, GitHub, Apple and Microsoft sign-in are not switched on yet (marked Soon). Email sign-up and sign-in work today.";
+        }
+      });
+
       $$("[data-provider]").forEach(function (btn) {
         btn.addEventListener("click", async function () {
           var provider = btn.dataset.provider;
           var name = A.providerNames[provider] || provider;
+          if (!A.providerEnabled(provider)) {
+            setMsg(friendlyError({ message: "provider is not enabled" }, provider), "err");
+            return;
+          }
           setMsg("Opening " + name + "…");
           try {
             var redirectTo = new URL(nextPage, location.href).href;
@@ -248,7 +275,6 @@
               location.href = nextPage;
               return;
             }
-            setMsg("Check your inbox to confirm your email address, then sign in.", "ok");
             selectTab("signin");
             setMsg("Check your inbox to confirm your email address, then sign in.", "ok");
           } catch (error) {

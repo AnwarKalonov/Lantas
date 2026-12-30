@@ -98,10 +98,28 @@
     });
   }
 
+  /* Which social providers are switched on for this Supabase project. Cached once per page. */
+  let providerSettings = null;
+  async function getEnabledProviders() {
+    if (providerSettings) return providerSettings;
+    try {
+      const res = await fetch(SUPABASE_URL + "/auth/v1/settings", { headers: { apikey: SUPABASE_KEY } });
+      const data = res.ok ? await res.json() : null;
+      providerSettings = (data && data.external) || {};
+    } catch (error) {
+      providerSettings = {};
+    }
+    return providerSettings;
+  }
+  function providerEnabled(provider) {
+    return Boolean(providerSettings && providerSettings[provider] === true);
+  }
+
   /* Reads the session supabase-js keeps in localStorage, without loading the library. */
   function storedSession() {
     try {
-      const raw = localStorage.getItem("sb-htcrvyjxmkgdoczfelbl-auth-token");
+      const projectRef = SUPABASE_URL.replace(/^https:\/\//, "").split(".")[0];
+      const raw = localStorage.getItem("sb-" + projectRef + "-auth-token");
       if (!raw) return null;
       const data = JSON.parse(raw);
       const session = data && (data.session || data);
@@ -141,6 +159,8 @@
     getUser,
     signOut,
     paintNav,
+    getEnabledProviders,
+    providerEnabled,
     providerNames: PROVIDER_NAMES,
     nextPage,
   };

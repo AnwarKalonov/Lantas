@@ -1,6 +1,0 @@
-{
- "run": "20261230-220613-21d313",
- "script": "~/.lantas/ml/demos/healthy.py",
- "findings": [],
- "fixes": []
-}

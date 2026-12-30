@@ -88,7 +88,7 @@ Then add a provider key in **Settings → Providers** — or point Lantas at Oll
 Everything in `public-repo/` is the static website that Vercel serves at **https://lantasapp.vercel.app**:
 
 - **Pages** — `index.html` (home, demo film, notch video, app tour, computer control, what's new), `docs.html`, `download.html`, `versions.html`, `avatars.html`, `privacy.html`, `terms.html`.
-- **Account** — `signup.html` and `account.html`. An account is optional and only for the forum. Sign up with email and password, or with the **Google**, **GitHub**, **Apple** or **Microsoft** buttons. Those four buttons are wired, but each provider must be switched on in Supabase with its own client ID and secret before it can complete; until then the page shows a short note and email sign-up works.
+- **Account** — `signup.html` and `account.html`. An account is optional and only for the forum. Sign up with email and password, or with the **Google**, **GitHub**, **Apple** or **Microsoft** buttons. Those four buttons are wired, but the providers are not switched on in Supabase yet: the page reads the project's provider settings, marks each waiting button **Soon** and turns it off, so a click never lands on an error page. Once a provider has its client ID and secret in Supabase, its button turns on by itself. Email sign-up and sign-in work today.
 - **Forum** — `forum.html`. Anyone can read threads, search and filter by category (Questions, Issues, Ideas). Posting a thread or a reply needs an account. Each signed-in user can delete their own threads and replies.
 - **Data and security** — accounts, profiles, threads and replies live in Supabase (project `htcrvyjxmkgdoczfelbl`). Row-level security lets everyone read public forum content and lets a signed-in user insert, change or delete only their own rows. The site uses only Supabase's publishable key; the secret key is never shipped in the website.
 - **ChatGPT Plus as a provider** — not part of 1.60. "Sign in with ChatGPT" for third-party apps needs OpenAI's approval and a new app build, so the site has no button for it. Use an OpenAI API key from [platform.openai.com](https://platform.openai.com/api-keys) in Settings → Providers.
@@ -111,8 +111,9 @@ See the [privacy page](https://lantasapp.vercel.app/privacy.html) and the [terms
 └── public-repo/                  the static website (Vercel root)
     ├── index.html, docs.html, download.html, versions.html, avatars.html
     ├── signup.html, account.html, forum.html
-    ├── privacy.html, terms.html, lantasml.html
+    ├── privacy.html, terms.html
     ├── install.sh, install.ps1
+    ├── demo/                                 static demo pages used by the tour
     └── assets/
         ├── lantas.css, lantas.js, particles.js   site styles and behaviour
         ├── account.js, forum.js                  account and forum logic
@@ -120,11 +121,12 @@ See the [privacy page](https://lantasapp.vercel.app/privacy.html) and the [terms
         ├── img/                                  screenshots (dark mode) and mark
         ├── demos/                                demo film and poster
         ├── notch/                                the notch video loop and poster
-        ├── fonts/, avatars.*, versions.js, site.*, ...
-        ├── app/, demo/, lantasml/                Lantas ML page and demo pages
+        └── fonts/, avatars.*, versions.js, site.*, ...
 ```
 
-What is **not** in this repository: application source, build tooling, internal tooling and the MLDebugging folder. They stay on the author's machine.
+What is **not** in this repository: application source, build tooling, internal tooling, the Lantas ML page and workspace, and the MLDebugging folder. They stay on the author's machine.
+
+The public repository's earlier commits and release tags still contain the source that was removed from the current tree. A fresh clone of `main` gets the clean tree above only. Purging the old commits needs a rewrite of history and tags, which has not been done.
 
 ## Check the website before publishing
 

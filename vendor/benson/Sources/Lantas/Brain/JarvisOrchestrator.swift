@@ -4432,6 +4432,14 @@ public final class LantasOrchestrator {
         let cleanedRaw = strippedRaw.trimmingCharacters(in: edgeTrim)
         let low = cleanedRaw.isEmpty ? rawLow : cleanedRaw.lowercased()
 
+        #if LANTAS_DEMO
+        // Lantas Demo: scripted commands with no model. Compiled only into the
+        // demo helper (scripts/build-lantas-live-demo.sh passes -DLANTAS_DEMO).
+        if let demoReply = await LantasDemoScript.shared.handle(raw) {
+            return (demoReply, nil)
+        }
+        #endif
+
         // Clock, date and day questions answer locally with zero tokens.
         let commandProbe = cleanedRaw.isEmpty ? raw : cleanedRaw
         if let instant = LiveInstantAnswer.match(commandProbe) ?? LiveInstantAnswer.match(raw) {

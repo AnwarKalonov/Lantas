@@ -3,6 +3,7 @@ import { useReducedMotion } from "motion/react";
 import { useStore } from "../lib/store";
 import type { Attachment } from "../lib/types";
 import { LANTAS_STARTER_PROMPTS } from "../lib/assistant-ui/suggestions";
+import { DEMO, DEMO_SUGGESTIONS } from "../lib/demo";
 import { isConfigured, prettyModel } from "../lib/providers";
 import { Composer } from "./Composer";
 import type { CompareSetupProps } from "./CompareSetup";
@@ -16,9 +17,9 @@ import SpotlightCard from "./bits/SpotlightCard";
 
 /** guides/suggestions — starter prompts for an empty thread. */
 const SUGGESTION_ICONS: IconName[] = ["compass", "wrench", "diff", "clock", "file", "folder"];
-const SUGGESTIONS = LANTAS_STARTER_PROMPTS.map((item, index) => ({
+const SUGGESTIONS = (DEMO ? DEMO_SUGGESTIONS : LANTAS_STARTER_PROMPTS).map((item, index) => ({
   title: item.title,
-  body: item.label,
+  body: "body" in item ? item.body : item.label,
   prompt: item.prompt,
   icon: SUGGESTION_ICONS[index % SUGGESTION_ICONS.length],
 }));

@@ -1,4 +1,5 @@
 import type { ProviderConfig, ProviderId, ProviderMeta } from "./types";
+import { DEMO } from "./demoFlag";
 import { PROVIDERS } from "./data";
 import { opencodeServer, opencodeStatus } from "./opencode";
 import { MarkerFilter, ThinkTagFilter } from "./text";
@@ -96,6 +97,10 @@ export function canSeeImages(_provider: ProviderId, model: string): boolean {
 }
 
 export function isConfigured(id: ProviderId, config: ProviderConfig): boolean {
+  // The demo build has no keys and no model: every provider looks ready so the
+  // interface matches the real app. No request ever leaves the demo (streamChat
+  // returns a preset line and the demo turn engine answers before it).
+  if (DEMO) return Boolean(config);
   const meta = getProvider(id);
   if (!config.enabled) return false;
   // The local OpenCode install has no base URL to type and no key to paste.
@@ -1052,6 +1057,13 @@ function echoesSystemPrompt(text: string, system?: string): boolean {
  * prompt.
  */
 export async function streamChat(input: StreamOptions): Promise<void> {
+  // Lantas Demo: never touch the network. Every preset prompt is answered by
+  // src/lib/demo.ts before it gets here; anything else gets one plain line.
+  if (DEMO) {
+    input.onDelta("This is the Lantas demo. Try one of the preset prompts.");
+    input.onFinish?.("stop");
+    return;
+  }
   const dropImages = (source: StreamOptions): StreamOptions => ({
     ...source,
     messages: source.messages.map((turn) => {

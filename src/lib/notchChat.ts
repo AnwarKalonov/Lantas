@@ -1,5 +1,6 @@
 import { artifactBytes } from "./artifacts";
 import { runToolLoop } from "./agentRuntime";
+import { DEMO, runDemoNotchTurn } from "./demo";
 import { instantAnswer } from "./instant";
 import { effectiveMcpServers } from "./mcp";
 import { inTauri } from "./native";
@@ -489,6 +490,8 @@ export async function runNotchTurn(
     hooks.onText(instant);
     return { reply: instant, error: "" };
   }
+  // Lantas Demo: scripted replies, no model and no network.
+  if (DEMO) return runDemoNotchTurn(question, signal, hooks);
   const choice = resolveTaskModel(settings, "notch");
   const provider = choice.provider ?? settings.defaultProvider;
   const meta = getProvider(provider);

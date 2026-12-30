@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantas Demo — scripted build for screen recording</title>
+<meta name="description" content="Lantas Demo is a separate build of Lantas with preset prompts and replies. No model, no keys. Download for macOS.">
+<meta name="theme-color" content="#191816">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23191816'/%3E%3Ccircle cx='32' cy='32' r='14' fill='%23ECE8DD'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #191816;
+    --surface: #1e1c1a;
+    --raised: #252320;
+    --line: rgba(245, 241, 231, .1);
+    --line-strong: rgba(245, 241, 231, .2);
+    --text: #f3f0e7;
+    --text-2: #b7b2a6;
+    --text-3: #8d887c;
+    --accent: #ece8dd;
+    --brand: #d97757;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 16px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 0 24px; }
+  header.top { border-bottom: 1px solid var(--line); }
+  header.top .wrap { display: flex; align-items: center; justify-content: space-between; height: 62px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-family: var(--serif); font-size: 21px; }
+  .brand i { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); display: inline-block; }
+  .top nav { display: flex; gap: 20px; font-size: 13.5px; }
+  .top nav a { color: var(--text-2); text-decoration: none; }
+  .top nav a:hover { color: var(--text); }
+
+  .hero { padding: 84px 0 56px; }
+  .eyebrow { margin: 0 0 14px; font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--brand); font-weight: 600; }
+  h1 { font-family: var(--serif); font-weight: 500; font-size: clamp(44px, 7vw, 76px); line-height: 1.02; letter-spacing: -.025em; margin: 0 0 20px; }
+  .lead { font-size: 19px; color: var(--text-2); max-width: 620px; margin: 0 0 32px; }
+  .downloads { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn { display: inline-flex; align-items: center; gap: 9px; padding: 13px 22px; border-radius: 999px; text-decoration: none; font-weight: 600; font-size: 14px; border: 1px solid transparent; transition: transform .16s ease, background .16s ease, border-color .16s ease; }
+  .btn:active { transform: scale(.98); }
+  .btn.primary { background: var(--accent); color: var(--bg); }
+  .btn.primary:hover { background: #fff; }
+  .btn.ghost { border-color: var(--line-strong); color: var(--text); }
+  .btn.ghost:hover { border-color: var(--text); }
+  .note { margin: 18px 0 0; font-size: 13px; color: var(--text-3); max-width: 640px; }
+  code { font-family: var(--mono); font-size: .9em; background: var(--raised); padding: 2px 6px; border-radius: 5px; color: var(--text-2); }
+
+  section { padding: 42px 0; border-top: 1px solid var(--line); }
+  h2 { font-family: var(--serif); font-weight: 500; font-size: 32px; letter-spacing: -.015em; margin: 0 0 6px; }
+  .sub { color: var(--text-2); margin: 0 0 24px; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  .card h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+  .card p { margin: 0; font-size: 13.5px; color: var(--text-2); }
+  .prompt { display: block; margin-top: 10px; font-family: var(--mono); font-size: 12.5px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; color: var(--text); }
+  ol.steps { margin: 0; padding-left: 20px; color: var(--text-2); }
+  ol.steps li { margin-bottom: 10px; }
+  ol.steps strong { color: var(--text); font-weight: 600; }
+  .callout { background: var(--raised); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-top: 18px; font-size: 14px; color: var(--text-2); }
+  .callout strong { color: var(--text); }
+  .callout a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+  footer { padding: 30px 0 46px; border-top: 1px solid var(--line); color: var(--text-3); font-size: 12.5px; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } .top nav { display: none; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/"><i aria-hidden="true"></i> Lantas Demo</a>
+    <nav aria-label="Main">
+      <a href="#download">Download</a>
+      <a href="#chat">Chat prompts</a>
+      <a href="#live">Lantas Live</a>
+      <a href="/demo/restaurant/">Casa Lume</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero" style="border-top:0">
+    <div class="wrap">
+      <p class="eyebrow">Separate build · for screen recording</p>
+      <h1>Lantas Demo</h1>
+      <p class="lead">The Lantas interface with a scripted brain. Preset prompts, preset answers, real windows — no AI model, no API keys, no account. It installs next to Lantas as its own app.</p>
+      <div class="downloads" id="download">
+        <a class="btn primary" href="https://github.com/AnwarKalonov/Lantas/releases/download/demo-latest/Lantas-Demo-1.60.0-arm64.dmg">Download for Apple Silicon</a>
+        <a class="btn ghost" href="https://github.com/AnwarKalonov/Lantas/releases/download/demo-latest/Lantas-Demo-1.60.0-x64.dmg">Download for Intel Mac</a>
+        <a class="btn ghost" href="/demo/restaurant/">Open the restaurant page</a>
+      </div>
+      <p class="note">macOS only. The demo is ad-hoc signed: the first time, right-click <strong>Lantas Demo</strong> in Applications and choose <strong>Open</strong>. Or run <code>xattr -dr com.apple.quarantine "/Applications/Lantas Demo.app"</code>. Leave the real Lantas closed while you record, so the notch and Lantas Live belong to the demo.</p>
+    </div>
+  </section>
+
+  <section id="chat">
+    <div class="wrap">
+      <h2>Prompts for the AI chat</h2>
+      <p class="sub">Type these, or click the suggestion on the home screen. Each one has a prepared answer with steps and cards.</p>
+      <div class="grid">
+        <article class="card">
+          <h3>Book a table at Casa Lume</h3>
+          <p>Checks your calendar, offers Thursday at 7 PM, asks if that works, then reserves and adds it to your calendar.</p>
+          <span class="prompt">Book a table at Casa Lume for two on Thursday</span>
+        </article>
+        <article class="card">
+          <h3>3-day Lisbon trip</h3>
+          <p>A day-by-day plan and a budget chart.</p>
+          <span class="prompt">Plan a 3-day trip to Lisbon with a budget</span>
+        </article>
+        <article class="card">
+          <h3>Find a file</h3>
+          <p>A found-files card with three Lisbon PDFs in Downloads.</p>
+          <span class="prompt">Find my Lisbon booking PDF in Downloads</span>
+        </article>
+        <article class="card">
+          <h3>Calendar this week</h3>
+          <p>Reads the week and shows both free evenings.</p>
+          <span class="prompt">What's on my calendar this week?</span>
+        </article>
+        <article class="card">
+          <h3>Weather in Lisbon</h3>
+          <p>A web search step and today's forecast.</p>
+          <span class="prompt">What's the weather in Lisbon?</span>
+        </article>
+        <article class="card">
+          <h3>Open Casa Lume</h3>
+          <p>Opens the restaurant website in Chrome Guest and shows the link card.</p>
+          <span class="prompt">Open the Casa Lume website</span>
+        </article>
+      </div>
+      <div class="callout"><strong>Answer the question card.</strong> For the booking, click <strong>Yes, book Thursday at 7:00 PM</strong> (or Friday at 7:30 PM). The same booking flow works when you type in the notch.</div>
+    </div>
+  </section>
+
+  <section id="live">
+    <div class="wrap">
+      <h2>Lantas Live commands</h2>
+      <p class="sub">Open <strong>Lantas Demo → Settings → Lantas Live → Open Lantas Live</strong>, then say (or type) these lines. The actions are real; the replies are fixed.</p>
+      <ol class="steps">
+        <li><strong>“Open TextEdit and type Download Lantas”</strong> — opens TextEdit and types it one letter at a time.</li>
+        <li><strong>“Open YouTube in Chrome, search for Eye of the Tiger and play it”</strong> — opens Chrome Guest (a separate throwaway profile), shows the search results, then plays the song.</li>
+        <li><strong>“Pause”</strong> — pauses the video. <strong>“Play”</strong> resumes it. <strong>“Skip 10 seconds”</strong> jumps ahead 10 seconds.</li>
+        <li><strong>“Book a table at Casa Lume”</strong> — checks your calendar, asks out loud if Thursday at 7 PM works. Say <strong>“Yes”</strong> (or “Friday works better”). It books, opens the confirmed page in Chrome Guest and adds dinner to your calendar.</li>
+      </ol>
+      <div class="callout">Chrome Guest uses its own profile folder in <code>/tmp/lantas-demo-chrome-guest</code>, so it never touches your real Chrome history, cookies or logins. The demo writes a log to <code>/tmp/lantas-demo-live.log</code>.</div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">Lantas Demo is a separate build of Lantas for recording. It has no model, makes no model request and is not offered updates to the real app. The Casa Lume page and its reservation are fictional, for the demo.</div>
+</footer>
+</body>
+</html>

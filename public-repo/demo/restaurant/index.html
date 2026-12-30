@@ -1,0 +1,897 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Casa Lume — Portuguese kitchen &amp; wine bar · Bairro Alto, Lisbon</title>
+<meta name="description" content="Casa Lume is a family-run Portuguese kitchen and wine bar on Rua da Rosa in Bairro Alto, Lisbon. Wood-fired fish, arroz de marisco, pastéis de nata and small growers' wines. Book a table.">
+<meta name="theme-color" content="#1d1f18">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d1f18'/%3E%3Cpath d='M32 14c7 7 10 13 10 20a10 10 0 0 1-20 0c0-7 3-13 10-20Z' fill='%23e7b15a'/%3E%3Cpath d='M32 24c3 4 4 7 4 11a4 4 0 0 1-8 0c0-4 1-7 4-11Z' fill='%23fff3d6'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --paper: #f5efe4;
+    --paper-2: #efe6d6;
+    --ink: #1d1f18;
+    --ink-soft: #4a4b3f;
+    --muted: #7b7768;
+    --line: rgba(29, 31, 24, .16);
+    --line-strong: rgba(29, 31, 24, .34);
+    --terra: #b24a2b;
+    --terra-dark: #8f3a20;
+    --olive: #39402c;
+    --gold: #c9933c;
+    --white: #fffdf8;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: "Avenir Next", Avenir, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --shadow: 0 24px 60px -28px rgba(29, 31, 24, .45);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  img { display: block; max-width: 100%; }
+  a { color: inherit; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+
+  .kicker {
+    margin: 0 0 14px;
+    font-size: 11px;
+    letter-spacing: .2em;
+    text-transform: uppercase;
+    font-weight: 600;
+    color: var(--terra);
+  }
+  .display { font-family: var(--serif); font-weight: 500; letter-spacing: -.015em; line-height: 1.05; }
+
+  /* ── top bar ─────────────────────────────────────────────── */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 14px clamp(20px, 5vw, 64px);
+    background: rgba(245, 239, 228, .92);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 11px; text-decoration: none; }
+  .brand svg { width: 30px; height: 30px; }
+  .brand-name { font-family: var(--serif); font-size: 23px; letter-spacing: .01em; }
+  .brand-sub { display: block; font-size: 9.5px; letter-spacing: .22em; text-transform: uppercase; color: var(--muted); margin-top: -3px; }
+  .nav { display: flex; align-items: center; gap: clamp(14px, 2.6vw, 34px); }
+  .nav a { text-decoration: none; font-size: 13.5px; color: var(--ink-soft); }
+  .nav a:hover { color: var(--ink); }
+  .nav .nav-book {
+    padding: 9px 18px;
+    border-radius: 999px;
+    background: var(--ink);
+    color: var(--paper);
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .nav .nav-book:hover { background: var(--terra); color: #fff; }
+
+  /* ── hero ────────────────────────────────────────────────── */
+  .hero { position: relative; min-height: min(78vh, 660px); display: flex; align-items: end; color: #fbf6ea; overflow: hidden; }
+  .hero-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .hero::after {
+    content: "";
+    position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(15, 16, 12, .18) 0%, rgba(15, 16, 12, .28) 42%, rgba(15, 16, 12, .86) 100%);
+  }
+  .hero-inner { position: relative; z-index: 2; width: 100%; max-width: 1180px; margin: 0 auto; padding: 96px clamp(20px, 5vw, 64px) 56px; }
+  .hero .kicker { color: #f0c27a; }
+  .hero h1 { margin: 0; font-size: clamp(56px, 9vw, 108px); letter-spacing: -.03em; }
+  .hero-tag { max-width: 520px; margin: 16px 0 28px; font-size: clamp(16px, 1.6vw, 19px); color: rgba(251, 246, 234, .88); }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 40px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 13px 24px; border-radius: 999px; border: 1px solid transparent;
+    font-size: 14px; font-weight: 600; text-decoration: none; transition: background .18s ease, color .18s ease, border-color .18s ease, transform .18s ease;
+  }
+  .btn:active { transform: scale(.98); }
+  .btn-primary { background: var(--terra); color: #fff; }
+  .btn-primary:hover { background: var(--terra-dark); }
+  .btn-ghost { border-color: rgba(251, 246, 234, .45); color: #fbf6ea; }
+  .btn-ghost:hover { border-color: #fbf6ea; background: rgba(251, 246, 234, .1); }
+  .btn-ink { background: var(--ink); color: var(--paper); }
+  .btn-ink:hover { background: var(--olive); }
+  .btn-quiet { border-color: var(--line-strong); color: var(--ink); background: transparent; }
+  .btn-quiet:hover { border-color: var(--ink); }
+  .hero-meta { display: flex; flex-wrap: wrap; gap: 10px 26px; font-size: 12.5px; color: rgba(251, 246, 234, .74); border-top: 1px solid rgba(251, 246, 234, .22); padding-top: 16px; }
+
+  /* ── intro strip ─────────────────────────────────────────── */
+  .intro { max-width: 1180px; margin: 0 auto; padding: 64px clamp(20px, 5vw, 64px) 20px; display: grid; grid-template-columns: 1.1fr .9fr; gap: clamp(24px, 5vw, 72px); align-items: end; }
+  .intro h2 { margin: 0; font-size: clamp(34px, 4.4vw, 52px); }
+  .intro p { margin: 0; color: var(--ink-soft); font-size: 17px; }
+  .intro p + p { margin-top: 12px; }
+  .rule { height: 1px; background: var(--line); max-width: 1180px; margin: 44px auto 0; }
+
+  /* ── reservation ─────────────────────────────────────────── */
+  .reserve-wrap { background: var(--olive); color: #f4efe3; position: relative; overflow: hidden; }
+  .reserve-wrap::before {
+    content: ""; position: absolute; inset: 0;
+    background:
+      radial-gradient(circle at 12% 0%, rgba(231, 177, 90, .16), transparent 42%),
+      radial-gradient(circle at 95% 110%, rgba(178, 74, 43, .22), transparent 46%);
+    pointer-events: none;
+  }
+  .reserve { position: relative; max-width: 1180px; margin: 0 auto; padding: clamp(56px, 7vw, 92px) clamp(20px, 5vw, 64px); display: grid; grid-template-columns: .82fr 1.18fr; gap: clamp(28px, 5vw, 68px); align-items: start; }
+  .reserve .kicker { color: #f0c27a; }
+  .reserve h2 { margin: 0 0 16px; font-size: clamp(36px, 4.6vw, 56px); color: #fbf6ea; }
+  .reserve-copy p { color: rgba(244, 239, 227, .8); margin: 0 0 12px; }
+  .reserve-facts { list-style: none; margin: 28px 0 0; padding: 0; border-top: 1px solid rgba(244, 239, 227, .18); }
+  .reserve-facts li { display: flex; justify-content: space-between; gap: 18px; padding: 12px 0; border-bottom: 1px solid rgba(244, 239, 227, .16); font-size: 14px; }
+  .reserve-facts li span:first-child { color: rgba(244, 239, 227, .6); }
+  .reserve-facts li span:last-child { text-align: right; }
+
+  .card { background: var(--paper); color: var(--ink); border-radius: 20px; padding: clamp(22px, 3vw, 34px); box-shadow: var(--shadow); }
+  .card h3 { font-family: var(--serif); font-weight: 500; font-size: 28px; margin: 0 0 4px; letter-spacing: -.01em; }
+  .card-sub { margin: 0 0 22px; color: var(--muted); font-size: 13.5px; }
+  .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+  .field { display: flex; flex-direction: column; gap: 7px; margin-bottom: 16px; }
+  .field-grid .field { margin-bottom: 0; }
+  .field label, .group-label { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+  .field input, .field select, .field textarea {
+    width: 100%; padding: 11px 13px; background: var(--white); border: 1px solid var(--line-strong); border-radius: 10px; outline: none; font-size: 15px;
+    transition: border-color .16s ease, box-shadow .16s ease;
+  }
+  .field textarea { resize: vertical; min-height: 70px; }
+  .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--terra); box-shadow: 0 0 0 3px rgba(178, 74, 43, .16); }
+  .field input[aria-invalid="true"] { border-color: #a3261b; }
+  .field-error { font-size: 12px; color: #a3261b; min-height: 0; }
+  .group { margin: 20px 0 0; }
+  .group-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 9px; }
+  .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 9px; }
+  .chip {
+    border: 1px solid var(--line-strong); background: var(--white); border-radius: 10px; padding: 9px 6px; font-size: 13px; line-height: 1.25; text-align: center; transition: all .15s ease;
+  }
+  .chip small { display: block; font-size: 10.5px; color: var(--muted); letter-spacing: .02em; }
+  .chip:hover { border-color: var(--ink); }
+  .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+  .chip[aria-pressed="true"] small { color: rgba(245, 239, 228, .7); }
+  .slot {
+    border: 1px solid var(--line-strong); background: var(--white); border-radius: 999px; padding: 8px 14px; font-size: 13.5px; font-variant-numeric: tabular-nums; transition: all .15s ease;
+  }
+  .slot:hover { border-color: var(--ink); }
+  .slot[aria-pressed="true"] { background: var(--terra); border-color: var(--terra); color: #fff; font-weight: 600; }
+  .slot-note { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); }
+  .slot-note strong { color: var(--terra-dark); font-weight: 600; }
+  .form-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
+  .form-foot small { color: var(--muted); font-size: 12px; max-width: 250px; line-height: 1.45; }
+  .card .btn-primary { min-width: 180px; padding: 14px 26px; }
+  .card .btn-primary[disabled] { opacity: .6; cursor: progress; }
+
+  /* confirmation */
+  .confirmed { text-align: left; }
+  .confirmed-top { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+  .seal { width: 42px; height: 42px; border-radius: 50%; background: #e5efe0; color: #2c5a2a; display: grid; place-items: center; flex: none; }
+  .confirmed h3 { margin: 0; font-size: 30px; }
+  .confirmed .code { font-size: 13px; color: var(--muted); margin: 2px 0 20px; }
+  .confirmed .code strong { color: var(--ink); font-weight: 600; letter-spacing: .06em; }
+  .ticket { border: 1px solid var(--line-strong); border-radius: 14px; overflow: hidden; background: var(--white); }
+  .ticket-row { display: flex; justify-content: space-between; gap: 18px; padding: 12px 16px; font-size: 14px; border-bottom: 1px dashed var(--line); }
+  .ticket-row:last-child { border-bottom: 0; }
+  .ticket-row span:first-child { color: var(--muted); }
+  .ticket-row span:last-child { font-weight: 600; text-align: right; }
+  .confirmed-note { margin: 16px 0 20px; font-size: 13.5px; color: var(--ink-soft); }
+  .confirmed-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+  /* ── menu ────────────────────────────────────────────────── */
+  .section { max-width: 1180px; margin: 0 auto; padding: clamp(60px, 7vw, 96px) clamp(20px, 5vw, 64px); }
+  .section-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 36px; }
+  .section-head h2 { margin: 0; font-size: clamp(34px, 4.4vw, 52px); }
+  .section-head p { margin: 0; max-width: 360px; color: var(--ink-soft); font-size: 15px; }
+  .menu-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: clamp(20px, 3vw, 36px); }
+  .dish { display: grid; grid-template-columns: 150px 1fr; gap: 18px; align-items: center; padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+  .dish img { width: 150px; height: 150px; object-fit: cover; border-radius: 14px; }
+  .dish h3 { font-family: var(--serif); font-weight: 500; font-size: 22px; margin: 0 0 5px; }
+  .dish p { margin: 0; font-size: 14px; color: var(--ink-soft); }
+  .dish .price { display: inline-block; margin-top: 8px; font-size: 14px; font-weight: 600; letter-spacing: .02em; }
+  .menu-list { list-style: none; margin: 30px 0 0; padding: 0; columns: 2; column-gap: clamp(24px, 4vw, 56px); }
+  .menu-list li { display: flex; align-items: baseline; gap: 8px; padding: 9px 0; break-inside: avoid; font-size: 14.5px; }
+  .menu-list .dots { flex: 1; border-bottom: 1px dotted var(--line-strong); transform: translateY(-4px); }
+  .menu-list .price { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .menu-list .item-name { font-family: var(--serif); font-size: 18px; }
+  .menu-list small { color: var(--muted); display: block; font-family: var(--sans); font-size: 12px; line-height: 1.4; }
+  .menu-cols { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px clamp(28px, 5vw, 64px); margin-top: 28px; }
+  .menu-cols h4 { font-family: var(--serif); font-weight: 500; font-size: 22px; margin: 20px 0 6px; }
+  .menu-cols ul { list-style: none; margin: 0; padding: 0; }
+  .menu-cols li { display: flex; align-items: baseline; gap: 8px; padding: 8px 0; font-size: 14.5px; }
+  .menu-cols .dots { flex: 1; border-bottom: 1px dotted var(--line-strong); transform: translateY(-4px); }
+  .menu-cols .price { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .menu-cols .item-name { font-family: var(--serif); font-size: 18px; }
+  .menu-cols .desc { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; }
+  .menu-photo { margin: 40px 0 0; display: grid; grid-template-columns: 1.25fr .75fr; gap: 16px; }
+  .menu-photo figure { margin: 0; position: relative; overflow: hidden; border-radius: 18px; }
+  .menu-photo img { width: 100%; height: 100%; object-fit: cover; aspect-ratio: 4 / 3; }
+  .menu-photo figcaption { position: absolute; left: 14px; bottom: 12px; background: rgba(20, 21, 16, .74); color: #f8f3e7; font-size: 12px; padding: 6px 11px; border-radius: 999px; }
+
+  /* ── story ───────────────────────────────────────────────── */
+  .story { background: var(--paper-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .story-inner { max-width: 1180px; margin: 0 auto; padding: clamp(60px, 7vw, 96px) clamp(20px, 5vw, 64px); display: grid; grid-template-columns: .9fr 1.1fr; gap: clamp(28px, 5vw, 72px); align-items: center; }
+  .story h2 { margin: 0 0 18px; font-size: clamp(34px, 4.4vw, 50px); }
+  .story p { color: var(--ink-soft); margin: 0 0 14px; }
+  .quote { border-left: 2px solid var(--terra); padding: 4px 0 4px 20px; margin: 24px 0 0; }
+  .quote p { font-family: var(--serif); font-size: 22px; line-height: 1.4; color: var(--ink); margin: 0 0 8px; }
+  .quote cite { font-style: normal; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); }
+  .stat { padding: 20px 16px 0 0; }
+  .stat strong { display: block; font-family: var(--serif); font-weight: 500; font-size: clamp(30px, 3.6vw, 44px); line-height: 1; }
+  .stat span { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 28px; }
+  .note { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .note p { margin: 0 0 10px; font-size: 14px; color: var(--ink-soft); }
+  .note footer { font-size: 12px; color: var(--muted); }
+  .stars { color: var(--gold); letter-spacing: 2px; font-size: 12px; margin-bottom: 8px; }
+
+  /* ── visit ───────────────────────────────────────────────── */
+  .visit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(24px, 5vw, 64px); }
+  .visit-block h3 { font-family: var(--serif); font-weight: 500; font-size: 24px; margin: 0 0 8px; }
+  .visit-block p { margin: 0 0 10px; color: var(--ink-soft); }
+  .hours { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  .hours td { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .hours td:last-child { text-align: right; color: var(--ink-soft); }
+  .map { border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: #e6dfcf; position: relative; min-height: 300px; }
+  .map svg { width: 100%; height: 100%; position: absolute; inset: 0; }
+  .map-pin { position: absolute; left: 52%; top: 47%; transform: translate(-50%, -100%); text-align: center; }
+  .map-pin span { display: inline-block; background: var(--ink); color: var(--paper); font-size: 11px; font-weight: 600; padding: 5px 10px; border-radius: 999px; white-space: nowrap; box-shadow: 0 6px 16px rgba(0, 0, 0, .25); }
+
+  /* ── footer ──────────────────────────────────────────────── */
+  footer.site { background: var(--ink); color: rgba(245, 239, 228, .72); }
+  .foot-inner { max-width: 1180px; margin: 0 auto; padding: 44px clamp(20px, 5vw, 64px) 34px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 20px; font-size: 13px; }
+  .foot-inner strong { color: #f5efe4; font-family: var(--serif); font-weight: 500; font-size: 22px; display: block; margin-bottom: 4px; }
+  .foot-links { display: flex; gap: 20px; flex-wrap: wrap; }
+  .foot-links a { text-decoration: none; }
+  .foot-links a:hover { color: #f5efe4; }
+  .legal { max-width: 1180px; margin: 0 auto; padding: 0 clamp(20px, 5vw, 64px) 30px; font-size: 11.5px; color: rgba(245, 239, 228, .42); }
+
+  /* ── toast ───────────────────────────────────────────────── */
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+    background: var(--ink); color: var(--paper); padding: 11px 20px; border-radius: 999px; font-size: 13.5px; z-index: 60;
+    transition: opacity .2s ease, transform .2s ease; box-shadow: var(--shadow);
+  }
+  .toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (max-width: 900px) {
+    .nav a:not(.nav-book) { display: none; }
+    .intro, .reserve, .story-inner, .visit-grid { grid-template-columns: 1fr; }
+    .hero { min-height: 74vh; }
+    .menu-grid { grid-template-columns: 1fr; }
+    .menu-photo { grid-template-columns: 1fr; }
+    .notes { grid-template-columns: 1fr; }
+    .menu-list { columns: 1; }
+  }
+  @media (max-width: 620px) {
+    .field-grid, .chips, .menu-cols { grid-template-columns: 1fr; }
+    .chips { grid-template-columns: repeat(3, 1fr); }
+    .dish { grid-template-columns: 96px 1fr; }
+    .dish img { width: 96px; height: 96px; }
+    .stats { grid-template-columns: 1fr 1fr 1fr; }
+    .nav { gap: 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="#top" aria-label="Casa Lume home">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#1d1f18"/><path d="M32 13c7.5 7.5 11 14 11 21a11 11 0 0 1-22 0c0-7 3.5-13.5 11-21Z" fill="#e7b15a"/><path d="M32 24c3.2 4.2 4.6 7.6 4.6 11.4a4.6 4.6 0 0 1-9.2 0c0-3.8 1.4-7.2 4.6-11.4Z" fill="#fff3d6"/></svg>
+    <span><span class="brand-name">Casa Lume</span><span class="brand-sub">Lisboa · since 1987</span></span>
+  </a>
+  <nav class="nav" aria-label="Main">
+    <a href="#menu">Menu</a>
+    <a href="#story">Our story</a>
+    <a href="#visit">Visit</a>
+    <a class="nav-book" href="#reserve">Reserve a table</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero" aria-label="Casa Lume">
+    <img class="hero-bg" src="img/hero.jpg" alt="Candlelit dining room at Casa Lume with azulejo tiles and glasses of wine" fetchpriority="high">
+    <div class="hero-inner">
+      <p class="kicker">Rua da Rosa 42 · Bairro Alto · Lisboa</p>
+      <h1 class="display">Casa Lume</h1>
+      <p class="hero-tag">A family-run Portuguese kitchen and wine bar. Wood-fired fish, arroz de marisco, custard tarts still warm from the oven, and small growers' wines from the Douro and the Alentejo.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#reserve">Reserve a table</a>
+        <a class="btn btn-ghost" href="#menu">See the menu</a>
+      </div>
+      <div class="hero-meta">
+        <span>Tuesday to Sunday · 18:00 – 23:30</span>
+        <span>Closed Mondays</span>
+        <span>+351 21 346 0182</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="intro">
+    <div>
+      <p class="kicker">Come hungry, stay late</p>
+      <h2 class="display">Thirty-eight seats, one open kitchen and a wine list written by hand.</h2>
+    </div>
+    <div>
+      <p>Casa Lume began in 1987 as a four-table taverna on Rua da Rosa. Three generations later we still cook the food we grew up with: fish from the morning market in Cascais, rice from the Ribatejo, and vegetables from our cousin's farm near Mafra.</p>
+      <p>Everything is made on the day. The bread is baked at four, the tarts come out at six, and the last plate leaves the kitchen at half past eleven.</p>
+    </div>
+  </section>
+  <div class="rule" role="presentation"></div>
+
+  <div class="reserve-wrap" id="reserve">
+    <section class="reserve" aria-labelledby="reserve-title">
+      <div class="reserve-copy">
+        <p class="kicker">Reservations</p>
+        <h2 class="display" id="reserve-title">Join us for dinner</h2>
+        <p>We keep half of the room open for walk-ins and half for reservations. Tables are held for fifteen minutes.</p>
+        <p>Groups of six or more, the chef's counter or a private dinner: call us and we will take care of it.</p>
+        <ul class="reserve-facts">
+          <li><span>Dinner</span><span>Tue – Sun · 18:00 – 23:30</span></li>
+          <li><span>Kitchen closes</span><span>23:00</span></li>
+          <li><span>Reservations</span><span>+351 21 346 0182</span></li>
+          <li><span>Email</span><span>reservas@casalume.pt</span></li>
+          <li><span>Last seating</span><span>22:30</span></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <form id="booking-form" novalidate>
+          <h3>Reserve a table</h3>
+          <p class="card-sub">Pick a date and a time. It takes less than a minute.</p>
+
+          <div class="field-grid">
+            <div class="field">
+              <label for="party">Guests</label>
+              <select id="party" name="party">
+                <option value="1">1 guest</option>
+                <option value="2" selected>2 guests</option>
+                <option value="3">3 guests</option>
+                <option value="4">4 guests</option>
+                <option value="5">5 guests</option>
+                <option value="6">6 guests</option>
+                <option value="7">7 guests</option>
+                <option value="8">8 guests</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="date">Date</label>
+              <input id="date" name="date" type="date" required>
+            </div>
+          </div>
+
+          <div class="group">
+            <span class="group-label" id="day-label">Choose a day</span>
+            <div class="chips" role="group" aria-labelledby="day-label">
+              <button type="button" class="chip" data-day="thursday" aria-pressed="false"><span id="chip-thu">Thursday</span><small id="chip-thu-date">&nbsp;</small></button>
+              <button type="button" class="chip" data-day="friday" aria-pressed="false"><span id="chip-fri">Friday</span><small id="chip-fri-date">&nbsp;</small></button>
+              <button type="button" class="chip" data-day="saturday" aria-pressed="false"><span id="chip-sat">Saturday</span><small id="chip-sat-date">&nbsp;</small></button>
+            </div>
+          </div>
+
+          <div class="group">
+            <span class="group-label" id="time-label">Time</span>
+            <div class="group-row" role="group" aria-labelledby="time-label" id="slots">
+              <button type="button" class="slot" data-time="18:00" aria-pressed="false">18:00</button>
+              <button type="button" class="slot" data-time="18:30" aria-pressed="false">18:30</button>
+              <button type="button" class="slot" data-time="19:00" aria-pressed="false">19:00</button>
+              <button type="button" class="slot" data-time="19:30" aria-pressed="false">19:30</button>
+              <button type="button" class="slot" data-time="20:00" aria-pressed="false">20:00</button>
+              <button type="button" class="slot" data-time="20:30" aria-pressed="false">20:30</button>
+              <button type="button" class="slot" data-time="21:00" aria-pressed="false">21:00</button>
+              <button type="button" class="slot" data-time="21:30" aria-pressed="false">21:30</button>
+            </div>
+            <p class="slot-note" id="slot-note"><strong>Only 2 tables left</strong> at 19:00 on Thursday.</p>
+          </div>
+
+          <div class="field-grid" style="margin-top: 20px">
+            <div class="field">
+              <label for="guest-name">Full name</label>
+              <input id="guest-name" name="name" type="text" autocomplete="name" placeholder="Alex Morgan" required>
+              <span class="field-error" id="name-error" role="alert"></span>
+            </div>
+            <div class="field">
+              <label for="guest-email">Email</label>
+              <input id="guest-email" name="email" type="email" autocomplete="email" placeholder="alex@example.com" required>
+              <span class="field-error" id="email-error" role="alert"></span>
+            </div>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="guest-phone">Phone <span style="text-transform:none; letter-spacing:0; font-weight:400; color:var(--muted)">(optional)</span></label>
+              <input id="guest-phone" name="phone" type="tel" autocomplete="tel" placeholder="+351 912 000 000">
+            </div>
+            <div class="field">
+              <label for="guest-notes">Notes <span style="text-transform:none; letter-spacing:0; font-weight:400; color:var(--muted)">(optional)</span></label>
+              <input id="guest-notes" name="notes" type="text" placeholder="Window table, allergies…">
+            </div>
+          </div>
+
+          <div class="form-foot">
+            <small>By reserving you agree to our 15-minute hold. Cancel free up to 4 hours before.</small>
+            <button class="btn btn-primary" id="confirm-btn" type="submit">Confirm reservation</button>
+          </div>
+        </form>
+
+        <div class="confirmed" id="confirmed" hidden aria-live="polite">
+          <div class="confirmed-top">
+            <span class="seal" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>
+            </span>
+            <div>
+              <h3>Table confirmed</h3>
+              <p class="code">Confirmation <strong id="res-code">CL-4821</strong> · Casa Lume, Bairro Alto</p>
+            </div>
+          </div>
+          <div class="ticket" id="ticket"></div>
+          <p class="confirmed-note" id="confirmed-note">We've sent the details to your email. Please arrive within 15 minutes of your booking time — after that we may need to release the table.</p>
+          <div class="confirmed-actions">
+            <button class="btn btn-ink" type="button" id="ics-btn">Add to calendar</button>
+            <button class="btn btn-quiet" type="button" id="change-btn">Change reservation</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="section" id="menu" aria-labelledby="menu-title">
+    <div class="section-head">
+      <div>
+        <p class="kicker">The kitchen</p>
+        <h2 class="display" id="menu-title">What we cook</h2>
+      </div>
+      <p>A short menu that changes with the market. These are the plates our regulars come back for.</p>
+    </div>
+    <div class="menu-grid">
+      <article class="dish">
+        <img src="img/dish.jpg" alt="Arroz de marisco served in a ceramic bowl with shrimp, clams and mussels" loading="lazy">
+        <div>
+          <h3>Arroz de marisco</h3>
+          <p>Our signature. Carabineiro, clams and mussels folded through tomato rice with coriander and a drop of Vinho Verde. For two, cooked to order in twenty minutes.</p>
+          <span class="price">€28 per person</span>
+        </div>
+      </article>
+      <article class="dish">
+        <img src="img/pastel.jpg" alt="Pastéis de nata with cinnamon and an espresso on a marble table" loading="lazy">
+        <div>
+          <h3>Pastéis de nata</h3>
+          <p>Baked twice a day, at noon and at six. Served warm with cinnamon, a shot of espresso and a glass of Moscatel if you are staying a while.</p>
+          <span class="price">€4 each · €7 with coffee</span>
+        </div>
+      </article>
+    </div>
+    <div class="menu-cols">
+      <div>
+        <h4>To start</h4>
+        <ul>
+          <li><span><span class="item-name">Pão da casa, azeite e sal</span><span class="desc">Wood-oven bread, Alentejo olive oil, sea salt</span></span><span class="dots"></span><span class="price">€4</span></li>
+          <li><span><span class="item-name">Amêijoas à Bulhão Pato</span><span class="desc">Clams, garlic, coriander, white wine</span></span><span class="dots"></span><span class="price">€14</span></li>
+          <li><span><span class="item-name">Peixinhos da horta</span><span class="desc">Crisp green bean fritters, lemon aioli</span></span><span class="dots"></span><span class="price">€9</span></li>
+          <li><span><span class="item-name">Presunto de Chaves, 24 meses</span><span class="desc">Cured ham, melon, toasted almonds</span></span><span class="dots"></span><span class="price">€15</span></li>
+        </ul>
+        <h4>From the fire</h4>
+        <ul>
+          <li><span><span class="item-name">Bacalhau à Brás</span><span class="desc">Salt cod, straw potatoes, egg, olives</span></span><span class="dots"></span><span class="price">€22</span></li>
+          <li><span><span class="item-name">Robalo assado</span><span class="desc">Whole sea bass, lemon, fennel, new potatoes</span></span><span class="dots"></span><span class="price">€27</span></li>
+          <li><span><span class="item-name">Cabrito no forno</span><span class="desc">Slow-roast kid goat, rosemary, roast potatoes</span></span><span class="dots"></span><span class="price">€26</span></li>
+          <li><span><span class="item-name">Risotto de cogumelos</span><span class="desc">Wild mushrooms, thyme, aged sheep's cheese</span></span><span class="dots"></span><span class="price">€19</span></li>
+        </ul>
+      </div>
+      <div>
+        <h4>To finish</h4>
+        <ul>
+          <li><span><span class="item-name">Pastel de nata</span><span class="desc">Warm custard tart, cinnamon</span></span><span class="dots"></span><span class="price">€4</span></li>
+          <li><span><span class="item-name">Pudim Abade de Priscos</span><span class="desc">Port caramel pudding, orange zest</span></span><span class="dots"></span><span class="price">€7</span></li>
+          <li><span><span class="item-name">Queijo da Serra, 18 meses</span><span class="desc">Soft sheep's cheese, quince, walnut bread</span></span><span class="dots"></span><span class="price">€8</span></li>
+          <li><span><span class="item-name">Laranja do Algarve</span><span class="desc">Orange, olive oil, honey, mint</span></span><span class="dots"></span><span class="price">€6</span></li>
+        </ul>
+        <h4>Wine, by the glass</h4>
+        <ul>
+          <li><span><span class="item-name">Encruzado, Quinta do Mondego</span><span class="desc">Dão · white · 2022</span></span><span class="dots"></span><span class="price">€7</span></li>
+          <li><span><span class="item-name">Vinho Verde, Loureiro</span><span class="desc">Lima · white · 2023</span></span><span class="dots"></span><span class="price">€6</span></li>
+          <li><span><span class="item-name">Touriga Nacional, Alentejo</span><span class="desc">Alentejo · red · 2021</span></span><span class="dots"></span><span class="price">€7</span></li>
+          <li><span><span class="item-name">Moscatel de Setúbal</span><span class="desc">Setúbal · sweet · 2019</span></span><span class="dots"></span><span class="price">€5</span></li>
+        </ul>
+      </div>
+    </div>
+    <div class="menu-photo">
+      <figure><img src="img/hero.jpg" alt="The dining room at Casa Lume in the evening" loading="lazy"><figcaption>The dining room, 20:30</figcaption></figure>
+      <figure><img src="img/pastel.jpg" alt="Pastéis de nata and coffee" loading="lazy"><figcaption>Baked at noon and at six</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="story" id="story" aria-labelledby="story-title">
+    <div class="story-inner">
+      <div>
+        <p class="kicker">Our story</p>
+        <h2 class="display" id="story-title">Three generations, one kitchen.</h2>
+        <p>Avó Amélia opened Casa Lume with four tables and a single gas ring. Her son Joaquim took over in 2004 and added the wine cellar. Today his daughter Inês runs the kitchen and her brother Tomás is in the dining room.</p>
+        <p>We cook what we know. Nothing on the menu has travelled further than the morning market.</p>
+        <blockquote class="quote">
+          <p>“You come as a guest and you leave as family. That is the whole idea.”</p>
+          <cite>Inês Lume · kitchen</cite>
+        </blockquote>
+      </div>
+      <div>
+        <div class="stats">
+          <div class="stat"><strong>1987</strong><span>Opened</span></div>
+          <div class="stat"><strong>38</strong><span>Seats</span></div>
+          <div class="stat"><strong>9</strong><span>Growers</span></div>
+        </div>
+        <div class="notes">
+          <div class="note">
+            <div class="stars" aria-label="5 out of 5">★★★★★</div>
+            <p>“The arroz de marisco alone is worth the trip. We booked again before we left.”</p>
+            <footer>Claire D. · Manchester</footer>
+          </div>
+          <div class="note">
+            <div class="stars" aria-label="5 out of 5">★★★★★</div>
+            <p>“Warm, loud, honest food. Ask Tomás for the Douro red and let him choose.”</p>
+            <footer>Miguel A. · Madrid</footer>
+          </div>
+          <div class="note">
+            <div class="stars" aria-label="5 out of 5">★★★★★</div>
+            <p>“We walked in on a Tuesday and got the last table. Best meal of our week in Lisbon.”</p>
+            <footer>Hannah R. · Dublin</footer>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="visit" aria-labelledby="visit-title">
+    <div class="section-head">
+      <div>
+        <p class="kicker">Visit</p>
+        <h2 class="display" id="visit-title">Find us in Bairro Alto</h2>
+      </div>
+      <p>Two minutes from Praça Luís de Camões, up the cobbles of Rua da Rosa.</p>
+    </div>
+    <div class="visit-grid">
+      <div class="visit-block">
+        <h3>Address</h3>
+        <p>Rua da Rosa 42<br>1200-390 Lisboa, Portugal</p>
+        <p>Tram 28 to Camões, then two minutes on foot. The nearest car park is at Calçada do Combro.</p>
+        <h3 style="margin-top:26px">Opening hours</h3>
+        <table class="hours">
+          <tr><td>Monday</td><td>Closed</td></tr>
+          <tr><td>Tuesday – Thursday</td><td>18:00 – 23:30</td></tr>
+          <tr><td>Friday – Saturday</td><td>18:00 – 00:30</td></tr>
+          <tr><td>Sunday</td><td>18:00 – 23:00</td></tr>
+        </table>
+      </div>
+      <div class="map" aria-label="Map of Rua da Rosa 42, Bairro Alto, Lisbon">
+        <svg viewBox="0 0 600 380" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <rect width="600" height="380" fill="#e8e1d1"/>
+          <path d="M0 90 L600 60" stroke="#cfc5ae" stroke-width="20"/>
+          <path d="M0 300 L600 270" stroke="#cfc5ae" stroke-width="26"/>
+          <path d="M160 0 L210 380" stroke="#d7cdb7" stroke-width="16"/>
+          <path d="M440 0 L410 380" stroke="#d7cdb7" stroke-width="16"/>
+          <path d="M300 0 L330 380" stroke="#f7f2e6" stroke-width="12"/>
+          <path d="M0 180 L600 150" stroke="#f7f2e6" stroke-width="10"/>
+          <path d="M480 40 L520 340" stroke="#f7f2e6" stroke-width="8"/>
+          <rect x="214" y="66" width="84" height="60" fill="#d9d0bc"/>
+          <rect x="340" y="66" width="70" height="52" fill="#d3c9b3"/>
+          <rect x="214" y="196" width="70" height="64" fill="#d9d0bc"/>
+          <rect x="338" y="196" width="56" height="40" fill="#d3c9b3"/>
+          <rect x="64" y="120" width="70" height="42" fill="#dcd3c0"/>
+          <rect x="500" y="200" width="66" height="42" fill="#dcd3c0"/>
+          <text x="20" y="345" fill="#8a8372" font-size="12" font-family="Avenir Next, Helvetica, Arial" letter-spacing="1.4">PRAÇA LUÍS DE CAMÕES</text>
+          <text x="302" y="34" fill="#8a8372" font-size="12" font-family="Avenir Next, Helvetica, Arial" letter-spacing="1.4" transform="rotate(-88 306 34)">RUA DA ROSA</text>
+          <circle cx="316" cy="176" r="16" fill="#b24a2b" opacity=".18"/>
+          <circle cx="316" cy="176" r="7" fill="#b24a2b"/>
+        </svg>
+        <div class="map-pin" style="left:52.6%; top:43%"><span>Casa Lume · Rua da Rosa 42</span></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site">
+  <div class="foot-inner">
+    <div><strong>Casa Lume</strong>Portuguese kitchen &amp; wine bar · Bairro Alto, Lisboa</div>
+    <div class="foot-links">
+      <a href="#menu">Menu</a>
+      <a href="#story">Our story</a>
+      <a href="#visit">Visit</a>
+      <a href="#reserve">Reserve</a>
+      <a href="tel:+351213460182">+351 21 346 0182</a>
+    </div>
+  </div>
+  <div class="legal">© 2026 Casa Lume, Lda. · Rua da Rosa 42, 1200-390 Lisboa · NIF 514 882 307 · Livro de reclamações disponível.</div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var DAY_INDEX = { thursday: 4, friday: 5, saturday: 6 };
+  var DAY_NAME = { thursday: "Thursday", friday: "Friday", saturday: "Saturday" };
+
+  var state = {
+    day: "thursday",
+    date: "",
+    time: "19:00",
+    party: 2,
+    name: "",
+    email: "",
+    phone: "",
+    notes: ""
+  };
+  var confirmed = null;
+  var dates = {};
+
+  function nextWeekday(target) {
+    var d = new Date();
+    d.setHours(12, 0, 0, 0);
+    var diff = (target - d.getDay() + 7) % 7;
+    if (diff === 0) diff = 7;
+    d.setDate(d.getDate() + diff);
+    return d;
+  }
+  function iso(d) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function fromISO(value) {
+    var parts = String(value).split("-").map(Number);
+    if (parts.length !== 3 || !parts[0]) return null;
+    var d = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function longDate(d) {
+    return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  }
+  function shortDate(d) {
+    return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  }
+  function dayFromDate(d) {
+    var n = d.getDay();
+    if (n === 4) return "thursday";
+    if (n === 5) return "friday";
+    if (n === 6) return "saturday";
+    return "";
+  }
+
+  var $ = function (id) { return document.getElementById(id); };
+  var form = $("booking-form");
+  var confirmedEl = $("confirmed");
+  var dateInput = $("date");
+  var partySelect = $("party");
+  var toastTimer = 0;
+
+  function toast(message) {
+    var el = $("toast");
+    el.textContent = message;
+    el.classList.add("is-on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove("is-on"); }, 2600);
+  }
+
+  // Dates for the three day chips: the next Thursday, Friday and Saturday.
+  ["thursday", "friday", "saturday"].forEach(function (day) {
+    dates[day] = nextWeekday(DAY_INDEX[day]);
+    var chip = document.querySelector('.chip[data-day="' + day + '"]');
+    if (chip) chip.querySelector("small").textContent = shortDate(dates[day]);
+  });
+  $("chip-thu").textContent = "Thursday";
+  $("chip-fri").textContent = "Friday";
+  $("chip-sat").textContent = "Saturday";
+  dateInput.min = iso(new Date());
+  state.date = iso(dates.thursday);
+  dateInput.value = state.date;
+
+  function syncUI() {
+    document.querySelectorAll(".chip").forEach(function (chip) {
+      chip.setAttribute("aria-pressed", chip.dataset.day === state.day ? "true" : "false");
+    });
+    document.querySelectorAll(".slot").forEach(function (slot) {
+      slot.setAttribute("aria-pressed", slot.dataset.time === state.time ? "true" : "false");
+    });
+    partySelect.value = String(state.party);
+    if (dateInput.value !== state.date) dateInput.value = state.date;
+    var note = $("slot-note");
+    var label = DAY_NAME[state.day] || "that day";
+    if (state.time === "19:00" && state.day === "thursday") {
+      note.innerHTML = "<strong>Only 2 tables left</strong> at 19:00 on Thursday.";
+    } else if (state.time === "19:30" && state.day === "friday") {
+      note.innerHTML = "<strong>Good choice</strong> — Friday 19:30 is our busiest seating. Book soon.";
+    } else {
+      note.innerHTML = "Tables are held for 15 minutes. <strong>" + state.party + (state.party === 1 ? " guest" : " guests") + "</strong> on " + label + ".";
+    }
+  }
+
+  document.querySelectorAll(".chip").forEach(function (chip) {
+    chip.addEventListener("click", function () {
+      state.day = chip.dataset.day;
+      state.date = iso(dates[state.day]);
+      if (state.day === "friday" && state.time === "19:00") state.time = "19:30";
+      if (state.day !== "friday" && state.time === "19:30" && state.day === "thursday") state.time = "19:00";
+      syncUI();
+    });
+  });
+
+  document.querySelectorAll(".slot").forEach(function (slot) {
+    slot.addEventListener("click", function () {
+      state.time = slot.dataset.time;
+      syncUI();
+    });
+  });
+
+  partySelect.addEventListener("change", function () {
+    state.party = Number(partySelect.value) || 2;
+    syncUI();
+  });
+
+  dateInput.addEventListener("change", function () {
+    var d = fromISO(dateInput.value);
+    if (!d) { dateInput.value = state.date; return; }
+    if (d < new Date(new Date().setHours(0, 0, 0, 0))) {
+      toast("Please pick a date from today onwards.");
+      dateInput.value = state.date;
+      return;
+    }
+    state.date = iso(d);
+    var named = dayFromDate(d);
+    if (named) state.day = named;
+    syncUI();
+  });
+
+  function setError(id, message) {
+    var input = $(id);
+    var box = $(id === "guest-name" ? "name-error" : "email-error");
+    input.setAttribute("aria-invalid", message ? "true" : "false");
+    if (box) box.textContent = message || "";
+  }
+
+  function showConfirmed(info) {
+    confirmed = info;
+    form.hidden = true;
+    confirmedEl.hidden = false;
+    $("res-code").textContent = info.code;
+    var date = fromISO(info.dateISO);
+    var rows = [
+      ["Guest", info.name],
+      ["Party", info.party + (info.party === 1 ? " guest" : " guests")],
+      ["Date", longDate(date)],
+      ["Time", info.time],
+      ["Table", info.table],
+      ["Room", "Dining room · Casa Lume"]
+    ];
+    if (info.notes) rows.splice(1, 0, ["Notes", info.notes]);
+    $("ticket").innerHTML = rows.map(function (row) {
+      return '<div class="ticket-row"><span>' + row[0] + "</span><span>" + escapeHtml(row[1]) + "</span></div>";
+    }).join("");
+    $("confirmed-note").textContent = "We've sent the details to " + info.email + ". Please arrive within 15 minutes of your booking time — after that we may need to release the table.";
+  }
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+    });
+  }
+
+  function slugFor(day, time) {
+    return day + "-" + time.replace(":", "").replace(/^0/, "");
+  }
+
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    var name = $("guest-name").value.trim();
+    var email = $("guest-email").value.trim();
+    var phone = $("guest-phone").value.trim();
+    var notes = $("guest-notes").value.trim();
+    var ok = true;
+    if (name.length < 2) { setError("guest-name", "Please tell us who the table is for."); ok = false; }
+    else setError("guest-name", "");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { setError("guest-email", "Enter a valid email for the confirmation."); ok = false; }
+    else setError("guest-email", "");
+    if (!ok) return;
+
+    var button = $("confirm-btn");
+    button.disabled = true;
+    button.textContent = "Checking availability…";
+    setTimeout(function () {
+      button.disabled = false;
+      button.textContent = "Confirm reservation";
+      var code = "CL-" + String(1000 + Math.floor(Math.random() * 8999));
+      var table = String(10 + Math.floor(Math.random() * 14));
+      showConfirmed({
+        code: code, name: name, email: email, phone: phone, notes: notes,
+        party: state.party, dateISO: state.date, day: state.day, time: state.time, table: "Table " + table
+      });
+      var url = new URL(window.location.href);
+      url.searchParams.set("reserved", slugFor(state.day, state.time));
+      history.replaceState(null, "", url.toString());
+      $("confirmed").scrollIntoView({ behavior: "smooth", block: "center" });
+      toast("Table confirmed for " + state.party + " on " + longDate(fromISO(state.date)) + " at " + state.time);
+    }, 650);
+  });
+
+  $("change-btn").addEventListener("click", function () {
+    confirmedEl.hidden = true;
+    form.hidden = false;
+    var url = new URL(window.location.href);
+    url.searchParams.delete("reserved");
+    history.replaceState(null, "", url.toString());
+    $("guest-name").focus();
+  });
+
+  $("ics-btn").addEventListener("click", function () {
+    if (!confirmed) return;
+    var d = fromISO(confirmed.dateISO);
+    var parts = confirmed.time.split(":").map(Number);
+    var start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), parts[0], parts[1], 0);
+    var end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
+    function stamp(x) {
+      return x.getFullYear() + String(x.getMonth() + 1).padStart(2, "0") + String(x.getDate()).padStart(2, "0") +
+        "T" + String(x.getHours()).padStart(2, "0") + String(x.getMinutes()).padStart(2, "0") + "00";
+    }
+    var lines = [
+      "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Casa Lume//Reservations//EN", "BEGIN:VEVENT",
+      "UID:" + confirmed.code + "@casalume.pt",
+      "DTSTAMP:" + stamp(new Date()),
+      "DTSTART:" + stamp(start),
+      "DTEND:" + stamp(end),
+      "SUMMARY:Dinner at Casa Lume (" + confirmed.party + " guests)",
+      "LOCATION:Rua da Rosa 42, 1200-390 Lisboa, Portugal",
+      "DESCRIPTION:Reservation " + confirmed.code + " · " + confirmed.table + " · " + confirmed.name,
+      "END:VEVENT", "END:VCALENDAR"
+    ];
+    var blob = new Blob([lines.join("\r\n")], { type: "text/calendar" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "casa-lume-" + confirmed.code.toLowerCase() + ".ics";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    toast("Calendar file downloaded.");
+  });
+
+  syncUI();
+
+  // A reservation made by Lantas opens the page with ?reserved=thursday-7 or
+  // ?reserved=friday-730: show the confirmed ticket straight away.
+  var params = new URLSearchParams(window.location.search);
+  var reserved = params.get("reserved");
+  if (reserved === "thursday-7" || reserved === "friday-730") {
+    var isFriday = reserved === "friday-730";
+    var info = {
+      code: "CL-4821",
+      name: "Alex Morgan",
+      email: "alex@example.com",
+      phone: "",
+      notes: "Window table if possible",
+      party: 2,
+      dateISO: iso(dates[isFriday ? "friday" : "thursday"]),
+      day: isFriday ? "friday" : "thursday",
+      time: isFriday ? "19:30" : "19:00",
+      table: "Table 12"
+    };
+    // Show the hero first, then glide to the confirmed ticket.
+    setTimeout(function () { showConfirmed(info); }, 350);
+    setTimeout(function () {
+      $("confirmed").scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 900);
+  }
+})();
+</script>
+</body>
+</html>

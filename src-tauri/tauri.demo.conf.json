@@ -1,0 +1,35 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Lantas Demo",
+  "identifier": "app.lantas.demo",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Lantas Demo",
+        "width": 1320,
+        "height": 860,
+        "minWidth": 960,
+        "minHeight": 620,
+        "center": true,
+        "resizable": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 18,
+          "y": 22
+        },
+        "theme": "Dark",
+        "backgroundColor": "#171717"
+      }
+    ]
+  },
+  "bundle": {
+    "shortDescription": "Scripted demo build of Lantas for screen recording",
+    "longDescription": "Lantas Demo is a separate build with preset prompts and replies. It has no AI model, no API keys and makes no network request to a model.",
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    }
+  }
+}

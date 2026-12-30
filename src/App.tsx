@@ -6,6 +6,7 @@ import { createAppControl } from "./lib/appControl";
 import { aiDriving } from "./lib/el";
 import { getComposio, listConnections } from "./lib/composio";
 import { runToolLoop, taskWantsArtifact } from "./lib/agentRuntime";
+import { DEMO, runDemoTurn } from "./lib/demo";
 import { effectiveMcpServers, projectMcpDetails } from "./lib/mcp";
 import { defaultRules, describeAction } from "./lib/permissions";
 import { toolResource, type ToolCall, type ToolContext } from "./lib/tools";
@@ -438,6 +439,8 @@ export function App() {
   const activeRoutines = useRef<Set<string>>(new Set());
   /** ?onboarding=1 replays the first-run pages without clearing local data. */
   const [onboardingOpen, setOnboardingOpen] = useState(() => {
+    // The demo opens straight on the home screen: no keys, no permissions tour.
+    if (DEMO) return false;
     if (new URLSearchParams(window.location.search).get("onboarding") === "1") return true;
     if (!state.settings.onboardingDone) return true;
     // The new cinematic intro plays once for people who used an older build.
@@ -620,7 +623,7 @@ export function App() {
   // permissions. The older consent sheet only appears after that, and never
   // on top of the onboarding.
   useEffect(() => {
-    if (state.settings.onboardingDone && !state.settings.permissionsReviewed) {
+    if (!DEMO && state.settings.onboardingDone && !state.settings.permissionsReviewed) {
       setPermissionsOpen(true);
     }
   }, [state.settings.onboardingDone, state.settings.permissionsReviewed]);
@@ -3035,7 +3038,8 @@ export function App() {
         ? existing.id
         : createSession(agent, provider, model, browserTurn ? { surface: "browser" } : undefined);
       const providerConfig = state.settings.providers[provider];
-      const live = isConfigured(provider, providerConfig);
+      // Demo builds answer every turn with the scripted reply; no key is needed.
+      const live = DEMO || isConfigured(provider, providerConfig);
       const seesImages = canSeeImages(provider, model);
       const snapshot: Session | null = existing ?? null;
       const assistantId = uid("msg");
@@ -3925,6 +3929,10 @@ export function App() {
             onToolStart: (id, call, label) => {
               flushText();
               closeReasoning();
+              // The demo can speak, ask a question and then run steps in one
+              // scripted turn: start a fresh text part after each step so the
+              // reply stays in order and never joins two paragraphs.
+              if (DEMO) textPartId = null;
               toolStarted.set(id, Date.now());
               toolNames.set(id, call.name);
               toolArgs.set(id, call.args);
@@ -4169,7 +4177,9 @@ export function App() {
           };
 
           const runTurn = (turns: ChatTurn[]) =>
-            runToolLoop({ ...turnOptions, messages: turns });
+            DEMO
+              ? runDemoTurn({ ...turnOptions, messages: turns })
+              : runToolLoop({ ...turnOptions, messages: turns });
 
           await runTurn(history).finally(() => {
             closeReasoning();

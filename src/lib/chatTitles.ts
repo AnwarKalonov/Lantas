@@ -1,3 +1,4 @@
+import { DEMO } from "./demoFlag";
 import { isConfigured, streamChat } from "./providers";
 import { resolveTaskModel } from "./taskModels";
 import type { ProviderId, Session, Settings } from "./types";
@@ -128,6 +129,8 @@ function pickModel(
 export async function generateChatTitle(input: GenerateChatTitleInput): Promise<string | null> {
   const userText = (input.userText || "").trim();
   if (!userText || !input.settings) return null;
+  // The demo has no model: keep the short title made from the first words.
+  if (DEMO) return null;
   const picked = pickModel(input.settings, input.session);
   if (!picked) return null;
   const config = input.settings.providers?.[picked.provider];

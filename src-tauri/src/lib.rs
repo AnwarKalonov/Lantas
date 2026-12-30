@@ -4,6 +4,7 @@ mod bridge;
 mod clipboard;
 mod safety;
 mod control;
+mod demo;
 mod git;
 mod kokoro;
 mod lantas_live;
@@ -1717,6 +1718,7 @@ pub fn run() {
             voice_list,
             lantas_live::live_sync_config,
             lantas_live::lantas_live_mcp_command,
+            demo::demo_action,
             local_models::local_hardware,
             local_models::local_models_list,
             local_models::local_engine_status,

@@ -12,6 +12,7 @@
  * Nothing about the machine or the user is sent either way.
  */
 
+import { DEMO } from "./demoFlag";
 import { inTauri } from "./native";
 // The version comes from the one manifest every other file reads, so the About
 // panel, the update check and the CLI cannot drift apart again.
@@ -101,6 +102,8 @@ export async function checkForUpdate(
   current: string = APP_VERSION,
   options: { ignoreDismissed?: boolean } = {}
 ): Promise<AvailableUpdate | null> {
+  // The demo is not offered updates to the real app.
+  if (DEMO) return null;
   const response = await fetch(API, {
     headers: { Accept: "application/vnd.github+json" },
   });

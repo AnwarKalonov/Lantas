@@ -2,7 +2,7 @@
   "version": "1.60.0",
   "label": "Lantas 1.60.0 development build",
   "dev": true,
-  "builtAt": "2026-12-30T08:45:25Z",
+  "builtAt": "2026-12-31T20:48:58Z",
   "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
@@ -12,8 +12,8 @@
       "format": "dmg",
       "file": "Lantas-1.60.0-arm64.dmg",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-arm64.dmg",
-      "size": 212865773,
-      "sha256": "48e0950c400103573743b6094eef8896d96a88c3e1ab5b84c7047c00f69cfffa"
+      "size": 212872413,
+      "sha256": "1c31bb5ab849832625756e61c7a0a2ff59d4bef5d86a8ad3ec7b75dd30a87430"
     },
     "macos-x64": {
       "label": "macOS (Intel)",
@@ -21,8 +21,8 @@
       "format": "dmg",
       "file": "Lantas-1.60.0-x64.dmg",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-x64.dmg",
-      "size": 217374875,
-      "sha256": "a84be25535c64007d53a3bc2e95aff1821795af3e0224ab294b7bfb12f1e16a3"
+      "size": 217392007,
+      "sha256": "daaa32d129612b27b4f633dede2e81ef9a94e4c622891c883fd1ee2c068cc355"
     },
     "windows": {
       "label": "Windows",
@@ -30,8 +30,8 @@
       "format": "exe",
       "file": "Lantas-1.60.0-x64-setup.exe",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-x64-setup.exe",
-      "size": 95832243,
-      "sha256": "e7933f498c3e70c05fc66c1040d827a09a7002d8ea36fcf5b048e496982422ca"
+      "size": 95841880,
+      "sha256": "929b7f85d028e629787c017af77b4eedd106ef521b617250704b4b3bb2e9795b"
     },
     "linux": {
       "label": "Linux",
@@ -39,8 +39,8 @@
       "format": "AppImage",
       "file": "Lantas-1.60.0-amd64.AppImage",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-amd64.AppImage",
-      "size": 244095480,
-      "sha256": "289f6e7e2ce5fee11318b550797b7454bc1589769db78223b04ae210eb714a64"
+      "size": 244103672,
+      "sha256": "5a0fca06c4898a29f0243f3b95d291d8ee369ce5c3936cb1a1ea3fc2c48b5f14"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
@@ -48,41 +48,19 @@
       "format": "deb",
       "file": "Lantas-1.60.0-amd64.deb",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.60.0-amd64.deb",
-      "size": 172475858,
-      "sha256": "edce19046c647c6336b210d8c897480610f615847258e604bb3db66882cdb01e"
+      "size": 172477178,
+      "sha256": "d39c1aae89540b7697f3874f1ebce0be36ed3ff262ffbbe40ea5d490aa0f8870"
     }
   },
   "sections": [
     {
-      "title": "Compact Done pill",
+      "title": "Local models",
       "items": [
-        "The collapsed Thinking/Done pill now fits its content: with Done it is only as wide as the orb, the word and the arrow need.",
-        "The camera gap stays centered on the real notch and the empty space on both sides is gone."
-      ]
-    },
-    {
-      "title": "Hide in apps",
-      "items": [
-        "Switching to an app on your hide list sends the notch up at once, even if the pointer already sits at the top edge.",
-        "Move the pointer to the very top of the screen to bring it back; leaving the notch hides it again.",
-        "In every other app the notch works like the default one: hover opens it with the soft spring as before, not a snap.",
-        "Approvals and a fresh Done line still bring a hidden notch back; work in progress never does."
-      ]
-    },
-    {
-      "title": "Clicks pass through",
-      "items": [
-        "The transparent part of the notch window no longer takes mouse events, so clicks, scrolling and the keyboard go to the app below.",
-        "The notch window only takes mouse events while the pointer is over the drawn notch."
-      ]
-    },
-    {
-      "title": "Notes",
-      "items": [
-        "The Swift notch changes are compiled by the macOS CI build and need a check on a real Mac."
+        "Local models (Gemma 3 4B, Qwen, Llama, Phi and the rest) work again: they get a short instruction prompt and a 32K context window (8K for Gemma 2 2B), so the first message fits.",
+        "A failed turn no longer breaks the next message with \"Conversation roles must alternate\"; local chat history is made valid for each model's template before it is sent."
       ]
     }
   ],
-  "size": 212865773,
-  "sha256": "48e0950c400103573743b6094eef8896d96a88c3e1ab5b84c7047c00f69cfffa"
+  "size": 212872413,
+  "sha256": "1c31bb5ab849832625756e61c7a0a2ff59d4bef5d86a8ad3ec7b75dd30a87430"
 }

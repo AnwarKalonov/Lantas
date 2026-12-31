@@ -1419,6 +1419,11 @@ body.page-avatars .av-gallery-sec, body.page-avatars .av-stage-sec, body.page-av
 .attachment-file .ic { width: 16px; height: 16px; color: #9a9ca8; }
 
 /* ---------------------------------------------------------------- responsive */
+/* grid and flex children may not shrink below their content: keep long
+   commands and tables inside the column instead of widening the page */
+.story > *, .faq > *, .cards > *, .notch-grid > *, .control-grid > *, .tour-meta > *,
+.dl-grid > *, .os-grid > *, .ver-side > *, .account-grid > *, .auth-layout > *,
+.legal-wrap > *, .topic-card > * { min-width: 0; }
 @media (max-width: 1000px) {
   .notch-grid, .control-grid, .tour-meta, .faq, .dl-grid, .legal-wrap, .auth-layout, .forum-layout, .topic-card, .account-grid { grid-template-columns: 1fr; }
   .faq .answers { margin-top: 6px; }
@@ -1437,8 +1442,9 @@ body.page-avatars .av-gallery-sec, body.page-avatars .av-stage-sec, body.page-av
   .showcase-frame .frame, .tour-frame .frame { transform: none; }
   .topbar > .top-actions > a span.lbl { display: none; }
   .topbar > .top-actions > a { padding: 0 12px; }
-  .dock { --n: 6; width: 96vw; }
+  .dock { --n: 6; width: min(94vw, calc(48px + var(--n) * 64px)); }
   .dock a { height: 46px; font-size: 9.5px; gap: 3px; }
+  .dock a span { white-space: nowrap; }
   .dock svg { width: 20px; height: 20px; }
   .timeline a, .timeline div.row { grid-template-columns: 74px 1fr; }
   .timeline .d { display: none; }
@@ -1458,6 +1464,27 @@ body.page-avatars .av-gallery-sec, body.page-avatars .av-stage-sec, body.page-av
   .forum-head-actions { width: 100%; }
   .compose-row { grid-template-columns: 1fr; }
 }
+/* phones: keep the top-right buttons inside the screen */
+@media (max-width: 480px) {
+  .topbar { gap: 8px; padding-left: max(3.2vw, 12px); padding-right: max(3.2vw, 12px); }
+  .topbar .brand { font-size: 1.12rem; gap: .38em; }
+  .topbar .brand-mark { height: 26px; }
+  .top-actions { gap: 6px; }
+  .topbar > .top-actions > a { height: 34px; padding: 0 10px; font-size: 13px; gap: 5px; }
+  .top-actions .ic { width: 14px; height: 14px; }
+  .dock { bottom: max(10px, env(safe-area-inset-bottom)); }
+}
+@media (max-width: 360px) {
+  .topbar { gap: 6px; padding-left: max(2.6vw, 9px); padding-right: max(2.6vw, 9px); }
+  .topbar .brand { font-size: 1.02rem; }
+  .topbar .brand-mark { height: 24px; }
+  .top-actions { gap: 4px; }
+  .topbar > .top-actions > a { height: 32px; padding: 0 8px; font-size: 12px; gap: 4px; }
+  .top-actions .ic { width: 13px; height: 13px; }
+  .dock a { font-size: 9px; }
+  .dock svg { width: 19px; height: 19px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *:before, *:after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }

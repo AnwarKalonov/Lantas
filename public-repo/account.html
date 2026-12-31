@@ -61,74 +61,79 @@
     </div>
   </nav>
 
-  <main>
-    <section class="page-hero" style="padding-bottom:clamp(8px,1.5vw,18px)">
-      <div class="wrap">
+  <main class="account-page">
+    <div class="wrap account-wrap">
+      <div class="account-title">
         <p class="eyebrow"><span class="dot"></span>Your account</p>
-        <h1>Account.</h1>
-        <p class="lede">Your profile and your posts in the community forum.</p>
+        <h1>Account</h1>
       </div>
-    </section>
 
-    <div class="wrap" style="padding-bottom:clamp(50px,8vw,110px);max-width:900px">
       <div class="auth-gate" data-gate hidden>
-        <h2 style="font-size:clamp(1.5rem,2.6vw,2rem);font-weight:560;letter-spacing:-.045em">Sign in to see your account.</h2>
-        <p style="margin:10px auto 0;color:#9a9ca8;font-size:15px;line-height:1.6;max-width:34em">Use the email and password you signed up with, or one of the social buttons.</p>
-        <div class="hero-actions" style="justify-content:center">
+        <h2>Sign in to see your account.</h2>
+        <p>Use the email and password you signed up with, or one of the social buttons.</p>
+        <div class="hero-actions">
           <a class="button primary" href="signup.html?next=account.html&amp;mode=signin">Sign in</a>
           <a class="button glass" href="signup.html?next=account.html">Create account</a>
         </div>
       </div>
 
-      <div data-panel hidden>
-        <div class="forum-panel" style="margin-top:0">
-          <div class="profile-row">
-            <span class="k">Email</span>
-            <span class="v" data-email>—</span>
+      <div class="account-body" data-panel hidden>
+        <header class="account-head">
+          <span class="avatar avatar-lg" data-initial aria-hidden="true">?</span>
+          <div class="account-head-text">
+            <h2 data-displayname>Member</h2>
+            <p><span data-handle></span><span data-email-head></span></p>
           </div>
-          <div class="profile-row">
-            <span class="k">Member since</span>
-            <span class="v" data-since>—</span>
-          </div>
-          <div class="profile-row" style="border-bottom:0">
-            <span class="k">Account ID</span>
-            <span class="v" style="font-family:var(--mono);font-size:12.5px;color:#9a9ca8" data-uid>—</span>
-          </div>
+          <button class="button glass sm" type="button" data-signout>Sign out</button>
+        </header>
+
+        <div class="account-grid">
+          <section class="account-card">
+            <h3>Public profile</h3>
+            <p class="account-note">This name shows on your forum threads and replies. It is not shared with the app.</p>
+            <form data-profile-form novalidate>
+              <div class="field">
+                <label for="pf-name">Display name</label>
+                <input id="pf-name" name="display_name" type="text" maxlength="60" autocomplete="nickname" placeholder="Ada Lovelace">
+              </div>
+              <div class="field">
+                <label for="pf-user">Username</label>
+                <input id="pf-user" name="username" type="text" maxlength="24" autocomplete="username" pattern="[A-Za-z0-9_]{3,24}" placeholder="ada_l">
+                <span class="field-hint">3 to 24 letters, numbers or underscores. Shows as @username.</span>
+              </div>
+              <button class="button primary sm" type="submit"><span>Save profile</span></button>
+              <div class="form-msg" data-profile-msg hidden role="status" aria-live="polite"></div>
+            </form>
+          </section>
+
+          <section class="account-card">
+            <h3>Account details</h3>
+            <div class="profile-row">
+              <span class="k">Email</span>
+              <span class="v" data-email>—</span>
+            </div>
+            <div class="profile-row">
+              <span class="k">Member since</span>
+              <span class="v" data-since>—</span>
+            </div>
+            <div class="profile-row">
+              <span class="k">Account ID</span>
+              <span class="v mono" data-uid>—</span>
+            </div>
+            <p class="account-note">Signing out ends this session on this device only. The Lantas app on your computer is not affected.</p>
+          </section>
         </div>
 
-        <div class="forum-panel">
-          <h2 style="font-size:1.45rem;font-weight:560;letter-spacing:-.04em">Your public profile</h2>
-          <p style="margin-top:6px;color:#9a9ca8;font-size:14px;line-height:1.6">This name shows on your forum threads and replies. It is not shared with the app.</p>
-          <form data-profile-form novalidate style="margin-top:18px">
-            <div class="field">
-              <label for="pf-name">Display name</label>
-              <input id="pf-name" name="display_name" type="text" maxlength="60" autocomplete="nickname" placeholder="Ada Lovelace">
-            </div>
-            <div class="field">
-              <label for="pf-user">Username</label>
-              <input id="pf-user" name="username" type="text" maxlength="24" autocomplete="username" pattern="[A-Za-z0-9_]{3,24}" placeholder="ada_l">
-              <span class="field-hint">3 to 24 letters, numbers or underscores. Use it as @username.</span>
-            </div>
-            <button class="button primary sm" type="submit"><span>Save profile</span></button>
-            <div class="form-msg" data-profile-msg hidden role="status" aria-live="polite"></div>
-          </form>
-        </div>
-
-        <div class="forum-panel">
-          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
-            <h2 style="font-size:1.45rem;font-weight:560;letter-spacing:-.04em">Your threads</h2>
-            <div style="display:flex;flex-wrap:wrap;gap:8px">
-              <a class="button primary sm" href="forum.html#new">New thread</a>
+        <section class="account-card">
+          <div class="account-card-head">
+            <h3>Your threads</h3>
+            <div class="account-actions">
+              <a class="button primary sm" href="forum.html#new">New post</a>
               <a class="button glass sm" href="forum.html">Open the forum</a>
             </div>
           </div>
-          <div data-my-threads style="margin-top:14px"></div>
-        </div>
-
-        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;margin-top:18px">
-          <p style="color:#8e909a;font-size:13px;line-height:1.55;max-width:34em">Signing out ends this session on this device only. The Lantas app on your computer is not affected.</p>
-          <button class="button glass sm" type="button" data-signout>Sign out</button>
-        </div>
+          <div class="thread-list" data-my-threads></div>
+        </section>
       </div>
     </div>
   </main>
@@ -183,11 +188,21 @@
         if (panel) panel.hidden = true;
       }
 
+      function paintHeader(profile) {
+        var name = (profile && (profile.display_name || profile.username)) || "";
+        var shown = name || (user && user.email ? user.email.split("@")[0] : "Member");
+        var initial = String(shown).trim().charAt(0).toUpperCase() || "?";
+        $("[data-initial]").textContent = initial;
+        $("[data-displayname]").textContent = shown;
+        $("[data-handle]").textContent = profile && profile.username ? "@" + profile.username + " · " : "";
+      }
+
       async function loadProfile() {
         var result = await client.from("profiles").select("display_name,username,created_at").eq("id", user.id).maybeSingle();
         var profile = result.data || {};
         profileForm.elements.display_name.value = profile.display_name || "";
         profileForm.elements.username.value = profile.username || "";
+        paintHeader(profile);
       }
 
       async function loadMine() {
@@ -200,15 +215,16 @@
           .limit(50);
         var rows = result.data || [];
         if (!rows.length) {
-          myThreads.innerHTML = '<p class="forum-empty" style="margin-top:4px">You have not posted a thread yet. <a class="inline-link" href="forum.html#new" style="color:var(--light);text-decoration:underline">Start one</a>.</p>';
+          myThreads.innerHTML = '<p class="forum-empty">You have not posted a thread yet. <a class="inline-link" href="forum.html#new">Start one</a>.</p>';
           return;
         }
         myThreads.innerHTML = rows.map(function (t) {
           var count = Array.isArray(t.forum_replies) && t.forum_replies[0] ? t.forum_replies[0].count : 0;
           return '<a class="thread-item" href="forum.html#t-' + encodeURIComponent(t.id) + '">' +
-            '<span><span class="cat ' + escapeHtml(t.category) + '">' + escapeHtml(CATS[t.category] || t.category) + '</span>' +
-            '<span class="thread-title" style="display:block;margin-top:6px">' + escapeHtml(t.title) + '</span>' +
-            '<span class="thread-meta" style="margin-top:6px">' + escapeHtml(timeAgo(t.created_at)) + '</span></span>' +
+            '<span class="thread-item-main">' +
+            '<span class="cat ' + escapeHtml(t.category) + '">' + escapeHtml(CATS[t.category] || t.category) + '</span>' +
+            '<span class="thread-title">' + escapeHtml(t.title) + '</span>' +
+            '<span class="thread-meta">' + escapeHtml(timeAgo(t.created_at)) + '</span></span>' +
             '<span class="thread-replies">' + count + (count === 1 ? ' reply' : ' replies') + '</span></a>';
         }).join("");
       }
@@ -220,6 +236,7 @@
         if (gate) gate.hidden = true;
         if (panel) panel.hidden = false;
         $("[data-email]").textContent = user.email || "—";
+        $("[data-email-head]").textContent = user.email || "";
         $("[data-uid]").textContent = user.id;
         var since = user.created_at ? new Date(user.created_at).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) : "—";
         $("[data-since]").textContent = since;
@@ -240,6 +257,7 @@
           var result = await client.from("profiles").update({ display_name: display_name || null, username: username || null }).eq("id", user.id);
           button.disabled = false;
           if (result.error) return setMsg(profileMsg, friendlyError(result.error), "err");
+          paintHeader({ display_name: display_name, username: username });
           setMsg(profileMsg, "Profile saved.", "ok");
         });
       }

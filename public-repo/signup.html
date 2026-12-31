@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#060607">
   <title>Sign up — Lantas</title>
-  <meta name="description" content="Create a free Lantas account to post in the community forum. Sign up with email, Google, GitHub, Apple or Microsoft.">
+  <meta name="description" content="Create a free Lantas account to post in the community forum. Sign up with email, Google or GitHub.">
   <link rel="icon" href="assets/img/mark.png" type="image/png">
   <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/dm-mono-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -96,14 +96,6 @@
           <button type="button" class="oauth-btn" data-provider="github">
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-github"/></svg>
             <span>GitHub</span>
-          </button>
-          <button type="button" class="oauth-btn" data-provider="apple">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.7c0-2.5 2-3.7 2.1-3.8-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.6.9-.8 0-1.9-.9-3.1-.8-1.6 0-3.1.9-3.9 2.4-1.7 2.9-.4 7.2 1.2 9.5.8 1.1 1.7 2.4 3 2.4 1.2 0 1.7-.8 3.1-.8 1.4 0 1.8.8 3 .7 1.3 0 2.1-1.1 2.9-2.3.9-1.3 1.3-2.6 1.3-2.7-.1 0-2.5-1-2.5-3.6ZM14.1 5.3c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.8 1.4-.6.7-1.1 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3Z"/></svg>
-            <span>Apple</span>
-          </button>
-          <button type="button" class="oauth-btn" data-provider="azure">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#F25022" d="M3 3h8.5v8.5H3z"/><path fill="#7FBA00" d="M12.5 3H21v8.5h-8.5z"/><path fill="#00A4EF" d="M3 12.5h8.5V21H3z"/><path fill="#FFB900" d="M12.5 12.5H21V21h-8.5z"/></svg>
-            <span>Microsoft</span>
           </button>
         </div>
         <p class="field-hint" style="margin-top:10px" data-oauth-hint>Social sign-in opens the provider's own page. Each provider shows "Soon" until it is switched on in Supabase; email sign-up works today.</p>
@@ -228,7 +220,7 @@
           var anyOn = Object.keys(A.providerNames).some(function (p) { return external[p] === true; });
           hint.textContent = anyOn
             ? "Social sign-in opens the provider's own page. Email sign-up works too."
-            : "Google, GitHub, Apple and Microsoft sign-in are not switched on yet (marked Soon). Email sign-up and sign-in work today.";
+            : "Google and GitHub sign-in are not switched on yet (marked Soon). Email sign-up and sign-in work today.";
         }
       });
 
@@ -244,8 +236,6 @@
           try {
             var redirectTo = new URL(nextPage, location.href).href;
             var options = { redirectTo: redirectTo };
-            /* Supabase needs Microsoft to send the email address. */
-            if (provider === "azure") options.scopes = "email";
             var result = await client.auth.signInWithOAuth({ provider: provider, options: options });
             if (result && result.error) setMsg(friendlyError(result.error, provider), "err");
           } catch (error) {

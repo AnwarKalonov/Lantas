@@ -28,6 +28,14 @@
       <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.4"/></symbol>
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.6v5.6c0 4.2-2.9 7.2-7 8.8-4.1-1.6-7-4.6-7-8.8V6.1z"/><path d="M9 12l2.2 2.2L15.2 10"/></symbol>
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1.2 1.2"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1.2-1.2"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></symbol>
+      <symbol id="i-reply" viewBox="0 0 24 24"><path d="M20 12a8 8 0 01-8 8H5l1.8-3A8 8 0 1120 12z"/></symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 4h7l9 9-7 7-9-9z"/><circle cx="8.5" cy="8.5" r="1.2"/></symbol>
+      <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M20 11.5l-8.2 8.2a5 5 0 01-7-7L13 4.4a3.4 3.4 0 014.8 4.8l-8.2 8.2a1.8 1.8 0 01-2.5-2.5l7.6-7.6"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M13 3.5H7a1.5 1.5 0 00-1.5 1.5v14A1.5 1.5 0 007 20.5h10a1.5 1.5 0 001.5-1.5V9z"/><path d="M13 3.5V9h5.5"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
     </defs>
   </svg>
 
@@ -63,128 +71,129 @@
     </div>
   </nav>
 
-  <main>
-    <section class="page-hero" style="padding-bottom:clamp(6px,1.2vw,14px)">
-      <div class="wrap">
-        <p class="eyebrow"><span class="dot"></span>Community forum</p>
-        <h1>Ask. Report.<br><em>Share.</em></h1>
-        <p class="lede">Questions, issues and ideas about Lantas. Reading is open to everyone. Sign in with your account to start a thread or reply.</p>
-        <div class="hero-actions">
-          <button type="button" class="button primary" data-new-thread>
-            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
-            New thread
-          </button>
-          <a class="button glass" href="signup.html">Create an account</a>
-          <a class="button glass" href="docs.html">Read the docs</a>
-        </div>
-      </div>
-    </section>
+  <main class="forum-page">
+    <div class="wrap forum-wrap">
 
-    <div class="wrap forum-layout">
-      <div class="forum-main">
-
-        <div data-forum-list>
-          <div class="forum-bar">
-            <div class="filter-chips" role="group" aria-label="Filter threads">
-              <button type="button" data-filter="all" aria-pressed="true">All</button>
-              <button type="button" data-filter="question" aria-pressed="false">Questions</button>
-              <button type="button" data-filter="issue" aria-pressed="false">Issues</button>
-              <button type="button" data-filter="idea" aria-pressed="false">Ideas</button>
-            </div>
-            <div class="forum-search">
-              <input type="search" data-forum-search placeholder="Search threads" aria-label="Search threads">
-            </div>
+      <div data-forum-list>
+        <div class="forum-head">
+          <div class="forum-head-copy">
+            <p class="eyebrow"><span class="dot"></span>Community</p>
+            <h1>Forum</h1>
+            <p class="lede">Questions, issues and ideas about Lantas. Reading is open to everyone. Sign in to post.</p>
           </div>
-          <div class="thread-list" data-threads></div>
-          <p class="forum-empty" data-forum-empty hidden>Loading threads…</p>
+          <div class="forum-head-actions">
+            <label class="forum-search">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+              <input type="search" data-forum-search placeholder="Search for a topic or a title" aria-label="Search threads">
+            </label>
+            <button type="button" class="button primary sm" data-new-thread>
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
+              <span>Post</span>
+            </button>
+          </div>
         </div>
 
-        <div data-forum-thread hidden>
-          <button type="button" class="back-link" data-back-to-list>
-            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:15px;height:15px"><use href="#i-arrow-left"/></svg>
-            All threads
-          </button>
-          <article class="forum-panel" data-thread style="margin-top:0"></article>
+        <div class="forum-views" role="tablist" aria-label="Forum views">
+          <button type="button" role="tab" data-view="topics" aria-selected="true">Topics</button>
+          <button type="button" role="tab" data-view="all" aria-selected="false">All posts</button>
+        </div>
 
-          <div class="forum-panel">
-            <h3 style="font-size:1.2rem;font-weight:560;letter-spacing:-.03em;margin-bottom:6px">Replies</h3>
-            <div data-replies></div>
+        <div class="topic-list" data-topics></div>
+        <div class="thread-list" data-all-posts hidden></div>
+        <p class="forum-empty" data-forum-empty hidden>Loading threads…</p>
+      </div>
 
-            <form data-reply-form hidden novalidate style="margin-top:18px;border-top:1px solid var(--edge-soft);padding-top:18px">
-              <div class="field">
-                <label for="reply-body">Your reply</label>
-                <textarea id="reply-body" name="body" maxlength="8000" placeholder="Add an answer, a detail or a workaround."></textarea>
+      <div data-forum-thread hidden>
+        <button type="button" class="back-link" data-back-to-list>
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:15px;height:15px"><use href="#i-arrow-left"/></svg>
+          All posts
+        </button>
+        <article class="forum-topic" data-thread></article>
+
+        <section class="forum-replies">
+          <h2 class="replies-head"><span data-replies-count>Replies</span></h2>
+          <div data-replies></div>
+
+          <form data-reply-form class="reply-form" hidden novalidate>
+            <label class="reply-label" for="reply-body">Your reply</label>
+            <div class="compose-box">
+              <textarea id="reply-body" name="body" maxlength="8000" placeholder="Add an answer, a detail or a workaround."></textarea>
+              <div class="attach-list" data-reply-attach-list hidden></div>
+              <div class="compose-foot">
+                <button type="button" class="attach-btn" data-reply-pick><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg> Add files</button>
+                <span class="compose-count"><span data-reply-attach-count>0 / 5 files</span> · <span data-reply-count>0</span> / 8000</span>
               </div>
+            </div>
+            <div class="compose-actions">
               <button class="button primary sm" type="submit"><span>Post reply</span></button>
-              <div class="form-msg" data-reply-msg hidden role="status" aria-live="polite"></div>
-            </form>
-            <p data-reply-gate hidden style="margin-top:16px;color:#9a9ca8;font-size:14px;line-height:1.6;border-top:1px solid var(--edge-soft);padding-top:16px">
-              <a class="inline-link" href="signup.html?next=forum.html" style="color:var(--light);text-decoration:underline">Sign in</a> to reply to this thread.
-            </p>
-          </div>
-        </div>
-
-        <div data-forum-form hidden>
-          <button type="button" class="back-link" data-back-to-list>
-            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:15px;height:15px"><use href="#i-arrow-left"/></svg>
-            All threads
-          </button>
-          <div class="forum-panel" style="margin-top:0">
-            <h2 style="font-size:clamp(1.5rem,2.4vw,2rem);font-weight:560;letter-spacing:-.04em">New thread</h2>
-            <p style="margin-top:6px;color:#9a9ca8;font-size:14px;line-height:1.6">A clear title helps people find it. Add the Lantas version and the steps for an issue.</p>
-            <form data-new-thread-form novalidate style="margin-top:18px">
-              <div class="field">
-                <label for="nt-cat">Category</label>
-                <select id="nt-cat" name="category">
-                  <option value="question">Question — how do I…</option>
-                  <option value="issue">Issue — something broke</option>
-                  <option value="idea">Idea — a feature or a fix</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="nt-title">Title</label>
-                <input id="nt-title" name="title" type="text" maxlength="140" required placeholder="Chrome extension does not connect on Linux">
-              </div>
-              <div class="field">
-                <label for="nt-body">Details</label>
-                <textarea id="nt-body" name="body" maxlength="8000" required placeholder="What did you try? What did you expect? What happened?"></textarea>
-                <span class="field-hint">Up to 8000 characters. Do not paste keys or private data.</span>
-              </div>
-              <button class="button primary" type="submit"><span>Post thread</span></button>
-              <div class="form-msg" data-new-thread-msg hidden role="status" aria-live="polite"></div>
-            </form>
-          </div>
-        </div>
-
+            </div>
+            <input type="file" data-reply-file-input hidden multiple accept="image/png,image/jpeg,image/webp,image/gif,application/pdf">
+            <div class="form-msg" data-reply-msg hidden role="status" aria-live="polite"></div>
+          </form>
+          <p class="reply-gate" data-reply-gate hidden>
+            <a class="inline-link" href="signup.html?next=forum.html">Sign in</a> to reply to this thread.
+          </p>
+        </section>
       </div>
 
-      <aside class="ver-side">
-        <div class="side-card">
-          <h3>How it works</h3>
-          <p>Reading is open to everyone. Posting a thread or a reply needs a free <a class="inline-link" href="signup.html?next=forum.html" style="color:var(--light);text-decoration:underline">account</a>.</p>
-          <p class="meta">Posts are stored in Supabase. Only the author can edit or delete a post.</p>
-        </div>
-        <div class="side-card">
-          <h3>Be helpful</h3>
-          <p>One topic per thread. Search first. Add your version, your system and the exact steps. No spam, no private information, no keys.</p>
-        </div>
-        <div class="side-card">
-          <h3>Your account</h3>
-          <p>Your display name and username come from your profile.</p>
-          <div class="linkrow">
-            <a href="account.html">Account</a>
-            <a href="signup.html">Sign in</a>
+      <div data-forum-form hidden>
+        <button type="button" class="back-link" data-back-to-list>
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:15px;height:15px"><use href="#i-arrow-left"/></svg>
+          All posts
+        </button>
+        <h1 class="compose-title">Create a new post</h1>
+        <form data-new-thread-form class="compose" novalidate>
+          <input id="nt-title" class="compose-title-input" name="title" type="text" maxlength="140" required placeholder="Post title" aria-label="Post title">
+
+          <div class="compose-box">
+            <div class="compose-bar">
+              <div class="compose-tabs" role="tablist" aria-label="Editor">
+                <button type="button" role="tab" data-nt-tab="write" aria-selected="true">Write</button>
+                <button type="button" role="tab" data-nt-tab="preview" aria-selected="false">Preview</button>
+              </div>
+              <div class="compose-tools" aria-label="Format text">
+                <button type="button" data-md="h" title="Heading"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5v14M6 12h12"/></svg></button>
+                <button type="button" data-md="bold" title="Bold"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h5.2a3.5 3.5 0 010 7H7zM7 12h5.8a3.5 3.5 0 010 7H7z"/></svg></button>
+                <button type="button" data-md="italic" title="Italic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5h8M6 19h8M14 5l-4 14"/></svg></button>
+                <button type="button" data-md="code" title="Code"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 8L4.5 12l4 4M15.5 8l4 4-4 4M13.5 5l-3 14"/></svg></button>
+                <button type="button" data-md="link" title="Link"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-link"/></svg></button>
+                <button type="button" data-md="list" title="List"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-list"/></svg></button>
+              </div>
+            </div>
+            <textarea id="nt-body" name="body" maxlength="8000" required placeholder="Write your post. Markdown works: **bold**, *italic*, `code`, lists and links. Do not paste keys or private data."></textarea>
+            <div class="md-preview" data-nt-preview hidden></div>
+            <div class="attach-list" data-attach-list hidden></div>
+            <div class="compose-foot">
+              <button type="button" class="attach-btn" data-pick-files><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg> Drop, paste, or click to add files</button>
+              <span class="compose-count"><span data-attach-count>0 / 5 files</span> · <span data-nt-count>0</span> / 8000</span>
+            </div>
           </div>
-        </div>
-        <div class="side-card">
-          <h3>Before you post</h3>
-          <p>Many answers are already in the docs: install, providers, the notch, the browser and shortcuts.</p>
-          <div class="linkrow">
-            <a href="docs.html#troubleshooting">Troubleshooting</a>
-            <a href="docs.html">All docs</a>
+
+          <label class="tag-input">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tag"/></svg>
+            <span class="tag-chips" data-tag-chips></span>
+            <input data-tag-input type="text" maxlength="20" placeholder="Add up to 4 tags (Optional)" aria-label="Add tags">
+          </label>
+          <input type="file" data-file-input hidden multiple accept="image/png,image/jpeg,image/webp,image/gif,application/pdf">
+
+          <div class="compose-row">
+            <label class="select-card" for="nt-cat">
+              <span>Select topic</span>
+              <select id="nt-cat" name="category">
+                <option value="question">Question</option>
+                <option value="issue">Issue</option>
+                <option value="idea">Idea</option>
+              </select>
+            </label>
           </div>
-        </div>
-      </aside>
+
+          <div class="compose-actions">
+            <button class="button primary" type="submit" data-nt-submit><span>Post</span></button>
+          </div>
+          <div class="form-msg" data-new-thread-msg hidden role="status" aria-live="polite"></div>
+        </form>
+      </div>
+
     </div>
   </main>
 

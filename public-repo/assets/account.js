@@ -20,7 +20,7 @@
     }
   }
 
-  const PROVIDER_NAMES = { google: "Google", github: "GitHub", apple: "Apple", azure: "Microsoft" };
+  const PROVIDER_NAMES = { google: "Google", github: "GitHub" };
 
   function escapeHtml(value) {
     return String(value == null ? "" : value)

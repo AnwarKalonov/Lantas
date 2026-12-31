@@ -2,6 +2,12 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## next version (unreleased)
+
+### Chat
+- **Local models work again.** Every downloaded local model now gets a short instruction prompt (about 2.5k tokens) instead of the full 25k-token manual, and starts with a 32K context window (8K for Gemma 2 2B). Before, the request was larger than the 16K window, so Gemma 3 4B and other local models failed on the first message with "exceeds the available context size".
+- **A failed turn no longer breaks the chat.** Local chat templates such as Gemma's need user and assistant messages to alternate. A failed turn left a user message with no answer, and every later message failed with "Conversation roles must alternate". Lantas now joins two messages in a row from the same side before the request goes to a local model.
+
 ## 1.60.0 — 30 December 2026
 
 ### Notch

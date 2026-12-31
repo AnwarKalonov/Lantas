@@ -343,9 +343,9 @@ export const listLocalModels = () => invokeLocal<LocalModelFile[]>("local_models
 export const getEngineStatus = () => invokeLocal<EngineStatus>("local_engine_status");
 export const getEngineStats = () => invokeLocal<EngineStats>("local_engine_stats");
 export const installEngine = () => invokeLocal<string>("local_engine_install");
-/** Context window to start a model with. Gemma 2 2B stops at 8K; every other catalog model is larger. */
+/** Context window to start a model with. Gemma 2 2B stops at 8K; the rest of the catalog takes 32K. */
 export function contextForModel(idOrFile: string): number {
-  return /gemma-2-2b/i.test(idOrFile) ? 8192 : 16384;
+  return /gemma-2-2b/i.test(idOrFile) ? 8192 : 32768;
 }
 export const startLocalModel = (filename: string, context = contextForModel(filename)) =>
   invokeLocal<EngineStatus>("local_model_start", { filename, context });

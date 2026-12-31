@@ -292,9 +292,10 @@ async function streamAnthropic(options: StreamOptions): Promise<void> {
 async function streamOpenAI(options: StreamOptions): Promise<void> {
   const meta = getProvider(options.provider);
   const base = resolveBase(options.config, meta);
+  const history = isLocalStream(options) ? alternatingTurns(options.messages) : options.messages;
   const messages = [
     ...(options.system ? [{ role: "system", content: options.system }] : []),
-    ...options.messages.map((message) =>
+    ...history.map((message) =>
       message.images?.length
         ? {
             role: message.role,
@@ -925,9 +926,10 @@ async function streamGoogle(options: StreamOptions): Promise<void> {
 async function streamOllama(options: StreamOptions): Promise<void> {
   const meta = getProvider("ollama");
   const base = resolveBase(options.config, meta);
+  const history = alternatingTurns(options.messages);
   const messages = [
     ...(options.system ? [{ role: "system", content: options.system }] : []),
-    ...options.messages.map((message) => ({
+    ...history.map((message) => ({
       role: message.role,
       content: message.content,
       ...(message.images?.length ? { images: message.images.map((image) => image.data) } : {}),
@@ -1033,6 +1035,30 @@ function isLocalStream(options: StreamOptions): boolean {
   if (meta.local) return true;
   const base = resolveBase(options.config, meta).toLowerCase();
   return /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:|\/|$)/.test(base);
+}
+
+/**
+ * Local chat templates such as Gemma's require the history to alternate user
+ * and assistant. A failed turn leaves a user message with no answer, so the
+ * next message makes two user turns in a row and every later request fails.
+ * Merge neighbours with the same role and start on a user turn.
+ */
+function alternatingTurns(messages: ChatTurn[]): ChatTurn[] {
+  const merged: ChatTurn[] = [];
+  for (const message of messages) {
+    const content = message.content ?? "";
+    const images = message.images ?? [];
+    if (!content.trim() && images.length === 0) continue;
+    const last = merged[merged.length - 1];
+    if (last && last.role === message.role) {
+      last.content = [last.content, content].filter(Boolean).join("\n\n");
+      if (images.length) last.images = [...(last.images ?? []), ...images];
+      continue;
+    }
+    merged.push({ role: message.role, content, ...(images.length ? { images } : {}) });
+  }
+  while (merged.length && merged[0].role !== "user") merged.shift();
+  return merged;
 }
 
 /** True when the start of a reply copies the instructions instead of answering. */

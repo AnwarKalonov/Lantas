@@ -7460,6 +7460,42 @@ function runTodoTool(args: Record<string, unknown>, context: ToolContext): ToolO
 }
 
 /** The part of the tool contract the model reads, before any call. */
+/**
+ * Short tool guide for local models with a small context window. The full
+ * manual is about 25k tokens, which does not fit a 16k (or 8k) context, so
+ * local models get the syntax and the main tools only.
+ */
+export const TOOL_MANUAL_SHORT = [
+  "You have tools. Use them instead of guessing about files, the browser or connected apps.",
+  "Call a tool by writing exactly this on its own lines:",
+  '<tool_call>{"name":"read","arguments":{"path":"src/App.tsx"}}</tool_call>',
+  "After the result arrives, continue the task. If a tool fails, read the error and change the arguments.",
+  "",
+  "Main tools:",
+  '- read {"path","offset?","limit?"} — read a text file. Read before editing.',
+  '- list {"path"?} — list a folder.',
+  '- glob {"pattern"} — find paths, e.g. {"pattern":"src/**/*.tsx"}.',
+  '- grep {"pattern","path?","limit?"} — regex search with path:line results.',
+  '- write {"path","content","append"?} — create or replace a whole file.',
+  '- edit {"path","oldString","newString","replaceAll?"} — exact replacement; oldString must be unique.',
+  '- apply_patch {"input":"*** Begin Patch\\n*** Update File: src/app.ts\\n@@\\n-old line\\n+new line\\n*** End Patch"} — Codex-style patch.',
+  '- terminal {"command","timeoutMs?"} — run a command in the open workspace and return stdout and stderr.',
+  '- git {"action","message?","path?","branch?","limit?"} — status, diff, log, show, commit, push.',
+  '- browser {"action",...} — snapshot, read, find, click, type, navigate, screenshot, steps.',
+  '- computer {"action",...} — the Mac desktop: click, type, key, scroll, open_app, act.',
+  '- screen {"action",...} — snapshot of the whole screen, or press a control by ref.',
+  '- digup {"action","query?","kind?","limit?"} — search files on this Mac by content or meaning.',
+  '- preview {"action":"start|open","command?","url?","port?"} — run the project and open the preview.',
+  '- todo {"action","items?","text?","id?","done?"} — the shared checklist in the Context panel.',
+  '- ask_user {"question","options?"} — ask the user only for values you cannot know.',
+  "",
+  "Rules:",
+  "- Paths are relative to the workspace root. Read a file before editing it; copy oldString exactly.",
+  "- Prefer edit and write. Never paste a whole file or a tool result into the reply.",
+  "- Do all of what the user asked and nothing more. Be concise. Do not narrate between tool calls.",
+  "- When the work is done, state what you changed and what you verified.",
+].join("\n");
+
 export const TOOL_MANUAL = [
   "You have tools. Use them instead of guessing about files, the browser or connected apps.",
   "",

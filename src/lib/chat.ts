@@ -1,6 +1,6 @@
 import type { ChatTurn } from "./providers";
 import type { AgentId, Session, Skill, WorkspaceFile } from "./types";
-import { TOOL_MANUAL } from "./tools";
+import { TOOL_MANUAL, TOOL_MANUAL_SHORT } from "./tools";
 import { OPENUI_ANSWER_GUIDE } from "./intelligent/prompt";
 import { BROWSER_GUIDE } from "./browserAgent";
 import { FREEBUFF_CODING_GUIDE } from "./freebuffPrompt";
@@ -22,6 +22,7 @@ export function buildSystemPrompt(
   gitContext = "",
   runningSummary = "",
   hasFolder = workspace.length > 0,
+  compact = false,
 ): string {
   const enabled = skills.filter((skill) => skill.enabled);
   const dormant = skills.filter((skill) => !skill.enabled);
@@ -87,9 +88,9 @@ export function buildSystemPrompt(
     "When you write or edit an .html file in the workspace, it opens in the side Workbench automatically, like PDFs and 3D models. Do not paste its HTML into the chat.",
     "A project can be connected to a GitHub repository, not just a local folder. When the user asks to connect, commit, push or open a pull request: github {\"action\":\"link\",\"repo\":\"owner/name\"} connects this project folder to an existing repo (create it first with github {\"action\":\"create_repo\",\"name\":\"…\"} when it does not exist); github clone makes a new project from an existing repo; github status, diff, commit, pull, push and pr then work on the project. The link stays saved in Lantas, so later turns and auto save push to a lantas/… branch. Lantas never pushes straight to the default branch. The user can also press the branch icon beside a project in the sidebar to open the GitHub panel.",
     "The message history holds the earlier conversation in this thread. Remember names, decisions, preferences and facts the user gave earlier, and use them without asking again. Never claim you cannot remember earlier messages when they are in the history.",
-    FREEBUFF_CODING_GUIDE,
-    TOOL_MANUAL,
-    OPENUI_ANSWER_GUIDE,
+    ...(compact
+      ? [TOOL_MANUAL_SHORT]
+      : [FREEBUFF_CODING_GUIDE, TOOL_MANUAL, OPENUI_ANSWER_GUIDE]),
   ].join("\n\n") +
     treeBlock +
     profileBlock +

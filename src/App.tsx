@@ -3408,6 +3408,7 @@ export function App() {
                   gitContext,
                   runningSummary,
                   Boolean(state.workspaceRoot || snapshot.project),
+                  smallContext,
                 )
               : buildSystemPrompt(
                   { cwd: "~/dev/lantas", branch: "main", agent } as Session,
@@ -3416,6 +3417,7 @@ export function App() {
                   gitContext,
                   "",
                   Boolean(state.workspaceRoot || existing?.project),
+                  smallContext,
                 );
           if (!seesImages) {
             system += [

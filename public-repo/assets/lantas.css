@@ -766,6 +766,7 @@ ul.plain { padding: 0; margin: 0; }
 .install-card h2 { font-size: clamp(2.2rem, 4.6vw, 4rem); font-weight: 560; letter-spacing: -.06em; line-height: 1.02; }
 .install-card > p { margin: 14px auto 0; color: #b9bbc6; font-size: 16.5px; line-height: 1.55; max-width: 36em; }
 .install-card .hero-actions { margin-top: 26px; }
+.community-links { display: flex; flex-wrap: wrap; gap: 12px; }
 .os-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 22px; }
 .os-row a {
   padding: 8px 13px;

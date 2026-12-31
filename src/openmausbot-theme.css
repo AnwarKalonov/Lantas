@@ -1,0 +1,58 @@
+/* ==========================================================================
+   OpenMausBot Midnight skin tokens — copied from
+   vendor/openmausbot/src/styles.css (upstream: milind-soni/OpenMausBot,
+   Apache-2.0, [data-skin="midnight"]). The selector is renamed so the tokens
+   apply to Lantas's dark theme. Do not edit values here; Lantas's mapping
+   lives in src/styles-maus.css.
+   ========================================================================== */
+
+[data-theme="dark"] {
+  --code-color-scheme: dark;
+  --color-app: #171717;    /* the chat: one card lifted off the #0e0e0e ground */
+  --color-panel: #0e0e0e;
+  --color-raised: #202020;
+  --color-raised-hover: #2c2c2c;
+  --color-composer: #1f1f1f;
+  --color-composer-ring: #2a2a2a;
+  --color-card: #1f1f1f;
+  --color-menu: #1f1f1f;    /* = card: unchanged */
+  --color-menu-hover: #f5f5f50f;
+  --color-menu-active: #f5f5f514;
+  --color-inset: #1b1b1b;
+  --color-control: #282828;
+  --color-hairline: #383838;
+  --color-ink: #f5f5f5;
+  --color-ink-secondary: #f5f5f5a8;
+  --color-ink-tertiary: #f5f5f591;
+  --color-accent: #1084fe;
+  --color-accent-border: #459ffe;
+  --color-accent-text: #7fc0ff;
+  --color-accent-ink: #ffffff;
+  --color-bubble-user: #5a5a5a;
+  --color-bubble-user-ink: #f5f5f5;   /* = ink: unchanged */
+  --color-success: #38d591;
+  --color-danger: #ff5667;
+  --color-danger-ink: #ffffff;
+  --color-success-ink: #072114;
+  --color-warning: #ff9800;
+  --color-scrollbar: #3d3d3d;
+  --color-maus-line: #f5f5f5;
+
+  --color-edge: #f5f5f50f;
+
+  --font-sans: "Geist Variable", -apple-system, BlinkMacSystemFont,
+    "Segoe UI", system-ui, sans-serif;
+  --tracking-ui: 0.012em;
+  /* One radius scale, shared with Daylight. What takes which step: buttons
+     and pills full; keycaps, chips and menu rows 6; fields, controls and
+     sidebar rows 8; cards and menus 12; dialogs 16; bubbles and the cards in
+     the transcript 18; the composer 22 (18 once it wraps); the window's panes 0. */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 16px;
+  --radius-4xl: 18px;
+}

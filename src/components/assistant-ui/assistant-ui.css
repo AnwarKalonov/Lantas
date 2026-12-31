@@ -1,0 +1,516 @@
+/*
+ * assistant-ui styling layer.
+ *
+ * The registry components use Tailwind utilities and shadcn semantic tokens.
+ * Lantas has its own design system and no Tailwind build, so this file brings
+ * only what the assistant-ui elements need:
+ *
+ *   - Tailwind theme variables (in the theme layer, so Lantas's own unlayered
+ *     variables always win where the names overlap).
+ *   - Tailwind utilities, unlayered and loaded last from main.tsx, so they win
+ *     over Lantas's global element rules (button { border: 0; padding: 0 }).
+ *   - tw-animate-css (animate-in, data-open:animate-collapsible-down, ...) and
+ *     tw-shimmer (the "shimmer" utility used by the thinking labels).
+ *   - Lantas theme tokens mapped onto shadcn's semantic colour names, so the
+ *     cards follow the app's dark and light themes.
+ *
+ * No Tailwind preflight is imported: Lantas's own reset stays in charge.
+ */
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" source(none);
+@import "tw-animate-css";
+@import "tw-shimmer";
+
+/* Only the assistant-ui files are scanned: Lantas's own CSS must not pick up
+   stray Tailwind utilities from unrelated source files. */
+@source "./";
+@source "../ui";
+
+/* Theme switching follows Lantas's <html data-theme="dark|light">. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Radix and assistant-ui components mark state with data-state / data-open. */
+@custom-variant data-open (&:where([data-state="open"], [data-open]));
+@custom-variant data-closed (&:where([data-state="closed"], [data-closed]));
+
+@theme inline {
+  --font-sans: var(--font-ui, -apple-system, BlinkMacSystemFont, system-ui, sans-serif);
+  --font-mono: var(--font-mono, ui-monospace, "SF Mono", Menlo, monospace);
+
+  --color-background: var(--bg, #111112);
+  --color-foreground: var(--text, #ececee);
+  --color-card: var(--card-bg, var(--surface, #17181a));
+  --color-card-foreground: var(--text, #ececee);
+  --color-popover: var(--overlay, var(--surface, #17181a));
+  --color-popover-foreground: var(--text, #ececee);
+  --color-primary: var(--text, #ececee);
+  --color-primary-foreground: var(--bg, #111112);
+  --color-secondary: var(--raised, #1c1d1f);
+  --color-secondary-foreground: var(--text, #ececee);
+  --color-muted: var(--raised, #1c1d1f);
+  --color-muted-foreground: var(--text-3, #7c7f85);
+  --color-accent: var(--raised-2, var(--raised, #25272a));
+  --color-accent-foreground: var(--text, #ececee);
+  --color-destructive: var(--err, #ef8f87);
+  --color-destructive-foreground: var(--bg, #111112);
+  --color-border: var(--line-strong, rgba(255, 255, 255, 0.14));
+  --color-input: var(--line-strong, rgba(255, 255, 255, 0.14));
+  --color-ring: var(--accent, #ececee);
+}
+
+/*
+ * Without Tailwind's preflight, form controls and buttons keep Lantas's reset.
+ * Give the assistant-ui controls a pointer cursor like the rest of Lantas's
+ * interactive elements, and keep borders solid when the "border" utility is
+ * used (Tailwind sets width and colour, the style comes from the property).
+ */
+@layer base {
+  .aui-md :where(a) {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .aui-md :where(pre) {
+    overflow-x: auto;
+  }
+
+  .aui-md :where(code) {
+    font-family: var(--font-mono);
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Lantas chat adapters: where the assistant-ui elements sit in the
+ * transcript, header and composer. Layout only; colors come from tokens.
+ * ------------------------------------------------------------------ */
+.run-block .aui-tool-timeline {
+  max-width: min(100%, 26rem);
+}
+
+.step-thinking.aui-reasoning {
+  margin: 0;
+}
+
+.reasoning-block.aui-reasoning {
+  margin: 4px 0 10px;
+}
+
+.aui-approval-card,
+.aui-diff-block,
+.aui-web-search,
+.aui-diff-block [data-slot="code-diff"],
+.aui-approval-card[data-slot="approval-card"],
+.msg-file-tree,
+.msg-file-tree[data-slot="file-tree"] {
+  max-width: min(100%, 30rem);
+  margin: 6px 0;
+}
+
+.aui-approval-card[data-slot="approval-card"] {
+  margin: 4px 0 2px;
+}
+
+.aui-diff-block [data-slot="code-diff"] {
+  margin: 0;
+}
+
+.aui-diff-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.artifact-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.artifact-block .artifact-aui-card {
+  max-width: min(100%, 24rem);
+}
+
+.artifact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.msg-file-tree {
+  margin-top: 8px;
+}
+
+.chat-sub-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.aui-model-trigger {
+  height: 24px;
+  padding: 0 6px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.aui-model-trigger:hover {
+  color: var(--text);
+}
+
+.aui-model-content {
+  z-index: 90;
+}
+
+.context-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+button.context-pct {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.context-popover {
+  position: absolute;
+  right: 0;
+  bottom: 28px;
+  z-index: 70;
+  width: min(320px, 78vw);
+  padding: 10px;
+  border-radius: 16px;
+}
+
+.context-popover [data-slot="context-breakdown"] {
+  max-width: 100%;
+}
+
+.trust-question-choice .ask-option-list {
+  max-width: 100%;
+}
+
+.voice-stage-aui {
+  max-width: 100%;
+}
+
+/* ------------------------------------------------------------------ *
+ * Real chat + browser wiring: elicitation, question flow, guardrail,
+ * permission grant, file rows, overview popover, recap, command palette.
+ * ------------------------------------------------------------------ */
+.ask-elicit {
+  width: 100%;
+}
+
+.ask-elicit.ask-pop {
+  margin: 0 14px 9px;
+}
+
+.ask-elicit.is-inline {
+  margin: 0 0 8px;
+}
+
+.ask-elicit [data-slot="elicitation-form"],
+.ask-elicit [data-slot="question-flow"],
+.trust-question-choice .ask-question-flow {
+  max-width: 100%;
+}
+
+.ask-qflow-skip {
+  margin: 6px 4px 0;
+}
+
+.aui-guardrail,
+.aui-permission-grant {
+  max-width: min(100%, 30rem);
+  margin: 6px 0;
+}
+
+/* File rows in the composer, browser rail and user messages (elements/file). */
+.attach-chip [data-slot="file-icon"],
+.msg-file [data-slot="file-icon"] {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.attach-chip [data-slot="file-icon"] svg {
+  width: 13px;
+  height: 13px;
+}
+
+.msg-file [data-slot="file-icon"] svg {
+  width: 16px;
+  height: 16px;
+}
+
+.attach-chip [data-slot="file-name"] {
+  flex: 0 1 auto;
+  max-width: min(190px, 42vw);
+  font-weight: 500;
+}
+
+.msg-file [data-slot="file-name"] {
+  flex: 0 1 auto;
+  font-weight: 500;
+}
+
+.attach-chip [data-slot="file-size"],
+.msg-file [data-slot="file-size"] {
+  flex: 0 0 auto;
+  font-size: 10px;
+  opacity: 0.6;
+}
+
+.msg-file [data-slot="file-download"] {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--text-3);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.msg-file [data-slot="file-download"]:hover {
+  background: var(--raised-2);
+  color: var(--text);
+}
+
+.msg-file [data-slot="file-download"] svg {
+  width: 13px;
+  height: 13px;
+}
+
+.msg-media {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  max-width: min(100%, 30rem);
+}
+
+.msg-media-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.msg-media-foot [data-slot="file-download"] {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--text-3);
+}
+
+.msg-media-foot [data-slot="file-download"]:hover {
+  background: var(--raised-2);
+  color: var(--text);
+}
+
+.msg-media-foot [data-slot="file-download"] svg {
+  width: 13px;
+  height: 13px;
+}
+
+.msg-file-player {
+  max-width: min(100%, 30rem);
+}
+
+/* Context panel: assistant-ui to-do list and context breakdown. */
+.panel-todos[data-slot="todo-list"] {
+  max-width: 100%;
+  gap: 8px;
+  margin: 4px 0 2px;
+}
+
+.panel-context-breakdown {
+  padding-top: 4px;
+}
+
+.panel-context-card[data-slot="context-breakdown"] {
+  max-width: 100%;
+  padding: 14px;
+  border-radius: 16px;
+}
+
+.panel-context-card[data-slot="context-breakdown"] .text-\[13\.5px\],
+.panel-context-card[data-slot="context-breakdown"] .text-\[13px\] {
+  font-size: 12px;
+}
+
+/* Real chat thread: day rules, typed replies, tasks in the reply, errors. */
+.session.chat .transcript .chat-day-separator[data-slot="day-separator"] {
+  width: 100%;
+  max-width: 100%;
+  margin: 10px 0 18px;
+  gap: 0;
+}
+
+.chat-typed-reply[data-slot="message-pair-reply"],
+.chat-typed-reply {
+  font-size: 13.8px;
+  line-height: 1.72;
+  color: var(--text-2);
+}
+
+.msg-todos[data-slot="todo-list"] {
+  margin: 10px 0 8px;
+  max-width: min(100%, 30rem);
+}
+
+.aui-error-state[data-slot="error-state"] {
+  max-width: min(100%, 30rem);
+  margin: 8px 0;
+}
+
+.note-line {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+/* Side chat window: assistant-ui timeline and typed reply. */
+.notch-chat-message .aui-tool-timeline {
+  max-width: 100%;
+  margin-bottom: 6px;
+}
+
+.notch-chat-message .chat-typed-reply {
+  min-height: 1.4rem;
+}
+
+/* Thread overview popover (DaySeparator) inside the composer dock. */
+.chat-overview-trigger {
+  position: absolute;
+  right: 24px;
+  bottom: calc(100% + 8px);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-3);
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.chat-overview-trigger:hover,
+.chat-overview-trigger.is-open {
+  background: var(--raised);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.chat-overview {
+  position: absolute;
+  right: 24px;
+  bottom: calc(100% + 42px);
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(380px, calc(100% - 48px));
+  max-height: min(420px, 55vh);
+  padding: 12px;
+  overflow-y: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--overlay);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+}
+
+.chat-overview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.chat-overview-close {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.chat-overview-close:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.chat-overview-list[data-slot="day-separator"] {
+  max-width: 100%;
+}
+
+/* Context panel recap (MessagePair + ScrollAnchor). */
+.panel-recap-pair[data-slot="message-pair"] {
+  max-width: 100%;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.panel-recap-scroll[data-slot="scroll-anchor"] {
+  height: 180px;
+  max-width: 100%;
+}
+
+.panel-recap-toggle {
+  display: inline-block;
+  margin-top: 6px;
+}
+
+/* Command palette body (assistant-ui CommandPalette in the Lantas overlay). */
+.palette.palette-aui {
+  width: min(560px, 100%);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.palette.palette-aui [data-slot="command-palette"] {
+  width: 100%;
+  max-width: 100%;
+  border-radius: 18px;
+  background: var(--overlay);
+}
+
+/* One search field, no browser focus ring inside the palette card. */
+.palette.palette-aui input:focus,
+.palette.palette-aui input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.palette.palette-aui [data-slot="command-palette"] > div:first-child:focus-within {
+  box-shadow: inset 0 -1px 0 var(--line);
+}

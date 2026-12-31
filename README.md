@@ -23,7 +23,7 @@
 
 **Lantas 1.60.0 — released 30 December 2026. Free for macOS, Windows and Linux.**
 
-This repository is the public home of Lantas: the website, the release downloads and the community forum. The application source is not published here, and none of it is needed to download, install or use Lantas.
+This repository is the public home of Lantas. It holds the app source, the notch helpers, the CLI, the Chrome extension, the browser engine, the website, the community forum and the release tooling. You do not need any of it to download, install or use Lantas — the release builds are under [Releases](https://github.com/AnwarKalonov/Lantas/releases).
 
 ## Screenshots
 
@@ -88,8 +88,8 @@ Then add a provider key in **Settings → Providers** — or point Lantas at Oll
 Everything in `public-repo/` is the static website that Vercel serves at **https://lantasapp.vercel.app**:
 
 - **Pages** — `index.html` (home, demo film, notch video, app tour, computer control, what's new), `docs.html`, `download.html`, `versions.html`, `avatars.html`, `privacy.html`, `terms.html`.
-- **Account** — `signup.html` and `account.html`. An account is optional and only for the forum. Sign up with email and password, or with the **Google**, **GitHub**, **Apple** or **Microsoft** buttons. Those four buttons are wired, but the providers are not switched on in Supabase yet: the page reads the project's provider settings, marks each waiting button **Soon** and turns it off, so a click never lands on an error page. Once a provider has its client ID and secret in Supabase, its button turns on by itself. Email sign-up and sign-in work today.
-- **Forum** — `forum.html`. Anyone can read threads, search and filter by category (Questions, Issues, Ideas). Posting a thread or a reply needs an account. Each signed-in user can delete their own threads and replies.
+- **Account** — `signup.html` and `account.html`. An account is optional and only for the forum. Sign up with email and password, or with the **Google** or **GitHub** buttons. The page reads the Supabase provider settings, so a provider that is switched off shows **Soon** and stays disabled. Email sign-up and sign-in work too.
+- **Forum** — `forum.html`. Anyone can read threads, search and filter by topic (Questions, Issues, Ideas) and tag. Posts use Markdown with preview, up to 4 tags and up to 5 attachments (images or PDF, 5 MB each). Posting a thread or a reply needs an account. Each signed-in user can delete their own threads and replies.
 - **Data and security** — accounts, profiles, threads and replies live in Supabase (project `htcrvyjxmkgdoczfelbl`). Row-level security lets everyone read public forum content and lets a signed-in user insert, change or delete only their own rows. The site uses only Supabase's publishable key; the secret key is never shipped in the website.
 - **ChatGPT Plus as a provider** — not part of 1.60. "Sign in with ChatGPT" for third-party apps needs OpenAI's approval and a new app build, so the site has no button for it. Use an OpenAI API key from [platform.openai.com](https://platform.openai.com/api-keys) in Settings → Providers.
 
@@ -106,9 +106,31 @@ See the [privacy page](https://lantasapp.vercel.app/privacy.html) and the [terms
 ├── NOTICE                        copyright and credit notice
 ├── THIRD_PARTY_NOTICES.md        licences of third-party parts
 ├── CHANGELOG.md                  every public version
-├── scripts/
-│   └── check-public-repo.sh      guard for the website folder (run before publishing)
-└── public-repo/                  the static website (Vercel root)
+├── RELEASE_NOTES.md              body of the next GitHub release
+├── package.json, vite.config.ts, tsconfig.json, index.html   app build config
+├── src/                          app frontend (React + TypeScript)
+│   ├── components/               Home, Chat, Editor, BrowserView, Notch*, Settings*, ...
+│   └── lib/                      agent runtime, tools, providers, browserAgent, chrome,
+│                                 notch, digup, screen control, MCP, routines, ...
+├── src-tauri/                    Rust shell (Tauri 2)
+│   ├── src/                      bridge.rs (Chrome WebSocket), notch.rs, boring_notch.rs,
+│   │                             browser.rs, updates, sidecars, ...
+│   ├── capabilities/, resources/, icons/, dmg/
+│   └── tauri*.conf.json
+├── public/                       static assets inside the app bundle (fonts, logos,
+│                                 notch art, local Kokoro voice models)
+├── cli/                          command-line client (lantas.mjs)
+├── chrome-extension/             Chrome MV3 extension: side panel, content script,
+│                                 background worker, icons
+├── engine/                       optional Python sidecars: browser engine, Kokoro server
+├── docs/                         DESIGN.md, PUBLISH.md, screenshots, assistant-ui demo
+├── scripts/                      build, install, packaging and release scripts
+├── .github/workflows/            CI builds: macOS, Windows/Linux, demo
+├── vendor/
+│   ├── boringnotch/              the notch helper source (built by build-boringnotch.sh)
+│   └── benson/                   the Lantas Live helper source (built by build-lantas-live.sh)
+├── lantas-download/              small Vite site that serves build.json / builds.json
+└── public-repo/                  the static website and forum (Vercel root)
     ├── index.html, docs.html, download.html, versions.html, avatars.html
     ├── signup.html, account.html, forum.html
     ├── privacy.html, terms.html
@@ -124,9 +146,33 @@ See the [privacy page](https://lantasapp.vercel.app/privacy.html) and the [terms
         └── fonts/, avatars.*, versions.js, site.*, ...
 ```
 
-What is **not** in this repository: application source, build tooling, internal tooling, the Lantas ML page and workspace, and the MLDebugging folder. They stay on the author's machine.
+What is **not** in this repository: the MLDebugging folder, internal design scratch, demo recording assets, one-off patch scripts and vendored third-party copies the build does not use. They stay on the author's machine.
 
-The public repository's earlier commits and release tags still contain the source that was removed from the current tree. A fresh clone of `main` gets the clean tree above only. Purging the old commits needs a rewrite of history and tags, which has not been done.
+## How it fits together
+
+- **The app** (`src/` + `src-tauri/`) is a Tauri 2 desktop app. The React frontend owns the chat, editor, browser view, notch overlays and settings; the Rust side owns native commands, the Chrome bridge, the notch helper, updater and sidecars.
+- **The notch** is the real Boring Notch helper built from `vendor/boringnotch` with `scripts/build-boringnotch.sh`, plus the notch pages in `src/components/Notch*`, `src/lib/notch*.ts` and `src-tauri/src/notch*.rs`.
+- **Lantas Live** (media and call helper) is built from `vendor/benson` with `scripts/build-lantas-live.sh`.
+- **The Chrome extension** (`chrome-extension/`) is a Manifest V3 extension. Its service worker opens a WebSocket to `ws://127.0.0.1:47654`, where the app's `src-tauri/src/bridge.rs` listens. `content.js` reads and acts on the page; `panel.html` is the side panel chat. Load it unpacked from `chrome://extensions` (Developer mode → Load unpacked → this folder) or unzip `chrome-extension.zip` from a release. See `chrome-extension/README.md`.
+- **The CLI** (`cli/lantas.mjs`) talks to the app and installs with `scripts/install-cli.sh`.
+- **The browser engine** (`engine/`) is optional: `bash engine/run.sh` starts a local Python browser-agent sidecar the app can delegate whole tasks to.
+- **The website and forum** (`public-repo/`) are plain static pages deployed to Vercel. `scripts/check-public-repo.sh` guards that folder before publishing.
+- **Releases** are cut with a version bump and a `v*` tag; `.github/workflows/` builds the installers and publishes them with the Chrome extension zip. `docs/PUBLISH.md` has the checklist.
+
+## Build from source
+
+You need Node.js 20 or newer, plus Rust and the Tauri 2 prerequisites for your system (on macOS: Xcode Command Line Tools).
+
+```bash
+npm ci                 # app dependencies
+npm run dev            # frontend only, in a browser at http://localhost:1420
+npm run build          # type-check (tsc) and build the frontend
+npm run tauri build    # full desktop bundle (tauri.conf.json runs scripts/before-build.mjs)
+```
+
+On macOS, `bash scripts/build-mac.sh` does the whole job once: it installs dependencies, builds the notch helper from `vendor/boringnotch`, builds the app and copies it to `/Applications`. The Windows and Linux installers are built by the workflows in `.github/workflows/desktop.yml`.
+
+The frontend needs no key to boot. Local voice (Kokoro) and the optional browser engine use the files in `public/models/` and `engine/`.
 
 ## Check the website before publishing
 

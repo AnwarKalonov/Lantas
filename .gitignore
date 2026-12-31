@@ -59,7 +59,32 @@ tauri-signing/
 Website/unslop/
 Gemini_Generated_Image_*.jpeg
 
+# Not part of the public repository: internal scratch, design sources and
+# third-party vendor copies that the build does not use
+/Website/
+/DEMO/
+/avatar/
+/Animation Skill/
+/output/
+/NOTCH-TESTING.md
+/DEMO.md
+/*.png
+/*.jpg
+/*.jpeg
+/.github/workflows/site.yml
+/public-repo/app/
+/public-repo/lantasml.html
+/public-repo/assets/lantasml/
+/vendor/coucou/
+/vendor/digup/
+/vendor/freebuff/
+/vendor/openmausbot/
+/vendor/opensky/
+/vendor/openscad-wasm/
+/vendor/thinking-orbs/
+
 .vercel-token.txt
 
 /public-repo/.env.local
 /public-repo/.vercel/
+/*.command

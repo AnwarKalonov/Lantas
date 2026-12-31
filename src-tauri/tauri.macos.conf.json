@@ -1,0 +1,15 @@
+{
+  "bundle": {
+    "resources": {
+      "../chrome-extension/": "chrome-extension/",
+      "../cli/": "cli/",
+      "resources/mediaremote/": "mediaremote/"
+    },
+    "macOS": {
+      "files": {
+        "Resources/LantasNotch.app": "boring-notch/LantasNotch.app",
+        "Resources/LantasLive.app": "lantas-live/LantasLive.app"
+      }
+    }
+  }
+}

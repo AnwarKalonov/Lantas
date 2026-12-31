@@ -1,0 +1,604 @@
+/* Preview extensions: extra Workbench viewers and the extension manager. */
+
+.pe-single {
+  padding: 14px;
+  gap: 12px;
+}
+
+.pe-actions {
+  padding: 0;
+  margin-top: 4px;
+}
+
+.pe-caption {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.pe-table {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Disabled extension card */
+.pe-disabled-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+/* Media players */
+.pe-media {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 22px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+  text-align: center;
+}
+
+.pe-media-icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.pe-media-name {
+  font-size: 13px;
+  color: var(--text);
+  word-break: break-all;
+}
+
+.pe-audio {
+  width: 100%;
+  max-width: 320px;
+  margin-top: 10px;
+}
+
+.pe-video-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pe-video {
+  width: 100%;
+  max-height: 70vh;
+  border-radius: 10px;
+  background: #000;
+}
+
+.pe-media-meta {
+  font-size: 11.5px;
+  word-break: break-all;
+}
+
+/* Font specimen */
+.pe-font {
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.pe-font-display {
+  margin: 0 0 14px;
+  font-size: 26px;
+}
+
+.pe-font-line {
+  margin: 0 0 6px;
+  font-size: 17px;
+  letter-spacing: 0.02em;
+}
+
+.pe-font-small {
+  margin: 14px 0 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+/* Spreadsheet sheet tabs */
+.pe-sheet-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.pe-sheet-tab {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11.5px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.pe-sheet-tab:hover {
+  color: var(--text);
+  background: var(--sel);
+}
+
+.pe-sheet-tab.is-active {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: var(--line-strong);
+}
+
+/* Archive browser */
+.pe-zip-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.pe-zip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pe-zip-row:last-child {
+  border-bottom: 0;
+}
+
+.pe-zip-row:hover,
+.pe-zip-row.is-active {
+  background: var(--sel);
+  color: var(--text);
+}
+
+.pe-zip-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+
+.pe-zip-size {
+  color: var(--text-4);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.pe-zip-preview .wb-pre {
+  max-height: 320px;
+  overflow: auto;
+}
+
+/* Notebook */
+.pe-notebook {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pe-nb-cell {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--raised);
+}
+
+.pe-nb-tag {
+  display: inline-block;
+  margin-bottom: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-4);
+}
+
+.pe-nb-output {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+/* Subtitles */
+.pe-cues {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pe-cue {
+  display: grid;
+  grid-template-columns: 118px 1fr;
+  gap: 10px;
+  align-items: baseline;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--raised);
+}
+
+.pe-cue-time {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.pe-cue-text {
+  font-size: 12.5px;
+  color: var(--text);
+  line-height: 1.45;
+}
+
+/* Calendar */
+.pe-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pe-event {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+}
+
+.pe-event strong {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.pe-event-time {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.pe-event-meta {
+  font-size: 11.5px;
+  color: var(--text-2);
+  white-space: pre-wrap;
+}
+
+/* Extensions manager panel */
+.pe-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  justify-content: flex-end;
+  background: color-mix(in srgb, var(--bg) 62%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+.pe-panel {
+  width: 100%;
+  max-width: 430px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--overlay, var(--surface));
+  border-left: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-float, 0 24px 60px rgba(0, 0, 0, 0.4));
+  color: var(--text);
+  animation: pe-panel-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes pe-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.pe-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 14px 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.pe-head strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pe-head p {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+.pe-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 14px 14px;
+}
+
+.pe-group h4 {
+  margin: 12px 0 6px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-4);
+}
+
+.pe-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  margin-bottom: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  cursor: pointer;
+  transition: border-color 130ms ease, background 130ms ease;
+}
+
+.pe-row:hover {
+  border-color: var(--line-strong);
+}
+
+.pe-row.is-on {
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
+}
+
+.pe-row input[type="checkbox"] {
+  margin: 2px 0 0;
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.pe-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pe-row-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.pe-row:not(.is-on) .pe-row-name {
+  color: var(--text-2);
+}
+
+.pe-row-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+
+.pe-row-ext {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.pe-ext-chip {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--code-bg);
+  color: var(--text-3);
+}
+
+.pe-ext-more {
+  font-size: 9.5px;
+  color: var(--text-4);
+  align-self: center;
+}
+
+.pe-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+}
+
+@media (max-width: 520px) {
+  .pe-panel {
+    max-width: none;
+  }
+
+  .pe-cue {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+}
+
+/* PDF editor: view toggle, whole-document font and find/replace */
+.pe-pdf-pills {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.pe-pdf-docbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  margin: 8px 10px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+}
+
+.pe-pdf-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.pe-pdf-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+  margin: 0 2px;
+}
+
+.pe-pdf-input {
+  flex: 1 1 96px;
+  min-width: 80px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.pe-pdf-input:focus {
+  outline: none;
+  border-color: var(--line-strong);
+}
+
+.pe-pdf-note {
+  margin: 6px 12px 0;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+/* Quick edits for PDFs already on disk */
+.pe-pdf-edit {
+  margin: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  font-size: 12px;
+}
+
+.pe-pdf-edit summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  cursor: pointer;
+  color: var(--text-2);
+  list-style: none;
+}
+
+.pe-pdf-edit summary::-webkit-details-marker {
+  display: none;
+}
+
+.pe-pdf-edit[open] summary {
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+}
+
+.pe-pdf-edit-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+
+.pe-pdf-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pe-pdf-row-label {
+  font-size: 11.5px;
+  color: var(--text-2);
+  margin-right: 2px;
+}
+
+.pe-pdf-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.pe-pdf-check input {
+  accent-color: var(--accent);
+}
+
+.pe-pdf-color input[type="color"] {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.pe-pdf-result {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.pe-pdf-result.is-error {
+  color: var(--err);
+}

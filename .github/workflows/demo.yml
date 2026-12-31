@@ -1,0 +1,153 @@
+name: Build Lantas Demo
+
+# Lantas Demo is a separate app for screen recording. It has a scripted brain
+# (no model, no API key) and its own Lantas Live helper with the demo commands
+# compiled in. It never touches the main Lantas release: the installers go to
+# the "demo-latest" prerelease only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  RELEASES_REPO: AnwarKalonov/Lantas
+
+jobs:
+  lantas-live-demo:
+    name: Lantas Live demo helper (universal macOS)
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Print Swift version
+        run: swift --version
+
+      - name: Build demo Lantas Live from vendor/benson
+        run: bash scripts/build-lantas-live-demo.sh
+
+      - name: Check the demo script is in the helper
+        run: |
+          BIN="src-tauri/lantas-live/LantasLive.app/Contents/MacOS/LantasLive"
+          test -x "$BIN"
+          if strings "$BIN" | grep -q "LantasDemoScript"; then
+            echo "LantasDemoScript is compiled into the demo helper"
+          else
+            echo "::warning::LantasDemoScript was not found in the helper binary; check -DLANTAS_DEMO"
+          fi
+
+      - name: Pack the helper for upload
+        run: ditto -c -k --keepParent src-tauri/lantas-live/LantasLive.app "$RUNNER_TEMP/LantasLive.app.zip"
+
+      - name: Upload demo Lantas Live helper
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lantas-Live-Demo-macOS
+          path: ${{ runner.temp }}/LantasLive.app.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    name: Demo ${{ matrix.label }}
+    needs: lantas-live-demo
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            label: macOS arm64
+            arch: arm64
+          - os: macos-26-intel
+            label: macOS x64
+            arch: x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      # The demo flag is read by Vite and by scripts/before-build.mjs (npm run build).
+      VITE_LANTAS_DEMO: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Boring Notch
+        run: bash scripts/build-boringnotch.sh
+
+      - name: Download demo Lantas Live helper
+        uses: actions/download-artifact@v4
+        with:
+          name: Lantas-Live-Demo-macOS
+          path: helper-zip
+
+      - name: Unpack demo Lantas Live helper
+        run: |
+          mkdir -p src-tauri/lantas-live
+          ditto -x -k helper-zip/LantasLive.app.zip src-tauri/lantas-live
+          test -x "src-tauri/lantas-live/LantasLive.app/Contents/MacOS/LantasLive"
+
+      - name: Build Lantas Demo
+        run: |
+          npm run tauri build -- --bundles app --config src-tauri/tauri.demo.conf.json
+
+      - name: Package the demo DMG
+        run: bash scripts/package-demo-macos.sh
+
+      - name: Upload demo installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lantas-Demo-${{ matrix.arch }}
+          path: release-demo/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish Lantas Demo
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          # Only the DMGs: the Lantas Live helper artifact is an internal build
+          # input for the app jobs, not something to attach to the release.
+          pattern: Lantas-Demo-*
+          path: demo-assets
+          merge-multiple: true
+
+      - name: List the demo installers
+        run: ls -la demo-assets
+
+      - name: Publish the demo build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(ls demo-assets/Lantas-Demo-*-arm64.dmg 2>/dev/null | head -1 | sed -E 's#.*/Lantas-Demo-(.*)-arm64\.dmg#\1#' || true)"
+          [ -n "$VERSION" ] || VERSION="demo"
+          NOTES="Scripted demo build of Lantas for screen recording. No AI model and no API keys. macOS: right-click **Lantas Demo** and choose **Open** the first time (or run \`xattr -dr com.apple.quarantine \"/Applications/Lantas Demo.app\"\`)."
+          if gh release view demo-latest --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release upload demo-latest demo-assets/* --repo "$RELEASES_REPO" --clobber
+            gh release edit demo-latest --repo "$RELEASES_REPO" \
+              --title "Lantas Demo ${VERSION}" \
+              --notes "$NOTES" --prerelease
+          else
+            gh release create demo-latest demo-assets/* \
+              --repo "$RELEASES_REPO" \
+              --title "Lantas Demo ${VERSION}" \
+              --notes "$NOTES" \
+              --prerelease \
+              --latest=false
+          fi

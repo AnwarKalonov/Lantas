@@ -1,0 +1,298 @@
+name: Build desktop apps
+
+# One download for every computer: macOS (Apple Silicon and Intel), Windows x64
+# and Linux x64. Each job builds its own bundle, the last job gathers them into
+# one release so a single tag holds every installer.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dev_release:
+        description: Publish these builds as the dev-latest prerelease
+        type: boolean
+        default: true
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  RELEASES_REPO: AnwarKalonov/Lantas
+  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+jobs:
+  # Lantas Live is the native voice and screen helper, built from the vendored
+  # Benson source in vendor/benson (MIT). It needs Swift 6.2, so it builds on
+  # macos-latest and the macOS build job unpacks the app before Tauri bundles it.
+  lantas-live:
+    name: Lantas Live helper (universal macOS)
+    # One universal helper for Apple Silicon and Intel Macs. Built on the x64
+    # macOS 26 runner: it has Xcode 26 (Swift 6.2) and starts promptly, while
+    # the arm64 macOS 26 pool kept this job queued until it was cancelled.
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Print Swift version
+        run: swift --version
+
+      - name: Build Lantas Live from vendor/benson
+        run: bash scripts/build-lantas-live.sh
+
+      - name: Pack the helper for upload
+        run: ditto -c -k --keepParent src-tauri/lantas-live/LantasLive.app "$RUNNER_TEMP/LantasLive.app.zip"
+
+      - name: Upload Lantas Live helper
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lantas-Live-macOS
+          path: ${{ runner.temp }}/LantasLive.app.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    name: ${{ matrix.label }}
+    needs: lantas-live
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            label: macOS arm64
+            arch: arm64
+            # Only the .app: Tauri deletes it when "dmg" is requested alone,
+            # and its DMG writer needs Finder scripting, which CI runners lack.
+            # scripts/package-release-platform.sh builds the styled DMG.
+            bundles: app
+          # Native Intel Mac build. macos-26-intel carries Xcode 26 (Swift 6.2)
+          # and runs on x64, so every binary is x86_64 without cross-compiling.
+          - os: macos-26-intel
+            label: macOS x64
+            arch: x64
+            bundles: app
+          - os: windows-latest
+            label: Windows x64
+            bundles: nsis
+          - os: ubuntu-22.04
+            label: Linux x64
+            bundles: deb,appimage
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      # WebKitGTK is the window engine on Linux; the rest are Tauri's own deps.
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libgtk-3-dev \
+            build-essential \
+            curl wget file libxdo-dev libssl-dev
+
+      - name: Set up Python for the DMG layout
+        if: runner.os == 'macOS'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the DMG layout tool
+        if: runner.os == 'macOS'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dmgvenv"
+          # 2.0 uses diskutil verbs missing on macOS 15; 1.6.7 uses hdiutil.
+          "$RUNNER_TEMP/dmgvenv/bin/python" -m pip install --quiet "dmgbuild==1.6.7"
+          "$RUNNER_TEMP/dmgvenv/bin/python" -c "from importlib.metadata import version; print('dmgbuild', version('dmgbuild'))"
+          echo "$RUNNER_TEMP/dmgvenv/bin" >> "$GITHUB_PATH"
+
+      # Screen Recording grants stick to the designated requirement. With an
+      # ad-hoc signature that is the build's cdhash, so every update needs the
+      # switch again. A stable self-signed code-signing identity makes the
+      # requirement identifier + certificate leaf, which survives updates.
+      - name: Import the macOS signing identity
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [ -z "${MACOS_CERT_P12:-}" ]; then
+            echo "::warning::MACOS_CERT_P12 is not set; the macOS app stays ad-hoc signed and Screen Recording will not persist"
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/lantas-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          printf '%s' "$MACOS_CERT_P12" | /usr/bin/base64 -D -o "$RUNNER_TEMP/lantas-cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/lantas-cert.p12" -k "$KEYCHAIN" \
+            -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          # Make codesign look in this keychain without touching the login one.
+          security list-keychains -d user -s "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/lantas-cert.p12"
+          if ! security find-identity -p codesigning "$KEYCHAIN" | grep -q "Lantas Dev Signing"; then
+            echo "::error::the signing identity is missing from the imported keychain"
+            security find-identity -p codesigning "$KEYCHAIN" || true
+            exit 1
+          fi
+          echo "MACOS_SIGNING_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          echo "MACOS_SIGNING_IDENTITY=Lantas Dev Signing" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The notch is the real Boring Notch app. Its unmodified source is in
+      # vendor/boringnotch; build it with its own Xcode project so Tauri can
+      # bundle Boring Notch.app inside Lantas.app.
+      - name: Build Boring Notch
+        if: runner.os == 'macOS'
+        run: bash scripts/build-boringnotch.sh
+
+      - name: Download Lantas Live helper
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@v4
+        with:
+          name: Lantas-Live-macOS
+          path: helper-zip
+
+      - name: Unpack Lantas Live helper
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p src-tauri/lantas-live
+          ditto -x -k helper-zip/LantasLive.app.zip src-tauri/lantas-live
+          test -x "src-tauri/lantas-live/LantasLive.app/Contents/MacOS/LantasLive"
+
+      # Obscura is the fast headless browser the AI uses to read and research
+      # web pages (src/lib/obscura.ts). Each runner gets the archive for its
+      # own platform; the app still downloads it on first use if this step is
+      # skipped, so a missing release asset never fails the build.
+      - name: Bundle the Obscura browser engine
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -u
+          dest="src-tauri/resources/obscura"
+          mkdir -p "$dest"
+          base="https://github.com/h4ckf0r0day/obscura/releases/latest/download"
+          case "${{ matrix.label }}" in
+            "macOS arm64") asset="obscura-aarch64-macos.tar.gz" ;;
+            "macOS x64") asset="obscura-x86_64-macos.tar.gz" ;;
+            "Linux x64") asset="obscura-x86_64-linux.tar.gz" ;;
+            "Windows x64") asset="obscura-x86_64-windows.zip" ;;
+            *) asset="" ;;
+          esac
+          if [ -z "$asset" ]; then
+            echo "No Obscura asset for ${{ matrix.label }}; skipping"
+            exit 0
+          fi
+          tmp="$(mktemp -d)"
+          if ! curl -fsSL --retry 2 --max-time 180 "$base/$asset" -o "$tmp/$asset"; then
+            echo "::warning::Obscura asset $asset could not be downloaded; Lantas will fetch it on first use"
+            exit 0
+          fi
+          case "$asset" in
+            *.tar.gz) tar -xzf "$tmp/$asset" -C "$dest" ;;
+            *.zip) unzip -o -q "$tmp/$asset" -d "$dest" ;;
+          esac
+          rm -rf "$tmp"
+          find "$dest" -maxdepth 4 -type f \( -name 'obscura' -o -name 'obscura.exe' \) -exec chmod +x {} \; 2>/dev/null || true
+          ls -la "$dest" || true
+
+      - name: Build
+        shell: bash
+        run: |
+          # A trailing newline in the signing secret breaks the bundler; strip it.
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            export TAURI_SIGNING_PRIVATE_KEY="$(printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" | tr -d '[:space:]')"
+          fi
+          npm run tauri build -- --bundles "${{ matrix.bundles }}"
+
+      - name: Collect the installers
+        shell: bash
+        run: bash scripts/package-release-platform.sh
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lantas-${{ matrix.label }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish one release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List what will ship
+        run: ls -la release-assets
+
+      - name: Publish the development build
+        if: github.event_name == 'workflow_dispatch' && inputs.dev_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # This job has no checkout; the version comes from the file names.
+          VERSION="$(ls release-assets/Lantas-*-arm64.dmg 2>/dev/null | head -1 | sed -E 's#.*/Lantas-(.*)-arm64\.dmg#\1#')"
+          [ -n "$VERSION" ] || VERSION="${GITHUB_REF_NAME:-dev}"
+          NOTES="Development build of \`${GITHUB_SHA:0:7}\` for macOS (Apple Silicon and Intel), Windows and Linux. Not offered to installed apps."
+          if gh release view dev-latest --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release upload dev-latest release-assets/* --repo "$RELEASES_REPO" --clobber
+            # The title carries the version too: the site reads it, so a repeat
+            # build must not leave the old number on the download card.
+            gh release edit dev-latest --repo "$RELEASES_REPO" \
+              --title "Lantas ${VERSION} development build" \
+              --notes "$NOTES" --prerelease
+          else
+            gh release create dev-latest release-assets/* \
+              --repo "$RELEASES_REPO" \
+              --title "Lantas ${VERSION} development build" \
+              --notes "$NOTES" \
+              --prerelease \
+              --latest=false
+          fi
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES=(--notes "Lantas ${GITHUB_REF_NAME#v}")
+          if [ -f RELEASE_NOTES.md ]; then NOTES=(--notes-file RELEASE_NOTES.md); fi
+          if gh release view "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release-assets/* --repo "$RELEASES_REPO" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release-assets/* \
+              --repo "$RELEASES_REPO" \
+              --title "Lantas ${GITHUB_REF_NAME#v}" \
+              "${NOTES[@]}" \
+              --latest
+          fi

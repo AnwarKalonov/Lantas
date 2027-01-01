@@ -1,4 +1,4 @@
-/* Lantas website 1.60 — shared behaviour.
+/* Lantas website 1.65 — shared behaviour.
    Stars, scroll reveals, parallax frames, the bottom dock, the smart download
    button, the demo video chapters, the interactive notch, the app tour,
    copy buttons and the FAQ. No dependencies. */
@@ -8,7 +8,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const RELEASE = "https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/";
+  const RELEASE = "https://github.com/AnwarKalonov/Lantas/releases/download/v1.65.0/";
 
   /* ---------------------------------------------------------------- stars */
   $$("[data-stars]").forEach((field) => {
@@ -146,15 +146,15 @@
     const isWin = /Win/i.test(platform) || /Windows/i.test(ua);
     const isLinux = /Linux/i.test(platform) || (/Linux/i.test(ua) && !/Android/i.test(ua));
     if (isWin) {
-      link.href = RELEASE + "Lantas-1.60.0-x64-setup.exe";
+      link.href = RELEASE + "Lantas-1.65.0-x64-setup.exe";
       if (label) label.textContent = "Download for Windows";
       link.dataset.os = "win";
     } else if (isLinux) {
-      link.href = RELEASE + "Lantas-1.60.0-amd64.AppImage";
+      link.href = RELEASE + "Lantas-1.65.0-amd64.AppImage";
       if (label) label.textContent = "Download for Linux";
       link.dataset.os = "linux";
     } else if (isMac) {
-      link.href = RELEASE + "Lantas-1.60.0-arm64.dmg";
+      link.href = RELEASE + "Lantas-1.65.0-arm64.dmg";
       if (label) label.textContent = "Download for macOS";
       link.dataset.os = "mac";
     } else {

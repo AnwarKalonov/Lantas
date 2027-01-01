@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Showcase, ShowcaseChart, ShowcasePlace, ShowcaseSite } from "../lib/types";
-import { notchOpenPath, notchRevealPath, openExternal } from "../lib/native";
+import { elLastError, openLocalPath, openExternal } from "../lib/native";
 import { brandIconForUrl, hostOf } from "../lib/brands";
 import { cx } from "../lib/util";
 import { BrandMark } from "./BrandMark";
@@ -77,14 +77,22 @@ function cleanLocalPath(raw: string): string {
   return value;
 }
 
-/** Opens Finder on the item, or opens the item itself when it cannot be revealed. */
-function reveal(path: string) {
-  void (async () => {
-    const target = cleanLocalPath(path);
-    if (!target) return;
-    const ok = await notchRevealPath(target).catch(() => false);
-    if (!ok) await notchOpenPath(target).catch(() => false);
-  })();
+/** Opens a file with its default app, or a folder in Finder. */
+async function openLocal(path: string): Promise<string> {
+  const target = cleanLocalPath(path);
+  if (!target) return "No file or folder was given.";
+  const ok = await openLocalPath(target).catch(() => false);
+  return ok ? "" : elLastError() || "macOS could not open that item.";
+}
+
+/** Shows the item selected in Finder, or opens it when it cannot be revealed. */
+async function reveal(path: string): Promise<string> {
+  const target = cleanLocalPath(path);
+  if (!target) return "No file or folder was given.";
+  const shown = await openLocalPath(target, { reveal: true }).catch(() => false);
+  if (shown) return "";
+  const opened = await openLocalPath(target).catch(() => false);
+  return opened ? "" : elLastError() || "Finder could not show that item.";
 }
 
 function dirLabel(path: string | undefined): string {
@@ -105,6 +113,7 @@ function fileExt(name: string, kind?: string): string {
 }
 
 function FilesShowcase({ showcase }: { showcase: Showcase }) {
+  const [failed, setFailed] = useState("");
   const files = (showcase.files ?? []).slice(0, 12);
   if (!files.length) return null;
   const total = Math.max(showcase.total ?? 0, showcase.files?.length ?? 0, files.length);
@@ -128,7 +137,10 @@ function FilesShowcase({ showcase }: { showcase: Showcase }) {
         <button
           type="button"
           className="lc-card-sub"
-          onClick={() => reveal(files[0].path)}
+          onClick={() => {
+            setFailed("");
+            void reveal(files[0].path).then(setFailed);
+          }}
           title={`Show ${files[0].path} in Finder`}
           style={{ border: 0, padding: 0, background: "transparent", cursor: "pointer" }}
         >
@@ -141,8 +153,15 @@ function FilesShowcase({ showcase }: { showcase: Showcase }) {
             <button
               type="button"
               className="lc-file"
-              onClick={() => reveal(file.path)}
-              title={`Show ${file.path} in Finder`}
+              onClick={() => {
+                setFailed("");
+                void openLocal(file.path).then(setFailed);
+              }}
+              title={
+                file.kind === "folder"
+                  ? `Open the folder ${file.path} in Finder`
+                  : `Open ${file.path} in its default app`
+              }
             >
               <span className="lc-file-icon" aria-hidden="true">
                 {file.kind === "folder" ? (
@@ -161,7 +180,9 @@ function FilesShowcase({ showcase }: { showcase: Showcase }) {
           </li>
         ))}
       </ul>
-      {total > files.length ? (
+      {failed ? (
+        <p className="lc-files-foot">{failed}</p>
+      ) : total > files.length ? (
         <p className="lc-files-foot">
           Showing {files.length} of {total}. Ask to narrow the search for the rest.
         </p>
@@ -442,7 +463,7 @@ function ImageShowcase({ showcase }: { showcase: Showcase }) {
   const path = showcase.files?.[0]?.path;
   const canShow = /^(data:|https?:|blob:)/i.test(src);
   const open = () => {
-    if (path) reveal(path);
+    if (path) void openLocal(path);
   };
   return (
     <section className="lc-card is-image" aria-label={showcase.title}>
@@ -461,7 +482,7 @@ function ImageShowcase({ showcase }: { showcase: Showcase }) {
           className={cx("lc-image-frame", !path && "is-static")}
           onClick={open}
           disabled={!path}
-          title={path ? "Show this image in Finder" : showcase.title}
+          title={path ? `Open ${path}` : showcase.title}
         >
           <img src={src} alt={showcase.caption || showcase.title} loading="lazy" />
         </button>
@@ -471,11 +492,11 @@ function ImageShowcase({ showcase }: { showcase: Showcase }) {
           className="lc-image-frame lc-image-file"
           onClick={open}
           disabled={!path}
-          title={path ? `Show ${path} in Finder` : showcase.title}
+          title={path ? `Open ${path}` : showcase.title}
         >
           <Icon name="file" size={22} />
           <span>{path ? path.split("/").pop() : "Image"}</span>
-          {path ? <small>Click to show in Finder</small> : null}
+          {path ? <small>Click to open</small> : null}
         </button>
       )}
       {showcase.caption ? <p className="lc-card-caption">{showcase.caption}</p> : null}

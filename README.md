@@ -21,13 +21,13 @@
 
 ---
 
-**Lantas 1.60.0 — released 30 December 2026. Free for macOS, Windows and Linux.**
+**Lantas 1.65.0 — released 1 January 2027. Free for macOS, Windows and Linux.**
 
 This repository is the public home of Lantas. It holds the app source, the notch helpers, the CLI, the Chrome extension, the browser engine, the website, the community forum and the release tooling. You do not need any of it to download, install or use Lantas — the release builds are under [Releases](https://github.com/AnwarKalonov/Lantas/releases).
 
 ## Screenshots
 
-Real screenshots of Lantas 1.60.0 in dark mode, taken from the running app.
+Real screenshots of Lantas 1.65.0 in dark mode, taken from the running app.
 
 | Home | Chat |
 | --- | --- |
@@ -35,12 +35,13 @@ Real screenshots of Lantas 1.60.0 in dark mode, taken from the running app.
 | **Lantas Browser** | **Settings** |
 | ![Lantas Browser in dark mode](public-repo/assets/img/app-browser-dark.png) | ![Lantas Settings in dark mode](public-repo/assets/img/app-settings-dark.png) |
 
-## What's new in 1.60
+## What's new in 1.65
 
-- **The notch expands and collapses on a spring.** The black surface itself is the notch height on every frame, and a tab change springs the surface to the new height.
-- **Every notch page change slides up or down, never fades.** The open page drops in from the top edge while the notch grows, slides back up on close, and swaps with a slide on a tab switch.
-- **Dark chat is one flat tone.** Step chips, web search pills, icon tiles, the user bubble, suggestion buttons and the composer shadow no longer draw a second dark tone. Light mode is unchanged.
-- **Also in the 1.6 series:** restyle Lantas from chat, shareable `.lantas-theme` files, real Ollama and LM Studio model lists, an Overview in the context panel, a compact Done pill, hide-in-apps that stays hidden, clicks that pass through the transparent part of the notch, scrolling over the notch ignored, artifact cards and LaTeX back.
+- **Play a song by name.** Ask Lantas to play a song and it searches YouTube Music for the top match and opens it in your browser, where it starts at once. Pause, resume, next, previous and the current track work the same way. Spotify, Apple Music and SoundCloud can be picked as the provider.
+- **Found files open on click.** A file card from a search or a download opens the file in its default app, and a folder opens in Finder. Lantas can also open any file itself with its computer and screen tools.
+- **Volume, media keys and screenshots.** Computer control adds volume up and down, mute, play or pause and skip songs, and a screenshot saved to the Desktop and shown as a card.
+- **Local models work again.** Every downloaded local model gets a short instruction prompt and a 32K context window (8K for Gemma 2 2B), so the first message fits; local chat history is made valid for each model's template.
+- **Also in the 1.6 series:** a smoother notch spring, slide-only page changes, one flat dark chat, restyle Lantas from chat, shareable `.lantas-theme` files, real Ollama and LM Studio model lists, an Overview in the context panel, and artifact cards and LaTeX back.
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 
@@ -75,11 +76,11 @@ irm https://lantasapp.vercel.app/install.ps1 | iex
 
 | System | File |
 | --- | --- |
-| macOS · Apple silicon | [`Lantas-1.60.0-arm64.dmg`](https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-arm64.dmg) |
-| macOS · Intel | [`Lantas-1.60.0-x64.dmg`](https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-x64.dmg) |
-| Windows · x64 | [`Lantas-1.60.0-x64-setup.exe`](https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-x64-setup.exe) |
-| Linux · x64 | [`Lantas-1.60.0-amd64.AppImage`](https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-amd64.AppImage) · [`Lantas-1.60.0-amd64.deb`](https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/Lantas-1.60.0-amd64.deb) |
-| Chrome extension | [`chrome-extension.zip`](https://github.com/AnwarKalonov/Lantas/releases/download/v1.60.0/chrome-extension.zip) |
+| macOS · Apple silicon | [`Lantas-1.65.0-arm64.dmg`](https://github.com/AnwarKalonov/Lantas/releases/download/v1.65.0/Lantas-1.65.0-arm64.dmg) |
+| macOS · Intel | [`Lantas-1.65.0-x64.dmg`](https://github.com/AnwarKalonov/Lantas/releases/download/v1.65.0/Lantas-1.65.0-x64.dmg) |
+| Windows · x64 | [`Lantas-1.65.0-x64-setup.exe`](https://github.com/AnwarKalonov/Lantas/releases/download/v1.65.0/Lantas-1.65.0-x64-setup.exe) |
+| Linux · x64 | [`Lantas-1.65.0-amd64.AppImage`](https://github.com/AnwarKalonov/Lantas/releases/download/v1.65.0/Lantas-1.65.0-amd64.AppImage) · [`Lantas-1.65.0-amd64.deb`](https://github.com/AnwarKalonov/Lantas/releases/download/v1.65.0/Lantas-1.65.0-amd64.deb) |
+| Chrome extension | [`chrome-extension.zip`](https://github.com/AnwarKalonov/Lantas/releases/download/v1.65.0/chrome-extension.zip) |
 
 Then add a provider key in **Settings → Providers** — or point Lantas at Ollama or LM Studio — and ask for your first task. More in the [docs](https://lantasapp.vercel.app/docs.html) and the [quickstart](https://lantasapp.vercel.app/docs.html#quickstart).
 
@@ -91,7 +92,7 @@ Everything in `public-repo/` is the static website that Vercel serves at **https
 - **Account** — `signup.html` and `account.html`. An account is optional and only for the forum. Sign up with email and password, or with the **Google** or **GitHub** buttons. The page reads the Supabase provider settings, so a provider that is switched off shows **Soon** and stays disabled. Email sign-up and sign-in work too.
 - **Forum** — `forum.html`. Anyone can read threads, search and filter by topic (Questions, Issues, Ideas) and tag. Posts use Markdown with preview, up to 4 tags and up to 5 attachments (images or PDF, 5 MB each). Posting a thread or a reply needs an account. Each signed-in user can delete their own threads and replies.
 - **Data and security** — accounts, profiles, threads and replies live in Supabase (project `htcrvyjxmkgdoczfelbl`). Row-level security lets everyone read public forum content and lets a signed-in user insert, change or delete only their own rows. The site uses only Supabase's publishable key; the secret key is never shipped in the website.
-- **ChatGPT Plus as a provider** — not part of 1.60. "Sign in with ChatGPT" for third-party apps needs OpenAI's approval and a new app build, so the site has no button for it. Use an OpenAI API key from [platform.openai.com](https://platform.openai.com/api-keys) in Settings → Providers.
+- **ChatGPT Plus as a provider** — not part of 1.65. "Sign in with ChatGPT" for third-party apps needs OpenAI's approval and a new app build, so the site has no button for it. Use an OpenAI API key from [platform.openai.com](https://platform.openai.com/api-keys) in Settings → Providers.
 
 The demo film (`public-repo/assets/demos/lantas-1.60-demo.mp4`) has music and narration. The notch section plays one recorded loop straight through: `public-repo/assets/notch/full.mp4`.
 

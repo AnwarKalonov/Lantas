@@ -2,7 +2,15 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
-## next version (unreleased)
+## 1.65.0 — 1 January 2027
+
+### Music
+- **Play a song by name.** The new `music` tool searches YouTube Music for the song name, picks the top match and opens its watch page in the default browser, so the song plays in one step with no clicks. Spotify, Apple Music and SoundCloud can be selected as the provider; they open their search page. Pause, resume, play_pause, next, previous, stop and now control the current song through the Mac's now-playing keys. In the notch chat and in the main prompt, Lantas uses `music` for song requests instead of the browser.
+
+### Computer
+- **Found files open on click.** Clicking a file in a found-files card opens it in its default app, and clicking a folder opens the folder in Finder. The card's "Show in Finder" button still selects the item instead. Image cards open the image. If macOS refuses the item, the card says why. The `computer` tool also gains `open_file` and `open_path` (and `open_folder`, `reveal`) so Lantas can open a file itself, with or without Computer control on.
+- **Volume and media keys.** `computer` gains `volume`, `volume_up`, `volume_down`, `mute` and `unmute`, plus `media` with playpause, next and previous. They change the Mac's output volume and the current player without moving the pointer.
+- **Take a screenshot.** `computer {"action":"screenshot","save":true}` (or `take_screenshot`) captures the whole screen without Lantas's own overlay, saves it to `~/Desktop/Screenshot <date>.jpg` (or a chosen path), shows it as a card, and sends it to vision models.
 
 ### Chat
 - **Local models work again.** Every downloaded local model now gets a short instruction prompt (about 2.5k tokens) instead of the full 25k-token manual, and starts with a 32K context window (8K for Gemma 2 2B). Before, the request was larger than the 16K window, so Gemma 3 4B and other local models failed on the first message with "exceeds the available context size".

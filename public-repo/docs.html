@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#060607">
-  <title>Docs — Lantas 1.60</title>
-  <meta name="description" content="Lantas 1.60 documentation: install it, use the notch, chat, code, browse and control your computer, connect providers and apps, and read the benchmark.">
+  <title>Docs — Lantas 1.65</title>
+  <meta name="description" content="Lantas 1.65 documentation: install it, use the notch, chat, code, browse and control your computer, connect providers and apps, and read the benchmark.">
   <link rel="icon" href="assets/img/mark.png" type="image/png">
   <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/dm-mono-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -65,13 +65,13 @@
   <main>
     <section class="page-hero">
       <div class="wrap">
-        <p class="eyebrow"><span class="dot"></span>Lantas docs · version 1.60 · free</p>
+        <p class="eyebrow"><span class="dot"></span>Lantas docs · version 1.65 · free</p>
         <h1>The whole desk,<br><em>in one window.</em></h1>
         <p class="lede">Lantas is a free desktop agent for macOS, Windows and Linux: a chat, a code workspace, a real browser and a notch that can act on what is in front of you. Everything runs on your computer with the model you choose.</p>
         <div class="hero-actions">
           <a class="button primary" href="download.html">
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
-            Download 1.60.0
+            Download 1.65.0
           </a>
           <a class="button glass" href="#quickstart">Quickstart</a>
           <a class="button glass" href="index.html#notch">
@@ -131,7 +131,7 @@
         <section class="doc-sec" id="installation">
           <p class="eyebrow"><span class="dot"></span>getting started</p>
           <h2>Installation</h2>
-          <p>Lantas 1.60 runs on macOS, Windows and Linux. On macOS, download the dmg for Apple silicon or Intel, open it and drag <b>Lantas.app</b> to Applications; you need macOS 11 or newer. On Windows, run the <b>x64 setup</b>; you need Windows 10 or 11. On Linux, run the <b>AppImage</b> or install the <b>.deb</b>; you need a 64-bit desktop with WebKitGTK. The terminal command on the <a href="download.html">download page</a> does the right thing for each system. Chrome 116 or newer is needed for the extension. macOS is fully tested. The Windows and Linux builds are new in 1.60 and are not fully tested yet: try them, and report anything that goes wrong in the <a href="forum.html">forum</a>.</p>
+          <p>Lantas 1.65 runs on macOS, Windows and Linux. On macOS, download the dmg for Apple silicon or Intel, open it and drag <b>Lantas.app</b> to Applications; you need macOS 11 or newer. On Windows, run the <b>x64 setup</b>; you need Windows 10 or 11. On Linux, run the <b>AppImage</b> or install the <b>.deb</b>; you need a 64-bit desktop with WebKitGTK. The terminal command on the <a href="download.html">download page</a> does the right thing for each system. Chrome 116 or newer is needed for the extension. macOS is fully tested. The Windows and Linux builds are new in 1.60 and are not fully tested yet: try them, and report anything that goes wrong in the <a href="forum.html">forum</a>.</p>
           <div class="cmdblock">
             <div class="row">
               <span class="prompt">$</span><span>curl -fsSL https://lantasapp.vercel.app/install.sh | bash</span>
@@ -141,11 +141,11 @@
               </button>
             </div>
           </div>
-          <p>Every file is on the <a href="download.html">download page</a> and on the <a href="https://github.com/AnwarKalonov/Lantas/releases/tag/v1.60.0">v1.60.0 release</a>:</p>
+          <p>Every file is on the <a href="download.html">download page</a> and on the <a href="https://github.com/AnwarKalonov/Lantas/releases/tag/v1.65.0">v1.65.0 release</a>:</p>
           <div class="kv">
-            <div class="k">macOS</div><div class="v"><code>Lantas-1.60.0-arm64.dmg</code> for Apple silicon · <code>Lantas-1.60.0-x64.dmg</code> for Intel Macs</div>
-            <div class="k">Windows</div><div class="v"><code>Lantas-1.60.0-x64-setup.exe</code>, a silent-friendly NSIS installer</div>
-            <div class="k">Linux</div><div class="v"><code>Lantas-1.60.0-amd64.AppImage</code> or <code>Lantas-1.60.0-amd64.deb</code></div>
+            <div class="k">macOS</div><div class="v"><code>Lantas-1.65.0-arm64.dmg</code> for Apple silicon · <code>Lantas-1.65.0-x64.dmg</code> for Intel Macs</div>
+            <div class="k">Windows</div><div class="v"><code>Lantas-1.65.0-x64-setup.exe</code>, a silent-friendly NSIS installer</div>
+            <div class="k">Linux</div><div class="v"><code>Lantas-1.65.0-amd64.AppImage</code> or <code>Lantas-1.65.0-amd64.deb</code></div>
             <div class="k">Extension</div><div class="v"><code>chrome-extension.zip</code>, also inside the app at <code>Contents/Resources/chrome-extension</code></div>
           </div>
           <p>Nothing is built on your machine, and no toolchain is needed.</p>
@@ -476,6 +476,10 @@
           <p>The page is read again. If the confirmation the step expected is not there, the action is reported as failed — with what the page actually said — rather than as done. The answer you read in the panel is the step that ran, not a description of it.</p>
           <h3>On the desktop</h3>
           <p>Computer control on macOS works the same way, one level up: Lantas reads the accessibility tree of the front window, draws a private labelled grid over a screenshot, and acts with the real pointer and keyboard. Only the blue pointer is drawn on your display. A click, keystroke or scroll asks first; any real input from you pauses the run; screen and pointer control is macOS only for now.</p>
+          <h3>System actions and music</h3>
+          <p>Volume, mute, media keys and screenshots need no clicking. Ask to turn the volume up or down, mute it, play or pause, skip a song, or take a screenshot: Lantas saves the picture to the Desktop and shows it as a card that opens on click.</p>
+          <p>Music plays by name. “Play Shape of You by Ed Sheeran” makes Lantas search YouTube Music for the top song and open it in the default browser, where it starts right away. Pause, resume, next, previous and the current track work as follow-ups. Choose the provider in chat with <code>music {"action":"provider","name":"spotify"}</code> (also <code>youtube_music</code>, <code>apple_music</code> and <code>soundcloud</code>); YouTube Music matches the song, the others open their search page.</p>
+          <p>Found files and folders open on click: a file card opens the file in its default app and a folder opens in Finder. “Show in Finder” selects the item instead.</p>
         </section>
 
         <section class="doc-sec" id="models">
@@ -493,7 +497,7 @@
           </div>
           <p>The default model is yours to choose per session, and the Lantas tab in the notch uses the same provider list. Nothing is sent to Lantas: requests go from your computer to the provider you picked, with the key you pasted. Providers without a configured key are hidden from the pickers.</p>
           <p>For NVIDIA NIM, create a key at <a href="https://build.nvidia.com/settings/api-keys">build.nvidia.com</a>, paste it into Providers, and use <code>Fetch models</code> to fill the picker from that key's live catalog. The base URL is <code>https://integrate.api.nvidia.com/v1</code>.</p>
-          <p>To use OpenAI models you need an API key from <a href="https://platform.openai.com/api-keys">platform.openai.com</a>. Signing in with a ChatGPT Plus account as a provider is not part of 1.60.</p>
+          <p>To use OpenAI models you need an API key from <a href="https://platform.openai.com/api-keys">platform.openai.com</a>. Signing in with a ChatGPT Plus account as a provider is not part of 1.65.</p>
           <div class="callout">
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info"/></svg>
             <span>A local endpoint needs no key. Set the base URL to <code>http://127.0.0.1:11434/v1</code> or whatever your server serves, and pick a model name it knows.</span>
@@ -657,7 +661,7 @@
 
         <div class="doc-foot">
           <a href="index.html">← Home</a>
-          <a class="next" href="download.html">Download Lantas 1.60.0 →</a>
+          <a class="next" href="download.html">Download Lantas 1.65.0 →</a>
         </div>
       </div>
     </div>

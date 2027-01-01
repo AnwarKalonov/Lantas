@@ -87,7 +87,21 @@ import {
   pullLinkedRepo,
 } from "./githubFlow";
 import { runSandboxAction } from "./sandbox";
-import { inTauri } from "./native";
+import {
+  elLastError,
+  inTauri,
+  notchMedia,
+  notchNowPlaying,
+  notchSetVolume,
+  notchVolume,
+} from "./native";
+import {
+  getMusicProvider,
+  parseMusicProvider,
+  playSong,
+  providerLabel,
+  setMusicProvider,
+} from "./music";
 import {
   gitBranches,
   gitCheckout,
@@ -362,6 +376,7 @@ export const TOOL_NAMES = [
   "app_bridge",
   "sandbox",
   "todo",
+  "music",
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];
@@ -400,6 +415,7 @@ export const TOOL_LABELS: Record<string, string> = {
   app_bridge: "Mac app bridge",
   sandbox: "Sandbox",
   todo: "To-do list",
+  music: "Music",
 };
 
 /** Display names for the apps a step can touch, used by the timeline. */
@@ -526,6 +542,13 @@ export function toolLabel(call: ToolCall): string {
   if (call.name === "subagent") {
     const task = String(call.args.task ?? call.args.prompt ?? "").replace(/\s+/g, " ").trim();
     return task ? `Subagent · ${task.slice(0, 70)}` : "Subagent";
+  }
+  if (call.name === "music") {
+    const action = String(call.args.action ?? "play").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const query = String(
+      call.args.query ?? call.args.q ?? call.args.song ?? call.args.name ?? call.args.text ?? "",
+    ).trim();
+    return (`Music · ${action}${query ? ` · ${query.slice(0, 60)}` : ""}`).slice(0, 100);
   }
   if (call.name === "apply_patch") {
     const target = applyPatchTarget(call.args);
@@ -702,6 +725,13 @@ export function toolResource(call: ToolCall): string {
   }
   if (call.name === "subagent") {
     return String(call.args.task ?? call.args.prompt ?? "task").slice(0, 200);
+  }
+  if (call.name === "music") {
+    const action = String(call.args.action ?? "play").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const query = String(
+      call.args.query ?? call.args.q ?? call.args.song ?? call.args.name ?? call.args.text ?? "",
+    ).trim();
+    return `${action} ${query}`.trim().slice(0, 180);
   }
   if (call.name === "apply_patch") return applyPatchTarget(call.args) || "*";
   if (call.name === "list") return String(call.args.path ?? ".").trim() || ".";
@@ -2094,6 +2124,9 @@ export async function runTool(
 
       case "todo":
         return runTodoTool(call.args, context);
+
+      case "music":
+        return await runMusicTool(call.args);
 
       case "skill": {
         const action = String(call.args.action ?? "load").toLowerCase();
@@ -7087,6 +7120,165 @@ async function runShowTool(args: Record<string, unknown>, context?: ToolContext)
   );
 }
 
+/** Last volume before a mute, so unmute can come back to it. */
+let lastOutputVolume = 50;
+
+/** Volume, mute and unmute through the app's own output volume controls. */
+async function runVolumeAction(action: string, args: Record<string, unknown>): Promise<ToolOutcome> {
+  const resource = "computer";
+  const fail = (summary: string, content: string): ToolOutcome => ({ ok: false, summary, content, resource });
+  if (!inTauri()) {
+    return fail("Volume needs the desktop app", "Changing the volume uses the Lantas desktop app on a Mac.");
+  }
+  const current = (await notchVolume().catch(() => null)) ?? 0;
+  const levelArg = args.level ?? args.volume ?? args.value;
+  const deltaArg = args.delta ?? args.by ?? args.step;
+  let next = current;
+  if (action === "mute") next = 0;
+  else if (action === "unmute") next = lastOutputVolume > 0 ? lastOutputVolume : 50;
+  else if (action === "volume_up") next = current + Math.abs(Number(deltaArg) || 10);
+  else if (action === "volume_down") next = current - Math.abs(Number(deltaArg) || 10);
+  else if (levelArg !== undefined && levelArg !== null && String(levelArg).trim() !== "") {
+    next = Number(levelArg);
+    if (!Number.isFinite(next)) {
+      return fail("Volume needs a number", 'Give a level from 0 to 100: computer {"action":"volume","level":40}.');
+    }
+  } else if (deltaArg !== undefined && String(deltaArg).trim() !== "") {
+    next = current + (Number(deltaArg) || 0);
+  } else {
+    return {
+      ok: true,
+      summary: `Volume ${current}%`,
+      content: `Output volume is ${current}%${current === 0 ? " (muted)" : ""}. Change it with computer {"action":"volume","level":40}, {"action":"volume_up"} or {"action":"mute"}.`,
+      resource,
+    };
+  }
+  if (current > 0) lastOutputVolume = current;
+  const level = Math.round(Math.min(100, Math.max(0, next)));
+  if (level > 0) lastOutputVolume = level;
+  const changed = await notchSetVolume(level).catch(() => false);
+  if (!changed) {
+    return fail("Could not change the volume", "macOS did not accept the new output volume. Try again, or check the menu bar volume.");
+  }
+  return {
+    ok: true,
+    summary: level === 0 ? "Volume muted" : `Volume ${level}%`,
+    content: `Output volume is now ${level}%${level === 0 ? " (muted)" : ""}.`,
+    resource,
+  };
+}
+
+/** Play/pause, next and previous through the Mac's now-playing controls. */
+async function runMediaKeyAction(action: string, args: Record<string, unknown>): Promise<ToolOutcome> {
+  const resource = "computer";
+  const fail = (summary: string, content: string): ToolOutcome => ({ ok: false, summary, content, resource });
+  if (!inTauri()) {
+    return fail("Media keys need the desktop app", "Play, pause and skip use the Lantas desktop app on a Mac.");
+  }
+  const wanted = (
+    action === "media"
+      ? String(args.media ?? args.command ?? args.do ?? args.operation ?? args.key ?? "playpause")
+      : action
+  )
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  const now = await notchNowPlaying().catch(() => null);
+  const playing = Boolean(now?.playing);
+  let command: "playpause" | "next" | "previous" = "playpause";
+  if (["next", "next_song", "next_track", "skip", "skip_next"].includes(wanted)) command = "next";
+  else if (["previous", "previous_song", "previous_track", "prev", "back"].includes(wanted)) command = "previous";
+  else if (["pause", "stop"].includes(wanted) && !playing) {
+    return {
+      ok: true,
+      summary: "Nothing is playing",
+      content: now?.title ? `“${now.title}” is already paused.` : "Nothing is playing right now.",
+      resource,
+    };
+  } else if (["play", "resume"].includes(wanted) && playing) {
+    return {
+      ok: true,
+      summary: "Already playing",
+      content: `“${now?.title || "The song"}” is already playing.`,
+      resource,
+    };
+  }
+  let sentOk = true;
+  try {
+    await notchMedia(command);
+  } catch {
+    sentOk = false;
+  }
+  // Read the player again to report the track after the key was sent.
+  const after = await notchNowPlaying().catch(() => null);
+  const title = now?.title || after?.title || "";
+  const verb =
+    command === "next" ? "Skipped to the next song" : command === "previous" ? "Went back to the previous song" : playing ? "Paused" : "Resumed";
+  return {
+    ok: sentOk,
+    summary: title ? `${verb} · ${title}`.slice(0, 90) : verb,
+    content: `${verb}.${title ? ` Track: “${title}”${now?.artist ? ` by ${now.artist}` : ""}.` : ""}${sentOk ? "" : " The player did not answer the key."}`,
+    resource,
+  };
+}
+
+/** Saves a screenshot of the whole screen to the Desktop (or a chosen path). */
+async function saveScreenshotAction(args: Record<string, unknown>, context: ToolContext): Promise<ToolOutcome> {
+  const resource = "computer";
+  const fail = (summary: string, content: string): ToolOutcome => ({ ok: false, summary, content, resource });
+  if (!inTauri()) {
+    return fail("Screenshots need the desktop app", "Taking and saving a screenshot uses the Lantas desktop app on a Mac.");
+  }
+  let base64 = "";
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    base64 = await invoke<string>("screen_capture_desktop");
+  } catch (error) {
+    return fail("Screen capture failed", error instanceof Error ? error.message : String(error));
+  }
+  if (!base64) return fail("Screen capture failed", "macOS returned no picture. Allow Lantas in System Settings › Privacy & Security › Screen Recording.");
+  let bytes: Uint8Array;
+  try {
+    const binary = atob(base64);
+    bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  } catch {
+    return fail("Screen capture failed", "The picture from macOS could not be read.");
+  }
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} at ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
+  const rawPath = String(args.path ?? args.file ?? args.save_to ?? args.to ?? "").trim();
+  let target = rawPath || `~/Desktop/Screenshot ${stamp}.jpg`;
+  if (rawPath && (rawPath.endsWith("/") || !/\.[a-z0-9]{2,5}$/i.test(rawPath.split("/").filter(Boolean).pop() ?? ""))) {
+    target = `${rawPath.replace(/\/+$/, "")}/Screenshot ${stamp}.jpg`;
+  }
+  if (!context.writeBytes) {
+    return fail("Could not save the screenshot", "Saving a file needs the Lantas desktop app with a folder open.");
+  }
+  const wrote = await context.writeBytes(target, bytes).catch(() => false);
+  if (!wrote) {
+    return fail("Could not save the screenshot", `The screen was captured, but writing ${target} failed. Check that the folder exists and is writable.`);
+  }
+  const parts = target.replace(/\\/g, "/").split("/").filter(Boolean);
+  const name = parts.pop() ?? "Screenshot.jpg";
+  const dir = parts.length ? `/${parts.join("/")}` : "/";
+  return {
+    ok: true,
+    summary: `Screenshot saved · ${name}`.slice(0, 90),
+    content: `Screenshot saved to ${target}. The user sees it in a card; clicking the card opens the image.`,
+    resource,
+    ...(context.vision ? { images: [{ mime: "image/jpeg", data: base64 }] } : {}),
+    showcase: {
+      kind: "image",
+      title: name,
+      src: `data:image/jpeg;base64,${base64}`,
+      caption: `Saved to ${target}`,
+      files: [{ path: target, name, dir, kind: "file" }],
+    },
+  };
+}
+
 async function runNativeComputer(
   action: string,
   stepsRaw: unknown,
@@ -7102,7 +7294,7 @@ async function runNativeComputer(
     ["click", "double_click", "right_click", "type", "hotkey", "scroll", "open_app", "open_url", "move", "focus", "drag"].includes(action) ||
     wantsSteps ||
     ["act", "steps", "run", "do"].includes(action);
-  const looking = ["screenshot", "context", "pointed"].includes(action);
+  const looking = ["screenshot", "context", "pointed", "take_screenshot", "save_screenshot", "screenshot_file", "capture_screenshot"].includes(action);
   if (acting && !(mode === "control" || mode === "input")) {
     return fail("Computer control is off", "Computer control is off in Settings › Permissions. Ask the user to turn Computer control on.");
   }
@@ -7255,6 +7447,16 @@ async function runNativeComputer(
       }
       texts.push(`Skipped ${step.action}: only open, press, type, click, scroll and wait run in steps.`);
     }
+  } else if (
+    ["take_screenshot", "save_screenshot", "screenshot_file", "capture_screenshot"].includes(action) ||
+    (action === "screenshot" &&
+      (args.save === true ||
+        args.save === "true" ||
+        (typeof args.path === "string" && args.path.trim().length > 0) ||
+        (typeof args.file === "string" && args.file.trim().length > 0) ||
+        typeof args.save_to === "string"))
+  ) {
+    return await saveScreenshotAction(args, context);
   } else if (action === "screenshot" || action === "context") {
     await doAction({ action: "snapshot" });
   } else if (action === "pointed" || action === "pointer" || action === "what_is_this") {
@@ -7351,10 +7553,34 @@ async function runNativeComputer(
       toX: to.x / Math.max(1, info.width),
       toY: to.y / Math.max(1, info.height),
     });
+  } else if (["volume", "volume_up", "volume_down", "mute", "unmute", "set_volume"].includes(action)) {
+    return await runVolumeAction(action === "set_volume" ? "volume" : action, args);
+  } else if (
+    ["media", "play_pause", "media_next", "media_previous", "next_song", "next_track", "previous_song", "previous_track", "pause", "resume", "play"].includes(action)
+  ) {
+    return await runMediaKeyAction(action, args);
+  } else if (["open_file", "open_path", "open_folder", "open_dir", "open_directory"].includes(action)) {
+    const rawPath = String(
+      args.path ?? args.file ?? args.folder ?? args.dir ?? args.directory ?? args.name ?? args.text ?? "",
+    ).trim();
+    if (!rawPath) {
+      return fail("Open needs a path", 'Give the file or folder: computer {"action":"open_file","path":"/Users/me/Desktop/report.pdf"}.');
+    }
+    const wantReveal = args.reveal === true;
+    const wantFolder = ["open_folder", "open_dir", "open_directory"].includes(action);
+    const opened = await runScreenAction(
+      {
+        action: wantReveal ? "reveal" : wantFolder ? "open_folder" : "open",
+        path: rawPath,
+        ...(typeof args.app === "string" && args.app.trim() ? { app: args.app.trim() } : {}),
+      },
+      { vision, mode, task: context.task },
+    );
+    return { ...opened, resource };
   } else {
     return fail(
       `Unknown computer action: ${action}`,
-      'Actions: act (steps), screenshot, context, pointed, click, double_click, right_click, move, type, hotkey, scroll, drag, open_app, open_url, focus, files, apps.',
+      'Actions: act (steps), screenshot (add save:true to keep the picture), take_screenshot, context, pointed, click, double_click, right_click, move, type, hotkey, scroll, drag, open_app, open_url, open_file, focus, files, apps, volume, volume_up, volume_down, mute, unmute, media.',
     );
   }
 
@@ -7367,6 +7593,140 @@ async function runNativeComputer(
     images: images.length ? images.slice(-2) : undefined,
     resource,
   };
+}
+
+/* ── music: search and play a song by name ─────────────────────────────── */
+async function runMusicTool(args: Record<string, unknown>): Promise<ToolOutcome> {
+  const resource = "music";
+  const fail = (summary: string, content: string): ToolOutcome => ({ ok: false, summary, content, resource });
+  const action = String(args.action ?? (args.query || args.song ? "play" : "now"))
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  if (["provider", "providers", "connect", "set_provider"].includes(action)) {
+    const raw = args.name ?? args.provider ?? args.value ?? args.service;
+    if (raw === undefined || String(raw).trim() === "") {
+      return {
+        ok: true,
+        summary: `Music provider · ${providerLabel(getMusicProvider())}`,
+        content: `Current provider: ${providerLabel(getMusicProvider())}. Change it with music {"action":"provider","name":"youtube_music|spotify|apple_music|soundcloud"}.`,
+        resource,
+      };
+    }
+    const wanted = parseMusicProvider(raw);
+    if (!wanted) {
+      return fail(
+        "Unknown music provider",
+        'Use youtube_music, spotify, apple_music or soundcloud: music {"action":"provider","name":"youtube_music"}.',
+      );
+    }
+    setMusicProvider(wanted);
+    return {
+      ok: true,
+      summary: `Music provider · ${providerLabel(wanted)}`,
+      content: `Music provider set to ${providerLabel(wanted)}. Songs asked for by name now play there.`,
+      resource,
+    };
+  }
+  if (["play", "search", "song", "play_song", "listen"].includes(action)) {
+    const query = String(args.query ?? args.q ?? args.song ?? args.name ?? args.text ?? args.title ?? "").trim();
+    if (!query) {
+      return fail("Music needs a song", 'Give the song name: music {"action":"play","query":"Shape of You Ed Sheeran"}.');
+    }
+    const chosen = parseMusicProvider(args.provider ?? args.service) ?? getMusicProvider();
+    const result = await playSong(query, chosen);
+    if (!result.opened) {
+      return fail(
+        `Could not open ${result.label}`,
+        `The song link is ${result.url}. ${elLastError() || "Lantas could not open it in the browser."}`,
+      );
+    }
+    if (result.hit) {
+      const label = result.hit.title
+        ? `“${result.hit.title}”${result.hit.artist ? ` by ${result.hit.artist}` : ""}`
+        : `“${query}”`;
+      return {
+        ok: true,
+        summary: `Playing ${result.hit.title || query} · ${result.label}`.slice(0, 90),
+        content: `Playing ${label} on ${result.label}. It opened in the default browser and starts right away: ${result.url}\nUse music {"action":"pause"} (or resume, next, previous, now) to control it.`,
+        resource,
+      };
+    }
+    return {
+      ok: true,
+      summary: `Searching ${result.label} · ${query}`.slice(0, 90),
+      content: `Opened the ${result.label} search for “${query}”: ${result.url}\nThe top result was not picked automatically. Use music {"action":"play","query":"…"} again, or play a song from the page.`,
+      resource,
+    };
+  }
+  if (["pause", "resume", "play_pause", "toggle", "next", "previous", "stop"].includes(action)) {
+    if (!inTauri()) {
+      return fail("Playback control needs the desktop app", "Pause, resume and skip use the Lantas desktop app on a Mac.");
+    }
+    const now = await notchNowPlaying().catch(() => null);
+    const playing = Boolean(now?.playing);
+    let command: "playpause" | "next" | "previous" = "playpause";
+    if (action === "next") command = "next";
+    else if (action === "previous") command = "previous";
+    else if (["pause", "stop"].includes(action) && !playing) {
+      return {
+        ok: true,
+        summary: "Nothing is playing",
+        content: now?.title ? `“${now.title}” is already paused.` : "Nothing is playing right now.",
+        resource,
+      };
+    } else if (["resume", "play"].includes(action) && playing) {
+      return {
+        ok: true,
+        summary: "Already playing",
+        content: `“${now?.title || "The song"}” is already playing.`,
+        resource,
+      };
+    }
+    try {
+      await notchMedia(command);
+    } catch (error) {
+      return fail("Playback control failed", error instanceof Error ? error.message : String(error));
+    }
+    const word =
+      command === "next"
+        ? "Skipped to the next song"
+        : command === "previous"
+          ? "Went back to the previous song"
+          : playing
+            ? "Paused"
+            : "Resumed";
+    return {
+      ok: true,
+      summary: word,
+      content: `${word}.${now?.title ? ` Before: “${now.title}”${now.artist ? ` by ${now.artist}` : ""}.` : ""}`,
+      resource,
+    };
+  }
+  if (["now", "status", "now_playing", "current"].includes(action)) {
+    if (!inTauri()) {
+      return fail("Now playing needs the desktop app", "Reading the current song uses the Lantas desktop app on a Mac.");
+    }
+    const now = await notchNowPlaying().catch(() => null);
+    if (!now) {
+      return {
+        ok: true,
+        summary: "Nothing is playing",
+        content: 'Nothing is playing right now. Play a song with music {"action":"play","query":"…"}.',
+        resource,
+      };
+    }
+    return {
+      ok: true,
+      summary: `${now.playing ? "Playing" : "Paused"} · ${now.title}`.slice(0, 90),
+      content: `${now.playing ? "Playing" : "Paused"}: “${now.title}”${now.artist ? ` by ${now.artist}` : ""}${now.app ? ` in ${now.app}` : ""}.`,
+      resource,
+    };
+  }
+  return fail(
+    "Unknown music action",
+    'Use music actions: play {"query":"song name"}, pause, resume, play_pause, next, previous, stop, now, provider [{"name":"youtube_music|spotify|apple_music|soundcloud"}].',
+  );
 }
 
 /* ── todo: the shared checklist ────────────────────────────────────────── */
@@ -7482,7 +7842,8 @@ export const TOOL_MANUAL_SHORT = [
   '- terminal {"command","timeoutMs?"} — run a command in the open workspace and return stdout and stderr.',
   '- git {"action","message?","path?","branch?","limit?"} — status, diff, log, show, commit, push.',
   '- browser {"action",...} — snapshot, read, find, click, type, navigate, screenshot, steps.',
-  '- computer {"action",...} — the Mac desktop: click, type, key, scroll, open_app, act.',
+  '- computer {"action",...} — the Mac desktop: click, type, key, scroll, open_app, open_file, act, volume, mute, media; screenshot with save:true keeps a screenshot file.',
+  '- music {"action","query?"} — play a song by name on YouTube Music (or spotify, apple_music): play, pause, resume, next, previous, now.',
   '- screen {"action",...} — snapshot of the whole screen, or press a control by ref.',
   '- digup {"action","query?","kind?","limit?"} — search files on this Mac by content or meaning.',
   '- preview {"action":"start|open","command?","url?","port?"} — run the project and open the preview.',
@@ -7557,6 +7918,8 @@ export const TOOL_MANUAL = [
   '- deliver {"name","format?","content?","base64?","files?"} — build ANY file the user asks for, show a preview on the side and offer a download. Built-in formats: txt, md, csv, json, html, svg, pdf, zip (pass files: [{"name","content"}] for a zip), docx, xlsx, pptx, png, jpeg, stl, glb. Any other extension (.py, .js, .ts, .css, .sql, .xml, .yaml, .toml, .sh, .gcode, .obj, .scad, .tex, .ics, .srt, .vtt, .bin …) is kept exactly as written and delivered as UTF-8 text; pass "base64" for a binary file. The format is inferred from the name when omitted. When the user asks for ANY kind of file, call deliver directly with that exact file name and extension. Do not open a browser or search the web for a file request. pdf and docx take rich Markdown: a leading # is the document title, ## and ### are headings, **bold** and *italic* and `code` are inline, - and 1. are ordered/bullet lists, > is a quote, ``` fenced blocks are code panels, | pipe | tables | become real tables, --- is a rule. pdf embeds a modern font, sets a cover header with the date, and adds page numbers. xlsx takes CSV, one row per line (the first row becomes a styled header with filters and frozen panes). pptx takes slides separated by a line of ---, each starting with # Title and following lines as bullets; the first slide becomes a title slide. png and jpeg take SVG markup as content and are rasterised at the SVG\'s own size. Use it for any "make me a …", "export", "write a report" or "bundle these files" request instead of pasting the whole thing into chat. To change an existing PDF, use the pdf tool with action edit instead.',
   '- model3d {"action","code?","path?","name?","save?","image?","outputDir?","seed?"} — build a real 3D model the user can preview and print. action "openscad": compile real OpenSCAD source (in "code", or read from a .scad file in "path") to a binary STL inside the app. It returns an STL artifact card that opens in the side Workbench with a 3D viewer. Pass "save": true to also write <name>.stl and <name>.scad into the open workspace, or "save":"path/model.stl" for a specific folder. action "trellis": image-to-3D from a local image path through a local CUDA TRELLIS install (returns GLB + STL). If TRELLIS is not set up it returns setup steps; fall back to model3d openscad for procedural shapes. Use openscad for printable parts, brackets, boxes, toys and parametric models. Write valid OpenSCAD (cube, cylinder, sphere, difference(), union(), linear_extrude()) and use $fn sparingly. Never paste STL/SCAD/G-code text into chat when the model is saved or attached.',
   '- pdf {"action","path","ops?","out?"} — inspect or edit an existing PDF. info {"path"} returns page count, page sizes and metadata. read/text {"path"} returns the real text of the PDF page by page. edit applies ops in order: restyle/set_font {"op":"restyle","font":"lato|helvetica|times|courier","bold?":true,"italic?":true,"size_scale?":1.1,"color?":"#111111","background?":"#ffffff","pages?":"all"} (changes the font of every text run and keeps all the original words at their places — this is how you change the font of a PDF while keeping its text); replace_text {"op":"replace_text","find":"old","text":"new","font?":"…"} and delete_text {"op":"delete_text","find":"…"} (cover the old words and draw the new ones in the same place, so use a background that matches the page); rotate {"op":"rotate","pages":"all|1|1-3","degrees":90}; delete {"op":"delete","pages":"2"}; reorder {"op":"reorder","order":[3,1,2]}; insert_blank {"op":"insert_blank","after":1,"count":1,"size?":"letter|a4|[w,h]"}; extract {"op":"extract","pages":"1-2"} (keeps only those pages); merge {"op":"merge","paths":["appendix.pdf"]}; add_text {"op":"add_text","text":"Paid","page":1,"x":420,"y":40,"size":14,"color":"#3f6fd1","position?":"top-left|top-center|top-right|bottom-left|bottom-center|bottom-right|center","width?":200}; watermark {"op":"watermark","text":"DRAFT","opacity":0.12,"position?":"center|tile","angle?":45}; metadata {"op":"metadata","title?","author?","subject?","keywords?"}. x/y are points from the page\'s top-left corner unless from:"bottom". Every edit attaches the new PDF as a download card; add "out":"path.pdf" to also write it to the workspace (or an absolute path). Read an existing PDF with pdf info or pdf read before editing it. To change the font of a PDF you made while keeping its text, call pdf {"action":"edit","path":"…","ops":[{"op":"restyle","font":"lato","size_scale":1.05}]}; never rebuild the whole PDF from memory when the user only wants a style change.',
+  '- music {"action","query?","provider?"} — play and control music. play {"query":"Shape of You Ed Sheeran"} searches the music provider for the song name and starts it at once on YouTube Music (the default): the top song opens in the default browser and plays without clicks. Other providers: spotify, apple_music, soundcloud (they open their search page). Actions: play, pause, resume, play_pause, next, previous, stop, now (the current song), provider {"name":"youtube_music|spotify|apple_music"} to choose where songs play. When the user names a song to play, call music play directly; never use the browser tool or computer clicks for music.',
+  '- Computer system actions need no clicks: volume_up, volume_down, mute, unmute, volume {"level":0-100}; media {"action":"playpause|next|previous"}; take a screenshot and save it as a file with computer {"action":"screenshot","save":true} (saved to ~/Desktop, or pass "path":"~/Desktop/shot.jpg"; the user sees an image card that opens on click). If the user says “take a screenshot”, use that save form. Found files and folders open on a card click; to open one from the tool call, use computer {"action":"open_file","path":"…"} or screen {"action":"open","path":"…"}.',
   "",
   "Rules:",
   "- Paths are relative to the workspace root. An absolute path reads or creates a file anywhere else on the machine, which the user has allowed; writes still require approval unless auto mode is on.",

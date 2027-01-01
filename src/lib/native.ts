@@ -429,6 +429,41 @@ async function commandOk(name: string, args: Record<string, unknown>): Promise<b
   }
 }
 
+/**
+ * Opens a file, folder or app on this Mac through the app's own opener
+ * (`open_target`), with the notch helper as a fallback. `reveal: true` shows
+ * the item in Finder instead of opening it. The error text from the last try
+ * is kept in `elLastError()` so a click that fails can say why.
+ */
+export async function openLocalPath(
+  path: string,
+  options: { reveal?: boolean; app?: string } = {},
+): Promise<boolean> {
+  const target = path.trim();
+  if (!target && !options.app) {
+    lastNativeError = "No file or folder was given.";
+    return false;
+  }
+  if (inTauri()) {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke<string>("open_target", {
+        path: target,
+        reveal: Boolean(options.reveal),
+        app: options.app ?? null,
+      });
+      lastNativeError = "";
+      return true;
+    } catch (error) {
+      lastNativeError = error instanceof Error ? error.message : String(error);
+    }
+  }
+  const fallback = options.reveal
+    ? await notchRevealPath(target)
+    : await notchOpenPath(target);
+  return fallback;
+}
+
 export async function notchOpenPath(path: string): Promise<boolean> {
   return commandOk("notch_open_path", { path });
 }

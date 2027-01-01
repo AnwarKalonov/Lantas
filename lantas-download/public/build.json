@@ -54,6 +54,20 @@
   },
   "sections": [
     {
+      "title": "Music",
+      "items": [
+        "Ask for a song by name: Lantas searches YouTube Music, picks the top match and opens it in your browser, where it plays at once.",
+        "Pause, resume, next, previous and the current song work as follow-ups. Spotify, Apple Music and SoundCloud can be picked as the provider."
+      ]
+    },
+    {
+      "title": "Files and system",
+      "items": [
+        "Clicking a file in a found-files card opens it in its default app; a folder opens in Finder. “Show in Finder” selects the item instead.",
+        "Computer control adds volume up and down, mute, play/pause, next and previous. “Take a screenshot” saves a picture to the Desktop and shows it as a card."
+      ]
+    },
+    {
       "title": "Local models",
       "items": [
         "Local models (Gemma 3 4B, Qwen, Llama, Phi and the rest) work again: they get a short instruction prompt and a 32K context window (8K for Gemma 2 2B), so the first message fits.",

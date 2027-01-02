@@ -107,32 +107,51 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
         try {
             val ctx = reactContext
             val pkg = ctx.packageName
-            val intent: Intent = when (target) {
-                "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+            // Some phones do not have every settings page. Each list ends with the
+            // app's own details page, so the button always opens something useful.
+            val candidates: List<Intent> = when (target) {
+                "accessibility" -> listOf(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), details)
                 "files" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    try {
-                        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$pkg"))
-                    } catch (_: Throwable) {
-                        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                    }
+                    listOf(
+                        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$pkg")),
+                        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                        details,
+                    )
                 } else {
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+                    listOf(details)
                 }
                 "battery" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$pkg"))
+                    listOf(
+                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$pkg")),
+                        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                        details,
+                    )
                 } else {
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+                    listOf(details)
                 }
                 "notifications" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg)
+                    listOf(
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg),
+                        details,
+                    )
                 } else {
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+                    listOf(details)
                 }
-                else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+                else -> listOf(details)
             }
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            ctx.startActivity(intent)
-            promise.resolve(JSONObject().put("ok", true).toString())
+            var lastError: Throwable? = null
+            for (intent in candidates) {
+                try {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    ctx.startActivity(intent)
+                    promise.resolve(JSONObject().put("ok", true).toString())
+                    return
+                } catch (e: Throwable) {
+                    lastError = e
+                }
+            }
+            promise.reject("E_SETTINGS", lastError?.message ?: "Could not open Android settings", lastError)
         } catch (e: Throwable) {
             promise.reject("E_SETTINGS", e.message ?: "Could not open Android settings", e)
         }
@@ -209,6 +228,9 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
             return fail("Android's accessibility service for Lantas is off. Open Settings → Mobile control → Turn on accessibility.")
         }
         val snap = s.readSnapshot()
+        if (snap.ownAppInFront) {
+            return fail("Lantas is in front right now. Open the app you want to control (for example with open_app), wait a moment, then read the screen again.")
+        }
         val text = s.screenText(snap)
         val shot = s.captureJpeg()
         val out = JSONObject()
@@ -321,7 +343,8 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
             "set" -> {
                 val raw = num(args, "level")
                 if (raw.isNaN()) return fail("Give a level from 0 to 100.")
-                val pct = if (raw in 0.0..1.0) Math.round(raw * 100).toInt() else Math.round(raw).toInt()
+                // 0-100 is a percent. A true fraction (0.4) still means 40%.
+                val pct = if (raw > 0.0 && raw < 1.0) Math.round(raw * 100).toInt() else Math.round(raw).toInt()
                 setVolumeLevel(pct)
             }
             else -> fail("Unknown volume mode \"$action\".")
@@ -332,12 +355,12 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
         val am = audio() ?: return fail("This phone has no media audio to control.")
         val action = str(args, "action").lowercase()
         val code = when (action) {
-            "play_pause", "pause", "resume", "play" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "play_pause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "pause", "pause_only" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            "resume", "play", "play_only" -> KeyEvent.KEYCODE_MEDIA_PLAY
             "next", "next_song" -> KeyEvent.KEYCODE_MEDIA_NEXT
             "previous", "previous_song" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
             "stop" -> KeyEvent.KEYCODE_MEDIA_STOP
-            "play_only" -> KeyEvent.KEYCODE_MEDIA_PLAY
-            "pause_only" -> KeyEvent.KEYCODE_MEDIA_PAUSE
             else -> 0
         }
         if (code == 0) return fail("Unknown media action \"$action\".")
@@ -357,7 +380,9 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
             "volume_down" -> volume(simpleArgs("down"))
             "mute" -> volume(simpleArgs("mute"))
             "unmute" -> volume(simpleArgs("unmute"))
-            "media_play_pause", "play_pause", "media_pause", "media_resume" -> media(simpleArgs("play_pause"))
+            "media_play_pause", "play_pause" -> media(simpleArgs("play_pause"))
+            "media_pause", "pause" -> media(simpleArgs("pause"))
+            "media_resume", "media_play", "resume" -> media(simpleArgs("resume"))
             "media_next", "next_song" -> media(simpleArgs("next"))
             "media_previous", "previous_song" -> media(simpleArgs("previous"))
             "media_stop" -> media(simpleArgs("stop"))

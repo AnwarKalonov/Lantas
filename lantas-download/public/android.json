@@ -1,11 +1,11 @@
 {
   "version": "1.66.0",
   "label": "Lantas 1.66.0 for Android",
-  "builtAt": "2027-01-02T02:18:07Z",
+  "builtAt": "2027-01-02T02:29:36Z",
   "file": "Lantas-1.66.0-android-arm64.apk",
   "url": "/Lantas-1.66.0-android-arm64.apk",
   "size": 42194297,
-  "sha256": "274f376ab03ea59034e6af7e07b9cfa0d600ce8c1650ae6e0ed58ecef47cff79",
+  "sha256": "d5908807cef2116ba5fd0edbadf62876d5a0fb22ff3e3618e2e64f96126882ef",
   "arch": "arm64",
   "minAndroid": "Android 7.0+ · screen control needs Android 11+",
   "steps": [

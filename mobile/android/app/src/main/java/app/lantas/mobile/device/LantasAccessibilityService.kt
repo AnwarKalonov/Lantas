@@ -71,6 +71,7 @@ class LantasAccessibilityService : AccessibilityService() {
         var activePackage: String? = null
         var firstAppPackage: String? = null
         var ownApp = false
+        var ownActive = false
         var activeIsSystem = false
         var keyboard = false
         val counter = intArrayOf(0)
@@ -91,6 +92,7 @@ class LantasAccessibilityService : AccessibilityService() {
             val isApp = w.type == AccessibilityWindowInfo.TYPE_APPLICATION
             if (isOwnWindow(pkg)) {
                 if (isApp) ownApp = true
+                if (w.isActive) ownActive = true
                 continue
             }
             if (w.isActive && activePackage == null) {
@@ -104,6 +106,23 @@ class LantasAccessibilityService : AccessibilityService() {
                 systemIds.add(w.id)
             }
         }
+        if (ownActive) {
+            // Lantas itself is in front. Never describe the app behind it as if it
+            // were on screen: the assistant must open the target app first.
+            return ScreenSnapshot(
+                packageName = this.packageName,
+                displayWidth = width,
+                displayHeight = height,
+                roots = emptyList(),
+                keyboardVisible = keyboard,
+                density = metrics.density,
+                systemWindowIds = emptySet(),
+                ownAppInFront = true,
+                ownAppVisible = true,
+                activeIsSystem = false,
+                truncated = false,
+            )
+        }
         val packageName = activePackage ?: firstAppPackage
         return ScreenSnapshot(
             packageName = packageName,
@@ -113,7 +132,7 @@ class LantasAccessibilityService : AccessibilityService() {
             keyboardVisible = keyboard,
             density = metrics.density,
             systemWindowIds = systemIds,
-            ownAppInFront = packageName == null && ownApp,
+            ownAppInFront = false,
             ownAppVisible = ownApp,
             activeIsSystem = activeIsSystem,
             truncated = counter[0] >= maxNodes,
@@ -362,12 +381,18 @@ class LantasAccessibilityService : AccessibilityService() {
         try {
             windows.forEach { w ->
                 when (w.type) {
-                    AccessibilityWindowInfo.TYPE_INPUT_METHOD, AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> {}
-                    else -> w.root?.let { roots.add(it) }
+                    AccessibilityWindowInfo.TYPE_INPUT_METHOD, AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> return@forEach
+                    else -> {
+                        val root = w.root
+                        if (root != null && !isOwnWindow(root.packageName?.toString())) roots.add(root)
+                    }
                 }
             }
         } catch (_: Throwable) {}
-        try { rootInActiveWindow?.let { roots.add(it) } } catch (_: Throwable) {}
+        try {
+            val activeRoot = rootInActiveWindow
+            if (activeRoot != null && !isOwnWindow(activeRoot.packageName?.toString())) roots.add(activeRoot)
+        } catch (_: Throwable) {}
         val seen = HashSet<Int>()
 
         fun scoreOf(n: AccessibilityNodeInfo): Int {
@@ -453,6 +478,9 @@ class LantasAccessibilityService : AccessibilityService() {
 
     internal fun typeText(text: String): Pair<Boolean, String> {
         val root = try { rootInActiveWindow } catch (_: Throwable) { null }
+        if (root != null && isOwnWindow(root.packageName?.toString())) {
+            return false to "Lantas is in front. Open the app you want to type in first."
+        }
         val focused = try { root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } catch (_: Throwable) { null }
         val editable = if (focused != null && focused.isEditable) focused else root?.let { findEditable(it) }
         if (editable == null) {
@@ -490,6 +518,7 @@ class LantasAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < 30) return false
         return try {
             val root = rootInActiveWindow
+            if (root != null && isOwnWindow(root.packageName?.toString())) return false
             val focused = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: root?.let { findEditable(it) }
             focused?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) ?: false
         } catch (_: Throwable) {

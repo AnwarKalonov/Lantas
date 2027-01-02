@@ -356,13 +356,17 @@ async function publishedFileNames(): Promise<Set<string> | null> {
   }
 }
 
-/** Every installer the build lists must be in the release; unknown means yes. */
+/**
+ * Every installer the build lists must be in the release. When GitHub cannot be
+ * reached, a build is trusted only if its installers already carry a real size
+ * (the manifest was synced after its CI build), so an unsynced draft never
+ * sends anyone to a missing file.
+ */
 function isPublished(build: BuildInfo, names: Set<string> | null): boolean {
-  if (!names) return true;
-  const files = Object.values(build.platforms ?? {})
-    .map((info) => info?.file ?? "")
-    .filter(Boolean);
-  return files.length === 0 || files.every((file) => names.has(file));
+  const platforms = Object.values(build.platforms ?? {});
+  if (!platforms.length) return true;
+  if (!names) return platforms.every((info) => Boolean(info?.file) && (info?.size ?? 0) > 0);
+  return platforms.every((info) => Boolean(info?.file) && names.has(info.file as string));
 }
 
 /** First group wins, so a live build.json outranks the archive copy of it. */

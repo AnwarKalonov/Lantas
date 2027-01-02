@@ -1,11 +1,11 @@
 {
   "version": "1.66.0",
   "label": "Lantas 1.66.0 for Android",
-  "builtAt": "2027-01-02T02:29:36Z",
+  "builtAt": "2027-01-02T02:59:58Z",
   "file": "Lantas-1.66.0-android-arm64.apk",
   "url": "/Lantas-1.66.0-android-arm64.apk",
-  "size": 42194297,
-  "sha256": "d5908807cef2116ba5fd0edbadf62876d5a0fb22ff3e3618e2e64f96126882ef",
+  "size": 41917533,
+  "sha256": "bc8665840e860b9751454a37a33c00d32b4291ad665088375b2da18e0d1863fc",
   "arch": "arm64",
   "minAndroid": "Android 7.0+ · screen control needs Android 11+",
   "steps": [
@@ -42,6 +42,7 @@
   "notes": [
     "Free development build, signed with the Android debug key. It is not on the Play Store and it is not a store release.",
     "arm64 only: it runs on most Android phones from the last few years. It does not run on 32-bit phones or on iPhones.",
-    "Everything in the app bundles and builds, but the accessibility actions, screenshots, phone volume and All files access were not yet run on a real phone. The Expo Go version keeps working and uses the computer link instead."
+    "New in this build: Settings opens without crashing, the app icon and splash use the real Lantas mark, and a short animated launch screen plays when the app starts.",
+    "Everything in the app bundles and builds, but the new launch screen and the Settings fix were not yet run on a real phone. The Expo Go version keeps working and uses the computer link instead."
   ]
 }

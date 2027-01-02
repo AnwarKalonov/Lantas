@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -39,7 +40,6 @@ import { useStore } from "../lib/store";
 import type { MusicProvider, ProviderId } from "../lib/types";
 import { accentColor, colors, radius } from "../theme";
 import { BUILT_IN_MASCOTS } from "../lib/mascot";
-import { Mascot } from "./Mascot";
 import { ModelPickerSheet } from "./ModelPicker";
 import {
   AppearancePanel,
@@ -52,6 +52,9 @@ import {
   SkillsPanel,
   VoicePanel,
 } from "./MoreSettings";
+
+/** The Lantas brand mark (cream pixel art), the same mark as the app icon. */
+const BRAND_LOGO = require("../../assets/logo-mark.png");
 
 type Panel =
   | "model"
@@ -342,7 +345,9 @@ export function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [query, setQuery] = useState("");
-  if (!settingsOpen) return null;
+  // Every hook runs before the closed check: SettingsScreen stays mounted and
+  // returns null while closed, so an early return here would change the hook
+  // order when settings opens (React error, app crash).
   const settings = state.settings;
   const accent = accentColor(settings.accent);
   const configuredCount = PROVIDERS.filter((meta) => isConfigured(meta.id, settings.providers[meta.id])).length;
@@ -371,7 +376,7 @@ export function SettingsScreen() {
       {
         id: "voice",
         title: "Voice",
-        hint: `${settings.voice.engine === "api" ? "Speech API" : "Phone voice"}${settings.voice.speakReplies ? " · reads replies" : ""}`,
+        hint: `${settings.voice?.engine === "api" ? "Speech API" : "Phone voice"}${settings.voice?.speakReplies ? " · reads replies" : ""}`,
         Icon: Mic,
       },
       { id: "music", title: "Music", hint: providerLabel(settings.musicProvider), Icon: Music },
@@ -413,7 +418,7 @@ export function SettingsScreen() {
       {
         id: "mcp",
         title: "MCP servers",
-        hint: settings.mcpServers.length ? `${settings.mcpServers.length} servers` : "None yet",
+        hint: (settings.mcpServers?.length ?? 0) ? `${settings.mcpServers.length} servers` : "None yet",
         Icon: Server,
       },
       { id: "about", title: "About", hint: "Lantas 1.66.0", Icon: Info },
@@ -434,6 +439,7 @@ export function SettingsScreen() {
   }, [rows, query]);
 
   const pane = panel ? PANE[panel] : null;
+  if (!settingsOpen) return null;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -444,7 +450,7 @@ export function SettingsScreen() {
           </Pressable>
         ) : (
           <View style={styles.brandMark}>
-            <Mascot size={19} />
+            <Image source={BRAND_LOGO} style={styles.brandLogo} resizeMode="contain" />
           </View>
         )}
         <Text style={styles.barTitle} numberOfLines={1}>
@@ -471,7 +477,9 @@ export function SettingsScreen() {
 
             <View style={styles.hero}>
               <View style={styles.heroTop}>
-                <Mascot size={46} />
+                <View style={styles.logoBox}>
+                  <Image source={BRAND_LOGO} style={styles.logoBoxImg} resizeMode="contain" />
+                </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.heroTitle}>Lantas for Android</Text>
                   <Text style={styles.heroSub}>Version 1.66.0</Text>
@@ -521,7 +529,7 @@ export function SettingsScreen() {
                     {paired ? settings.sync.computerName || "Paired" : "Not paired"}
                   </Text>
                   <Text style={styles.statSub} numberOfLines={1}>
-                    {paired ? settings.sync.url.replace(/^https?:\/\//, "") : "Pair to share local models"}
+                    {paired ? (settings.sync.url ?? "").replace(/^https?:\/\//, "") : "Pair to share local models"}
                   </Text>
                 </Pressable>
               </View>
@@ -648,7 +656,9 @@ export function SettingsScreen() {
             {panel === "about" ? (
               <Card>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 10 }}>
-                  <Mascot size={44} />
+                  <View style={styles.logoBox}>
+                    <Image source={BRAND_LOGO} style={styles.logoBoxImg} resizeMode="contain" />
+                  </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.aboutTitle}>Lantas Mobile 1.66.0</Text>
                     <Text style={styles.aboutSub}>Android · app.lantas.mobile</Text>
@@ -701,6 +711,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.lineStrong,
   },
+  brandLogo: { width: 13, height: 17 },
+  logoBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#181b17",
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+  },
+  logoBoxImg: { width: 20, height: 27 },
   barTitle: { flex: 1, color: colors.text, fontSize: 13.5, fontWeight: "600", letterSpacing: -0.1, marginLeft: 2 },
   barTitleEm: { color: colors.text4, fontWeight: "500" },
   content: { paddingHorizontal: 16, paddingTop: 20, width: "100%", maxWidth: 640, alignSelf: "center" },

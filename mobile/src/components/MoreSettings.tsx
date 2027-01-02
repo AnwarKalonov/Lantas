@@ -14,7 +14,19 @@ import { Camera } from "expo-camera";
 import * as MediaLibrary from "expo-media-library/legacy";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import { Check, Folder, Plus, RefreshCw, Shield, Trash2 } from "lucide-react-native";
-import { deviceStatus, hasNativeDevice, openDeviceSettings, syncNotch, type DeviceSetting, type DeviceStatus } from "../lib/device";
+import {
+  deviceStatus,
+  hasNativeDevice,
+  notchConfigure,
+  notchCustomize,
+  notchPlace,
+  notchSettings,
+  openDeviceSettings,
+  syncNotch,
+  type DeviceSetting,
+  type DeviceStatus,
+  type NotchConfig,
+} from "../lib/device";
 import { githubUser } from "../lib/github";
 import { discoverComputers } from "../lib/sync";
 import { isConfigured, testProvider } from "../lib/providers";
@@ -110,6 +122,168 @@ function useDeviceStatus() {
     return () => sub.remove();
   }, [refresh]);
   return { status, native: hasNativeDevice(), refresh };
+}
+
+/* ---------------------------------------------------------------- notch */
+
+const NOTCH_LOOKS = [
+  { id: 0, label: "Black" },
+  { id: 1, label: "Graphite" },
+  { id: 2, label: "Frosted" },
+  { id: 3, label: "Outlined" },
+  { id: 4, label: "Lantas" },
+];
+const NOTCH_SIZES = [
+  { id: 0, label: "Compact" },
+  { id: 1, label: "Standard" },
+  { id: 2, label: "Large" },
+];
+const NOTCH_WIDGETS: { key: keyof NotchConfig["widgets"]; flat: string; label: string }[] = [
+  { key: "music", flat: "w_music", label: "Music" },
+  { key: "notifications", flat: "w_notifications", label: "Notifications" },
+  { key: "timer", flat: "w_timer", label: "Phone timer" },
+  { key: "clock", flat: "w_clock", label: "Clock" },
+  { key: "battery", flat: "w_battery", label: "Battery" },
+  { key: "alarm", flat: "w_alarm", label: "Next alarm" },
+];
+
+function NotchCard({ status, refresh }: { status: DeviceStatus; refresh: () => void }) {
+  const { state, updateSettings } = useStore();
+  const settings = state.settings;
+  const accent = accentColor(settings.accent);
+  const [cfg, setCfg] = useState<NotchConfig | null>(null);
+
+  const load = useCallback(() => {
+    void notchSettings().then((next) => {
+      if (next) setCfg(next);
+    });
+  }, []);
+  useEffect(() => {
+    load();
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") {
+        refresh();
+        load();
+      }
+    });
+    return () => sub.remove();
+  }, [load, refresh]);
+
+  const apply = useCallback((patch: Record<string, unknown>) => {
+    void notchConfigure(patch).then((next) => {
+      if (next) setCfg(next);
+    });
+  }, []);
+
+  const canShow = status.accessibility || Boolean(status.overlay);
+  const on = Boolean(status.notch);
+  const statusColor = !canShow ? colors.warn : on ? colors.ok : colors.text3;
+  const statusText = !canShow
+    ? "Almost ready. Turn on Lantas accessibility so the notch can sit on the camera."
+    : !status.accessibility
+      ? "Accessibility is off, so the notch sits below the status bar. Turn on Lantas accessibility to put it on the camera."
+      : on
+        ? cfg?.hidden
+          ? "Notch is on over the camera, hidden until you tap the camera. Tap it for the Lantas AI bar."
+          : "Notch is on over the camera. Tap the notch to open the Lantas AI bar."
+        : settings.notchOverlay
+          ? "Notch is starting. Tap the camera in a moment. If it does not show, turn the notch off and on."
+          : "Notch is off.";
+
+  return (
+    <Card>
+      <Text style={[styles.blockTitle, { marginTop: 0 }]}>Notch</Text>
+      <ToggleRow
+        title="Lantas notch"
+        hint="A macOS-style black notch on the camera. Tap it for the one-line Lantas AI bar; swipe up for Clipboard & Shelf, then widgets. Music shows only while music plays, and the timer follows your phone's Clock app."
+        value={settings.notchOverlay}
+        onChange={(value) => {
+          updateSettings({ notchOverlay: value });
+          void syncNotch(value).then(() => setTimeout(refresh, 700));
+        }}
+      />
+      <Text style={[styles.statusLine, { color: statusColor }]}>{statusText}</Text>
+      {!status.accessibility ? (
+        <Pressable style={[styles.primaryBtn, { backgroundColor: accent }]} onPress={() => void openDeviceSettings("accessibility")}>
+          <Text style={styles.primaryText}>Turn on Lantas accessibility</Text>
+        </Pressable>
+      ) : null}
+      {on && canShow && !status.accessibility ? null : (
+        <Pressable style={styles.ghostBtn} onPress={() => void openDeviceSettings("overlay")}>
+          <Text style={styles.ghostText}>Display over other apps settings</Text>
+        </Pressable>
+      )}
+      {settings.notchOverlay && canShow && !on ? (
+        <Pressable
+          style={styles.ghostBtn}
+          onPress={() => {
+            void syncNotch(false)
+              .then(() => syncNotch(true))
+              .then(() => setTimeout(refresh, 800));
+          }}
+        >
+          <Text style={styles.ghostText}>Restart notch</Text>
+        </Pressable>
+      ) : null}
+
+      {cfg ? (
+        <>
+          <Label>Look</Label>
+          <View style={styles.pillRow}>
+            {NOTCH_LOOKS.map((item) => (
+              <Pill key={item.id} label={item.label} active={cfg.style === item.id} onPress={() => apply({ style: item.id })} />
+            ))}
+          </View>
+          <Label>Size</Label>
+          <View style={styles.pillRow}>
+            {NOTCH_SIZES.map((item) => (
+              <Pill key={item.id} label={item.label} active={cfg.size === item.id} onPress={() => apply({ size: item.id })} />
+            ))}
+          </View>
+          <ToggleRow
+            title="Hidden until tapped"
+            hint="Nothing shows at rest. Tap the camera itself (or where you moved the notch) to open the AI bar. Turn off to see the notch shape all the time."
+            value={cfg.hidden}
+            onChange={(value) => apply({ hidden: value })}
+          />
+          <Label>Position</Label>
+          {on ? (
+            <View style={styles.buttonRow}>
+              <Pressable style={[styles.ghostBtn, { marginTop: 0 }]} onPress={() => void notchPlace()}>
+                <Text style={styles.ghostText}>Place notch…</Text>
+              </Pressable>
+              <Pressable style={[styles.ghostBtn, { marginTop: 0 }]} onPress={() => apply({ offX: 0, offY: 0 })}>
+                <Text style={styles.ghostText}>Reset position</Text>
+              </Pressable>
+              <Pressable style={[styles.ghostBtn, { marginTop: 0 }]} onPress={() => void notchCustomize()}>
+                <Text style={styles.ghostText}>Customize on notch</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Help>Turn the notch on to move it or open Customize on the notch.</Help>
+          )}
+          <Label>Widgets</Label>
+          <View style={styles.pillRow}>
+            {NOTCH_WIDGETS.map((item) => (
+              <Pill
+                key={item.key}
+                label={item.label}
+                active={cfg.widgets[item.key]}
+                onPress={() => apply({ [item.flat]: !cfg.widgets[item.key] })}
+              />
+            ))}
+          </View>
+        </>
+      ) : null}
+      <Help>
+        Tap the notch (or the camera when hidden) for the Lantas AI bar, like Lantas on the Mac. Swipe up for
+        Clipboard & Shelf: clipboard text fills the prompt, shelf files open with a tap, drag a file up to the notch to
+        save it, and drag a shelf file out to share it. Swipe up again for widgets. Long-press the closed notch, or tap
+        Customize in the widgets page, to change the look and placement right on the notch. Notifications, music and
+        the phone Clock timer need notification access; they update only while they are on your phone.
+      </Help>
+    </Card>
+  );
 }
 
 /* ----------------------------------------------------------- appearance */
@@ -1142,44 +1316,7 @@ export function MobileControlPanel() {
           </Pressable>
         </View>
       </Card>
-      {native ? (
-        <Card>
-          <Text style={[styles.blockTitle, { marginTop: 0 }]}>Notch</Text>
-          <ToggleRow
-            title="Notch overlay"
-            hint="A Boring Notch-style pill at the top of the screen, over other apps. Tap it for Home, Lantas (live thinking, current step and Done), Clipboard and Shelf."
-            value={settings.notchOverlay}
-            onChange={(value) => {
-              updateSettings({ notchOverlay: value });
-              void syncNotch(value).then(() => setTimeout(refresh, 600));
-            }}
-          />
-          <Text style={[styles.statusLine, { color: status.overlay ? (status.notch ? colors.ok : colors.text3) : colors.warn }]}>
-            {!status.overlay
-              ? "Almost ready. Allow Lantas to display over other apps."
-              : status.notch
-                ? "Notch is on. Tap the black pill at the top to open it. Its Lantas tab shows Thinking, the current step and Done while the assistant works."
-                : settings.notchOverlay
-                  ? "Notch is allowed but not showing yet. Tap Allow display over other apps, come back, then turn the notch off and on."
-                  : "Notch is off."}
-          </Text>
-          {!status.overlay ? (
-            <Pressable style={[styles.primaryBtn, { backgroundColor: accent }]} onPress={() => openAndroid("overlay")}>
-              <Text style={styles.primaryText}>Allow display over other apps</Text>
-            </Pressable>
-          ) : (
-            <Pressable style={styles.ghostBtn} onPress={() => openAndroid("overlay")}>
-              <Text style={styles.ghostText}>Display over other apps settings</Text>
-            </Pressable>
-          )}
-          <Help>
-            The notch has four tabs like Boring Notch on the Mac: Home (clock, battery, music controls), Lantas (the
-            assistant's live progress and last reply), Clipboard, and Shelf (recent files from Downloads,
-            Screenshots and Camera; tap one to open it). Smart Island was the Android feature reference; the
-            implementation is Lantas's own.
-          </Help>
-        </Card>
-      ) : null}
+      {native ? <NotchCard status={status} refresh={refresh} /> : null}
       <Card>
         <Text style={[styles.blockTitle, { marginTop: 0 }]}>Phone screen tips</Text>
         <Help>

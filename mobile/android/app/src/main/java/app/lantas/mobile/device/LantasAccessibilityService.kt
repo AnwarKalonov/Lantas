@@ -10,6 +10,7 @@ import android.accessibilityservice.AccessibilityService.ScreenshotResult
 import android.accessibilityservice.AccessibilityService.TakeScreenshotCallback
 import android.accessibilityservice.GestureDescription
 import android.annotation.TargetApi
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
@@ -19,6 +20,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.view.Display
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -33,9 +36,64 @@ class LantasAccessibilityService : AccessibilityService() {
     @Volatile
     private var lastTargets: List<ScreenTarget> = emptyList()
 
+    /**
+     * The Lantas notch window, when it is hosted by this accessibility service.
+     * TYPE_ACCESSIBILITY_OVERLAY is the one window type a normal app can put
+     * over the status bar and camera cutout that still receives taps there.
+     */
+    private var overlayView: View? = null
+    private var overlayManager: WindowManager? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        LantasNotchService.instance?.onAccessibilityChanged(true)
+    }
+
+    internal fun attachOverlay(view: View, lp: WindowManager.LayoutParams): Boolean {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return false
+        return try {
+            val old = overlayView
+            if (old != null && old !== view) {
+                try {
+                    wm.removeView(old)
+                } catch (_: Throwable) {
+                }
+            }
+            overlayView = view
+            overlayManager = wm
+            wm.addView(view, lp)
+            true
+        } catch (_: Throwable) {
+            if (overlayView === view) {
+                overlayView = null
+                overlayManager = null
+            }
+            false
+        }
+    }
+
+    internal fun updateOverlay(view: View, lp: WindowManager.LayoutParams): Boolean {
+        if (overlayView !== view) return false
+        return try {
+            overlayManager?.updateViewLayout(view, lp)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    internal fun detachOverlay(view: View): Boolean {
+        if (overlayView !== view) return false
+        overlayView = null
+        val wm = overlayManager
+        overlayManager = null
+        return try {
+            wm?.removeView(view)
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -45,12 +103,17 @@ class LantasAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        // Remove the notch window first, then let the notch service fall back cleanly.
+        overlayView?.let { detachOverlay(it) }
         if (instance === this) instance = null
+        LantasNotchService.instance?.onAccessibilityChanged(false)
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        overlayView?.let { detachOverlay(it) }
         if (instance === this) instance = null
+        LantasNotchService.instance?.onAccessibilityChanged(false)
         super.onDestroy()
     }
 

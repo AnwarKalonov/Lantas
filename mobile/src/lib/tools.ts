@@ -235,7 +235,6 @@ export function toolLabel(call: ToolCall): string {
         open_app: `Open ${short(args.app ?? args.package ?? args.name, 20)}`,
         open_uri: `Open ${short(args.uri ?? args.url, 24)}`,
         list_apps: "List installed apps",
-        timer: "Notch timer",
         wait: "Wait",
         batch: `Phone steps (${Array.isArray(args.actions) ? args.actions.length : Array.isArray(args.steps) ? args.steps.length : 0})`,
       };
@@ -1102,9 +1101,6 @@ const MOBILE_ACTION_ALIASES: Record<string, string> = {
   installed_apps: "list_apps",
   wait: "wait",
   sleep: "wait",
-  timer: "timer",
-  timers: "timer",
-  countdown: "timer",
   batch: "batch",
   steps: "batch",
 };
@@ -1251,14 +1247,6 @@ async function runMobileTool(call: ToolCall, ctx: ToolContext): Promise<ToolOutc
         const out = await deviceRun("wait", { ms });
         return { ok: out.ok, text: out.text };
       }
-      case "timer": {
-        const out = await deviceRun("timer", {
-          action: String(a.action ?? "start"),
-          ...(hasValue(a.minutes) ? { minutes: Number(a.minutes) } : {}),
-          ...(hasValue(a.seconds) ? { seconds: Number(a.seconds) } : {}),
-        });
-        return { ok: out.ok, text: out.text };
-      }
       default:
         return { ok: false, text: `Unknown mobile action "${name}".` };
     }
@@ -1340,9 +1328,6 @@ async function runMobileTool(call: ToolCall, ctx: ToolContext): Promise<ToolOutc
       }
       if (name === "long_press") {
         return { ok: false, text: "Long-press needs the Lantas Android app (the APK)." };
-      }
-      if (name === "timer") {
-        return { ok: false, text: "Timers need the Lantas Android app (the APK) with the notch overlay on." };
       }
       return { ok: false, text: `Unknown mobile action "${name}".` };
     } catch (error) {

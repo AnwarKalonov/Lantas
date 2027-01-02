@@ -27,7 +27,7 @@ function TorchHost() {
 }
 
 function Root() {
-  const { hydrated, mode, activeSession, toast, streaming, state, sendMessage, setMode } = useStore();
+  const { hydrated, mode, activeSession, toast, streaming, state, sendMessage, setMode, stop } = useStore();
   const insets = useSafeAreaInsets();
   const [launchDone, setLaunchDone] = useState(false);
   const showChat = mode === "chat";
@@ -62,6 +62,9 @@ function Root() {
     const sub = DeviceEventEmitter.addListener("LantasNotchPrompt", () => {
       void takePrompt();
     });
+    const stopSub = DeviceEventEmitter.addListener("LantasNotchStop", () => {
+      stop();
+    });
     const poll = setInterval(() => {
       void takePrompt();
     }, 2500);
@@ -70,10 +73,11 @@ function Root() {
     });
     return () => {
       sub.remove();
+      stopSub.remove();
       clearInterval(poll);
       appSub.remove();
     };
-  }, [hydrated, notchOn, takePrompt]);
+  }, [hydrated, notchOn, takePrompt, stop]);
   useEffect(() => {
     if (!hydrated || streaming || promptBusy.current) return;
     const next = promptQueue.current.shift();

@@ -2,6 +2,23 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## Android 1.69.0 — 2 January 2027
+
+### Notch
+- **It sits on the camera now.** The notch window is hosted by Lantas's accessibility service as an accessibility overlay, so it draws over the status bar and camera cutout and gets taps there. With accessibility off but display over other apps on, it falls back to sitting below the status bar and says so in Settings. Turn on accessibility (the same switch phone use already needs) and the notch moves up onto the camera.
+- **Tap the camera, get the desktop bar.** By default the notch is hidden at rest: nothing shows, and tapping the camera cutout opens the Lantas AI bar. This is the same simple one-line format as the Lantas notch on the Mac: pure black, the animated Lantas mascot on the left, one status or input line, a send arrow (or a stop button while Lantas is thinking), and up to four reply lines under it. No tabs, no big panel at first open. Swipe down or tap outside to close.
+- **Music only while music plays.** The closed shoulders, the AI bar music strip and the widgets music card appear only while a song is actually playing. Nothing about music sits in the notch at rest.
+- **Swipe up: Clipboard & Shelf in one place.** One page shows clipboard text above the shelf. Tap the clipboard card to put its text in the prompt, tap a shelf item to open it, drag a file up onto the notch (closed or open) to save it to `Download/Lantas Shelf` (with an app-storage fallback), and drag a shelf item out to another app with its file URI. Media scan makes saved files show up in Gallery and Files.
+- **Widgets page (swipe up again).** Music card, phone Clock timer or stopwatch, notifications (tap to open, × to dismiss, Clear), clock, battery and next alarm. Each widget can be turned off. Notification access is optional; the widgets show an Allow card when it is missing.
+- **Phone Clock timer, no Lantas timer.** Lantas no longer runs its own timer and the `mobile timer` tool is gone. The notch mirrors the timer or stopwatch you already started in the phone's Clock app, read from its notification (chronometer, paused remaining time, title and tap-to-open). In the closed notch it shows the countdown on the right shoulder.
+- **Make it yours.** Long-press the closed notch, tap the tune icon on Clipboard & Shelf or Widgets, or use Settings → Mobile control → Notch. Pick a look (Black, Graphite, Frosted, Outlined, Lantas), a size (Compact, Standard, Large), hidden-at-rest on or off, six widget switches, and position. Place notch… puts a dashed guide on the screen; drag it anywhere and tap Done; Reset position puts it back on the camera. Hidden mode remembers the moved spot, so users can tap the camera or move the spot wherever they like.
+- **Settings card.** The Notch card in Settings → Mobile control now has the look and widget chips, the hidden switch, Place notch…, Reset position, Customize on notch and clear permission buttons for accessibility and display over other apps.
+- **Original code.** The notch, mascot and notification listener are original Kotlin written for Lantas on Android's public APIs. Smart Island (GPL-3.0), Boring Notch, Dynamic Island, Dot Island and Material Island were feature and look references only.
+
+### Download
+- **New APK.** lantas-download.vercel.app serves Lantas 1.69.0 for Android (arm64, debug-signed) and replaces 1.68.0.
+- **Not tested on a real phone here.** The APK builds with Gradle and the TypeScript checks pass. Sitting over the camera cutout, tapping the camera, swiping pages, typing with the notch keyboard, drag in and drag out, notification access, Clock timer mirroring, moving the notch and the prompt-to-assistant round trip were not observed on a real device.
+
 ## Android 1.68.0 — 2 January 2027
 
 ### Notch

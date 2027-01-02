@@ -22,7 +22,9 @@ import org.json.JSONObject
  * The native side of Lantas for Android. It adds what Expo Go cannot:
  *  - Android's accessibility service (OpenPhoneUse style) to read the screen,
  *    tap, long-press, type, swipe, scroll, open apps/links and press keys;
- *  - the Boring Notch-style notch overlay (Home, Lantas, Clipboard, Shelf);
+ *  - the Lantas notch: a macOS-style notch at the camera with a one-line AI bar,
+ *    Clipboard & Shelf, widgets and a customizer (music only while playing,
+ *    timers mirrored from the phone's Clock app);
  *  - real media volume and media keys;
  *  - all-files access and battery exemption shortcuts;
  *  - opening any installed app by name.
@@ -153,6 +155,25 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
                 } else {
                     listOf(details)
                 }
+                "notificationaccess" -> {
+                    val list = ArrayList<Intent>()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        try {
+                            list.add(
+                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).apply {
+                                    putExtra(
+                                        Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                                        LantasNotificationListener.component(ctx).flattenToString(),
+                                    )
+                                },
+                            )
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    list.add(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    list.add(details)
+                    list
+                }
                 else -> listOf(details)
             }
             var lastError: Throwable? = null
@@ -250,7 +271,6 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
                 "media" -> media(args)
                 "screenshot" -> screenshot(args)
                 "notch" -> notch(args)
-                "timer" -> timer(args)
                 else -> fail("Unknown device action \"$action\".")
             }
             promise.resolve(out.toString())
@@ -521,47 +541,54 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
         return ok(sb.toString().trim())
     }
 
-    private fun timer(args: ReadableMap): JSONObject {
-        val svc = LantasNotchService.instance
-            ?: return fail("The notch is off. Turn on Notch overlay in Settings → Mobile control first.")
-        val action = str(args, "action").lowercase().ifEmpty { "start" }
-        return when (action) {
-            "start", "add", "set" -> {
-                val minutes = num(args, "minutes")
-                val seconds = num(args, "seconds")
-                val ms = when {
-                    !minutes.isNaN() && minutes > 0 -> (minutes * 60_000.0).toLong()
-                    !seconds.isNaN() && seconds > 0 -> (seconds * 1000.0).toLong()
-                    else -> 5 * 60_000L
-                }.coerceIn(1000L, 24L * 60 * 60 * 1000)
-                svc.addTimerMs(ms)
-                ok(svc.timerMessage())
-            }
-            "pause", "resume", "toggle" -> {
-                svc.timerToggle()
-                ok(svc.timerMessage())
-            }
-            "cancel", "stop", "clear" -> {
-                svc.timerCancel()
-                ok("Timer cancelled.")
-            }
-            "status" -> ok(svc.timerMessage())
-            else -> fail("Unknown timer action. Use start, status, pause, resume or cancel.")
-        }
+    private fun canShowNotch(): Boolean {
+        return LantasAccessibilityService.instance != null || Settings.canDrawOverlays(reactContext)
     }
 
     private fun notch(args: ReadableMap): JSONObject {
         val ctx = reactContext
         val action = str(args, "action").lowercase()
-        if (action == "takeprompt") {
-            return ok(LantasNotchService.takePrompt())
+        when (action) {
+            "takeprompt" -> return ok(LantasNotchService.takePrompt())
+            "off", "disable", "stop" -> {
+                LantasNotchService.stop(ctx)
+                return ok("Notch turned off.")
+            }
+            "getconfig" -> return ok(LantasNotchService.loadConfig(ctx).toJson().toString())
+            "configure" -> {
+                val patch = JSONObject()
+                for (key in listOf("style", "size", "hidden", "offX", "offY", "w_music", "w_notifications", "w_timer", "w_clock", "w_battery", "w_alarm")) {
+                    if (!args.hasKey(key) || args.isNull(key)) continue
+                    when (key) {
+                        "style", "size" -> {
+                            val n = num(args, key)
+                            if (!n.isNaN()) patch.put(key, n.toInt())
+                        }
+                        "hidden", "w_music", "w_notifications", "w_timer", "w_clock", "w_battery", "w_alarm" -> patch.put(key, bool(args, key))
+                        else -> {
+                            val n = num(args, key)
+                            if (!n.isNaN()) patch.put(key, n)
+                        }
+                    }
+                }
+                val next = LantasNotchService.configure(ctx, patch)
+                return ok(next.toJson().toString())
+            }
+            "customize" -> {
+                val svc = LantasNotchService.instance
+                    ?: return fail("Turn the notch on first.")
+                svc.openCustomizer()
+                return ok("Notch look opened.")
+            }
+            "place" -> {
+                val svc = LantasNotchService.instance
+                    ?: return fail("Turn the notch on first.")
+                svc.startPlacement()
+                return ok("Drag the notch where you want it, then tap Done.")
+            }
         }
-        if (action == "off" || action == "disable" || action == "stop") {
-            LantasNotchService.stop(ctx)
-            return ok("Notch turned off.")
-        }
-        if (!Settings.canDrawOverlays(ctx)) {
-            return fail("Display over other apps is off. Allow it in Settings → Mobile control → Notch, then try again.")
+        if (!canShowNotch()) {
+            return fail("Turn on Lantas accessibility (so the notch can sit over the camera) or allow display over other apps.")
         }
         val rawState = str(args, "state").lowercase()
         val state = if (rawState.isEmpty() || rawState in listOf("on", "enable", "start")) "idle" else rawState
@@ -664,6 +691,23 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
             if (!active) return false
             return try {
                 ctx.emitDeviceEvent("LantasNotchPrompt", "prompt")
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        /** Tells the JS side that the notch stop button was tapped. */
+        fun emitNotchStop(): Boolean {
+            val ctx = contextRef ?: return false
+            val active = try {
+                ctx.hasActiveReactInstance()
+            } catch (_: Throwable) {
+                false
+            }
+            if (!active) return false
+            return try {
+                ctx.emitDeviceEvent("LantasNotchStop", "stop")
                 true
             } catch (_: Throwable) {
                 false

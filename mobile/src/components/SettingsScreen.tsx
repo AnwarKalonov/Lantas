@@ -673,8 +673,9 @@ export function SettingsScreen() {
                   on the phone itself with Android's accessibility service, so it reads a numbered screen list and
                   taps by element number, text or point, types, scrolls, swipes, runs batch steps and sees the fresh
                   screen after every action without a cable or computer. Expo Go cannot add that service, so there
-                  Lantas uses the computer's ADB link. The notch overlay shows a Boring Notch-style panel at the top
-                  of the screen with Home, Lantas, Clipboard and Shelf tabs.
+                  Lantas uses the computer's ADB link. The Lantas notch sits on the camera cutout (through Lantas's
+                  accessibility service), hidden at rest until you tap the camera; it opens as a one-line Lantas AI bar, with
+                  Clipboard & Shelf and widgets on swipe up.
                 </Text>
                 <Text style={[styles.aboutText, { marginTop: 10 }]}>
                   The Lantas APK also changes media volume, sends media keys, opens any installed app by name, and

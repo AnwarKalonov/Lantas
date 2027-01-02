@@ -2,6 +2,18 @@
 
 This build adds the full Lantas phone experience through Expo Go and the Lantas APK, one-click phone pairing in the desktop app (Settings → Phone), local models from your computer on your phone, on-device phone control adapted from OpenPhoneUse, and mobile voice, projects, GitHub, MCP and skills.
 
+## Android 1.69.0 update — 2 January 2027
+
+- **On the camera, finally.** The notch is hosted by Lantas's accessibility service as an accessibility overlay, so it sits over the status bar and camera cutout and receives taps there. If accessibility is off but display over other apps is allowed, it shows below the status bar instead and Settings tells you to turn accessibility on.
+- **Hidden until you tap the camera.** Out of the box nothing is drawn at rest. Tap the camera cutout itself (or the spot you moved it to) and it opens.
+- **The simple Lantas AI bar first.** Opening shows one pure black mac-style bar with the animated mascot, one line to type a prompt, a send arrow that becomes Stop while Lantas thinks, and a short reply under it. No oversized panel. Music shows only while music is playing.
+- **Swipe up for Clipboard & Shelf together.** Tap the clipboard to fill the prompt, tap a shelf file to open it, drag a photo or file onto the notch to save it to the Shelf, and drag a shelf file out to another app. Swipe up again for widgets.
+- **Widgets, many and optional:** music (only while playing), your phone's Clock timer or stopwatch, notifications (open, dismiss, clear), clock, battery and next alarm. Notification access stays optional.
+- **No Lantas timer.** The old notch timer and the `mobile timer` tool are removed. The notch only follows a timer you started in your phone's Clock app.
+- **Customize and move it.** Long-press the closed notch, tap the tune icon, or use Settings → Mobile control → Notch: five looks, three sizes, hidden mode, widget switches, Place notch… to drag it anywhere, and Reset position.
+- **New APK.** lantas-download.vercel.app offers Lantas 1.69.0 for Android (arm64, debug-signed).
+- **Not tested on a phone here.** The APK builds and TypeScript checks pass, but the camera cutout overlay, taps on the camera, swipes, the notch keyboard, drag in/out, notification access, Clock timer mirroring and placement were not observed on a real device.
+
 ## Android 1.68.0 update — 2 January 2027
 
 - **The notch is now a real control center.** The closed pill sits just below the status bar so taps reach it. Tap it to open a black island panel with four pages; swipe up or down (or tap the page icons or dots) to move between them.

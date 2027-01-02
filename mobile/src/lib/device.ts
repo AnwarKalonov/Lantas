@@ -4,8 +4,8 @@ import type { Showcase } from "./types";
 /**
  * The Lantas native bridge. It exists only in the built Lantas Android app (the
  * APK), not in Expo Go. It carries Android's accessibility service (adapted
- * from OpenPhoneUse, MIT), the Boring Notch-style notch overlay, real media
- * volume and media keys, all-files access and opening any installed app.
+ * from OpenPhoneUse, MIT), the Lantas notch at the camera, real media volume
+ * and media keys, all-files access and opening any installed app.
  */
 
 export interface DeviceStatus {
@@ -19,10 +19,31 @@ export interface DeviceStatus {
   /** Media volume, 0 to 100. */
   volume: number;
   muted?: boolean;
-  /** Lantas may draw over other apps (needed for the notch). */
+  /** Fallback: Lantas may draw over other apps (the notch sits below the status bar). */
   overlay?: boolean;
   /** The notch overlay is showing right now. */
   notch?: boolean;
+}
+
+/** Look, placement and widget switches of the native notch. */
+export interface NotchConfig {
+  /** 0 Black, 1 Graphite, 2 Frosted, 3 Outlined, 4 Lantas. */
+  style: number;
+  /** 0 Compact, 1 Standard, 2 Large. */
+  size: number;
+  /** True: nothing shows at rest; tap the camera to open. */
+  hidden: boolean;
+  /** Position offset from the camera cutout, in dp. */
+  offX: number;
+  offY: number;
+  widgets: {
+    music: boolean;
+    notifications: boolean;
+    timer: boolean;
+    clock: boolean;
+    battery: boolean;
+    alarm: boolean;
+  };
 }
 
 export interface DeviceResult {
@@ -134,7 +155,58 @@ export async function takeNotchPrompt(): Promise<string> {
   }
 }
 
-/** Turns the notch overlay on or off (needs display-over-other-apps permission). */
+function parseNotchConfig(raw: string): NotchConfig | null {
+  try {
+    const id = JSON.parse(raw) as Partial<NotchConfig>;
+    const w = (id.widgets ?? {}) as Partial<NotchConfig["widgets"]>;
+    return {
+      style: Number(id.style ?? 0),
+      size: Number(id.size ?? 1),
+      hidden: id.hidden !== false,
+      offX: Number(id.offX ?? 0),
+      offY: Number(id.offY ?? 0),
+      widgets: {
+        music: w.music !== false,
+        notifications: w.notifications !== false,
+        timer: w.timer !== false,
+        clock: w.clock !== false,
+        battery: w.battery !== false,
+        alarm: w.alarm !== false,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the saved notch look and widgets (works even while the notch is off). */
+export async function notchSettings(): Promise<NotchConfig | null> {
+  if (!hasNativeDevice()) return null;
+  const out = await deviceRun("notch", { action: "getconfig" });
+  return out.ok ? parseNotchConfig(out.text) : null;
+}
+
+/** Saves a notch config patch and applies it live when the notch is on. */
+export async function notchConfigure(patch: Record<string, unknown>): Promise<NotchConfig | null> {
+  if (!hasNativeDevice()) return null;
+  const out = await deviceRun("notch", { action: "configure", ...patch });
+  return out.ok ? parseNotchConfig(out.text) : null;
+}
+
+/** Opens the Customize page right on the notch. */
+export async function notchCustomize(): Promise<DeviceResult> {
+  return deviceRun("notch", { action: "customize" });
+}
+
+/** Enters placement mode: drag the notch, then tap Done. */
+export async function notchPlace(): Promise<DeviceResult> {
+  return deviceRun("notch", { action: "place" });
+}
+
+/**
+ * Turns the notch on or off. Accessibility lets it sit over the camera; display
+ * over other apps is the fallback below the status bar.
+ */
 export async function syncNotch(enabled: boolean): Promise<boolean> {
   if (!hasNativeDevice()) return false;
   if (!enabled) {
@@ -146,7 +218,7 @@ export async function syncNotch(enabled: boolean): Promise<boolean> {
     return false;
   }
   const status = await deviceStatus();
-  if (!status.overlay) return false;
+  if (!status.accessibility && !status.overlay) return false;
   const out = await deviceRun("notch", { action: "enable", state: "idle" });
   return out.ok;
 }

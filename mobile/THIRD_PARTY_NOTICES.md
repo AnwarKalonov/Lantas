@@ -49,15 +49,18 @@ Files:
 
 ## Smart Island and Boring Notch (reference only)
 
-The Android notch overlay (`LantasNotchService.kt`, `LantasNotchView.kt`,
+The Android notch (`LantasNotchService.kt`, `LantasNotchView.kt`,
 `LantasNotchData.kt`, `LantasNotchMascot.kt`, `LantasNotificationListener.kt`)
-and its Live, File Shelf, Quick Share and Lantas pages are an original Kotlin
-implementation written for Lantas. It uses Android's public APIs (overlay
-windows, `MediaSessionManager`, `NotificationListenerService`, `FileProvider`
-and the accessibility service's screenshot call). The animated cloud mascot
+and its Lantas AI bar, Clipboard & Shelf and Widgets pages, customizer and
+placement mode are an original Kotlin implementation written for Lantas. It
+uses Android's public APIs (accessibility overlay and overlay windows,
+`MediaSessionManager`, `NotificationListenerService`, `Clock` notifications,
+`AlarmManager`, `FileProvider` and drag-and-drop). The animated cloud mascot
 uses the same silhouette and face grammar as the Lantas mascot in `mobile/src/lib/mascot.ts`.
-[Smart Island](https://github.com/agupta07505/SmartIsland) (GPL-3.0) was used
-only as a feature reference for an Android cutout overlay, and Boring Notch was
-used as a look and feature reference for the pages, swipe model and notch
-states. No source code from Smart Island or Boring Notch is included in this
-app, so their licenses do not apply to the Lantas APK.
+The desktop notch reference is Lantas's own `LantasLiveNotchView.swift`.
+[Smart Island](https://github.com/agupta07505/SmartIsland) (GPL-3.0), Boring
+Notch, Dynamic Island, Dot Island and Material Island were used only as
+feature and look references for Android smart-notch overlays (cutout
+geometry, compact/expanded stages, music, widgets, drag shelf, themes). No
+source code from them is included in this app, so their licenses do not apply
+to the Lantas APK.

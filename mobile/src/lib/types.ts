@@ -155,7 +155,7 @@ export interface Settings {
   fileAccess: boolean;
   /** The user allowed the computer to drive this phone's screen (ADB). */
   screenAccess: boolean;
-  /** Show the Boring Notch-style notch overlay on top of other apps (APK only). */
+  /** Show the Lantas notch at the camera cutout (APK only). */
   notchOverlay: boolean;
   computerControl: boolean;
   skills: Skill[];

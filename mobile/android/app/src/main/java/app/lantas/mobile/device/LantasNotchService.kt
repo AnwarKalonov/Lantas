@@ -1,90 +1,99 @@
 package app.lantas.mobile.device
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
-import android.media.ToneGenerator
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.provider.Settings
-import android.util.Base64
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.core.content.FileProvider
 import app.lantas.mobile.MainActivity
 import app.lantas.mobile.R
+import org.json.JSONObject
 import java.io.File
-import java.util.Locale
+import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.max
 
 /**
- * Draws the Lantas notch over other apps (the Android "display over other apps"
- * permission). It is a foreground service so Android keeps it alive while the
- * assistant runs tasks. The JS side calls it through LantasDeviceModule, and
- * the notch itself can send a prompt back to the Lantas assistant.
+ * Owns the Lantas notch: its window, live data and prompt hub.
  *
- * The service owns the live data the notch shows: media sessions, notifications,
- * clipboard, timers, quick-share targets and the task prompt hub.
+ * The notch window is hosted by LantasAccessibilityService as a
+ * TYPE_ACCESSIBILITY_OVERLAY, so it sits over the status bar and camera cutout
+ * and gets taps there (the same way other Android smart-notch apps do it).
+ * When accessibility is off but "display over other apps" is allowed, it falls
+ * back to TYPE_APPLICATION_OVERLAY drawn below the status bar.
+ *
+ * This service mirrors the phone's own state; it does not run its own timers.
+ * Music appears only while music is playing. Timers and stopwatches come from
+ * the phone's Clock app notification. Notifications, media info and the Clock
+ * timer need notification access; everything else works without it.
+ *
+ * Original Kotlin code written for Lantas. Smart Island (GPL-3.0), Boring Notch,
+ * Dynamic Island, Dot Island and Material Island were feature and look
+ * references only; no code was copied from them.
  */
 class LantasNotchService : Service(), LantasNotchView.Host {
 
     private var view: LantasNotchView? = null
-    private var params: WindowManager.LayoutParams? = null
-    private var windowManager: WindowManager? = null
+    private var config = NotchConfig()
     private val main = Handler(Looper.getMainLooper())
+
+    // Window.
+    private var ownWindowManager: WindowManager? = null
+    private var params: WindowManager.LayoutParams? = null
+    private var attached = false
+    private var viaAccessibility = false
+    private var keyboardMode = false
+    private var expandedMode = false
+    private val lastRect = Rect()
 
     // Live data.
     private var media = NotchMedia()
     private var activeController: MediaController? = null
     private var notifications: List<NotchNotification> = emptyList()
+    private var phoneTimer: NotchTimer? = null
     private var clipboardText = ""
+    private var clipboardReadable = false
+    private var batteryPct = 0
+    private var charging = false
+    private var alarmText = ""
     private var lastLiveRefresh = 0L
-    private var lastPage = 0
-
-    // Quick Share.
-    private val shareCache = HashMap<String, List<NotchShareTarget>>()
     private val iconCache = ConcurrentHashMap<String, Drawable>()
-    private var captureInFlight = false
-    private var shareCaptureTried = false
-
-    // Timer.
-    private var timerRunning = false
-    private var timerPaused = false
-    private var timerEndAt = 0L
-    private var timerRemainingMs = 0L
 
     private val tickRunnable = object : Runnable {
         override fun run() {
-            val now = SystemClock.uptimeMillis()
-            tickTimer()
             val v = view
-            if (v != null && v.needsLiveRefresh()) {
+            if (v != null && v.isExpandedNow()) {
+                val now = SystemClock.uptimeMillis()
                 if (now - lastLiveRefresh >= 850L) refreshLiveData()
             }
-            main.postDelayed(this, if (timerRunning) 250L else 500L)
+            main.postDelayed(this, 500L)
         }
     }
 
@@ -93,38 +102,20 @@ class LantasNotchService : Service(), LantasNotchView.Host {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        windowManager = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-        // Always call startForeground after startForegroundService, even when the
-        // permission was revoked, or Android stops the app for skipping it.
+        ownWindowManager = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         startAsForeground()
-        if (!Settings.canDrawOverlays(this)) {
+        config = NotchConfig.load(this)
+        if (!canShowNotch()) {
             stopSelf()
             return
         }
         val v = LantasNotchView(this)
         v.host = this
         view = v
-        val lp = WindowManager.LayoutParams(
-            dp(240),
-            collapsedHeight(),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
-            collapsedFlags(),
-            android.graphics.PixelFormat.TRANSLUCENT,
-        )
-        lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        lp.x = 0
-        lp.y = 0
-        params = lp
-        try {
-            windowManager?.addView(v, lp)
-        } catch (_: Throwable) {
-            view = null
-            stopSelf()
-            return
-        }
+        v.setConfig(config)
+        attachWindow()
+        if (view == null) return
         refreshLiveData()
-        pushTimerToView()
         main.post(tickRunnable)
     }
 
@@ -137,7 +128,7 @@ class LantasNotchService : Service(), LantasNotchView.Host {
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: ""
         val detail = intent?.getStringExtra(EXTRA_DETAIL) ?: ""
         val prompt = intent?.getStringExtra(EXTRA_PROMPT) ?: ""
-        view?.applyState(state, title, detail, prompt)
+        main.post { view?.applyState(state, title, detail, prompt) }
         return START_STICKY
     }
 
@@ -145,14 +136,22 @@ class LantasNotchService : Service(), LantasNotchView.Host {
 
     override fun onDestroy() {
         main.removeCallbacks(tickRunnable)
-        try {
-            view?.let { windowManager?.removeView(it) }
-        } catch (_: Throwable) {
+        val v = view
+        if (v != null) {
+            try {
+                if (viaAccessibility) LantasAccessibilityService.instance?.detachOverlay(v) else ownWindowManager?.removeView(v)
+            } catch (_: Throwable) {
+            }
         }
         view = null
+        attached = false
         activeController = null
         if (instance === this) instance = null
         super.onDestroy()
+    }
+
+    private fun canShowNotch(): Boolean {
+        return LantasAccessibilityService.instance != null || Settings.canDrawOverlays(this)
     }
 
     private fun startAsForeground() {
@@ -164,7 +163,7 @@ class LantasNotchService : Service(), LantasNotchView.Host {
                     "Lantas notch",
                     NotificationManager.IMPORTANCE_LOW,
                 ).apply {
-                    description = "Keeps the Lantas notch on top of other apps."
+                    description = "Keeps the Lantas notch running over other apps."
                     setShowBadge(false)
                 }
                 mgr.createNotificationChannel(channel)
@@ -184,7 +183,7 @@ class LantasNotchService : Service(), LantasNotchView.Host {
             val notification = builder
                 .setSmallIcon(R.drawable.ic_stat_lantas)
                 .setContentTitle("Lantas notch is on")
-                .setContentText("Lantas shows music, timers, alerts and its AI at the top of the screen.")
+                .setContentText("Tap the camera for the Lantas AI bar, clipboard, shelf and widgets.")
                 .setContentIntent(tap)
                 .setOngoing(true)
                 .setShowWhen(false)
@@ -195,77 +194,294 @@ class LantasNotchService : Service(), LantasNotchView.Host {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (_: Throwable) {
-            // The overlay still shows even if Android refuses the foreground notice.
+            // The notch still shows even if Android refuses the foreground notice.
         }
     }
 
-    /* ----------------------------------------------------------- window */
-
-    private fun baseFlags(): Int =
-        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
-
-    private fun collapsedFlags(): Int =
-        baseFlags() or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-
-    private fun expandedFlags(): Int =
-        baseFlags() or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+    /* ------------------------------------------------------------ window */
 
     private fun statusBarHeight(): Int {
         val id = resources.getIdentifier("status_bar_height", "dimen", "android")
         return if (id > 0) resources.getDimensionPixelSize(id) else dp(28)
     }
 
-    private fun collapsedHeight(): Int = statusBarHeight() + dp(52)
+    /** Fallback mode cannot draw over the status bar, so keep the notch just below it. */
+    private fun fallbackInset(): Int = statusBarHeight() + dp(4)
 
-    override fun onExpandRequested() {
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun accessWm(): WindowManager? {
+        val acc = LantasAccessibilityService.instance ?: return null
+        return try {
+            acc.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun readDisplay(): Triple<Int, Int, Rect?> {
+        val wm = accessWm() ?: ownWindowManager
+        var w = 0
+        var h = 0
+        var cutout: Rect? = null
+        try {
+            if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val metrics = wm.currentWindowMetrics
+                w = metrics.bounds.width()
+                h = metrics.bounds.height()
+                val dc = metrics.windowInsets.displayCutout
+                if (dc != null && dc.boundingRects.isNotEmpty()) cutout = Rect(dc.boundingRects[0])
+            } else if (wm != null) {
+                val dm = android.util.DisplayMetrics()
+                @Suppress("DEPRECATION")
+                wm.defaultDisplay.getRealMetrics(dm)
+                w = dm.widthPixels
+                h = dm.heightPixels
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    @Suppress("DEPRECATION")
+                    val dc = wm.defaultDisplay.cutout
+                    if (dc != null && dc.boundingRects.isNotEmpty()) cutout = Rect(dc.boundingRects[0])
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        if (w <= 0 || h <= 0) {
+            val dm = resources.displayMetrics
+            w = dm.widthPixels
+            h = dm.heightPixels
+        }
+        // Some skins pad the cutout rect; use it only when it looks like a real camera hole.
+        val c = cutout
+        if (c != null) {
+            val sb = statusBarHeight()
+            if (c.width() <= 0 || c.height() <= 0 || c.left < 0 || c.right > w || c.top > sb + dp(12) || c.bottom > sb + dp(24)) {
+                cutout = null
+            }
+        }
+        return Triple(w, h, cutout)
+    }
+
+    private fun flagsFor(focusable: Boolean): Int {
+        // NOT_TOUCH_MODAL always stays on, so taps outside the small window go
+        // to the app behind it. While open the window is focusable and watches
+        // outside touches, so tapping outside closes the notch (like on macOS).
+        var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        if (!focusable) {
+            flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        } else if (expandedMode) {
+            flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        }
+        return flags
+    }
+
+    private fun buildParams(rect: Rect): WindowManager.LayoutParams {
+        val type = if (viaAccessibility) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val lp = WindowManager.LayoutParams(
+            max(1, rect.width()),
+            max(1, rect.height()),
+            type,
+            flagsFor(keyboardMode || expandedMode),
+            PixelFormat.TRANSLUCENT,
+        )
+        lp.gravity = Gravity.TOP or Gravity.START
+        lp.x = rect.left
+        lp.y = rect.top
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        lp.setTitle("Lantas notch")
+        return lp
+    }
+
+    private fun attachWindow() {
+        val v = view ?: return
+        if (attached) return
+        val (w, h, cut) = readDisplay()
+        v.setDisplay(w, h, cut, statusBarHeight())
+        val acc = LantasAccessibilityService.instance
+        viaAccessibility = acc != null
+        v.setSystemInset(if (viaAccessibility) 0 else fallbackInset())
+        keyboardMode = false
+        expandedMode = v.isExpandedNow()
+        var rect = v.initialWindowRect()
+        var lp = buildParams(rect)
+        var ok = if (viaAccessibility) {
+            acc?.attachOverlay(v, lp) ?: false
+        } else {
+            try {
+                ownWindowManager?.addView(v, lp)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        if (!ok && viaAccessibility) {
+            // Accessibility overlay failed; fall back to display over other apps.
+            viaAccessibility = false
+            v.setSystemInset(fallbackInset())
+            rect = v.initialWindowRect()
+            lp = buildParams(rect)
+            ok = try {
+                ownWindowManager?.addView(v, lp)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        attached = ok
+        if (!ok) {
+            params = null
+            stopSelf()
+            return
+        }
+        params = lp
+        lastRect.set(lp.x, lp.y, lp.x + lp.width, lp.y + lp.height)
+        v.setWindowOrigin(lp.x, lp.y)
+        v.requestWindowSync()
+    }
+
+    private fun updateWindowLayout() {
         val v = view ?: return
         val lp = params ?: return
-        lp.width = WindowManager.LayoutParams.MATCH_PARENT
-        lp.height = WindowManager.LayoutParams.MATCH_PARENT
-        lp.flags = expandedFlags()
-        lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        if (!attached) return
         try {
-            windowManager?.updateViewLayout(v, lp)
-            v.requestLayout()
-            v.post { v.beginExpand() }
+            if (viaAccessibility) {
+                val ok = LantasAccessibilityService.instance?.updateOverlay(v, lp) ?: false
+                if (!ok) ownWindowManager?.updateViewLayout(v, lp)
+            } else {
+                ownWindowManager?.updateViewLayout(v, lp)
+            }
         } catch (_: Throwable) {
         }
     }
 
-    override fun onCollapseFinished() {
+    override fun onWindowRect(rect: Rect) {
         val v = view ?: return
+        lastRect.set(rect)
+        v.setWindowOrigin(rect.left, rect.top)
         val lp = params ?: return
-        lp.width = dp(240)
-        lp.height = collapsedHeight()
-        lp.flags = collapsedFlags()
-        lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
-        try {
-            windowManager?.updateViewLayout(v, lp)
-            v.resetCollapsed()
-        } catch (_: Throwable) {
-        }
+        if (!attached) return
+        lp.x = rect.left
+        lp.y = rect.top
+        lp.width = max(1, rect.width())
+        lp.height = max(1, rect.height())
+        updateWindowLayout()
     }
 
     override fun onKeyboard(show: Boolean) {
-        val v = view ?: return
+        if (keyboardMode == show) return
+        keyboardMode = show
+        applyWindowFlags()
+    }
+
+    override fun onExpandedChanged(expanded: Boolean) {
+        if (expandedMode == expanded) return
+        expandedMode = expanded
+        applyWindowFlags()
+    }
+
+    private fun applyWindowFlags() {
         val lp = params ?: return
-        if (!v.isExpandedNow()) return
-        lp.flags = if (show) baseFlags() else expandedFlags()
-        lp.softInputMode = if (show) {
-            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        lp.flags = flagsFor(keyboardMode || expandedMode)
+        lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        updateWindowLayout()
+        view?.requestLayout()
+    }
+
+    /**
+     * Called when Android connects or drops the accessibility service. The notch
+     * moves between the accessibility overlay (over the camera/status bar) and
+     * the display-over-other-apps fallback, keeping its shape and position.
+     */
+    fun onAccessibilityChanged(connected: Boolean) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            doAccessibilityChanged(connected)
         } else {
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
-        }
-        try {
-            windowManager?.updateViewLayout(v, lp)
-            v.requestLayout()
-        } catch (_: Throwable) {
+            main.post { doAccessibilityChanged(connected) }
         }
     }
 
-    override fun onLaunchApp() {
+    private fun doAccessibilityChanged(connected: Boolean) {
+        val v = view ?: return
+        if (attached) {
+            try {
+                if (viaAccessibility) {
+                    val acc = LantasAccessibilityService.instance
+                    if (acc != null) {
+                        acc.detachOverlay(v)
+                    } else {
+                        try {
+                            ownWindowManager?.removeView(v)
+                        } catch (_: Throwable) {
+                        }
+                    }
+                } else {
+                    ownWindowManager?.removeView(v)
+                }
+            } catch (_: Throwable) {
+            }
+            attached = false
+        }
+        if (!connected && !Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
+        attachWindow()
+        refreshLiveData()
+        v.invalidate()
+    }
+
+    /* ---------------------------------------------------------- host calls */
+
+    override fun onPageChanged(page: Int) {
+        if (page < 0) return
+        main.post { refreshLiveData() }
+    }
+
+    override fun onSubmitPrompt(text: String) {
+        submitPrompt(text)
+    }
+
+    override fun onStopStreaming() {
+        if (!LantasDeviceModule.emitNotchStop()) {
+            // The JS side is not running, so there is no stream to stop.
+            view?.applyState("idle", "", "")
+        }
+    }
+
+    override fun onRefreshClipboard() {
+        refreshClipboard()
+        main.post { refreshLiveData() }
+    }
+
+    override fun onOpenFile(file: File) {
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeOf(file))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            view?.collapseFromHost()
+        } catch (_: Throwable) {
+            toast("No app can open this file.")
+        }
+    }
+
+    override fun onOpenApp() {
         launchLantas()
     }
 
@@ -290,29 +506,27 @@ class LantasNotchService : Service(), LantasNotchView.Host {
         }
     }
 
-    override fun onPageChanged(page: Int) {
-        lastPage = page
-        main.post {
+    override fun onConfigChanged(newConfig: NotchConfig) {
+        applyConfig(newConfig, true)
+    }
+
+    private fun applyConfig(newConfig: NotchConfig, persist: Boolean) {
+        val v = view
+        val run = {
+            config = newConfig
+            if (persist) NotchConfig.save(this, newConfig)
+            v?.setConfig(newConfig)
             refreshLiveData()
-            if (page == 2) {
-                if (!shareCaptureTried) {
-                    shareCaptureTried = true
-                    triggerScreenCapture()
-                }
-                refreshShareTargetsForCurrent(true)
-            }
         }
+        if (Looper.myLooper() == Looper.getMainLooper()) run() else main.post(run)
     }
 
-    override fun onShareModeChanged() {
-        main.post {
-            refreshShareTargetsForCurrent(true)
-            view?.invalidate()
-        }
+    fun openCustomizer() {
+        if (Looper.myLooper() == Looper.getMainLooper()) view?.openCustomizer() else main.post { view?.openCustomizer() }
     }
 
-    override fun onSubmitPrompt(text: String) {
-        submitPrompt(text)
+    fun startPlacement() {
+        if (Looper.myLooper() == Looper.getMainLooper()) view?.startPlacement() else main.post { view?.startPlacement() }
     }
 
     fun submitPrompt(text: String) {
@@ -328,129 +542,7 @@ class LantasNotchService : Service(), LantasNotchView.Host {
         main.postDelayed({ refreshLiveData() }, 200)
     }
 
-    /* ---------------------------------------------------------- timers */
-
-    fun addTimer(minutes: Int) {
-        addTimerMs(minutes * 60_000L)
-    }
-
-    fun addTimerMs(ms: Long) {
-        if (ms <= 0L) return
-        val now = SystemClock.uptimeMillis()
-        if (timerRunning) {
-            timerEndAt += ms
-        } else {
-            val base = if (timerPaused) timerRemainingMs else 0L
-            timerEndAt = now + base + ms
-            timerRunning = true
-            timerPaused = false
-        }
-        timerRemainingMs = (timerEndAt - now).coerceAtLeast(0L)
-        pushTimerToView()
-        val message = formatTimerText(timerRemainingMs) + " left. Swipe to Live to watch it count down."
-        view?.applyState("done", "Timer set", message)
-        main.removeCallbacks(tickRunnable)
-        main.post(tickRunnable)
-    }
-
-    fun timerToggle() {
-        val now = SystemClock.uptimeMillis()
-        if (timerRunning) {
-            timerRemainingMs = (timerEndAt - now).coerceAtLeast(0L)
-            timerRunning = false
-            timerPaused = timerRemainingMs > 0L
-        } else if (timerPaused) {
-            timerEndAt = now + timerRemainingMs
-            timerRunning = timerRemainingMs > 0L
-            timerPaused = !timerRunning
-        }
-        pushTimerToView()
-        view?.invalidate()
-    }
-
-    fun timerCancel() {
-        timerRunning = false
-        timerPaused = false
-        timerEndAt = 0L
-        timerRemainingMs = 0L
-        pushTimerToView()
-        view?.invalidate()
-    }
-
-    fun timerMessage(): String {
-        return when {
-            timerRunning || timerPaused -> {
-                val label = if (timerPaused) "Timer paused at " else "Timer: "
-                label + formatTimerText(timerRemainingMs) + " left."
-            }
-            else -> "No timer is running."
-        }
-    }
-
-    private fun pushTimerToView() {
-        view?.updateTimer(timerRemainingMs, timerRunning, timerPaused)
-    }
-
-    private fun tickTimer() {
-        if (!timerRunning) return
-        val remaining = timerEndAt - SystemClock.uptimeMillis()
-        if (remaining <= 0L) {
-            timerRunning = false
-            timerPaused = false
-            timerRemainingMs = 0L
-            pushTimerToView()
-            alarmTimerDone()
-        } else {
-            timerRemainingMs = remaining
-            pushTimerToView()
-        }
-    }
-
-    private fun alarmTimerDone() {
-        view?.timerFinished()
-        try {
-            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            }
-            if (vibrator != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0L, 420L, 180L, 420L), -1))
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator.vibrate(longArrayOf(0L, 420L, 180L, 420L), -1)
-                }
-            }
-        } catch (_: Throwable) {
-        }
-        try {
-            val tone = ToneGenerator(AudioManager.STREAM_ALARM, 85)
-            tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 700)
-            main.postDelayed({
-                try {
-                    tone.release()
-                } catch (_: Throwable) {
-                }
-            }, 1100L)
-        } catch (_: Throwable) {
-        }
-    }
-
-    override fun onTimerAdd(minutes: Int) {
-        addTimer(minutes)
-    }
-
-    override fun onTimerToggle() {
-        timerToggle()
-    }
-
-    override fun onTimerCancel() {
-        timerCancel()
-    }
-
-    /* ----------------------------------------------------- live data */
+    /* --------------------------------------------------------- live data */
 
     fun onSystemDataChanged() {
         main.post {
@@ -462,8 +554,21 @@ class LantasNotchService : Service(), LantasNotchView.Host {
     private fun refreshLiveData() {
         refreshClipboard()
         refreshMedia()
+        refreshPhoneTimer()
         refreshNotifications()
-        view?.setLiveData(media, notifications, LantasNotificationListener.hasAccess(this), clipboardText, clipboardText.isNotEmpty())
+        refreshBattery()
+        refreshAlarm()
+        view?.setLiveData(
+            media,
+            notifications,
+            LantasNotificationListener.hasAccess(this),
+            clipboardText,
+            clipboardReadable,
+            phoneTimer,
+            batteryPct,
+            charging,
+            alarmText,
+        )
         lastLiveRefresh = SystemClock.uptimeMillis()
     }
 
@@ -473,7 +578,10 @@ class LantasNotchService : Service(), LantasNotchView.Host {
             val clip = cm?.primaryClip
             if (clip != null && clip.itemCount > 0) {
                 val value = clip.getItemAt(0).coerceToText(this)?.toString()?.trim().orEmpty()
-                if (value.isNotEmpty()) clipboardText = value.take(400)
+                if (value.isNotEmpty()) {
+                    clipboardText = value.take(400)
+                    clipboardReadable = true
+                }
             }
         } catch (_: Throwable) {
             // Android keeps other apps' clipboard private. Keep the last text Lantas could read.
@@ -489,7 +597,7 @@ class LantasNotchService : Service(), LantasNotchView.Host {
                 val component = ComponentName(this, LantasNotificationListener::class.java)
                 val sessions = msm?.getActiveSessions(component) ?: emptyList()
                 val playing = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-                controller = playing ?: sessions.firstOrNull { it.playbackState != null || it.metadata != null }
+                controller = playing ?: sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PAUSED }
             } catch (_: Throwable) {
                 controller = null
             }
@@ -551,14 +659,141 @@ class LantasNotchService : Service(), LantasNotchView.Host {
         }
     }
 
+    private fun labelFor(pkg: String): String {
+        return try {
+            val pm = packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Throwable) {
+            pkg
+        }
+    }
+
+    private fun iconFor(pkg: String): Drawable? {
+        iconCache[pkg]?.let { return it }
+        return try {
+            val drawable = packageManager.getApplicationIcon(pkg)
+            iconCache[pkg] = drawable
+            drawable
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Mirrors the phone's own Clock timer or stopwatch from its notification.
+     * Lantas never creates a timer of its own.
+     */
+    private fun refreshPhoneTimer() {
+        if (!LantasNotificationListener.hasAccess(this)) {
+            phoneTimer = null
+            return
+        }
+        val now = System.currentTimeMillis()
+        var found: NotchTimer? = null
+        val list = try {
+            LantasNotificationListener.active()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        for (sbn in list) {
+            if (found != null) break
+            try {
+                if (sbn.packageName == packageName) continue
+                val n = sbn.notification
+                val ex = n.extras
+                val pkg = sbn.packageName
+                val appLabel = labelFor(pkg)
+                val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+                val text = (ex.getCharSequence(Notification.EXTRA_TEXT)
+                    ?: ex.getCharSequence(Notification.EXTRA_BIG_TEXT)
+                    ?: ex.getCharSequence(Notification.EXTRA_SUMMARY_TEXT))
+                    ?.toString()
+                    ?.replace(Regex("\\s+"), " ")
+                    ?.trim()
+                    .orEmpty()
+                val lowerPkg = pkg.lowercase()
+                val lowerApp = appLabel.lowercase()
+                val combined = "$title $text".lowercase()
+                val isClockApp = lowerPkg.contains("clock") || lowerPkg.contains("deskclock") || lowerApp.contains("clock") || lowerApp.contains("uhr") || lowerApp.contains("reloj") || lowerApp.contains("horloge")
+                val mentionsTimer = combined.contains("timer") || combined.contains("stopwatch") || combined.contains("stoppuhr") || combined.contains("chronom")
+                if (!isClockApp && !mentionsTimer) continue
+                val showsChrono = ex.getBoolean("android.showChronometer", false) || ex.getBoolean("android.chronometerCountDown", false)
+                val countDown = ex.getBoolean("android.chronometerCountDown", false)
+                val stopwatch = combined.contains("stopwatch") || combined.contains("stoppuhr")
+                val intent = n.contentIntent ?: try {
+                    packageManager.getLaunchIntentForPackage(pkg)?.let { launch ->
+                        PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    }
+                } catch (_: Throwable) {
+                    null
+                }
+                if (showsChrono && countDown) {
+                    val endAt = n.`when`
+                    if (endAt > now) {
+                        found = NotchTimer(
+                            title = title.ifEmpty { "Timer" },
+                            appLabel = appLabel,
+                            stopwatch = false,
+                            running = true,
+                            anchorMs = endAt,
+                            icon = iconFor(pkg),
+                            pendingIntent = intent,
+                            key = sbn.key,
+                        )
+                    }
+                } else if (showsChrono && !countDown && stopwatch) {
+                    val startAt = n.`when`
+                    if (startAt > 0L) {
+                        found = NotchTimer(
+                            title = title.ifEmpty { "Stopwatch" },
+                            appLabel = appLabel,
+                            stopwatch = true,
+                            running = true,
+                            anchorMs = startAt,
+                            icon = iconFor(pkg),
+                            pendingIntent = intent,
+                            key = sbn.key,
+                        )
+                    }
+                } else if (mentionsTimer) {
+                    // A paused timer usually shows its remaining time as text instead of a chronometer.
+                    val m = Regex("(\\d{1,2}:)?\\d{1,2}:\\d{2}").find(text)
+                    if (m != null) {
+                        val parts = m.value.split(":").mapNotNull { it.toLongOrNull() }
+                        val remaining = when (parts.size) {
+                            3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]) * 1000L
+                            2 -> (parts[0] * 60L + parts[1]) * 1000L
+                            else -> 0L
+                        }
+                        if (remaining > 0L) {
+                            found = NotchTimer(
+                                title = title.ifEmpty { "Timer" },
+                                appLabel = appLabel,
+                                stopwatch = false,
+                                running = false,
+                                anchorMs = remaining,
+                                icon = iconFor(pkg),
+                                pendingIntent = intent,
+                                key = sbn.key,
+                            )
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        phoneTimer = found
+    }
+
     private fun refreshNotifications() {
         if (!LantasNotificationListener.hasAccess(this)) {
             notifications = emptyList()
             return
         }
+        val timerKey = phoneTimer?.key
         val list = try {
             LantasNotificationListener.active()
-                .filter { it.packageName != packageName }
+                .filter { it.packageName != packageName && it.packageName != "android" && it.key != timerKey }
                 .sortedByDescending { it.postTime }
                 .take(8)
         } catch (_: Throwable) {
@@ -579,12 +814,7 @@ class LantasNotchService : Service(), LantasNotchView.Host {
                     ?.trim()
                     .orEmpty()
                 if (title.isEmpty() && text.isEmpty()) continue
-                val appLabel = try {
-                    val pm = packageManager
-                    pm.getApplicationLabel(pm.getApplicationInfo(sbn.packageName, 0)).toString()
-                } catch (_: Throwable) {
-                    sbn.packageName
-                }
+                val appLabel = labelFor(sbn.packageName)
                 val icon = iconFor(sbn.packageName) ?: try {
                     n.smallIcon?.loadDrawable(this)
                 } catch (_: Throwable) {
@@ -607,14 +837,27 @@ class LantasNotchService : Service(), LantasNotchView.Host {
         notifications = out
     }
 
-    private fun iconFor(pkg: String): Drawable? {
-        iconCache[pkg]?.let { return it }
-        return try {
-            val drawable = packageManager.getApplicationIcon(pkg)
-            iconCache[pkg] = drawable
-            drawable
+    private fun refreshBattery() {
+        try {
+            val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            if (i != null) {
+                val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                batteryPct = if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else batteryPct
+                val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+            }
         } catch (_: Throwable) {
-            null
+        }
+    }
+
+    private fun refreshAlarm() {
+        try {
+            val am = getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            val next = am?.nextAlarmClock
+            alarmText = if (next != null) android.text.format.DateFormat.getTimeFormat(this).format(Date(next.triggerTime)) else ""
+        } catch (_: Throwable) {
+            alarmText = ""
         }
     }
 
@@ -623,10 +866,7 @@ class LantasNotchService : Service(), LantasNotchView.Host {
             item.pendingIntent?.send()
             view?.collapseFromHost()
         } catch (_: Throwable) {
-            try {
-                android.widget.Toast.makeText(this, "Could not open that notification.", android.widget.Toast.LENGTH_SHORT).show()
-            } catch (_: Throwable) {
-            }
+            toast("Could not open that notification.")
         }
         main.postDelayed({ refreshLiveData() }, 400L)
     }
@@ -742,177 +982,6 @@ class LantasNotchService : Service(), LantasNotchView.Host {
         }
     }
 
-    /* ----------------------------------------------------- quick share */
-
-    override fun onCaptureScreen() {
-        triggerScreenCapture()
-    }
-
-    private fun triggerScreenCapture() {
-        val v = view ?: return
-        if (captureInFlight) return
-        val acc = LantasAccessibilityService.instance
-        if (acc == null) {
-            v.setScreenCapture(null, "")
-            return
-        }
-        captureInFlight = true
-        v.setShareCapturing(true)
-        Thread {
-            var file: File? = null
-            try {
-                val base64 = acc.captureJpeg(1080, 80)
-                if (base64 != null) {
-                    val bytes = Base64.decode(base64, Base64.DEFAULT)
-                    val dir = File(cacheDir, "notch_share").apply { mkdirs() }
-                    val out = File(dir, "screen.jpg")
-                    out.outputStream().use { it.write(bytes) }
-                    file = out
-                }
-            } catch (_: Throwable) {
-                file = null
-            }
-            main.post {
-                captureInFlight = false
-                view?.setScreenCapture(file, if (file != null) "Current screen" else "")
-                view?.invalidate()
-            }
-        }.start()
-    }
-
-    private fun refreshShareTargetsForCurrent(force: Boolean) {
-        val v = view ?: return
-        val payload = v.currentSharePayload()
-        val category = if (payload.kind == "text") "text" else "image"
-        val mime = if (category == "text") {
-            "text/plain"
-        } else {
-            val f = payload.file
-            val raw = if (f != null) mimeOf(f) else "image/*"
-            if (raw.startsWith("image/")) "image/*" else raw
-        }
-        val cacheKey = "$category::$mime"
-        if (!force && shareCache.containsKey(cacheKey)) {
-            v.setShareTargets(category, shareCache[cacheKey] ?: emptyList(), false)
-            return
-        }
-        v.setShareTargets(category, shareCache[cacheKey] ?: emptyList(), true)
-        Thread {
-            val targets = queryShareTargets(mime)
-            main.post {
-                shareCache[cacheKey] = targets
-                view?.setShareTargets(category, targets, false)
-            }
-        }.start()
-    }
-
-    private fun queryShareTargets(mime: String): List<NotchShareTarget> {
-        val out = ArrayList<NotchShareTarget>()
-        val seen = HashSet<String>()
-        val pm = packageManager
-        val send = Intent(Intent.ACTION_SEND).apply { type = mime }
-        val matches = try {
-            pm.queryIntentActivities(send, PackageManager.MATCH_DEFAULT_ONLY)
-        } catch (_: Throwable) {
-            emptyList()
-        }
-        for (info in matches) {
-            val pkg = info.activityInfo?.packageName ?: continue
-            if (pkg == packageName || !seen.add(pkg)) continue
-            val label = try {
-                info.loadLabel(pm).toString()
-            } catch (_: Throwable) {
-                pkg
-            }
-            out.add(NotchShareTarget(label, pkg, iconFor(pkg)))
-            if (out.size >= 8) break
-        }
-        return out
-    }
-
-    override fun onShareTarget(target: NotchShareTarget, payload: NotchSharePayload) {
-        val send = buildSendIntent(payload)
-        if (send == null) {
-            toast("Nothing to share yet.")
-            return
-        }
-        val direct = Intent(send).apply {
-            setPackage(target.packageName)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        try {
-            startActivity(direct)
-            view?.collapseFromHost()
-        } catch (_: Throwable) {
-            try {
-                startActivity(Intent.createChooser(send, "Share with").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                view?.collapseFromHost()
-            } catch (_: Throwable) {
-                toast("Could not share to ${target.label}.")
-            }
-        }
-    }
-
-    override fun onSystemShare(payload: NotchSharePayload) {
-        val send = buildSendIntent(payload)
-        if (send == null) {
-            toast("Nothing to share yet.")
-            return
-        }
-        try {
-            startActivity(Intent.createChooser(send, "Share with").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            view?.collapseFromHost()
-        } catch (_: Throwable) {
-            toast("Could not open the share sheet.")
-        }
-    }
-
-    private fun buildSendIntent(payload: NotchSharePayload): Intent? {
-        if (payload.kind == "text") {
-            val text = payload.text
-            if (text.isBlank()) return null
-            return Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, text)
-                putExtra(Intent.EXTRA_SUBJECT, "Shared from Lantas")
-            }
-        }
-        val file = payload.file ?: return null
-        if (!file.exists()) return null
-        return try {
-            val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
-            Intent(Intent.ACTION_SEND).apply {
-                type = mimeOf(file)
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = ClipData.newUri(contentResolver, "Lantas file", uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun toast(text: String) {
-        try {
-            android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
-        } catch (_: Throwable) {
-        }
-    }
-
-    override fun onOpenFile(file: File) {
-        try {
-            val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mimeOf(file))
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
-            view?.collapseFromHost()
-        } catch (_: Throwable) {
-            toast("No app can open this file.")
-        }
-    }
-
     private fun mimeOf(file: File): String {
         val ext = file.extension.lowercase()
         return when (ext) {
@@ -920,6 +989,7 @@ class LantasNotchService : Service(), LantasNotchView.Host {
             "png" -> "image/png"
             "webp" -> "image/webp"
             "gif" -> "image/gif"
+            "bmp" -> "image/bmp"
             "pdf" -> "application/pdf"
             "txt", "md", "log", "json", "csv" -> "text/plain"
             "mp4" -> "video/mp4"
@@ -941,15 +1011,12 @@ class LantasNotchService : Service(), LantasNotchView.Host {
         }
     }
 
-    private fun formatTimerText(ms: Long): String {
-        val total = (ms + 999L) / 1000L
-        val h = total / 3600L
-        val m = (total % 3600L) / 60L
-        val s = total % 60L
-        return if (h > 0L) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%02d:%02d", m, s)
+    private fun toast(text: String) {
+        try {
+            android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
+        } catch (_: Throwable) {
+        }
     }
-
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     companion object {
         const val CHANNEL = "lantas_notch"
@@ -992,6 +1059,18 @@ class LantasNotchService : Service(), LantasNotchView.Host {
                 startService(context, intent)
             }
         }
+
+        /** Merges a config patch, saves it, and applies it live when the notch is on. */
+        fun configure(context: Context, patch: JSONObject): NotchConfig {
+            val running = instance
+            val base = running?.config ?: NotchConfig.load(context)
+            val next = base.withPatch(patch)
+            NotchConfig.save(context, next)
+            if (running != null) running.applyConfig(next, true)
+            return next
+        }
+
+        fun loadConfig(context: Context): NotchConfig = instance?.config ?: NotchConfig.load(context)
 
         fun startService(context: Context, intent: Intent) {
             try {

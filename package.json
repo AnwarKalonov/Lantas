@@ -1,7 +1,7 @@
 {
   "name": "lantas",
   "private": true,
-  "version": "1.65.0",
+  "version": "1.66.0",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "description": "Lantas — a desktop coding agent with screen awareness and computer control.",
@@ -17,7 +17,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "openui:prompt": "npx -y @openuidev/cli@0.4.1 generate src/lib/intelligent/library.ts --out src/lib/intelligent/system-prompt.generated.txt --prompt-options promptOptions && rm -f src/lib/intelligent/system-prompt.generated.spec.json",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "phone-server": "node scripts/phone-server.mjs"
   },
   "dependencies": {
     "@assistant-ui/generative-ui": "^0.0.20",

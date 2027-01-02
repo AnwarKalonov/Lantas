@@ -84,6 +84,16 @@ irm https://lantasapp.vercel.app/install.ps1 | iex
 
 Then add a provider key in **Settings → Providers** — or point Lantas at Ollama or LM Studio — and ask for your first task. More in the [docs](https://lantasapp.vercel.app/docs.html) and the [quickstart](https://lantasapp.vercel.app/docs.html#quickstart).
 
+## Lantas for Android
+
+`mobile/` holds the Android app: an Expo React Native app with the same chats, providers, browser use and agent loop, plus phone use instead of computer use. Add phone actions are volume, mute, screenshots, flashlight, brightness, vibrate, open links and apps, calls, texts, maps and speech. No notch and no local models.
+
+- **Works offline** — chats are saved on the phone.
+- **Syncs with the computer** — run `npm run phone-server` on the computer, pair once with the 6-digit code, and chats, deletions and settings merge both ways safely.
+- **Computer use** — when paired, the agent can change the computer's volume, take a screenshot, open a link and control playback.
+
+Run it in `mobile/` with `npx expo start` and scan the QR code with Expo Go on Android. See [mobile/README.md](mobile/README.md) for pairing and build notes.
+
 ## Website, account and forum
 
 Everything in `public-repo/` is the static website that Vercel serves at **https://lantasapp.vercel.app**:

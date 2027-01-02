@@ -1,6 +1,80 @@
 {
   "builds": [
     {
+      "version": "1.66.0",
+      "label": "Lantas 1.66.0 development build",
+      "dev": true,
+      "builtAt": "2027-01-02T00:53:21Z",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-arm64.dmg",
+      "arch": "arm64",
+      "platforms": {
+        "macos": {
+          "label": "macOS",
+          "arch": "Apple silicon",
+          "format": "dmg",
+          "file": "Lantas-1.66.0-arm64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-arm64.dmg"
+        },
+        "macos-x64": {
+          "label": "macOS (Intel)",
+          "arch": "Intel",
+          "format": "dmg",
+          "file": "Lantas-1.66.0-x64.dmg",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-x64.dmg"
+        },
+        "windows": {
+          "label": "Windows",
+          "arch": "x64",
+          "format": "exe",
+          "file": "Lantas-1.66.0-x64-setup.exe",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-x64-setup.exe"
+        },
+        "linux": {
+          "label": "Linux",
+          "arch": "amd64",
+          "format": "AppImage",
+          "file": "Lantas-1.66.0-amd64.AppImage",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-amd64.AppImage"
+        },
+        "linux-deb": {
+          "label": "Linux (Debian)",
+          "arch": "amd64",
+          "format": "deb",
+          "file": "Lantas-1.66.0-amd64.deb",
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-amd64.deb"
+        }
+      },
+      "sections": [
+        {
+          "title": "Phone",
+          "items": [
+            "Desktop Settings → Phone starts the bundled phone server with one button and shows the 6-digit pairing code and Wi-Fi address. No terminal.",
+            "The Android app finds the computer on the same Wi-Fi, pairs with the code and syncs chats, projects, skills, MCP servers and settings both ways. It also gains the desktop mascots, appearance settings, a mic button, system and API voice, permissions, integrations and MCP."
+          ]
+        },
+        {
+          "title": "Local models on the phone",
+          "items": [
+            "A new “This computer” provider on the phone streams chat through the paired computer to Lantas Local, Ollama, LM Studio, llama.cpp or a local Custom provider.",
+            "Refresh computer models in the phone settings or the model picker to load the models that are running on the desktop."
+          ]
+        },
+        {
+          "title": "Mobile control",
+          "items": [
+            "The phone assistant reads the phone screen, taps, types, swipes, opens apps and presses volume and media keys through Android ADB tools, following OpenPhoneUse safety rules.",
+            "Remote MCP servers run through the computer link; local command MCP servers stay in the desktop app."
+          ]
+        }
+      ],
+      "changes": [
+        "Desktop Settings → Phone: start the phone server, read the pairing code, check Android tools (adb).",
+        "Phone app: desktop mascots, appearance, mic button, system and API voice, permissions, skills, integrations, MCP, projects with files and GitHub.",
+        "Local models from your computer work on the phone through the new “This computer” provider.",
+        "Mobile control and remote MCP through the paired computer."
+      ]
+    },
+    {
       "version": "1.65.0",
       "label": "Lantas 1.65.0 development build",
       "dev": true,

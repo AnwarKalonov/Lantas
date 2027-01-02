@@ -1,0 +1,5 @@
+<resources>
+  <string name="app_name">Lantas</string>
+  <string name="lantas_accessibility_description">Lantas reads the screen and taps, types and swipes for you only when you ask the assistant in the Lantas app. You can turn this off at any time.</string>
+  <string name="expo_splash_screen_resize_mode" translatable="false">contain</string>
+</resources>

@@ -54,6 +54,7 @@ import { LiveSettingsPanel } from "./LiveSettingsPanel";
 import { LocalModelsPanel } from "./LocalModelsPanel";
 import { MacPermissions } from "./MacPermissions";
 import { AgentTeams } from "./AgentTeams";
+import { PhonePanel } from "./PhonePanel";
 import { clearEverything } from "../lib/wipe";
 import "../styles-settings.css";
 import "../styles-keybinds.css";
@@ -75,6 +76,7 @@ export type SettingsTab =
   | "github"
   | "google"
   | "browser"
+  | "phone"
   | "appearance"
   | "studio"
   | "notch"
@@ -108,7 +110,7 @@ const NAV_GROUPS: Array<{ label: string; tabs: SettingsTab[] }> = [
   },
   { label: "Models", tabs: ["providers", "local", "models", "agents"] },
   { label: "Workspace", tabs: ["permissions", "skills", "commands"] },
-  { label: "Connections", tabs: ["integrations", "github", "google", "browser"] },
+  { label: "Connections", tabs: ["phone", "integrations", "github", "google", "browser"] },
   { label: "About", tabs: ["about"] },
 ];
 
@@ -169,6 +171,7 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
   { id: "permissions", label: "Permissions", icon: "shield" },
   { id: "skills", label: "Skills", icon: "book" },
   { id: "commands", label: "Commands", icon: "terminal" },
+  { id: "phone", label: "Phone", icon: "phone" },
   { id: "integrations", label: "Integrations", icon: "plug" },
   { id: "github", label: "GitHub", icon: "branch" },
   { id: "google", label: "Google · Gmail", icon: "message" },
@@ -2287,6 +2290,8 @@ export function SettingsModal({
               <GooglePanel />
             </section>
           )}
+
+          {tab === "phone" && <PhonePanel />}
 
           {tab === "browser" && (
             <section className="settings-section settings-connections">

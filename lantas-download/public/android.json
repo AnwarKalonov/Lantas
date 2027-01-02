@@ -1,0 +1,47 @@
+{
+  "version": "1.66.0",
+  "label": "Lantas 1.66.0 for Android",
+  "builtAt": "2027-01-02T02:18:07Z",
+  "file": "Lantas-1.66.0-android-arm64.apk",
+  "url": "/Lantas-1.66.0-android-arm64.apk",
+  "size": 42194297,
+  "sha256": "274f376ab03ea59034e6af7e07b9cfa0d600ce8c1650ae6e0ed58ecef47cff79",
+  "arch": "arm64",
+  "minAndroid": "Android 7.0+ · screen control needs Android 11+",
+  "steps": [
+    "Open this page on your phone and tap Download APK. If you downloaded it on the computer, copy the file to the phone first.",
+    "Open the downloaded APK. If Android asks, allow installs from this browser or file manager, then tap Install. Play Protect may warn because the app is not from the Play Store: tap More details → Install anyway.",
+    "Open Lantas. Go to Settings → Permissions → On this phone and tap Turn on accessibility, then tap Lantas and switch it on. This lets the assistant read the screen and tap, type and swipe in other apps.",
+    "On the same screen tap Allow all files so the assistant can list, read and write files in /sdcard/Download, Documents, DCIM and more.",
+    "Optional: open Settings → Computer and pair with Lantas on your computer using the 6-digit code from the desktop Phone tab. Then pick “This computer” in the model picker to use the computer’s local models."
+  ],
+  "sections": [
+    {
+      "title": "On the phone itself",
+      "items": [
+        "Accessibility service adapted from OpenPhoneUse (MIT): read the screen, tap, long-press, tap text, type, swipe to scroll, and press back, home, recents, notifications and enter in any app.",
+        "Real phone audio: volume up, down, mute, set level, mute all, play/pause, next and previous track, and Music by name.",
+        "The full Lantas chat, browser, voice, mascot, projects, GitHub, MCP and the new grouped Settings with search."
+      ]
+    },
+    {
+      "title": "Files and phone tools",
+      "items": [
+        "All files access lets the assistant list, read and write real phone storage: /sdcard/Download, /sdcard/Documents, /sdcard/DCIM and more.",
+        "Opens any installed app by name, takes screenshots, and keeps the existing camera, microphone, flashlight, phone status, calls, texts, maps and sharing tools."
+      ]
+    },
+    {
+      "title": "Pairing with the computer",
+      "items": [
+        "Settings → Computer pairs with Lantas on the same Wi-Fi using the 6-digit code from the desktop Phone tab.",
+        "The “This computer” provider streams chat through the paired computer to Lantas Local, Ollama, LM Studio, llama.cpp or a local Custom provider, so the phone can use the computer’s local models."
+      ]
+    }
+  ],
+  "notes": [
+    "Free development build, signed with the Android debug key. It is not on the Play Store and it is not a store release.",
+    "arm64 only: it runs on most Android phones from the last few years. It does not run on 32-bit phones or on iPhones.",
+    "Everything in the app bundles and builds, but the accessibility actions, screenshots, phone volume and All files access were not yet run on a real phone. The Expo Go version keeps working and uses the computer link instead."
+  ]
+}

@@ -5,9 +5,14 @@ import "./style.css";
  *
  * A quiet app shell — a rail on the left, one pane on the right — over three
  * static manifests:
- *   - `public/build.json`  the newest development build
+ *   - `public/build.json`  the newest development build (computer)
  *   - `public/builds.json` every build that has shipped
+ *   - `public/android.json` the Android app APK
  *   - `public/videos.json` every film made for the app
+ *
+ * Before a build is shown, its files are checked against the assets in the
+ * public `dev-latest` release. A manifest that runs ahead of the build (or a
+ * build that is still compiling) keeps the last complete build on the page.
  *
  * A static page cannot delete a file, so a delete is remembered in
  * localStorage and hides the entry on this browser. Nothing is lost: Restore
@@ -55,6 +60,23 @@ interface BuildInfo {
   changes?: string[];
 }
 
+interface AndroidInfo {
+  version: string;
+  label?: string;
+  builtAt?: string;
+  file: string;
+  /** A site-relative path (/Lantas.apk) or an https URL. */
+  url: string;
+  size?: number | null;
+  sha256?: string | null;
+  arch?: string;
+  minAndroid?: string;
+  sections?: ChangeSection[];
+  changes?: string[];
+  steps?: string[];
+  notes?: string[];
+}
+
 interface VideoInfo {
   id: string;
   title: string;
@@ -70,11 +92,12 @@ interface VideoInfo {
 
 type VideoSort = "newest" | "oldest" | "title" | "format";
 
-const VIEWS = ["build", "videos", "versions"] as const;
+const VIEWS = ["build", "android", "videos", "versions"] as const;
 type View = (typeof VIEWS)[number];
 
 const VIEW_TITLES: Record<View, string> = {
   build: "Newest build",
+  android: "Android app",
   videos: "Videos",
   versions: "Versions",
 };
@@ -84,7 +107,10 @@ const STORE = {
   deletedBuilds: "lantas.dev.deletedBuilds",
   deletedVideos: "lantas.dev.deletedVideos",
   videoSort: "lantas.dev.videoSort",
+  releaseAssets: "lantas.dev.releaseAssets",
 };
+
+const RELEASES_API = "https://api.github.com/repos/AnwarKalonov/Lantas/releases/tags/dev-latest";
 
 /** The order the download list uses when no platform is detected first. */
 const PLATFORM_ORDER = ["macos", "macos-x64", "windows", "linux"] as const;
@@ -127,6 +153,7 @@ function writeStore(key: string, value: unknown) {
 
 const state = {
   builds: [] as BuildInfo[],
+  android: null as AndroidInfo | null,
   videos: [] as VideoInfo[],
   localBuilds: readStore<BuildInfo[]>(STORE.localBuilds, []),
   deletedBuilds: readStore<string[]>(STORE.deletedBuilds, []),
@@ -288,8 +315,14 @@ function platformRow(
 
 const currentView = (): View => {
   const hash = location.hash.replace("#", "");
-  return (VIEWS as readonly string[]).includes(hash) ? (hash as View) : "build";
+  if ((VIEWS as readonly string[]).includes(hash)) return hash as View;
+  // A phone visitor wants the phone app first; a computer wants the desktop build.
+  return /android/i.test(navigator.userAgent) ? "android" : "build";
 };
+
+/** A site-relative path or an https URL; nothing else becomes a link. */
+const androidUrl = (info: AndroidInfo) =>
+  /^https:\/\//i.test(info.url) ? info.url : info.url.startsWith("/") && !info.url.startsWith("//") ? info.url : "";
 
 /* ------------------------------------------------------------------ data -- */
 
@@ -298,6 +331,38 @@ async function fetchJson<T>(path: string): Promise<T> {
   const response = await fetch(`${path}?t=${Date.now()}`, { cache: "no-store" });
   if (!response.ok) throw new Error(`${path} returned ${response.status}`);
   return (await response.json()) as T;
+}
+
+/**
+ * The file names attached to the public dev-latest release. One request per
+ * visit; the last good answer is kept so a rate limit does not blank the page.
+ */
+async function publishedFileNames(): Promise<Set<string> | null> {
+  const cached = readStore<string[] | null>(STORE.releaseAssets, null);
+  try {
+    const response = await fetch(RELEASES_API, {
+      cache: "no-store",
+      headers: { accept: "application/vnd.github+json" },
+    });
+    if (!response.ok) throw new Error(`release returned ${response.status}`);
+    const data = (await response.json()) as { assets?: { name?: string }[] };
+    const names = (data.assets ?? [])
+      .map((asset) => asset.name ?? "")
+      .filter(Boolean);
+    writeStore(STORE.releaseAssets, names);
+    return new Set(names);
+  } catch {
+    return cached ? new Set(cached) : null;
+  }
+}
+
+/** Every installer the build lists must be in the release; unknown means yes. */
+function isPublished(build: BuildInfo, names: Set<string> | null): boolean {
+  if (!names) return true;
+  const files = Object.values(build.platforms ?? {})
+    .map((info) => info?.file ?? "")
+    .filter(Boolean);
+  return files.length === 0 || files.every((file) => names.has(file));
 }
 
 /** First group wins, so a live build.json outranks the archive copy of it. */
@@ -341,14 +406,27 @@ async function loadData() {
     problems.push(messageOf(error));
   }
 
-  state.builds = mergeBuilds([live ? [live] : [], archive, state.localBuilds]);
-  state.liveKey = live ? buildKey({ ...live, version: versionOf(live) }) : null;
+  try {
+    const raw = await fetchJson<AndroidInfo>("android.json");
+    state.android = raw?.url && raw.file ? raw : null;
+  } catch {
+    // The Android app is optional; the desktop page still works without it.
+    state.android = null;
+  }
+
+  // Only show the live build when every installer it lists exists in dev-latest.
+  // Otherwise the page falls back to the newest build whose files are there.
+  const names = await publishedFileNames();
+  const liveOk = live ? isPublished(live, names) : false;
+  const archiveOk = archive.filter((build) => liveOk || build.version !== live?.version);
+  state.builds = mergeBuilds([live && liveOk ? [live] : [], archiveOk, state.localBuilds]);
+  state.liveKey = live && liveOk ? buildKey({ ...live, version: versionOf(live) }) : null;
   state.failure = problems.join(" · ");
 
   // Whatever the archive does not list is kept locally, so a build.json that
   // has moved on never loses the build it used to point at.
   const archived = new Set(
-    archive.map((build) => buildKey({ ...build, version: versionOf(build) })),
+    archiveOk.map((build) => buildKey({ ...build, version: versionOf(build) })),
   );
   const captured = new Map(
     state.localBuilds.map((build) => [buildKey(build), build] as const),
@@ -377,6 +455,7 @@ const visibleVideos = () => {
 function rail(view: View, latest?: BuildInfo) {
   const items: { id: View; label: string; count?: number }[] = [
     { id: "build", label: "Newest build" },
+    ...(state.android ? [{ id: "android" as View, label: "Android app" }] : []),
     { id: "videos", label: "Videos", count: visibleVideos().length },
     { id: "versions", label: "Versions", count: visibleBuilds().length },
   ];
@@ -431,7 +510,7 @@ function buildPane(latest?: BuildInfo, reason = ""): Pane {
     title: "Newest build",
     sub: `${latest.label ?? `Lantas ${latest.version}`} · ${meta}`,
     actions: `<span class="chip">${latest.dev === false ? "public" : "development"}</span>`,
-    body: `<article class="card">
+    body: `${androidCard()}<article class="card">
       <div class="card-head">
         <div class="card-head-text">
           <p class="card-title">${escape(latest.label ?? `Lantas ${latest.version}`)}</p>
@@ -447,6 +526,85 @@ function buildPane(latest?: BuildInfo, reason = ""): Pane {
       ${groups.length ? `<p class="label">What changed</p>${changeMarkup(groups)}` : ""}
       ${latest.sha256 ? `<p class="sha">SHA-256 <code>${escape(latest.sha256)}</code></p>` : ""}
       <p class="hint">These builds are not notarized yet: macOS asks once in System Settings → Privacy &amp; Security, Windows asks once under More info → Run anyway. The terminal command does it for you. Every build keeps its own link under <a href="#versions">Versions</a>.</p>
+    </article>`,
+  };
+}
+
+/** A short Android download card, shown above the desktop build. */
+function androidCard() {
+  const info = state.android;
+  if (!info) return "";
+  const url = androidUrl(info);
+  if (!url) return "";
+  const details = [
+    info.label ?? `Lantas ${info.version} for Android`,
+    formatSize(info.size ?? undefined),
+    info.arch ? `Android ${info.arch}` : "Android",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return `<article class="card">
+      <div class="card-head">
+        <div class="card-head-text">
+          <p class="card-title">Lantas for Android</p>
+          <p class="sub">${escape(details)}</p>
+        </div>
+        <a class="btn" href="${escape(url)}" download>Download APK</a>
+      </div>
+      <p class="sub">The same Lantas, built as a phone app. It reads the screen and taps, types and swipes with Android's accessibility service, uses your phone files, and controls volume and music on the phone itself. Free. No Expo Go needed.</p>
+      <p class="hint">First time installing an APK? <a href="#android">See the install steps and permissions</a>.</p>
+    </article>`;
+}
+
+/* --------------------------------------------------------------- android -- */
+
+function androidPane(): Pane {
+  const info = state.android;
+  if (!info) {
+    return {
+      title: "Android app",
+      sub: "No APK listed yet",
+      actions: "",
+      body: `<p class="empty">android.json could not be read. Add the APK to <code>public/android.json</code>.</p>`,
+    };
+  }
+
+  const url = androidUrl(info);
+  const groups = changeGroups({
+    version: info.version,
+    builtAt: info.builtAt ?? "",
+    url,
+    sections: info.sections,
+    changes: info.changes,
+  });
+  const meta = [
+    info.builtAt ? formatDate(info.builtAt) : "",
+    formatSize(info.size ?? undefined),
+    info.arch ? `Android ${info.arch}` : "",
+    info.minAndroid ?? "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const steps = (info.steps ?? []).map((step) => step.trim()).filter(Boolean);
+  const notes = (info.notes ?? []).map((note) => note.trim()).filter(Boolean);
+
+  return {
+    title: "Lantas for Android",
+    sub: [info.label ?? `Lantas ${info.version}`, meta].filter(Boolean).join(" · "),
+    actions: `<span class="chip is-strong">APK · free</span>`,
+    body: `<article class="card">
+      <div class="card-head">
+        <div class="card-head-text">
+          <p class="card-title">${escape(info.label ?? `Lantas ${info.version}`)}</p>
+          <p class="sub">${escape(meta)}</p>
+        </div>
+        ${url ? `<a class="btn" href="${escape(url)}" download>Download APK</a>` : `<p class="error">No valid download URL.</p>`}
+      </div>
+      <p class="sub">Open this page on your phone and tap Download APK, then open the file. Android asks once to allow installs from this browser. The app is not on the Play Store, so Play Protect may warn: tap More details → Install anyway.</p>
+      ${steps.length ? `<p class="label">Install and turn on permissions</p><ul class="changes">${steps.map((step, index) => `<li>${index + 1}. ${escape(step)}</li>`).join("")}</ul>` : ""}
+      ${groups.length ? `<p class="label">What is inside</p>${changeMarkup(groups)}` : ""}
+      ${notes.length ? `<p class="label">Good to know</p><ul class="changes">${notes.map((note) => `<li>${escape(note)}</li>`).join("")}</ul>` : ""}
+      ${url && info.file ? `<p class="hint">File <code>${escape(info.file)}</code>${info.sha256 ? ` · SHA-256 <code>${escape(info.sha256)}</code>` : ""}</p>` : ""}
     </article>`,
   };
 }
@@ -611,11 +769,13 @@ function renderApp() {
   const latest =
     visible.find((build) => buildKey(build) === state.liveKey) ?? visible[0];
   const pane =
-    view === "videos"
-      ? videosPane()
-      : view === "versions"
-        ? versionsPane()
-        : buildPane(latest, state.failure);
+    view === "android"
+      ? androidPane()
+      : view === "videos"
+        ? videosPane()
+        : view === "versions"
+          ? versionsPane()
+          : buildPane(latest, state.failure);
 
   document.title = `${VIEW_TITLES[view]} — Lantas developer`;
 

@@ -1,80 +1,74 @@
 {
-  "version": "1.65.0",
-  "label": "Lantas 1.65.0 development build",
+  "version": "1.66.0",
+  "label": "Lantas 1.66.0 development build",
   "dev": true,
-  "builtAt": "2027-01-01T00:23:10Z",
-  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.65.0-arm64.dmg",
+  "builtAt": "2027-01-02T00:53:21Z",
+  "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-arm64.dmg",
   "arch": "arm64",
   "platforms": {
     "macos": {
       "label": "macOS",
       "arch": "Apple silicon",
       "format": "dmg",
-      "file": "Lantas-1.65.0-arm64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.65.0-arm64.dmg",
-      "size": 212878100,
-      "sha256": "528e057fe8f348fe19ef3fe214b14b5a7b9d41254acb6a56754d64074bb64eab"
+      "file": "Lantas-1.66.0-arm64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-arm64.dmg"
     },
     "macos-x64": {
       "label": "macOS (Intel)",
       "arch": "Intel",
       "format": "dmg",
-      "file": "Lantas-1.65.0-x64.dmg",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.65.0-x64.dmg",
-      "size": 217394270,
-      "sha256": "43e995e11332c367bbf871ad1bee0c22fd169a1c23e96686a4ad7f56fc657fbc"
+      "file": "Lantas-1.66.0-x64.dmg",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-x64.dmg"
     },
     "windows": {
       "label": "Windows",
       "arch": "x64",
       "format": "exe",
-      "file": "Lantas-1.65.0-x64-setup.exe",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.65.0-x64-setup.exe",
-      "size": 95853063,
-      "sha256": "c86450e78c6eecd0badfc36d78d1f11059c895fd15863e71a981d3260bba9991"
+      "file": "Lantas-1.66.0-x64-setup.exe",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-x64-setup.exe"
     },
     "linux": {
       "label": "Linux",
       "arch": "amd64",
       "format": "AppImage",
-      "file": "Lantas-1.65.0-amd64.AppImage",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.65.0-amd64.AppImage",
-      "size": 244099576,
-      "sha256": "79f6da3b8dc03c79d51e9e46089e8244998a707d44611b1a49ad302e8fc5ed56"
+      "file": "Lantas-1.66.0-amd64.AppImage",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-amd64.AppImage"
     },
     "linux-deb": {
       "label": "Linux (Debian)",
       "arch": "amd64",
       "format": "deb",
-      "file": "Lantas-1.65.0-amd64.deb",
-      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.65.0-amd64.deb",
-      "size": 172483314,
-      "sha256": "9de2eb90a82bc6d508d24f11199f578285570381e63cb3217de39bdb9a7fdb44"
+      "file": "Lantas-1.66.0-amd64.deb",
+      "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-amd64.deb"
     }
   },
   "sections": [
     {
-      "title": "Music",
+      "title": "Phone",
       "items": [
-        "Ask for a song by name: Lantas searches YouTube Music, picks the top match and opens it in your browser, where it plays at once.",
-        "Pause, resume, next, previous and the current song work as follow-ups. Spotify, Apple Music and SoundCloud can be picked as the provider."
+        "Desktop Settings → Phone starts the bundled phone server with one button and shows the 6-digit pairing code and Wi-Fi address. No terminal.",
+        "The Android app finds the computer on the same Wi-Fi, pairs with the code and syncs chats, projects, skills, MCP servers and settings both ways. It also gains the desktop mascots, appearance settings, a mic button, system and API voice, permissions, integrations and MCP."
       ]
     },
     {
-      "title": "Files and system",
+      "title": "Local models on the phone",
       "items": [
-        "Clicking a file in a found-files card opens it in its default app; a folder opens in Finder. “Show in Finder” selects the item instead.",
-        "Computer control adds volume up and down, mute, play/pause, next and previous. “Take a screenshot” saves a picture to the Desktop and shows it as a card."
+        "A new “This computer” provider on the phone streams chat through the paired computer to Lantas Local, Ollama, LM Studio, llama.cpp or a local Custom provider.",
+        "Refresh computer models in the phone settings or the model picker to load the models that are running on the desktop."
       ]
     },
     {
-      "title": "Local models",
+      "title": "Mobile control",
       "items": [
-        "Local models (Gemma 3 4B, Qwen, Llama, Phi and the rest) work again: they get a short instruction prompt and a 32K context window (8K for Gemma 2 2B), so the first message fits.",
-        "A failed turn no longer breaks the next message with \"Conversation roles must alternate\"; local chat history is made valid for each model's template before it is sent."
+        "The phone assistant reads the phone screen, taps, types, swipes, opens apps and presses volume and media keys through Android ADB tools, following OpenPhoneUse safety rules.",
+        "Remote MCP servers run through the computer link; local command MCP servers stay in the desktop app."
       ]
     }
   ],
-  "size": 212878100,
-  "sha256": "528e057fe8f348fe19ef3fe214b14b5a7b9d41254acb6a56754d64074bb64eab"
+  "changes": [
+    "Desktop Settings → Phone: start the phone server, read the pairing code, check Android tools (adb).",
+    "Phone app: desktop mascots, appearance, mic button, system and API voice, permissions, skills, integrations, MCP, projects with files and GitHub.",
+    "Local models from your computer work on the phone through the new “This computer” provider.",
+    "Mobile control and remote MCP through the paired computer."
+  ]
 }

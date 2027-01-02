@@ -2,6 +2,18 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## 1.66.0 — 2 January 2027
+
+### Phone
+- **Connect without a terminal.** Desktop Settings → Phone starts the bundled phone server, shows the pairing code and Wi-Fi address, and checks Android tools. The phone finds the computer on the same Wi-Fi and pairs with the code.
+- **Local models on the phone.** A "This computer" provider sends requests through the paired computer to Lantas Local, Ollama, LM Studio, llama.cpp or a local Custom provider, with streaming.
+- **Mobile app parity.** SVG mascot library, appearance settings, chat mic button, system voice and speech API, permissions, skills, integrations, Composio key, MCP servers, projects with files and GitHub repos.
+- **Mobile control.** The `mobile` tool reads the phone screen and taps, types, swipes and presses keys through adb, with OpenPhoneUse safety rules. Remote MCP servers run through the computer link.
+- **Lantas APK with phone use built in.** The Android app is now a native Lantas build: an accessibility service adapted from OpenPhoneUse (MIT) reads the screen and taps, long-presses, taps text, types, swipes and presses keys on the phone itself; media volume, mute, media keys and Music by name control the phone's own audio; All files access lets the assistant read and write `/sdcard/...`; any installed app opens by name. Expo Go keeps working and falls back to the computer's ADB link.
+- **Settings like the desktop app.** Phone Settings now has the Lantas bar, a status card, search and grouped sections (Assistant, Look & feel, Models, Workspace, Connections, About) with desktop-style panel headers. Permissions shows Accessibility service and All files access with an on/off state and a button to turn each on.
+- **Download page.** lantas-download.vercel.app now offers the Lantas APK for Android (arm64), with install steps and permissions, next to the desktop builds. The page checks the `dev-latest` release first and keeps the last complete build on screen while a new one is still compiling.
+- **Sync.** Projects, skills, MCP servers and the new settings keys sync both ways.
+
 ## 1.65.0 — 1 January 2027
 
 ### Music

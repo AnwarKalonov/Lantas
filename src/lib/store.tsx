@@ -477,14 +477,92 @@ async function readDiskState(): Promise<Partial<AppState> | null> {
   return JSON.parse(text) as Partial<AppState>;
 }
 
+/**
+ * The phone server writes the same sessions.json while the desktop app runs.
+ * When the desktop saves its in-memory snapshot over that file, keep the chats
+ * and projects the phone added or extended since this snapshot was saved.
+ */
+function mergeExternalChanges(snapshot: DiskSnapshot, disk: unknown): DiskSnapshot {
+  if (!disk || typeof disk !== "object") return snapshot;
+  const stored = disk as { sessions?: unknown; projects?: unknown };
+  const savedAt = Number(snapshot.savedAt) || 0;
+  const sessions = [...snapshot.sessions];
+  const seen = new Map(sessions.map((session, index) => [session.id, index]));
+  for (const raw of Array.isArray(stored.sessions) ? stored.sessions : []) {
+    const incoming = raw as Session;
+    if (!incoming || typeof incoming.id !== "string") continue;
+    const at = seen.get(incoming.id);
+    const incomingAt = Number(incoming.updated) || 0;
+    if (at === undefined) {
+      if (incomingAt > savedAt) {
+        seen.set(incoming.id, sessions.length);
+        sessions.push(incoming);
+      }
+      continue;
+    }
+    const local = sessions[at];
+    if (local.messages?.some((message) => message.streaming)) continue;
+    if (incomingAt <= (Number(local.updated) || 0)) {
+      // The phone may have merged extra messages into the same chat without a newer stamp.
+      const known = new Set((local.messages ?? []).map((message) => message.id));
+      const extra = (incoming.messages ?? []).filter((message) => message?.id && !known.has(message.id));
+      if (extra.length) {
+        sessions[at] = {
+          ...local,
+          messages: [...local.messages, ...extra].sort((a, b) => (a.created ?? 0) - (b.created ?? 0)),
+        };
+      }
+      continue;
+    }
+    const byId = new Map<string, Message>();
+    for (const message of [...(local.messages ?? []), ...(incoming.messages ?? [])]) {
+      if (!message?.id) continue;
+      const existing = byId.get(message.id);
+      if (!existing || (message.parts?.length ?? 0) >= (existing.parts?.length ?? 0)) byId.set(message.id, message);
+    }
+    sessions[at] = {
+      ...local,
+      ...incoming,
+      messages: [...byId.values()].sort((a, b) => (a.created ?? 0) - (b.created ?? 0)),
+    };
+  }
+  const projects = [...snapshot.projects];
+  const seenProjects = new Map(projects.map((project, index) => [project.id, index]));
+  // Phone projects carry an `updated` stamp; desktop projects only have `created`.
+  const projectAt = (project: Project): number =>
+    Number((project as unknown as { updated?: number }).updated ?? project.created) || 0;
+  for (const raw of Array.isArray(stored.projects) ? stored.projects : []) {
+    const incoming = raw as Project & { root?: string; updated?: number };
+    if (!incoming || typeof incoming.id !== "string") continue;
+    const at = seenProjects.get(incoming.id);
+    const incomingAt = projectAt(incoming);
+    if (at === undefined) {
+      if (incomingAt > savedAt) {
+        seenProjects.set(incoming.id, projects.length);
+        projects.push({ ...incoming, root: incoming.root ?? "" });
+      }
+    } else if (incomingAt > projectAt(projects[at])) {
+      // The desktop folder stays the folder for this project.
+      projects[at] = { ...projects[at], ...incoming, root: projects[at].root || incoming.root || "" };
+    }
+  }
+  return { ...snapshot, sessions, projects };
+}
+
 /** Serialize writes so an older snapshot can never land after a newer one. */
 async function writeDiskState(snapshot: ReturnType<typeof stateForDisk>): Promise<void> {
   if (!isDesktop()) return;
-  const payload = JSON.stringify(snapshot);
   diskChain = diskChain.catch(() => undefined).then(async () => {
     const file = await diskPath();
     const fs = await import("@tauri-apps/plugin-fs");
-    await fs.writeTextFile(file, payload);
+    let outgoing: DiskSnapshot = snapshot;
+    try {
+      const existing: unknown = JSON.parse(await fs.readTextFile(file));
+      outgoing = mergeExternalChanges(snapshot, existing);
+    } catch {
+      /* no file yet, or unreadable: write this snapshot as it is */
+    }
+    await fs.writeTextFile(file, JSON.stringify(outgoing));
   });
   await diskChain;
 }

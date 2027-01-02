@@ -2,6 +2,23 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## Android 1.68.0 — 2 January 2027
+
+### Notch
+- **Tap works now.** The closed pill sits just below the status bar instead of under it, where Android sent touches to the system bar. Tap the pill to open; tap outside to close.
+- **Four pages, swipe up or down** (or tap the page icons and dots): **Live**, **File Shelf**, **Quick Share** and **Lantas**. A swipe up moves forward, a swipe down moves back, with a small slide animation and a page counter.
+- **Live page.** Shows the song that is playing (album art, title, artist, progress and time) with previous, play/pause and next controls. Shows a working timer with +1m, +5m, pause/resume and cancel, a countdown in the closed pill, and a ringing alert when it ends. Shows up to three notifications with app icon, title and text: tap one opens it, tap × or hold to dismiss it, and Clear removes the shown ones. Allow notification access once in Android settings (the notch has an Allow button) so albums, track names, notifications and timers from other apps appear; without it, music controls still work and the page explains how to turn it on.
+- **File Shelf page.** Recent files from Downloads, Documents, Screenshots, Pictures and Camera as a grid with image thumbnails and file type icons. Tap a file to open it; hold a file to send it to Quick Share. The list refreshes each time the notch opens.
+- **Quick Share page.** Pick what to share: **this screen** (captured with the accessibility service and refreshed when tapped), the **latest image**, or **clipboard text** when Lantas can read it (Android keeps other apps' clipboard private). Tap an app icon (WhatsApp, Gmail, Messages, Bluetooth, Nearby Share and other share targets on the phone) to send it directly, or More… for the Android share sheet. Hold a file in Shelf to share that file instead.
+- **Lantas AI page.** The animated Lantas cloud mascot now lives in the notch: it breathes and blinks when idle, merges its eyes and pulses when listening, bobs with wide eyes and sparks while thinking, moves its mouth when speaking, hops with happy eyes and a grin when Done, and droops when stopped. The page shows the state, your prompt, the current step or reply, and an input box with the keyboard plus quick chips (Open apps, What's on screen?, Take a screenshot, 5 min timer). Prompts typed in the notch run through the full Lantas assistant and show Thinking, each step and Done right in the notch while you stay in other apps. If the app is not running in memory, it opens with the prompt ready.
+- **Timer tool.** The assistant can set and control the notch timer with `mobile {"action":"timer","minutes":5}` (also `status`, `pause`, `resume`, `cancel`).
+- **Mascot in the app.** The top bar and home mascot show the thinking face while a turn runs, the listening and speaking faces during voice, and the chat thinking row uses the animated mascot instead of a spinner.
+- **Original code.** The notch, the animated mascot and the notification listener are original Kotlin code written for Lantas on Android's public APIs. Smart Island (GPL-3.0) and Boring Notch remain feature and look references only.
+
+### Download
+- **New APK.** lantas-download.vercel.app serves Lantas 1.68.0 for Android (arm64, debug-signed) and the old 1.67.0 APK is replaced.
+- **Not tested on a real phone here.** The APK builds with Gradle and the TypeScript checks pass. Tapping the island, swiping pages, keyboard input in the notch, media controls, notification access, screen capture sharing and the assistant prompt round-trip were not observed on a real device.
+
 ## Android 1.67.0 — 2 January 2027
 
 ### Phone use

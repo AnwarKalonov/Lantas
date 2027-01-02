@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from "react";
-import { AppState, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { AppState, DeviceEventEmitter, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { CameraView } from "expo-camera";
 import { StoreProvider, useStore } from "./src/lib/store";
-import { hasNativeDevice, syncNotch } from "./src/lib/device";
+import { hasNativeDevice, syncNotch, takeNotchPrompt } from "./src/lib/device";
 import { uiBridge } from "./src/lib/uiBridge";
 import { BrowserScreen } from "./src/components/BrowserScreen";
 import { ChatScreen, HomeScreen, TopBar } from "./src/components/ChatScreens";
@@ -27,11 +27,14 @@ function TorchHost() {
 }
 
 function Root() {
-  const { hydrated, mode, activeSession, toast, streaming, state } = useStore();
+  const { hydrated, mode, activeSession, toast, streaming, state, sendMessage, setMode } = useStore();
   const insets = useSafeAreaInsets();
   const [launchDone, setLaunchDone] = useState(false);
   const showChat = mode === "chat";
   const notchOn = state.settings.notchOverlay !== false;
+  const promptQueue = useRef<string[]>([]);
+  const promptBusy = useRef(false);
+  const [promptTick, setPromptTick] = useState(0);
   useEffect(() => {
     if (!hydrated || !hasNativeDevice()) return;
     void syncNotch(notchOn);
@@ -43,6 +46,45 @@ function Root() {
     });
     return () => sub.remove();
   }, [hydrated, notchOn]);
+
+  // Prompts typed in the notch AI page run through the same assistant turn as chat.
+  const takePrompt = useCallback(async () => {
+    if (!hydrated || !hasNativeDevice() || !notchOn) return;
+    const prompt = await takeNotchPrompt();
+    if (prompt) {
+      promptQueue.current.push(prompt);
+      setPromptTick((value) => value + 1);
+    }
+  }, [hydrated, notchOn]);
+  useEffect(() => {
+    if (!hydrated || !hasNativeDevice() || !notchOn) return;
+    void takePrompt();
+    const sub = DeviceEventEmitter.addListener("LantasNotchPrompt", () => {
+      void takePrompt();
+    });
+    const poll = setInterval(() => {
+      void takePrompt();
+    }, 2500);
+    const appSub = AppState.addEventListener("change", (next) => {
+      if (next === "active") void takePrompt();
+    });
+    return () => {
+      sub.remove();
+      clearInterval(poll);
+      appSub.remove();
+    };
+  }, [hydrated, notchOn, takePrompt]);
+  useEffect(() => {
+    if (!hydrated || streaming || promptBusy.current) return;
+    const next = promptQueue.current.shift();
+    if (!next) return;
+    promptBusy.current = true;
+    setMode("chat");
+    void sendMessage(next).finally(() => {
+      promptBusy.current = false;
+      setPromptTick((value) => value + 1);
+    });
+  }, [hydrated, streaming, promptTick, sendMessage, setMode]);
   return (
     <View
       style={styles.root}

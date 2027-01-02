@@ -30,6 +30,10 @@ import org.json.JSONObject
 class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
 
+    init {
+        contextRef = reactContext
+    }
+
     override fun getName(): String = "LantasDevice"
 
     /* ------------------------------------------------------------ status */
@@ -246,6 +250,7 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
                 "media" -> media(args)
                 "screenshot" -> screenshot(args)
                 "notch" -> notch(args)
+                "timer" -> timer(args)
                 else -> fail("Unknown device action \"$action\".")
             }
             promise.resolve(out.toString())
@@ -516,9 +521,41 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
         return ok(sb.toString().trim())
     }
 
+    private fun timer(args: ReadableMap): JSONObject {
+        val svc = LantasNotchService.instance
+            ?: return fail("The notch is off. Turn on Notch overlay in Settings → Mobile control first.")
+        val action = str(args, "action").lowercase().ifEmpty { "start" }
+        return when (action) {
+            "start", "add", "set" -> {
+                val minutes = num(args, "minutes")
+                val seconds = num(args, "seconds")
+                val ms = when {
+                    !minutes.isNaN() && minutes > 0 -> (minutes * 60_000.0).toLong()
+                    !seconds.isNaN() && seconds > 0 -> (seconds * 1000.0).toLong()
+                    else -> 5 * 60_000L
+                }.coerceIn(1000L, 24L * 60 * 60 * 1000)
+                svc.addTimerMs(ms)
+                ok(svc.timerMessage())
+            }
+            "pause", "resume", "toggle" -> {
+                svc.timerToggle()
+                ok(svc.timerMessage())
+            }
+            "cancel", "stop", "clear" -> {
+                svc.timerCancel()
+                ok("Timer cancelled.")
+            }
+            "status" -> ok(svc.timerMessage())
+            else -> fail("Unknown timer action. Use start, status, pause, resume or cancel.")
+        }
+    }
+
     private fun notch(args: ReadableMap): JSONObject {
         val ctx = reactContext
         val action = str(args, "action").lowercase()
+        if (action == "takeprompt") {
+            return ok(LantasNotchService.takePrompt())
+        }
         if (action == "off" || action == "disable" || action == "stop") {
             LantasNotchService.stop(ctx)
             return ok("Notch turned off.")
@@ -528,7 +565,7 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
         }
         val rawState = str(args, "state").lowercase()
         val state = if (rawState.isEmpty() || rawState in listOf("on", "enable", "start")) "idle" else rawState
-        LantasNotchService.update(ctx, state, str(args, "title"), str(args, "detail"))
+        LantasNotchService.update(ctx, state, str(args, "title"), str(args, "detail"), str(args, "prompt"))
         return ok(if (action == "on" || action == "enable" || action == "start") "Notch turned on." else "Notch updated.")
     }
 
@@ -607,5 +644,30 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
         val fallback = known[wanted] ?: known[query.lowercase()]
         if (fallback != null && launch(fallback)) return ok("Opened $query.")
         return fail("I could not find an app called \"$query\" on this phone. Use list_apps to see installed apps.")
+    }
+
+    companion object {
+        @Volatile
+        private var contextRef: ReactApplicationContext? = null
+
+        /**
+         * Tells the JS side that a prompt was typed in the notch. Returns false
+         * when the React instance is not running, so the caller opens the app.
+         */
+        fun emitNotchPrompt(): Boolean {
+            val ctx = contextRef ?: return false
+            val active = try {
+                ctx.hasActiveReactInstance()
+            } catch (_: Throwable) {
+                false
+            }
+            if (!active) return false
+            return try {
+                ctx.emitDeviceEvent("LantasNotchPrompt", "prompt")
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
     }
 }

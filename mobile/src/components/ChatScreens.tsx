@@ -48,7 +48,7 @@ export function TopBar() {
   useEffect(() => uiBridge.subscribeVoice(setVoiceState), []);
   const title =
     mode === "browser" ? "Browser" : activeSession?.title || activeProject?.name || "New session";
-  const expression = streaming ? "speaking" : voice === "listening" ? "listening" : "idle";
+  const expression = streaming ? "thinking" : voice === "listening" ? "listening" : voice === "speaking" ? "speaking" : "idle";
   return (
     <View style={styles.topbar}>
       <Pressable style={styles.topBtn} onPress={() => setSidebarOpen(true)} hitSlop={6}>
@@ -100,7 +100,7 @@ const SUGGESTIONS: Array<{ title: string; prompt: string; Icon: typeof Music }> 
 ];
 
 export function HomeScreen() {
-  const { state, sendMessage, openSettings, syncStatus, activeProject } = useStore();
+  const { state, sendMessage, openSettings, syncStatus, activeProject, streaming } = useStore();
   const insets = useSafeAreaInsets();
   const [voice, setVoiceState] = useState(uiBridge.voiceState());
   useEffect(() => uiBridge.subscribeVoice(setVoiceState), []);
@@ -115,7 +115,10 @@ export function HomeScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.homeInner}>
-          <Mascot size={92} expression={voice === "listening" ? "listening" : "idle"} />
+          <Mascot
+            size={92}
+            expression={streaming ? "thinking" : voice === "listening" ? "listening" : voice === "speaking" ? "speaking" : "idle"}
+          />
           <Text style={styles.homeTitle}>Ask, build or browse</Text>
           <Text style={styles.homeLine}>One thread for your phone, the web and your music.</Text>
           <View style={{ height: 24 }} />
@@ -311,7 +314,7 @@ function MessageView({ message }: { message: Message }) {
       })}
       {message.streaming && !hasContent ? (
         <View style={styles.thinkingRow}>
-          <ActivityIndicator size="small" color={colors.text3} />
+          <Mascot size={30} expression="thinking" />
           <Text style={styles.thinkingText}>Thinking…</Text>
         </View>
       ) : null}

@@ -104,12 +104,33 @@ export async function openDeviceSettings(target: DeviceSetting): Promise<void> {
  * Shows the agent's state in the notch overlay: "thinking" with the current
  * step, "done" with the reply, "error" when it stopped. No-op outside the APK.
  */
-export async function notchUpdate(state: "idle" | "thinking" | "done" | "error", title = "", detail = ""): Promise<void> {
+export type NotchState = "idle" | "thinking" | "done" | "error";
+
+export async function notchUpdate(state: NotchState, title = "", detail = "", prompt = ""): Promise<void> {
   if (!hasNativeDevice()) return;
   try {
-    await deviceRun("notch", { state, title: title.slice(0, 80), detail: detail.slice(0, 400) });
+    await deviceRun("notch", {
+      state,
+      title: title.slice(0, 80),
+      detail: detail.slice(0, 400),
+      ...(prompt ? { prompt: prompt.slice(0, 240) } : {}),
+    });
   } catch {
     /* the notch is a nicety; an agent run must not fail when it is off */
+  }
+}
+
+/**
+ * Takes the prompt typed in the notch AI page, once. The native side clears it
+ * on read, so polling, the event and the cold-start check never run it twice.
+ */
+export async function takeNotchPrompt(): Promise<string> {
+  if (!hasNativeDevice()) return "";
+  try {
+    const out = await deviceRun("notch", { action: "takePrompt" });
+    return out.ok ? out.text.trim() : "";
+  } catch {
+    return "";
   }
 }
 

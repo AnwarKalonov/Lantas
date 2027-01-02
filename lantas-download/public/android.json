@@ -1,19 +1,20 @@
 {
-  "version": "1.67.0",
-  "label": "Lantas 1.67.0 for Android",
-  "builtAt": "2027-01-02T05:25:08Z",
-  "file": "Lantas-1.67.0-android-arm64.apk",
-  "url": "/Lantas-1.67.0-android-arm64.apk",
-  "size": 41965425,
-  "sha256": "426dc2066397e438494429222f99be91cd72d5d93a0c9f21e368055ad57bc863",
+  "version": "1.68.0",
+  "label": "Lantas 1.68.0 for Android",
+  "builtAt": "2027-01-02T06:47:45Z",
+  "file": "Lantas-1.68.0-android-arm64.apk",
+  "url": "/Lantas-1.68.0-android-arm64.apk",
+  "size": 42018277,
+  "sha256": "fcf6f6f2fa85d944a8abe982fbe83a5b2790f3767b53e0c0d1747e9a2790df29",
   "arch": "arm64",
   "minAndroid": "Android 7.0+ · screen control and notch need Android 8+ (notch works best on Android 11+)",
   "steps": [
     "Open this page on your phone and tap Download APK. If you downloaded it on the computer, copy the file to the phone first.",
     "Open the downloaded APK. If Android asks, allow installs from this browser or file manager, then tap Install. Play Protect may warn because the app is not from the Play Store: tap More details → Install anyway.",
-    "Open Lantas. Go to Settings → Mobile control and tap Turn on accessibility, then tap Lantas and switch it on. This lets the assistant read the screen as a numbered list and tap, type, scroll and swipe in other apps.",
-    "On the same screen tap Allow all files so the assistant can list, read and write files in /sdcard/Download, Documents, DCIM and more, and so the notch Shelf can show recent files.",
-    "Optional: on Settings → Mobile control, turn on Notch overlay and tap Allow display over other apps. A black pill at the top of the screen opens into Home, Lantas, Clipboard and Shelf tabs. The Lantas tab shows Thinking, the current step and Done while the assistant works.",
+    "Open Lantas. Go to Settings → Mobile control and tap Turn on accessibility, then tap Lantas and switch it on. This lets the assistant read the screen as a numbered list and tap, type, scroll and swipe in other apps, and lets Quick Share capture this screen.",
+    "On the same screen tap Allow all files so the assistant can list, read and write files in /sdcard/Download, Documents, DCIM and more, and so the notch File Shelf and Quick Share can show your recent files.",
+    "Optional: on Settings → Mobile control, turn on Notch overlay and tap Allow display over other apps. A black island sits just below the status bar. Tap it to open it, then swipe up or down (or tap the icons and dots) for Live (music with album art and controls, timer, notifications), File Shelf, Quick Share and Lantas (type a task or tap a chip). Tap outside the panel to close it.",
+    "Optional: on the notch Live page tap Allow, or go to Android Settings → Notification access → Lantas, to let the notch read the song that is playing, notification contents and other apps' timers. Without it, play/pause, next and previous still control music, and the Live page explains how to turn access on.",
     "Optional: open Settings → Computer and pair with Lantas on your computer using the 6-digit code from the desktop Phone tab. Then pick “This computer” in the model picker to use the computer’s local models."
   ],
   "sections": [
@@ -22,23 +23,27 @@
       "items": [
         "Reads the screen as a compact numbered list: [3] Button \"Search\" (540,212) clickable, with more-below hints for long lists. Tap by element number, visible text or point; long-press, type into a field, scroll one list, swipe and press keys.",
         "Every action that changes the screen returns the fresh numbered screen automatically, so weak and strong models always see what happened. Batch runs up to 10 steps in one call and waits for labels on new screens.",
-        "New actions: open any installed app by name, open links and settings pages (open_uri), list installed apps, quick settings, wait. The assistant loop allows 24 steps, old screens shrink to one line, and loose tool-call formats from small models are accepted.",
+        "New actions: open any installed app by name, open links and settings pages (open_uri), list installed apps, quick settings, wait, and timer to set the notch countdown timer. The assistant loop allows 24 steps, old screens shrink to one line, and loose tool-call formats from small models are accepted.",
         "Safety follows OpenPhoneUse (MIT): stop and ask before payments, security changes, deletes and sends; never type passwords."
       ]
     },
     {
       "title": "Notch like Boring Notch",
       "items": [
-        "A black pill around the top cutout opens into an animated panel with four tabs: Home (clock, date, battery, music controls), Lantas (live Thinking with the current step, then Done with the reply), Clipboard, and Shelf (recent files from Downloads, Documents, Screenshots and Camera; tap one to open it).",
-        "The closed pill shows a waveform and the current step while the assistant works, then a green check and Done. It runs as a foreground service so Android keeps it alive.",
-        "Original Kotlin implementation written for Lantas. Smart Island (GPL-3.0) was the feature reference and Boring Notch the look reference; no code was copied from them."
+        "Tap the pill below the status bar to open the black island panel. Swipe up for the next page, swipe down to go back, or tap the page icons and dots: Live, File Shelf, Quick Share, Lantas. Tap outside the panel to close it.",
+        "Live: the song that is playing with album art, title, artist, progress and previous / play-pause / next controls. A working timer with +1m, +5m, pause / resume and cancel that also counts down in the closed pill, rings when time is up, and can be set by the assistant. Up to three notifications with app icon, title and text: tap to open, tap × or hold to dismiss, Clear to remove the shown ones. Allow notification access once for track names, notification contents and other apps' timers.",
+        "File Shelf: recent files from Downloads, Documents, Screenshots, Pictures and Camera in a grid with image thumbnails and file type icons. Tap a file to open it; hold a file to send it to Quick Share. The shelf refreshes each time the notch opens.",
+        "Quick Share: choose this screen (captured fresh, tap to re-capture), the latest image or clipboard text (Android keeps other apps' clipboard private, so it shows when Lantas can read it). Tap an app in the grid to send it straight there, or More… for the Android share sheet.",
+        "Lantas AI: the animated Lantas cloud mascot breathes and blinks when idle, pulses with one eye when listening, bobs with wide eyes while thinking, moves its mouth when speaking, hops with happy eyes and a grin when Done, and droops when stopped. The page shows the state, your prompt, the current step or reply, an input box with the keyboard and quick chips. Prompts run through the full Lantas assistant, so Thinking, each step and Done show in the notch while you stay in other apps.",
+        "Original Kotlin implementation written for Lantas on Android's public APIs. Smart Island (GPL-3.0) was the feature reference and Boring Notch the look reference; no code was copied from them."
       ]
     },
     {
       "title": "On the phone itself",
       "items": [
         "Real phone audio: volume up, down, mute, set level, mute all, play/pause, next and previous track, and Music by name.",
-        "The full Lantas chat, browser, voice, mascot, projects, GitHub, MCP and the grouped Settings with search. Settings opens without crashing, the app icon and splash use the real Lantas mark, and a short animated launch screen plays when the app starts."
+        "The full Lantas chat, browser, voice, projects, GitHub, MCP and the grouped Settings with search. Settings opens without crashing, the app icon and splash use the real Lantas mark, and a short animated launch screen plays when the app starts.",
+        "The Lantas mascot in the top bar and on the home screen now shows the thinking face while a turn runs, and the chat thinking row uses the animated mascot instead of a spinner."
       ]
     },
     {
@@ -59,7 +64,8 @@
   "notes": [
     "Free development build, signed with the Android debug key. It is not on the Play Store and it is not a store release.",
     "arm64 only: it runs on most Android phones from the last few years. It does not run on 32-bit phones or on iPhones.",
-    "New in this build: the Boring Notch-style notch overlay (Home, Lantas, Clipboard, Shelf) and phone use rebuilt for any model with numbered elements, index taps, batch steps and a fresh screen after every action.",
-    "Everything in the app bundles and builds, but the notch overlay, the display-over-other-apps permission, the accessibility steps, Shelf file opening and batch actions were not yet run on a real phone. The Expo Go version keeps working and uses the computer link instead."
+    "New in this build: the notch was rebuilt so taps reach it (the pill now sits below the status bar), with four swipe pages: Live (music, timers, notifications), File Shelf, Quick Share and the Lantas AI page with an animated mascot, inline prompt box and quick chips. The assistant can also set the notch timer.",
+    "Everything in the app bundles and builds, but the notch was not yet run on a real phone. Tapping the island, swiping pages, typing in the notch keyboard, media controls, notification access, Quick Share screen capture and the prompt-to-assistant round trip still need a check on your phone.",
+    "The old 1.67.0 APK is replaced by 1.68.0. Install 1.68.0 over it; the app keeps its data."
   ]
 }

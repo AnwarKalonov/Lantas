@@ -554,8 +554,8 @@ export async function runAgentTurn(options: AgentRunOptions): Promise<AgentRunRe
 
   let stop: AgentRunResult["stop"] = "answer";
   const notchEnabled = hasNativeDevice() && settings.notchOverlay !== false;
-  const notch = (state: "idle" | "thinking" | "done" | "error", title = "", detail = "") => {
-    if (notchEnabled) void notchUpdate(state, title, detail);
+  const notch = (state: "idle" | "thinking" | "done" | "error", title = "", detail = "", prompt = "") => {
+    if (notchEnabled) void notchUpdate(state, title, detail, prompt);
   };
   let lastStepLabel = "";
 
@@ -565,7 +565,12 @@ export async function runAgentTurn(options: AgentRunOptions): Promise<AgentRunRe
       break;
     }
     if (step > 1) trimOldScreens(turns);
-    notch("thinking", step === 1 ? "Thinking…" : lastStepLabel || "Working…");
+    notch(
+      "thinking",
+      step === 1 ? "Thinking…" : lastStepLabel || "Working…",
+      "",
+      step === 1 ? (options.userText || "").slice(0, 200) : "",
+    );
 
     const textId = uid("p");
     const reasoningId = uid("p");

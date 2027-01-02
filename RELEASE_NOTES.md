@@ -2,6 +2,17 @@
 
 This build adds the full Lantas phone experience through Expo Go and the Lantas APK, one-click phone pairing in the desktop app (Settings → Phone), local models from your computer on your phone, on-device phone control adapted from OpenPhoneUse, and mobile voice, projects, GitHub, MCP and skills.
 
+## Android 1.68.0 update — 2 January 2027
+
+- **The notch is now a real control center.** The closed pill sits just below the status bar so taps reach it. Tap it to open a black island panel with four pages; swipe up or down (or tap the page icons or dots) to move between them.
+- **Live:** the current song with album art, title, artist, progress and previous / play-pause / next controls; a working timer with +1m, +5m, pause and cancel that also counts down in the closed pill and rings when done; and up to three notifications you can open, dismiss or clear. Turn on notification access once (the notch has an Allow button) for track names, notification contents and other apps' timers; without it, the music keys still work.
+- **File Shelf:** recent files from Downloads, Documents, Screenshots, Pictures and Camera with thumbnails. Tap to open, hold to share.
+- **Quick Share:** send this screen (captured fresh), the latest image or clipboard text to an app in the grid, or open the Android share sheet with More….
+- **Lantas AI:** the animated Lantas cloud mascot thinks, listens, speaks, hops with a grin when Done and droops when stopped. Type a task right in the notch (or tap a chip) and it runs through the full Lantas assistant, showing the prompt, each step and the reply while you stay in your app. The app opens itself with the prompt if it was not running.
+- **Mascot and timer:** the app's top bar and home mascot use the thinking face during a turn, and the assistant can set the notch timer with `mobile timer {"minutes":5}`.
+- **New APK download.** lantas-download.vercel.app offers Lantas 1.68.0 for Android (arm64, debug-signed).
+- **Not tested on a phone here.** The APK builds and the app passes TypeScript checks, but tapping, swiping, keyboard input in the notch, media controls, notification access, Quick Share and the notch-to-assistant round trip were not observed on a real phone.
+
 ## Android 1.67.0 update — 2 January 2027
 
 - **Phone use that works with any model.** The Android APK now reads the screen as a numbered list and lets the assistant act on element numbers (`tap {index}`, `type {index, text, submit}`, `scroll {index, direction}`), tap by visible text, and run `batch` sequences that wait for labels on new screens. Every action that changes the screen returns the fresh numbered screen, so weak models always see what happened. The loop allows 24 steps, old screens shrink to one line, and the parser accepts loose tool-call formats (direct `tap {…}`, JSON without a tool name, `<function=name>`, Python-style calls). New actions: `long_press`, `scroll`, `open_uri`, `list_apps`, `quick_settings`. Safety rules stay: ask before payments, security changes, deletes and sends; never type passwords.

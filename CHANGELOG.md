@@ -2,6 +2,23 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## Android 1.67.0 — 2 January 2027
+
+### Phone use
+- **Tap by element number, the OpenPhoneUse way.** The accessibility service folds labels into clickable rows and saves the numbered screen list. `tap {index}`, `long_press {index}`, `type {index, text, submit}` and `scroll {index, direction}` act on the element number from the latest screen; `tap {x,y}` and `tap {text}` stay as fallbacks. Lists mark `more-below` / `more-above` so the model knows to scroll.
+- **Every action returns the new screen.** After tap, type, scroll, swipe, key, open_app or open_uri, Lantas waits for the screen to settle and appends the fresh numbered screen under "Current screen:". Weak models no longer have to remember to call `screen` next.
+- **Batch steps and direct routes.** `batch` runs up to 10 steps in one call, waits up to 2 seconds for `target` labels on screens the model has not seen, stops at the first failure and returns the new screen. New `scroll`, `long_press`, `open_uri`, `list_apps`, `quick_settings` and `wait` actions; any installed app opens by name.
+- **Works with any model.** The prompt is shorter and stricter: read the screen, take one step, read the new screen. Older screens shrink to one line so the context stays small, and the loop allows 24 steps instead of 8. The tool-call parser accepts loose formats weak models write: direct `tap {…}` / `open_app {…}` calls, JSON without a tool name, `<function=tap>` tags, Python-style `mobile(action="tap", index=3)` and fenced JSON arrays. Safety rules from OpenPhoneUse stay: stop and ask before payments, security changes, deletes and sends; never type passwords.
+
+### Notch
+- **Boring Notch-style notch on Android.** A black pill at the top of the screen (display over other apps) opens into an animated panel with Boring Notch's four tabs: Home (clock, date, battery, music controls), Lantas, Clipboard and Shelf (recent files from Downloads, Documents, Screenshots and Camera; tap one to open it). The Lantas tab and the closed pill show the assistant's state the way the desktop notch does: a waveform and the current step while it thinks, then a green check and Done with the reply.
+- **Notch settings.** Settings → Mobile control has a Notch overlay toggle, a permission button for display over other apps, and a live status line. The notch runs as a foreground service so Android keeps it while the assistant works; turning the toggle off stops it.
+- **Original implementation.** The notch is new Kotlin code written for Lantas. Smart Island (GPL-3.0) was the Android feature reference and Boring Notch the look reference; no code was copied from either, so Lantas keeps its own license.
+
+### Download
+- **New APK.** lantas-download.vercel.app now serves Lantas 1.67.0 for Android (arm64, debug-signed) with the new notch, phone-use upgrades and install steps. The old 1.66.0 APK is replaced on the page.
+- **Known limits.** The notch and the new phone-use steps were built and type-checked but not run on a real phone here. The accessibility service, screenshot capture and display-over-other-apps permission still need to be turned on in Android settings.
+
 ## 1.66.0 — 2 January 2027
 
 ### Phone

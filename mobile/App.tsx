@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { AppState, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { CameraView } from "expo-camera";
 import { StoreProvider, useStore } from "./src/lib/store";
+import { hasNativeDevice, syncNotch } from "./src/lib/device";
 import { uiBridge } from "./src/lib/uiBridge";
 import { BrowserScreen } from "./src/components/BrowserScreen";
 import { ChatScreen, HomeScreen, TopBar } from "./src/components/ChatScreens";
@@ -26,10 +27,22 @@ function TorchHost() {
 }
 
 function Root() {
-  const { hydrated, mode, activeSession, toast, streaming } = useStore();
+  const { hydrated, mode, activeSession, toast, streaming, state } = useStore();
   const insets = useSafeAreaInsets();
   const [launchDone, setLaunchDone] = useState(false);
   const showChat = mode === "chat";
+  const notchOn = state.settings.notchOverlay !== false;
+  useEffect(() => {
+    if (!hydrated || !hasNativeDevice()) return;
+    void syncNotch(notchOn);
+  }, [hydrated, notchOn]);
+  useEffect(() => {
+    if (!hydrated || !hasNativeDevice() || !notchOn) return;
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") void syncNotch(true);
+    });
+    return () => sub.remove();
+  }, [hydrated, notchOn]);
   return (
     <View
       style={styles.root}

@@ -555,7 +555,7 @@ function androidCard() {
         </div>
         <a class="btn" href="${escape(url)}" download>Download APK</a>
       </div>
-      <p class="sub">The same Lantas, built as a phone app. It reads the screen and taps, types and swipes with Android's accessibility service, uses your phone files, and controls volume and music on the phone itself. Free. No Expo Go needed.</p>
+      <p class="sub">The same Lantas, built as a phone app. It reads the screen as a numbered list and taps by number, text or point, types, scrolls, opens apps and runs batch steps with Android's accessibility service, so any AI model can use it. The Boring Notch-style notch at the top shows Thinking, the current step and Done, with Home, Lantas, Clipboard and Shelf tabs. Uses your phone files and controls volume and music on the phone itself. Free. No Expo Go needed.</p>
       <p class="hint">First time installing an APK? <a href="#android">See the install steps and permissions</a>.</p>
     </article>`;
 }

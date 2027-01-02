@@ -86,7 +86,7 @@ Then add a provider key in **Settings → Providers** — or point Lantas at Oll
 
 ## Lantas for Android
 
-`mobile/` holds the Android app: an Expo React Native app with the same chats, providers, browser use and agent loop, plus phone use instead of computer use. Add phone actions are volume, mute, screenshots, flashlight, brightness, vibrate, open links and apps, calls, texts, maps and speech. No notch and no local models.
+`mobile/` holds the Android app: an Expo React Native app with the same chats, providers, browser use and agent loop, plus phone use instead of computer use. In the Lantas APK the assistant reads a numbered screen list and taps, types, scrolls, swipes and opens apps by element number, text or point, with batch steps and a fresh screen after every action so any model can follow it. The APK also has a Boring Notch-style notch overlay (Home, Lantas, Clipboard, Shelf) that shows Thinking, the current step and Done. Extra phone actions are volume, mute, screenshots, flashlight, brightness, vibrate, open links and apps, calls, texts, maps and speech. No local models on the phone itself; paired with the computer, its local models work on the phone.
 
 - **Works offline** — chats are saved on the phone.
 - **Syncs with the computer** — run `npm run phone-server` on the computer, pair once with the 6-digit code, and chats, deletions and settings merge both ways safely.

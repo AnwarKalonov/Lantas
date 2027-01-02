@@ -29,6 +29,10 @@ import java.util.concurrent.atomic.AtomicReference
 
 class LantasAccessibilityService : AccessibilityService() {
 
+    /** The numbered elements from the last screen read. Actions by index use this list. */
+    @Volatile
+    private var lastTargets: List<ScreenTarget> = emptyList()
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -182,6 +186,18 @@ class LantasAccessibilityService : AccessibilityService() {
                 null
             }
         } else null
+        var moreAfter = false
+        var moreBefore = false
+        try {
+            val actions = n.actionList
+            if (actions != null) {
+                for (action in actions) {
+                    if (action.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD.id) moreAfter = true
+                    if (action.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD.id) moreBefore = true
+                }
+            }
+        } catch (_: Throwable) {
+        }
         return UiNode(
             windowId = windowId,
             path = path,
@@ -207,9 +223,12 @@ class LantasAccessibilityService : AccessibilityService() {
             focused = n.isFocused,
             selected = n.isSelected,
             password = n.isPassword,
+            moreAfter = moreAfter,
+            moreBefore = moreBefore,
             visibleToUser = try { n.isVisibleToUser } catch (_: Throwable) { true },
             hasRange = try { n.rangeInfo != null } catch (_: Throwable) { false },
             children = children,
+            raw = n,
         )
     }
 
@@ -232,10 +251,37 @@ class LantasAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun ownLabel(n: UiNode): String? {
+        if (n.password) return null
+        val raw = when {
+            !n.text.isNullOrBlank() -> n.text
+            !n.contentDescription.isNullOrBlank() -> n.contentDescription
+            n.showingHint && !n.hint.isNullOrBlank() -> n.hint
+            else -> null
+        }
+        return raw?.let { normalize(it) }?.take(90)?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Text from the first few children, folded into a clickable row with no label of its own. */
+    private fun foldedLabel(n: UiNode, depth: Int = 0): String? {
+        if (depth > 3) return null
+        val parts = ArrayList<String>()
+        for (child in n.children) {
+            val own = ownLabel(child)
+            if (own != null) parts.add(own)
+            val nested = foldedLabel(child, depth + 1)
+            if (nested != null && own == null) parts.add(nested)
+            if (parts.joinToString(" ").length >= 60) break
+        }
+        val joined = normalize(parts.joinToString(" ")).take(80)
+        return joined.takeIf { it.isNotEmpty() }
+    }
+
     /**
      * One compact line per element, in the OpenPhoneUse style:
      *   [3] Button "Search" (540,212) clickable
-     * Element numbers and center points are what the assistant acts on.
+     * Element numbers and center points are what the assistant acts on. The
+     * numbered list is saved so tap, long_press, type and scroll can use the index.
      */
     internal fun screenText(snap: ScreenSnapshot): String {
         val sb = StringBuilder()
@@ -245,61 +291,85 @@ class LantasAccessibilityService : AccessibilityService() {
         sb.append('\n')
         val appRoots = snap.roots.filter { it.windowId !in snap.systemWindowIds }
         val roots = if (appRoots.isNotEmpty()) appRoots else snap.roots
-        val limit = 120
-        val elements = ArrayList<String>()
-        var hidden = 0
+        val limit = 100
+        val lines = ArrayList<String>()
+        val targets = ArrayList<ScreenTarget>()
+        var anyMore = false
+        var scrollables = 0
 
-        fun walk(n: UiNode, depth: Int) {
-            if (elements.size >= limit || depth > 80) return
+        fun walk(n: UiNode, depth: Int, hideText: Boolean) {
+            if (targets.size >= limit || depth > 80) return
             val b = n.bounds.clippedTo(snap.displayWidth, snap.displayHeight)
             val onScreen = !b.isEmpty && n.visibleToUser
-            val rawLabel = when {
-                n.password -> null
-                !n.text.isNullOrBlank() -> n.text
-                !n.contentDescription.isNullOrBlank() -> n.contentDescription
-                n.showingHint && !n.hint.isNullOrBlank() -> n.hint
-                else -> null
-            }
-            val label = rawLabel?.let { normalize(it) }?.take(90)?.takeIf { it.isNotEmpty() }
             val actionable = n.isActionable
-            if (onScreen && (actionable || label != null) && (label != null || n.editable || n.checkable || n.scrollable)) {
-                val flags = ArrayList<String>()
-                if (actionable) flags.add("clickable")
-                if (n.editable) flags.add("editable")
-                if (n.checkable) flags.add(if (n.checked) "checked" else "unchecked")
-                if (n.scrollable) flags.add("scrollable")
-                if (n.focused) flags.add("focused")
-                if (n.selected) flags.add("selected")
-                if (!n.enabled) flags.add("disabled")
-                if (n.password) flags.add("password")
-                val text = when {
-                    label != null -> "\"$label\""
-                    n.password -> "(password field)"
-                    else -> ""
+            val own = ownLabel(n)
+            if (onScreen) {
+                var label: String? = own
+                if (label == null && actionable && (n.clickable || n.editable || n.checkable || n.longClickable)) {
+                    label = foldedLabel(n)
                 }
-                val line = buildString {
-                    append('[').append(elements.size + 1).append("] ")
-                    append(roleOf(n)).append(' ')
-                    if (text.isNotEmpty()) append(text).append(' ')
-                    append('(').append(b.centerX).append(',').append(b.centerY).append(')')
-                    if (flags.isNotEmpty()) append(' ').append(flags.joinToString(" "))
+                val showText = own != null && !hideText && !actionable
+                if (actionable || showText) {
+                    if (label == null && n.editable) label = "(text field)"
+                    val flags = ArrayList<String>()
+                    if (n.clickable || n.longClickable) flags.add("clickable")
+                    if (n.editable) flags.add("editable")
+                    if (n.checkable) flags.add(if (n.checked) "checked" else "unchecked")
+                    if (n.scrollable) flags.add("scrollable")
+                    if (n.moreAfter) flags.add("more-below")
+                    if (n.moreBefore) flags.add("more-above")
+                    if (n.focused) flags.add("focused")
+                    if (n.selected) flags.add("selected")
+                    if (!n.enabled) flags.add("disabled")
+                    if (n.password) flags.add("password")
+                    val index = targets.size + 1
+                    val role = roleOf(n)
+                    val text = when {
+                        label != null -> "\"$label\""
+                        n.password -> "(password field)"
+                        else -> ""
+                    }
+                    val line = buildString {
+                        append('[').append(index).append("] ")
+                        append(role).append(' ')
+                        if (text.isNotEmpty()) append(text).append(' ')
+                        append('(').append(b.centerX).append(',').append(b.centerY).append(')')
+                        if (flags.isNotEmpty()) append(' ').append(flags.joinToString(" "))
+                    }
+                    lines.add(line)
+                    targets.add(
+                        ScreenTarget(
+                            index = index,
+                            label = label ?: "",
+                            role = role,
+                            bounds = b,
+                            clickable = n.clickable,
+                            longClickable = n.longClickable,
+                            editable = n.editable,
+                            scrollable = n.scrollable,
+                            node = n.raw,
+                        ),
+                    )
+                    if (n.moreAfter || n.scrollable) anyMore = true
+                    if (n.scrollable) scrollables += 1
                 }
-                elements.add(line)
-            } else if (onScreen && !actionable && label == null) {
-                // Layout containers carry nothing to read.
-            } else if (!onScreen) {
-                hidden += 1
             }
-            for (c in n.children) walk(c, depth + 1)
+            val childHide = hideText || (n.clickable && actionable) || n.editable
+            for (c in n.children) walk(c, depth + 1, childHide)
         }
-        for (root in roots) walk(root, 0)
-        if (elements.isEmpty()) {
+        for (root in roots) walk(root, 0, false)
+        lastTargets = targets
+        if (lines.isEmpty()) {
             sb.append("No readable controls on the screen. Open the app or page you want, then read again.\n")
         } else {
-            sb.append(elements.joinToString("\n")).append('\n')
+            sb.append(lines.joinToString("\n")).append('\n')
         }
-        if (snap.truncated || elements.size >= limit) {
-            sb.append("(more items are below; scroll and read again)\n")
+        if (snap.truncated || targets.size >= limit) {
+            sb.append("(more items are below; scroll down and read again)\n")
+        } else if (anyMore || scrollables > 0) {
+            if (lines.any { it.contains("more-below") || (it.contains("scrollable") && !it.contains("more-above")) }) {
+                sb.append("(a list here continues below; scroll down to see more)\n")
+            }
         }
         return sb.toString().trim()
     }
@@ -336,7 +406,44 @@ class LantasAccessibilityService : AccessibilityService() {
         return gesture(GestureDescription.Builder().addStroke(stroke))
     }
 
-    /* ----------------------------------------------------------- nodes */
+    /* ----------------------------------------------------- indexed steps */
+
+    private fun targetAt(index: Int): ScreenTarget? = lastTargets.firstOrNull { it.index == index }
+
+    private fun describeTarget(t: ScreenTarget): String {
+        val name = if (t.label.isNotEmpty()) "\"${t.label.take(40)}\"" else t.role
+        return name
+    }
+
+    /** Taps the element with the given [index] from the last screen read. */
+    internal fun tapIndex(index: Int, long: Boolean = false): Pair<Boolean, String> {
+        val target = targetAt(index)
+            ?: return false to "Element [$index] is not on the latest screen. Read the screen again first."
+        if (target.bounds.isEmpty) return false to "Element [$index] has no size on screen. Scroll and read again."
+        val node = target.node
+        try {
+            if (node != null) {
+                if (long && target.longClickable) {
+                    if (node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) {
+                        return true to "Long-pressed ${describeTarget(target)}."
+                    }
+                }
+                if (!long && !target.editable && target.clickable) {
+                    if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        return true to "Tapped ${describeTarget(target)}."
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        val ok = tap(target.bounds.centerX.toFloat(), target.bounds.centerY.toFloat(), if (long) 650 else 40)
+        return if (ok) {
+            if (long) true to "Long-pressed ${describeTarget(target)}."
+            else true to "Tapped ${describeTarget(target)}."
+        } else {
+            false to "Could not tap element [$index]. Read the screen and try again."
+        }
+    }
 
     private fun hasText(n: AccessibilityNodeInfo, query: String): Int {
         val parts = ArrayList<String>()
@@ -476,27 +583,104 @@ class LantasAccessibilityService : AccessibilityService() {
         return null
     }
 
-    internal fun typeText(text: String): Pair<Boolean, String> {
+    private fun currentEditable(): AccessibilityNodeInfo? {
+        val root = try { rootInActiveWindow } catch (_: Throwable) { null } ?: return null
+        if (isOwnWindow(root.packageName?.toString())) return null
+        val focused = try { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } catch (_: Throwable) { null }
+        return if (focused != null && focused.isEditable) focused else findEditable(root)
+    }
+
+    private fun setTextInto(node: AccessibilityNodeInfo, text: String): Boolean {
+        return try {
+            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            val args = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+            }
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    @android.annotation.SuppressLint("NewApi")
+    private fun imeEnter(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        return try {
+            val editable = currentEditable() ?: return false
+            editable.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    internal fun typeText(text: String, index: Int? = null, submit: Boolean = false): Pair<Boolean, String> {
         val root = try { rootInActiveWindow } catch (_: Throwable) { null }
         if (root != null && isOwnWindow(root.packageName?.toString())) {
             return false to "Lantas is in front. Open the app you want to type in first."
         }
-        val focused = try { root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } catch (_: Throwable) { null }
-        val editable = if (focused != null && focused.isEditable) focused else root?.let { findEditable(it) }
+        var editable: AccessibilityNodeInfo? = null
+        if (index != null) {
+            val target = targetAt(index)
+                ?: return false to "Element [$index] is not on the latest screen. Read the screen again first."
+            val node = target.node
+            if (node != null && target.editable) {
+                editable = node
+            } else {
+                // Tap the field (or the label of the field) first, then find the focused field.
+                tap(target.bounds.centerX.toFloat(), target.bounds.centerY.toFloat())
+                try { Thread.sleep(280) } catch (_: InterruptedException) {}
+                editable = currentEditable()
+            }
+        } else {
+            editable = currentEditable()
+        }
         if (editable == null) {
             return false to "No text field is selected. Tap a text field first, then type."
         }
-        try {
-            editable.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            val args = Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        val ok = setTextInto(editable, text)
+        if (!ok) return false to "This field did not accept the text. Tap it and try again."
+        var extra = ""
+        if (submit) {
+            try { Thread.sleep(150) } catch (_: InterruptedException) {}
+            if (imeEnter()) extra = " Pressed Enter."
+            else {
+                val enter = performGlobalAction(GLOBAL_ACTION_BACK)
+                extra = if (enter) " Closed the keyboard." else ""
             }
-            val ok = editable.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-            return if (ok) true to "Typed ${text.length} characters."
-            else false to "This field did not accept the text. Tap it and try again."
-        } catch (e: Throwable) {
-            return false to "Typing failed: ${e.message ?: "unknown error"}"
         }
+        return true to "Typed ${text.length} characters.$extra"
+    }
+
+    internal fun scrollBy(direction: String, index: Int? = null): Pair<Boolean, String> {
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat()
+        val h = dm.heightPixels.toFloat()
+        var area: Bounds? = null
+        if (index != null) {
+            val target = targetAt(index)
+                ?: return false to "Element [$index] is not on the latest screen. Read the screen again first."
+            if (!target.scrollable) {
+                // Not a list itself: scroll the screen where the element is.
+                area = Bounds(0, (target.bounds.top - h * 0.05f).toInt(), w.toInt(), (target.bounds.bottom + h * 0.05f).toInt())
+            } else {
+                area = target.bounds
+            }
+        }
+        val a = area ?: Bounds((w * 0.06f).toInt(), (h * 0.16f).toInt(), (w * 0.94f).toInt(), (h * 0.84f).toInt())
+        val cx = (a.left + a.right) / 2f
+        val cy = (a.top + a.bottom) / 2f
+        val dx = (a.right - a.left) * 0.34f
+        val dy = (a.bottom - a.top) * 0.34f
+        val dir = direction.lowercase()
+        // "down" means show content further down the list: the finger moves up.
+        val (x1, y1, x2, y2) = when (dir) {
+            "up" -> listOf(cx, cy - dy, cx, cy + dy)
+            "left" -> listOf(cx - dx, cy, cx + dx, cy)
+            "right" -> listOf(cx + dx, cy, cx - dx, cy)
+            else -> listOf(cx, cy + dy, cx, cy - dy)
+        }
+        val ok = swipe(x1, y1, x2, y2, 320)
+        return if (ok) true to "Scrolled ${dir.ifEmpty { "down" }}." else false to "The scroll was not sent."
     }
 
     internal fun pressKey(key: String): Pair<Boolean, String> {
@@ -505,24 +689,18 @@ class LantasAccessibilityService : AccessibilityService() {
             "home" -> performGlobalAction(GLOBAL_ACTION_HOME) to "Went to the home screen."
             "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS) to "Opened recent apps."
             "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) to "Opened notifications."
+            "quick_settings" -> {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS) to "Opened quick settings."
+                } else {
+                    false to "Quick settings needs Android 12 or newer. Open notifications instead."
+                }
+            }
             "enter", "done", "search", "go" -> {
                 val ok = imeEnter()
                 ok to if (ok) "Pressed Enter." else "This screen has no Enter key. Tap the button instead."
             }
-            else -> false to "The key \"$key\" is not available. Use back, home, recents, notifications, enter, volume_up, volume_down, media_play_pause, media_next or media_previous."
-        }
-    }
-
-    @android.annotation.SuppressLint("NewApi")
-    private fun imeEnter(): Boolean {
-        if (Build.VERSION.SDK_INT < 30) return false
-        return try {
-            val root = rootInActiveWindow
-            if (root != null && isOwnWindow(root.packageName?.toString())) return false
-            val focused = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: root?.let { findEditable(it) }
-            focused?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) ?: false
-        } catch (_: Throwable) {
-            false
+            else -> false to "The key \"$key\" is not available. Use back, home, recents, notifications, quick_settings, enter."
         }
     }
 
@@ -575,7 +753,7 @@ class LantasAccessibilityService : AccessibilityService() {
     }
 
     /** A JPEG of the whole screen as base64, or null when Android will not share it (secure pages). */
-    internal fun captureJpeg(maxSide: Int = 1080, quality: Int = 62): String? {
+    internal fun captureJpeg(maxSide: Int = 1080, quality: Int = 60): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         return try {
             val bitmap = screenshotBitmap() ?: return null

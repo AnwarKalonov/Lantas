@@ -40,3 +40,19 @@ Files:
   `AccessibilityDeviceController`.
 - The safety rules in the assistant prompt (ask before payments, security
   changes, deletes and sends; never type passwords) follow OpenPhoneUse too.
+- In 1.67.0 the numbered screen list, folding labels into clickable rows,
+  scroll hints (`more-below` / `more-above`), index actions, `batch` steps,
+  fresh-screen-after-every-action, screen elision and loose tool-call parsing
+  follow OpenPhoneUse's design (its `ScreenToolSpecs`, `ToolExecutor` and
+  `AgentPrompt` rules). The code is Lantas's own, written in TypeScript and
+  Kotlin on top of the files above.
+
+## Smart Island and Boring Notch (reference only)
+
+The Android notch overlay (`LantasNotchService.kt`, `LantasNotchView.kt`) and
+its Home, Lantas, Clipboard and Shelf tabs are an original Kotlin
+implementation written for Lantas. [Smart Island](https://github.com/agupta07505/SmartIsland)
+(GPL-3.0) was used only as a feature reference for an Android cutout overlay,
+and Boring Notch was used as a look and feature reference for the tabs and the
+notch states. No source code from Smart Island or Boring Notch is included in
+this app, so their licenses do not apply to the Lantas APK.

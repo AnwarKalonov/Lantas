@@ -2,6 +2,13 @@
 
 This build adds the full Lantas phone experience through Expo Go and the Lantas APK, one-click phone pairing in the desktop app (Settings → Phone), local models from your computer on your phone, on-device phone control adapted from OpenPhoneUse, and mobile voice, projects, GitHub, MCP and skills.
 
+## Android 1.67.0 update — 2 January 2027
+
+- **Phone use that works with any model.** The Android APK now reads the screen as a numbered list and lets the assistant act on element numbers (`tap {index}`, `type {index, text, submit}`, `scroll {index, direction}`), tap by visible text, and run `batch` sequences that wait for labels on new screens. Every action that changes the screen returns the fresh numbered screen, so weak models always see what happened. The loop allows 24 steps, old screens shrink to one line, and the parser accepts loose tool-call formats (direct `tap {…}`, JSON without a tool name, `<function=name>`, Python-style calls). New actions: `long_press`, `scroll`, `open_uri`, `list_apps`, `quick_settings`. Safety rules stay: ask before payments, security changes, deletes and sends; never type passwords.
+- **Boring Notch-style notch.** A black pill at the top of the screen opens into a panel with Home, Lantas, Clipboard and Shelf tabs. The Lantas tab shows Thinking with the current step and Done with the reply, like the desktop notch. Shelf lists recent files from Downloads, Documents, Screenshots and Camera. Settings → Mobile control has a Notch toggle and an Allow display over other apps button.
+- **New APK download.** lantas-download.vercel.app offers Lantas 1.67.0 for Android (arm64, debug-signed).
+- **Not tested on a phone here.** The APK builds with Gradle and the app passes TypeScript checks, but installing it, the notch overlay, display-over-other-apps permission, accessibility steps and Shelf file opening were not observed on a real phone.
+
 ## What changed
 
 - **Phone pairing without a terminal.** The desktop app has a new **Settings → Phone** tab. One button starts the bundled phone server, shows the persistent 6-digit pairing code and this computer's Wi-Fi address, and checks Android tools (adb). On the phone, **Settings → Computer → Find my computer** scans the Wi-Fi, and the code pairs and syncs.

@@ -421,7 +421,7 @@ export function SettingsScreen() {
         hint: (settings.mcpServers?.length ?? 0) ? `${settings.mcpServers.length} servers` : "None yet",
         Icon: Server,
       },
-      { id: "about", title: "About", hint: "Lantas 1.66.0", Icon: Info },
+      { id: "about", title: "About", hint: "Lantas 1.67.0", Icon: Info },
     ],
     [configuredCount, modelName, mascotName, paired, settings, syncStatus],
   );
@@ -482,7 +482,7 @@ export function SettingsScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.heroTitle}>Lantas for Android</Text>
-                  <Text style={styles.heroSub}>Version 1.66.0</Text>
+                  <Text style={styles.heroSub}>Version 1.67.0</Text>
                 </View>
                 <View
                   style={[
@@ -593,7 +593,7 @@ export function SettingsScreen() {
               </View>
             ))}
 
-            <Text style={styles.foot}>Lantas 1.66.0 · Android</Text>
+            <Text style={styles.foot}>Lantas 1.67.0 · Android</Text>
           </>
         ) : (
           <>
@@ -660,7 +660,7 @@ export function SettingsScreen() {
                     <Image source={BRAND_LOGO} style={styles.logoBoxImg} resizeMode="contain" />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.aboutTitle}>Lantas Mobile 1.66.0</Text>
+                    <Text style={styles.aboutTitle}>Lantas Mobile 1.67.0</Text>
                     <Text style={styles.aboutSub}>Android · app.lantas.mobile</Text>
                   </View>
                 </View>
@@ -670,9 +670,11 @@ export function SettingsScreen() {
                 </Text>
                 <Text style={[styles.aboutText, { marginTop: 10 }]}>
                   Mobile control follows OpenPhoneUse (MIT). In the Lantas Android app (the APK), Mobile control runs
-                  on the phone itself with Android's accessibility service, so it reads the screen and taps, types
-                  and swipes without a cable or computer. Expo Go cannot add that service, so there Lantas uses the
-                  computer's ADB link.
+                  on the phone itself with Android's accessibility service, so it reads a numbered screen list and
+                  taps by element number, text or point, types, scrolls, swipes, runs batch steps and sees the fresh
+                  screen after every action without a cable or computer. Expo Go cannot add that service, so there
+                  Lantas uses the computer's ADB link. The notch overlay shows a Boring Notch-style panel at the top
+                  of the screen with Home, Lantas, Clipboard and Shelf tabs.
                 </Text>
                 <Text style={[styles.aboutText, { marginTop: 10 }]}>
                   The Lantas APK also changes media volume, sends media keys, opens any installed app by name, and

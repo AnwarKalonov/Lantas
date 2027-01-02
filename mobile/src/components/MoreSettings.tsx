@@ -14,7 +14,7 @@ import { Camera } from "expo-camera";
 import * as MediaLibrary from "expo-media-library/legacy";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import { Check, Folder, Plus, RefreshCw, Shield, Trash2 } from "lucide-react-native";
-import { deviceStatus, hasNativeDevice, openDeviceSettings, type DeviceSetting, type DeviceStatus } from "../lib/device";
+import { deviceStatus, hasNativeDevice, openDeviceSettings, syncNotch, type DeviceSetting, type DeviceStatus } from "../lib/device";
 import { githubUser } from "../lib/github";
 import { discoverComputers } from "../lib/sync";
 import { isConfigured, testProvider } from "../lib/providers";
@@ -96,6 +96,8 @@ function useDeviceStatus() {
     allFiles: false,
     sdk: 0,
     volume: 0,
+    overlay: false,
+    notch: false,
   });
   const refresh = useCallback(() => {
     void deviceStatus().then(setStatus);
@@ -1079,7 +1081,7 @@ export function MobileControlPanel() {
       </Card>
       {native ? (
         <Card>
-          <Text style={[styles.blockTitle, { marginTop: 0 }]}>How it works on this phone</Text>
+        <Text style={[styles.blockTitle, { marginTop: 0 }]}>How it works on this phone</Text>
           <Text style={styles.step}>
             1. Tap Turn on accessibility above. Android opens its accessibility list. Tap Lantas, then switch it on.
           </Text>
@@ -1092,7 +1094,9 @@ export function MobileControlPanel() {
             down", "pause the music".
           </Text>
           <Help>
-            This follows OpenPhoneUse (MIT): read the screen, decide one step, act, then read again. Before a
+            This follows OpenPhoneUse (MIT): read the screen, decide one step, act, then read again. The screen
+            comes back as a numbered list and every action returns the new screen, so weak and strong models can
+            do it. Batch runs several steps at once, and element numbers work right after each screen read. Before a
             payment, a security change, a delete or a send, the assistant stops and asks you, and it never types
             your passwords.
           </Help>
@@ -1120,10 +1124,11 @@ export function MobileControlPanel() {
       <Card>
         <Text style={[styles.blockTitle, { marginTop: 0 }]}>What works</Text>
         <Help>
-          The mobile tool can read the screen, tap, type, tap text, swipe, press keys, open apps and wait.
-          Volume, media keys and Music by name use the phone itself in the APK; in Expo Go they need the
-          computer link. Screenshots, flashlight, brightness, calls, texts, email, maps, clipboard, speech,
-          sharing and phone status work on the phone itself.
+          The mobile tool can read the screen, tap by element number, text or point, long-press, type, scroll,
+          swipe, press keys, open apps and links, list apps, wait and run a batch of steps. Every action returns
+          the fresh screen. Volume, media keys and Music by name use the phone itself in the APK; in Expo Go they
+          need the computer link. Screenshots, flashlight, brightness, calls, texts, email, maps, clipboard,
+          speech, sharing and phone status work on the phone itself.
         </Help>
         <View style={styles.buttonRow}>
           <Pressable
@@ -1136,6 +1141,52 @@ export function MobileControlPanel() {
             <Text style={styles.ghostText}>Download Lantas for Android</Text>
           </Pressable>
         </View>
+      </Card>
+      {native ? (
+        <Card>
+          <Text style={[styles.blockTitle, { marginTop: 0 }]}>Notch</Text>
+          <ToggleRow
+            title="Notch overlay"
+            hint="A Boring Notch-style pill at the top of the screen, over other apps. Tap it for Home, Lantas (live thinking, current step and Done), Clipboard and Shelf."
+            value={settings.notchOverlay}
+            onChange={(value) => {
+              updateSettings({ notchOverlay: value });
+              void syncNotch(value).then(() => setTimeout(refresh, 600));
+            }}
+          />
+          <Text style={[styles.statusLine, { color: status.overlay ? (status.notch ? colors.ok : colors.text3) : colors.warn }]}>
+            {!status.overlay
+              ? "Almost ready. Allow Lantas to display over other apps."
+              : status.notch
+                ? "Notch is on. Tap the black pill at the top to open it. Its Lantas tab shows Thinking, the current step and Done while the assistant works."
+                : settings.notchOverlay
+                  ? "Notch is allowed but not showing yet. Tap Allow display over other apps, come back, then turn the notch off and on."
+                  : "Notch is off."}
+          </Text>
+          {!status.overlay ? (
+            <Pressable style={[styles.primaryBtn, { backgroundColor: accent }]} onPress={() => openAndroid("overlay")}>
+              <Text style={styles.primaryText}>Allow display over other apps</Text>
+            </Pressable>
+          ) : (
+            <Pressable style={styles.ghostBtn} onPress={() => openAndroid("overlay")}>
+              <Text style={styles.ghostText}>Display over other apps settings</Text>
+            </Pressable>
+          )}
+          <Help>
+            The notch has four tabs like Boring Notch on the Mac: Home (clock, battery, music controls), Lantas (the
+            assistant's live progress and last reply), Clipboard, and Shelf (recent files from Downloads,
+            Screenshots and Camera; tap one to open it). Smart Island was the Android feature reference; the
+            implementation is Lantas's own.
+          </Help>
+        </Card>
+      ) : null}
+      <Card>
+        <Text style={[styles.blockTitle, { marginTop: 0 }]}>Phone screen tips</Text>
+        <Help>
+          Ask in plain words: "Open YouTube and search for lofi". Lantas opens the app, reads the screen, taps
+          Search, types the words and checks what happened. If a model gets stuck, it sees the new screen after
+          every step and can act on element numbers, so try "tap element 4" or "tap Search".
+        </Help>
       </Card>
     </>
   );

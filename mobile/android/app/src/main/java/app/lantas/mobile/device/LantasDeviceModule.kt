@@ -7,7 +7,6 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.os.PowerManager
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityManager
@@ -22,7 +21,8 @@ import org.json.JSONObject
 /**
  * The native side of Lantas for Android. It adds what Expo Go cannot:
  *  - Android's accessibility service (OpenPhoneUse style) to read the screen,
- *    tap, type, swipe and press keys on the phone itself;
+ *    tap, long-press, type, swipe, scroll, open apps/links and press keys;
+ *  - the Boring Notch-style notch overlay (Home, Lantas, Clipboard, Shelf);
  *  - real media volume and media keys;
  *  - all-files access and battery exemption shortcuts;
  *  - opening any installed app by name.
@@ -96,6 +96,8 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
             out.put("volume", volumePercent())
             val am = audio()
             out.put("muted", am?.getStreamVolume(AudioManager.STREAM_MUSIC) == 0)
+            out.put("overlay", Settings.canDrawOverlays(reactContext))
+            out.put("notch", LantasNotchService.isRunning())
             promise.resolve(out.toString())
         } catch (e: Throwable) {
             promise.reject("E_STATUS", e.message ?: "Could not read the device status", e)
@@ -116,6 +118,15 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
                     listOf(
                         Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$pkg")),
                         Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                        details,
+                    )
+                } else {
+                    listOf(details)
+                }
+                "overlay", "notch" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    listOf(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$pkg")),
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
                         details,
                     )
                 } else {
@@ -192,6 +203,23 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
+    private fun intOrNull(args: ReadableMap, key: String): Int? {
+        if (!args.hasKey(key) || args.isNull(key)) return null
+        val raw = num(args, key)
+        if (!raw.isNaN()) return raw.toInt()
+        val parsed = str(args, key).trim().toIntOrNull()
+        return parsed
+    }
+
+    private fun bool(args: ReadableMap?, key: String, fallback: Boolean = false): Boolean {
+        if (args == null || !args.hasKey(key) || args.isNull(key)) return fallback
+        return try {
+            args.getBoolean(key)
+        } catch (_: Throwable) {
+            fallback
+        }
+    }
+
     private fun needService(): LantasAccessibilityService {
         return service() ?: throw IllegalStateException(
             "Android's accessibility service for Lantas is off. Open Settings → Mobile control → Turn on accessibility.",
@@ -202,18 +230,22 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
     fun run(action: String, args: ReadableMap, promise: Promise) {
         try {
             val out = when (action) {
-                "screen" -> screen()
+                "screen" -> screen(args)
                 "tap" -> tap(args)
                 "long_press" -> longPress(args)
                 "tap_text" -> tapText(args)
                 "type" -> type(args)
                 "swipe" -> swipe(args)
+                "scroll" -> scroll(args)
                 "key" -> key(args)
                 "open_app" -> openApp(args)
+                "open_uri" -> openUri(args)
+                "list_apps" -> listApps(args)
                 "wait" -> waitFor(args)
                 "volume" -> volume(args)
                 "media" -> media(args)
-                "screenshot" -> screenshot()
+                "screenshot" -> screenshot(args)
+                "notch" -> notch(args)
                 else -> fail("Unknown device action \"$action\".")
             }
             promise.resolve(out.toString())
@@ -222,7 +254,7 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
-    private fun screen(): JSONObject {
+    private fun screen(args: ReadableMap): JSONObject {
         val s = needService()
         if (!isAccessibilityEnabled()) {
             return fail("Android's accessibility service for Lantas is off. Open Settings → Mobile control → Turn on accessibility.")
@@ -232,7 +264,8 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
             return fail("Lantas is in front right now. Open the app you want to control (for example with open_app), wait a moment, then read the screen again.")
         }
         val text = s.screenText(snap)
-        val shot = s.captureJpeg()
+        val wantShot = bool(args, "screenshot", true)
+        val shot = if (wantShot) s.captureJpeg() else null
         val out = JSONObject()
         out.put("ok", true)
         out.put("text", if (shot != null) "$text\n\nA screenshot of the screen is attached." else text)
@@ -243,7 +276,7 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
         return out
     }
 
-    private fun screenshot(): JSONObject {
+    private fun screenshot(args: ReadableMap): JSONObject {
         val s = needService()
         val shot = s.captureJpeg()
         if (shot == null) return fail("Android did not share the screen. Some secure pages block screenshots.")
@@ -252,18 +285,28 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
 
     private fun tap(args: ReadableMap): JSONObject {
         val s = needService()
+        val index = intOrNull(args, "index")
+        if (index != null) {
+            val (done, message) = s.tapIndex(index, false)
+            return if (done) ok(message) else fail(message)
+        }
         val x = num(args, "x")
         val y = num(args, "y")
-        if (x.isNaN() || y.isNaN()) return fail("Give x and y in screen pixels.")
-        return if (s.tap(x.toFloat(), y.toFloat())) ok("Tapped (${x.toInt()}, ${y.toInt()}). Read the screen to see what changed.")
+        if (x.isNaN() || y.isNaN()) return fail("Give x and y in screen pixels, or an index from the screen list.")
+        return if (s.tap(x.toFloat(), y.toFloat())) ok("Tapped (${x.toInt()}, ${y.toInt()}).")
         else fail("The tap at (${x.toInt()}, ${y.toInt()}) was not sent.")
     }
 
     private fun longPress(args: ReadableMap): JSONObject {
         val s = needService()
+        val index = intOrNull(args, "index")
+        if (index != null) {
+            val (done, message) = s.tapIndex(index, true)
+            return if (done) ok(message) else fail(message)
+        }
         val x = num(args, "x")
         val y = num(args, "y")
-        if (x.isNaN() || y.isNaN()) return fail("Give x and y in screen pixels.")
+        if (x.isNaN() || y.isNaN()) return fail("Give x and y in screen pixels, or an index from the screen list.")
         return if (s.tap(x.toFloat(), y.toFloat(), 650)) ok("Long-pressed (${x.toInt()}, ${y.toInt()}).")
         else fail("The long press was not sent.")
     }
@@ -280,7 +323,9 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
         val s = needService()
         val text = str(args, "text")
         if (text.isEmpty()) return fail("Give the text to type.")
-        val (done, message) = s.typeText(text)
+        val index = intOrNull(args, "index")
+        val submit = bool(args, "submit", false)
+        val (done, message) = s.typeText(text, index, submit)
         return if (done) ok(message) else fail(message)
     }
 
@@ -305,6 +350,14 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
         val duration = num(args, "duration").let { if (it.isNaN()) 320L else it.toLong() }
         val done = s.swipe(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), duration)
         return if (done) ok("Swiped ${direction.ifEmpty { "up" }}.") else fail("The swipe was not sent.")
+    }
+
+    private fun scroll(args: ReadableMap): JSONObject {
+        val s = needService()
+        val direction = str(args, "direction").lowercase().ifEmpty { "down" }
+        val index = intOrNull(args, "index")
+        val (done, message) = s.scrollBy(direction, index)
+        return if (done) ok(message) else fail(message)
     }
 
     private fun setVolumeLevel(percent: Int): JSONObject {
@@ -395,7 +448,7 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
     }
 
     private fun simpleArgs(mode: String): ReadableMap {
-        return com.facebook.react.bridge.JavaOnlyMap().apply {
+        return JavaOnlyMap().apply {
             putString("mode", mode)
             putString("action", mode)
         }
@@ -408,7 +461,75 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
             Thread.sleep(ms)
         } catch (_: InterruptedException) {
         }
-        return ok("Waited ${ms} ms. Read the screen to see the new state.")
+        return ok("Waited ${ms} ms.")
+    }
+
+    private fun openUri(args: ReadableMap): JSONObject {
+        val uri = str(args, "uri").ifEmpty { str(args, "url") }.ifEmpty { str(args, "target") }.trim()
+        if (uri.isEmpty()) return fail("Give a link, an intent: link or a settings action.")
+        return try {
+            val ctx = reactContext
+            val intent: Intent = when {
+                uri.startsWith("android.settings.", ignoreCase = true) -> Intent(uri)
+                uri.equals("settings", ignoreCase = true) -> Intent(Settings.ACTION_SETTINGS)
+                uri.startsWith("intent:", ignoreCase = true) -> Intent.parseUri(uri, Intent.URI_INTENT_SCHEME)
+                uri.contains("://") || uri.startsWith("tel:") || uri.startsWith("sms:") || uri.startsWith("smsto:") ||
+                    uri.startsWith("mailto:") || uri.startsWith("geo:") -> Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+                else -> Intent(Intent.ACTION_VIEW, Uri.parse("https://$uri"))
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(intent)
+            ok("Opened $uri.")
+        } catch (e: Throwable) {
+            fail("Could not open \"$uri\": ${e.message ?: "no app handles it"}")
+        }
+    }
+
+    private fun listApps(args: ReadableMap): JSONObject {
+        val query = str(args, "query").trim().lowercase()
+        val pm = reactContext.packageManager
+        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val activities = try {
+            pm.queryIntentActivities(main, 0)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val seen = HashSet<String>()
+        val rows = ArrayList<Pair<String, String>>()
+        for (info in activities) {
+            val packageName = info.activityInfo?.packageName ?: continue
+            if (!seen.add(packageName)) continue
+            val label = try { info.loadLabel(pm).toString() } catch (_: Throwable) { packageName }
+            if (query.isNotEmpty() && !label.lowercase().contains(query) && !packageName.lowercase().contains(query)) continue
+            rows.add(label to packageName)
+        }
+        rows.sortBy { it.first.lowercase() }
+        if (rows.isEmpty()) {
+            return ok(if (query.isEmpty()) "No launchable apps were found." else "No installed app matches \"$query\".")
+        }
+        val shown = rows.take(80)
+        val sb = StringBuilder()
+        sb.append(if (query.isEmpty()) "Installed apps (${rows.size}" else "Apps matching \"$query\" (${rows.size}")
+        sb.append(if (rows.size > shown.size) ", first ${shown.size} shown" else "")
+        sb.append("):\n")
+        for ((label, pkg) in shown) sb.append("- ").append(label).append(" — ").append(pkg).append('\n')
+        return ok(sb.toString().trim())
+    }
+
+    private fun notch(args: ReadableMap): JSONObject {
+        val ctx = reactContext
+        val action = str(args, "action").lowercase()
+        if (action == "off" || action == "disable" || action == "stop") {
+            LantasNotchService.stop(ctx)
+            return ok("Notch turned off.")
+        }
+        if (!Settings.canDrawOverlays(ctx)) {
+            return fail("Display over other apps is off. Allow it in Settings → Mobile control → Notch, then try again.")
+        }
+        val rawState = str(args, "state").lowercase()
+        val state = if (rawState.isEmpty() || rawState in listOf("on", "enable", "start")) "idle" else rawState
+        LantasNotchService.update(ctx, state, str(args, "title"), str(args, "detail"))
+        return ok(if (action == "on" || action == "enable" || action == "start") "Notch turned on." else "Notch updated.")
     }
 
     private fun openApp(args: ReadableMap): JSONObject {
@@ -485,6 +606,6 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
         )
         val fallback = known[wanted] ?: known[query.lowercase()]
         if (fallback != null && launch(fallback)) return ok("Opened $query.")
-        return fail("I could not find an app called \"$query\" on this phone.")
+        return fail("I could not find an app called \"$query\" on this phone. Use list_apps to see installed apps.")
     }
 }

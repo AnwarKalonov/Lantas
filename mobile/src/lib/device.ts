@@ -4,8 +4,8 @@ import type { Showcase } from "./types";
 /**
  * The Lantas native bridge. It exists only in the built Lantas Android app (the
  * APK), not in Expo Go. It carries Android's accessibility service (adapted
- * from OpenPhoneUse, MIT), real media volume and media keys, all-files access
- * and opening any installed app.
+ * from OpenPhoneUse, MIT), the Boring Notch-style notch overlay, real media
+ * volume and media keys, all-files access and opening any installed app.
  */
 
 export interface DeviceStatus {
@@ -19,6 +19,10 @@ export interface DeviceStatus {
   /** Media volume, 0 to 100. */
   volume: number;
   muted?: boolean;
+  /** Lantas may draw over other apps (needed for the notch). */
+  overlay?: boolean;
+  /** The notch overlay is showing right now. */
+  notch?: boolean;
 }
 
 export interface DeviceResult {
@@ -31,7 +35,7 @@ export interface DeviceResult {
   height?: number;
 }
 
-export type DeviceSetting = "accessibility" | "files" | "battery" | "notifications" | "app";
+export type DeviceSetting = "accessibility" | "files" | "battery" | "notifications" | "overlay" | "app";
 
 interface NativeDeviceModule {
   status(): Promise<string>;
@@ -60,6 +64,8 @@ export async function deviceStatus(): Promise<DeviceStatus> {
       sdk: Number(parsed.sdk ?? 0),
       volume: Number(parsed.volume ?? 0),
       muted: Boolean(parsed.muted),
+      overlay: Boolean(parsed.overlay),
+      notch: Boolean(parsed.notch),
     };
   } catch {
     return { ...NO_DEVICE, native: true };
@@ -92,6 +98,36 @@ export async function openDeviceSettings(target: DeviceSetting): Promise<void> {
   } catch {
     /* the button is a shortcut; nothing breaks when a settings page is missing */
   }
+}
+
+/**
+ * Shows the agent's state in the notch overlay: "thinking" with the current
+ * step, "done" with the reply, "error" when it stopped. No-op outside the APK.
+ */
+export async function notchUpdate(state: "idle" | "thinking" | "done" | "error", title = "", detail = ""): Promise<void> {
+  if (!hasNativeDevice()) return;
+  try {
+    await deviceRun("notch", { state, title: title.slice(0, 80), detail: detail.slice(0, 400) });
+  } catch {
+    /* the notch is a nicety; an agent run must not fail when it is off */
+  }
+}
+
+/** Turns the notch overlay on or off (needs display-over-other-apps permission). */
+export async function syncNotch(enabled: boolean): Promise<boolean> {
+  if (!hasNativeDevice()) return false;
+  if (!enabled) {
+    try {
+      await deviceRun("notch", { action: "disable" });
+    } catch {
+      /* already off */
+    }
+    return false;
+  }
+  const status = await deviceStatus();
+  if (!status.overlay) return false;
+  const out = await deviceRun("notch", { action: "enable", state: "idle" });
+  return out.ok;
 }
 
 /** The screenshot card for a screen read. */

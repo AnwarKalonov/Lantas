@@ -1,34 +1,51 @@
 {
-  "version": "1.66.0",
-  "label": "Lantas 1.66.0 for Android",
-  "builtAt": "2027-01-02T02:59:58Z",
-  "file": "Lantas-1.66.0-android-arm64.apk",
-  "url": "/Lantas-1.66.0-android-arm64.apk",
-  "size": 41917533,
-  "sha256": "bc8665840e860b9751454a37a33c00d32b4291ad665088375b2da18e0d1863fc",
+  "version": "1.67.0",
+  "label": "Lantas 1.67.0 for Android",
+  "builtAt": "2027-01-02T05:25:08Z",
+  "file": "Lantas-1.67.0-android-arm64.apk",
+  "url": "/Lantas-1.67.0-android-arm64.apk",
+  "size": 41965425,
+  "sha256": "426dc2066397e438494429222f99be91cd72d5d93a0c9f21e368055ad57bc863",
   "arch": "arm64",
-  "minAndroid": "Android 7.0+ · screen control needs Android 11+",
+  "minAndroid": "Android 7.0+ · screen control and notch need Android 8+ (notch works best on Android 11+)",
   "steps": [
     "Open this page on your phone and tap Download APK. If you downloaded it on the computer, copy the file to the phone first.",
     "Open the downloaded APK. If Android asks, allow installs from this browser or file manager, then tap Install. Play Protect may warn because the app is not from the Play Store: tap More details → Install anyway.",
-    "Open Lantas. Go to Settings → Permissions → On this phone and tap Turn on accessibility, then tap Lantas and switch it on. This lets the assistant read the screen and tap, type and swipe in other apps.",
-    "On the same screen tap Allow all files so the assistant can list, read and write files in /sdcard/Download, Documents, DCIM and more.",
+    "Open Lantas. Go to Settings → Mobile control and tap Turn on accessibility, then tap Lantas and switch it on. This lets the assistant read the screen as a numbered list and tap, type, scroll and swipe in other apps.",
+    "On the same screen tap Allow all files so the assistant can list, read and write files in /sdcard/Download, Documents, DCIM and more, and so the notch Shelf can show recent files.",
+    "Optional: on Settings → Mobile control, turn on Notch overlay and tap Allow display over other apps. A black pill at the top of the screen opens into Home, Lantas, Clipboard and Shelf tabs. The Lantas tab shows Thinking, the current step and Done while the assistant works.",
     "Optional: open Settings → Computer and pair with Lantas on your computer using the 6-digit code from the desktop Phone tab. Then pick “This computer” in the model picker to use the computer’s local models."
   ],
   "sections": [
     {
+      "title": "Phone use that works with any model",
+      "items": [
+        "Reads the screen as a compact numbered list: [3] Button \"Search\" (540,212) clickable, with more-below hints for long lists. Tap by element number, visible text or point; long-press, type into a field, scroll one list, swipe and press keys.",
+        "Every action that changes the screen returns the fresh numbered screen automatically, so weak and strong models always see what happened. Batch runs up to 10 steps in one call and waits for labels on new screens.",
+        "New actions: open any installed app by name, open links and settings pages (open_uri), list installed apps, quick settings, wait. The assistant loop allows 24 steps, old screens shrink to one line, and loose tool-call formats from small models are accepted.",
+        "Safety follows OpenPhoneUse (MIT): stop and ask before payments, security changes, deletes and sends; never type passwords."
+      ]
+    },
+    {
+      "title": "Notch like Boring Notch",
+      "items": [
+        "A black pill around the top cutout opens into an animated panel with four tabs: Home (clock, date, battery, music controls), Lantas (live Thinking with the current step, then Done with the reply), Clipboard, and Shelf (recent files from Downloads, Documents, Screenshots and Camera; tap one to open it).",
+        "The closed pill shows a waveform and the current step while the assistant works, then a green check and Done. It runs as a foreground service so Android keeps it alive.",
+        "Original Kotlin implementation written for Lantas. Smart Island (GPL-3.0) was the feature reference and Boring Notch the look reference; no code was copied from them."
+      ]
+    },
+    {
       "title": "On the phone itself",
       "items": [
-        "Accessibility service adapted from OpenPhoneUse (MIT): read the screen, tap, long-press, tap text, type, swipe to scroll, and press back, home, recents, notifications and enter in any app.",
         "Real phone audio: volume up, down, mute, set level, mute all, play/pause, next and previous track, and Music by name.",
-        "The full Lantas chat, browser, voice, mascot, projects, GitHub, MCP and the new grouped Settings with search."
+        "The full Lantas chat, browser, voice, mascot, projects, GitHub, MCP and the grouped Settings with search. Settings opens without crashing, the app icon and splash use the real Lantas mark, and a short animated launch screen plays when the app starts."
       ]
     },
     {
       "title": "Files and phone tools",
       "items": [
         "All files access lets the assistant list, read and write real phone storage: /sdcard/Download, /sdcard/Documents, /sdcard/DCIM and more.",
-        "Opens any installed app by name, takes screenshots, and keeps the existing camera, microphone, flashlight, phone status, calls, texts, maps and sharing tools."
+        "Takes screenshots, and keeps the camera, microphone, flashlight, phone status, calls, texts, maps and sharing tools."
       ]
     },
     {
@@ -42,7 +59,7 @@
   "notes": [
     "Free development build, signed with the Android debug key. It is not on the Play Store and it is not a store release.",
     "arm64 only: it runs on most Android phones from the last few years. It does not run on 32-bit phones or on iPhones.",
-    "New in this build: Settings opens without crashing, the app icon and splash use the real Lantas mark, and a short animated launch screen plays when the app starts.",
-    "Everything in the app bundles and builds, but the new launch screen and the Settings fix were not yet run on a real phone. The Expo Go version keeps working and uses the computer link instead."
+    "New in this build: the Boring Notch-style notch overlay (Home, Lantas, Clipboard, Shelf) and phone use rebuilt for any model with numbered elements, index taps, batch steps and a fresh screen after every action.",
+    "Everything in the app bundles and builds, but the notch overlay, the display-over-other-apps permission, the accessibility steps, Shelf file opening and batch actions were not yet run on a real phone. The Expo Go version keeps working and uses the computer link instead."
   ]
 }

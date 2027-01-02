@@ -1,3 +1,4 @@
+import { hasNativeDevice, notchUpdate } from "./device";
 import { buildSystemPrompt } from "./prompt";
 import { getProvider, isConfigured, streamChat } from "./providers";
 import type { ToolCall, ToolContext, ToolOutcome } from "./tools";
@@ -5,7 +6,8 @@ import { executeTool, toolLabel } from "./tools";
 import type { ChatImage, ChatTurn, Message, Part, Project, Session, Settings, ToolKind } from "./types";
 import { errorText, isAbortError, uid } from "./util";
 
-const MAX_STEPS = 8;
+const MAX_STEPS = 24;
+const SCREEN_MARKER = "Current screen:";
 
 /* ------------------------------------------------------- tool call parsing */
 
@@ -53,11 +55,101 @@ function extractFirstJson(source: string): { value: unknown; end: number } | nul
   return null;
 }
 
+/** Tool names that are really a mobile action, for models that call `tap {...}` directly. */
+const MOBILE_TOOL_WORDS = new Set([
+  "tap",
+  "tap_text",
+  "click",
+  "click_text",
+  "type",
+  "type_text",
+  "input",
+  "swipe",
+  "scroll",
+  "long_press",
+  "longpress",
+  "key",
+  "press_key",
+  "press",
+  "home",
+  "back",
+  "recents",
+  "notifications",
+  "open_app",
+  "open_uri",
+  "list_apps",
+  "batch",
+  "screen",
+  "get_screen",
+  "read_screen",
+  "screenshot",
+  "wait",
+  "launch",
+]);
+
+const MOBILE_DIRECT_ACTIONS: Record<string, string> = {
+  tap: "tap",
+  tap_text: "tap_text",
+  click: "tap",
+  click_text: "tap_text",
+  type: "type",
+  type_text: "type",
+  input: "type",
+  swipe: "swipe",
+  scroll: "scroll",
+  long_press: "long_press",
+  longpress: "long_press",
+  key: "key",
+  press_key: "key",
+  press: "key",
+  home: "home",
+  back: "back",
+  recents: "recents",
+  notifications: "notifications",
+  open_app: "open_app",
+  launch: "open_app",
+  open_uri: "open_uri",
+  list_apps: "list_apps",
+  batch: "batch",
+  screen: "screen",
+  get_screen: "get_screen",
+  read_screen: "read_screen",
+  screenshot: "screen",
+  wait: "wait",
+};
+
+/** Reads `key="value", n=3, flag=true` arguments written in a function call. */
+function parseKwargs(source: string): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  const re = /([a-zA-Z_][\w]*)\s*[=:]\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[[^\]]*\]|\{[^}]*\}|[^,]+)/g;
+  let match: RegExpExecArray | null;
+  let count = 0;
+  while ((match = re.exec(source))) {
+    const key = match[1];
+    const raw = (match[2] ?? "").trim();
+    if (!raw) continue;
+    try {
+      if (raw.startsWith('"')) out[key] = JSON.parse(raw);
+      else if (raw.startsWith("'")) out[key] = raw.slice(1, -1).replace(/\\'/g, "'");
+      else if (raw === "true" || raw === "false") out[key] = raw === "true";
+      else if (raw === "null" || raw === "none") out[key] = null;
+      else if (/^-?\d+(\.\d+)?$/.test(raw)) out[key] = Number(raw);
+      else if (raw.startsWith("{") || raw.startsWith("[")) out[key] = JSON.parse(raw.replace(/'/g, '"'));
+      else out[key] = raw;
+      count += 1;
+    } catch {
+      out[key] = raw.replace(/^["']|[\"']$/g, "");
+      count += 1;
+    }
+  }
+  return count ? out : null;
+}
+
 function coerceCall(record: any): ToolCall | null {
   if (!record || typeof record !== "object" || Array.isArray(record)) return null;
   const fn = record.function && typeof record.function === "object" ? record.function : undefined;
   let name = String(record.name ?? record.tool ?? fn?.name ?? "").trim();
-  let rawArgs = record.arguments ?? record.args ?? record.parameters ?? record.input ?? fn?.arguments ?? fn?.args;
+  const rawArgs = record.arguments ?? record.args ?? record.parameters ?? record.input ?? fn?.arguments ?? fn?.args;
   let args: Record<string, unknown> = {};
   if (typeof rawArgs === "string") {
     try {
@@ -77,16 +169,47 @@ function coerceCall(record: any): ToolCall | null {
     }
     if (Object.keys(rest).length) args = rest;
   }
-  if (!name) return null;
+  if (!name) {
+    // A bare action record such as {"action":"tap","index":3}
+    const act = String(args.action ?? args.op ?? args.command ?? "")
+      .toLowerCase()
+      .replace(/[\s-]+/g, "_");
+    if (act && (MOBILE_TOOL_WORDS.has(act) || act === "open_app" || act === "get_screen")) name = "mobile";
+    else return null;
+  }
   name = name.toLowerCase().replace(/[^a-z_]/g, "");
   if (name === "websearch" || name === "search" || name === "websearchtool") name = "web_search";
   if (name === "webfetch" || name === "fetch" || name === "read_url" || name === "open_url_text") name = "web_fetch";
   if (name === "phoneuse" || name === "phone_use" || name === "phone_tool") name = "phone";
   if (name === "brows" || name === "browsertool") name = "browser";
   if (name === "file" || name === "project" || name === "project_files") name = "files";
-  if (name === "mobile_control" || name === "phone_screen" || name === "phonescreen" || name === "screen_use") name = "mobile";
+  if (name === "mobile_control" || name === "phone_screen" || name === "phonescreen" || name === "screen_use" || name === "phonecontrol") {
+    name = "mobile";
+  }
   if (name === "mcp_tool" || name === "mcps") name = "mcp";
   if (name === "git_hub") name = "github";
+  // Direct action names like `tap {…}` or `open_app {…}` are mobile tool calls.
+  if (MOBILE_TOOL_WORDS.has(name)) {
+    const act = MOBILE_DIRECT_ACTIONS[name] ?? name;
+    if (!args.action && !args.op && !args.command) args = { action: act, ...args };
+    name = "mobile";
+  }
+  if (name === "mobile") {
+    if (!args.action && !args.op && !args.command) {
+      // Weak models often send the arguments without an "action".
+      if (args.uri !== undefined || args.url !== undefined) args = { ...args, action: "open_uri" };
+      else if (args.app !== undefined || args.package !== undefined) args = { ...args, action: "open_app" };
+      else if (args.index !== undefined && (args.text === undefined || args.submit || args.enter)) {
+        args = { ...args, action: args.text !== undefined ? "type" : "tap" };
+      } else if (args.x !== undefined && args.y !== undefined) args = { ...args, action: "tap" };
+      else if (args.direction !== undefined) args = { ...args, action: "scroll" };
+      else if (args.text !== undefined) args = { ...args, action: "tap_text" };
+      else if (args.key !== undefined) args = { ...args, action: "key" };
+      else args = { ...args, action: "screen" };
+    } else if (!args.action && args.op) {
+      args = { ...args, action: args.op };
+    }
+  }
   return { id: uid("call"), name, args };
 }
 
@@ -105,7 +228,23 @@ export function parseToolCalls(raw: string): { calls: ToolCall[]; text: string }
     const inner = match[2];
     const json = extractFirstJson(inner);
     if (!json) continue;
-    const call = coerceCall(json.value);
+    let call = coerceCall(json.value);
+    if (!call) {
+      const lead = /^\s*([a-zA-Z_][\w-]*)\s*(?:[\[{])/.exec(inner.trim());
+      if (lead) call = coerceCall({ name: lead[1], arguments: json.value });
+    }
+    if (!call) continue;
+    calls.push(call);
+    spans.push([match.index, match.index + match[0].length]);
+  }
+
+  // <function=tap>{"index":3}</function> style
+  const fnTag = /<function\s*=\s*([\w.-]+)\s*>([\s\S]*?)(?:<\/function>|$)/gi;
+  while ((match = fnTag.exec(raw))) {
+    if (covered(match.index)) continue;
+    const json = extractFirstJson(match[2]);
+    if (!json) continue;
+    const call = coerceCall({ name: match[1], arguments: json.value });
     if (!call) continue;
     calls.push(call);
     spans.push([match.index, match.index + match[0].length]);
@@ -123,15 +262,45 @@ export function parseToolCalls(raw: string): { calls: ToolCall[]; text: string }
     } catch {
       continue;
     }
-    const call = coerceCall(value);
-    if (call) {
-      calls.push(call);
+    const items = Array.isArray(value) ? value : [value];
+    const parsedCalls = items.map((item) => coerceCall(item)).filter((item): item is ToolCall => Boolean(item));
+    if (parsedCalls.length) {
+      calls.push(...parsedCalls);
       spans.push([match.index, match.index + match[0].length]);
     }
   }
 
-  // Bare calls written as `phone {"action":"volume_up"}` at the start of a line.
-  const names = ["browser", "phone", "music", "computer", "files", "github", "mcp", "mobile", "web_search", "web_fetch"];
+  // Bare calls written as `phone {"action":"volume_up"}` or `tap {"index":3}` at the start of a line.
+  const names = [
+    "browser",
+    "phone",
+    "music",
+    "computer",
+    "files",
+    "github",
+    "mcp",
+    "mobile",
+    "web_search",
+    "web_fetch",
+    "tap",
+    "tap_text",
+    "click",
+    "click_text",
+    "type",
+    "type_text",
+    "swipe",
+    "scroll",
+    "long_press",
+    "press_key",
+    "key",
+    "open_app",
+    "open_uri",
+    "list_apps",
+    "screen",
+    "get_screen",
+    "batch",
+    "wait",
+  ];
   for (const name of names) {
     const re = new RegExp(`(^|\\n)[ \\t]*${name}[ \\t]*(?=\\{)`, "gi");
     while ((match = re.exec(raw))) {
@@ -145,6 +314,47 @@ export function parseToolCalls(raw: string): { calls: ToolCall[]; text: string }
       const start = match.index + (match[1] ? match[1].length : 0);
       spans.push([start, json.end]);
       re.lastIndex = json.end;
+    }
+  }
+
+  // Python-style calls: mobile(action="tap", index=3) or tap(x=1, y=2)
+  const callable = /(^|\n)[ \t]*([a-zA-Z_][\w.]*)[ \t]*\(([^()\n]{0,800})\)/g;
+  while ((match = callable.exec(raw))) {
+    const fnName = match[2].toLowerCase();
+    if (
+      !/^(mobile|phone|browser|music|files|github|computer|web_search|web_fetch|tap|tap_text|click|click_text|type|type_text|open_app|open_uri|list_apps|screen|get_screen|swipe|scroll|long_press|press_key|key|wait|batch|launch)$/.test(
+        fnName,
+      )
+    ) {
+      continue;
+    }
+    const start = match.index + (match[1] ? match[1].length : 0);
+    if (covered(start)) continue;
+    const kwargs = parseKwargs(match[3]);
+    if (!kwargs) continue;
+    const call = coerceCall({ name: fnName, arguments: kwargs });
+    if (!call) continue;
+    calls.push(call);
+    spans.push([start, match.index + match[0].length]);
+  }
+
+  // A plain JSON tool call in the reply without tags or fences.
+  if (calls.length === 0) {
+    const jsonStart = /\{[ \t\r\n]*["'](?:name|tool|action|tool_call)["']/g;
+    let found: RegExpExecArray | null;
+    while ((found = jsonStart.exec(raw)) && calls.length < 4) {
+      const brace = raw.indexOf("{", found.index);
+      if (brace < 0 || covered(brace)) continue;
+      const json = extractJsonAt(raw, brace);
+      if (!json) continue;
+      const rawValue = json.value as any;
+      const items = Array.isArray(rawValue) ? rawValue : [rawValue];
+      for (const item of items) {
+        const call = coerceCall(item);
+        if (call) calls.push(call);
+      }
+      spans.push([brace, json.end]);
+      jsonStart.lastIndex = json.end;
     }
   }
 
@@ -254,6 +464,21 @@ export function buildHistoryTurns(session: Session, limit = 40): ChatTurn[] {
   return merged;
 }
 
+/** Keeps only the newest mobile screen in full; older ones become one line so cheap models stay fast. */
+function trimOldScreens(turns: ChatTurn[]): void {
+  let last = -1;
+  for (let i = 0; i < turns.length; i += 1) {
+    if (turns[i].role === "user" && turns[i].content.includes(SCREEN_MARKER)) last = i;
+  }
+  for (let i = 0; i < turns.length; i += 1) {
+    const turn = turns[i];
+    if (turn.role !== "user" || i === last) continue;
+    const at = turn.content.indexOf(SCREEN_MARKER);
+    if (at < 0) continue;
+    turn.content = `${turn.content.slice(0, at).trimEnd()}\nCurrent screen: (older screen hidden; the newest screen is below)`.trim();
+  }
+}
+
 /* ---------------------------------------------------------------- run */
 
 export interface AgentRunOptions {
@@ -328,12 +553,19 @@ export async function runAgentTurn(options: AgentRunOptions): Promise<AgentRunRe
   };
 
   let stop: AgentRunResult["stop"] = "answer";
+  const notchEnabled = hasNativeDevice() && settings.notchOverlay !== false;
+  const notch = (state: "idle" | "thinking" | "done" | "error", title = "", detail = "") => {
+    if (notchEnabled) void notchUpdate(state, title, detail);
+  };
+  let lastStepLabel = "";
 
   for (let step = 1; step <= MAX_STEPS; step += 1) {
     if (signal.aborted) {
       stop = "aborted";
       break;
     }
+    if (step > 1) trimOldScreens(turns);
+    notch("thinking", step === 1 ? "Thinking…" : lastStepLabel || "Working…");
 
     const textId = uid("p");
     const reasoningId = uid("p");
@@ -436,7 +668,9 @@ export async function runAgentTurn(options: AgentRunOptions): Promise<AgentRunRe
             },
           ],
         }));
+        notch("error", "Stopped", errorText(error).slice(0, 180));
       }
+      if (isAbortError(error) || signal.aborted) notch("idle");
       break;
     }
 
@@ -471,6 +705,10 @@ export async function runAgentTurn(options: AgentRunOptions): Promise<AgentRunRe
           parts: [...message.parts, { id: uid("p"), kind: "note", text: "The model returned an empty reply." }],
         }));
       }
+      const reply = (finalText || (hasTextPart ? roundText : "") || (hasReasoningPart ? "Done" : ""))
+        .replace(/\s+/g, " ")
+        .trim();
+      notch("done", "Done", reply.slice(0, 240) || "Done");
       stop = "answer";
       break;
     }
@@ -531,6 +769,8 @@ export async function runAgentTurn(options: AgentRunOptions): Promise<AgentRunRe
         }
       }
 
+      lastStepLabel = label;
+      notch("thinking", label);
       const toolPartId = uid("p");
       const started = Date.now();
       updateAssistant((message) => ({
@@ -606,11 +846,13 @@ export async function runAgentTurn(options: AgentRunOptions): Promise<AgentRunRe
         ...message,
         parts: [
           ...message.parts,
-          { id: uid("p"), kind: "note", text: "Stopped after 8 tool steps. Ask me to continue if you want more." },
+          { id: uid("p"), kind: "note", text: `Stopped after ${MAX_STEPS} tool steps. Ask me to continue if you want more.` },
         ],
       }));
+      notch("error", "Stopped", `Stopped after ${MAX_STEPS} steps.`);
     }
   }
+  if (stop === "aborted") notch("idle");
 
   return { stop };
 }

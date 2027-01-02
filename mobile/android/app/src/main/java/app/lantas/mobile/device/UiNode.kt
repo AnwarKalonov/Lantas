@@ -4,6 +4,8 @@
 
 package app.lantas.mobile.device
 
+import android.view.accessibility.AccessibilityNodeInfo
+
 data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val centerX: Int get() = (left + right) / 2
     val centerY: Int get() = (top + bottom) / 2
@@ -52,9 +54,24 @@ data class UiNode(
     val children: List<UiNode> = emptyList(),
     val showingHint: Boolean = false,
     val heading: Boolean = false,
+    /** The live Android node, used to click or type into the element the model numbered. */
+    val raw: AccessibilityNodeInfo? = null,
 ) {
     val isActionable: Boolean get() = clickable || longClickable || editable || scrollable || checkable
 }
+
+/** One numbered element of the latest screen. The model acts on it by [index]. */
+data class ScreenTarget(
+    val index: Int,
+    val label: String,
+    val role: String,
+    val bounds: Bounds,
+    val clickable: Boolean,
+    val longClickable: Boolean,
+    val editable: Boolean,
+    val scrollable: Boolean,
+    val node: AccessibilityNodeInfo?,
+)
 
 data class ScreenSnapshot(
     val packageName: String?,

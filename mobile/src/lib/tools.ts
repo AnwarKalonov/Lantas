@@ -210,19 +210,33 @@ export function toolLabel(call: ToolCall): string {
       return "MCP servers";
     }
     case "mobile": {
+      const target = args.text ?? args.target ?? args.label;
       const map: Record<string, string> = {
         screen: "Read phone screen",
-        screenshot: "Phone screenshot",
-        tap: `Tap ${short(args.x, 6)},${short(args.y, 6)}`,
-        tap_text: `Tap "${short(args.text, 24)}"`,
-        type: `Type "${short(args.text, 22)}"`,
+        get_screen: "Read phone screen",
+        read_screen: "Read phone screen",
+        screenshot: "Read phone screen",
+        tap:
+          args.index !== undefined && args.index !== null && String(args.index) !== ""
+            ? `Tap [${short(args.index, 5)}]`
+            : args.x !== undefined && args.y !== undefined
+              ? `Tap ${short(args.x, 6)},${short(args.y, 6)}`
+              : `Tap "${short(target, 24)}"`,
+        tap_text: `Tap "${short(args.text ?? args.label, 24)}"`,
+        long_press: `Long-press ${args.index !== undefined ? `[${short(args.index, 5)}]` : `${short(args.x, 6)},${short(args.y, 6)}`}`,
+        type: `Type "${short(args.text ?? args.value, 22)}"`,
         swipe: `Swipe ${short(args.direction ?? "", 10)}`,
-        key: `Press ${short(args.key, 14)}`,
+        scroll: `Scroll ${short(args.direction ?? "down", 10)}`,
+        key: `Press ${short(args.key ?? args.name, 14)}`,
+        press_key: `Press ${short(args.key, 14)}`,
         home: "Home screen",
         back: "Back",
         recents: "Recent apps",
-        open_app: `Open ${short(args.app ?? args.package, 20)}`,
+        open_app: `Open ${short(args.app ?? args.package ?? args.name, 20)}`,
+        open_uri: `Open ${short(args.uri ?? args.url, 24)}`,
+        list_apps: "List installed apps",
         wait: "Wait",
+        batch: `Phone steps (${Array.isArray(args.actions) ? args.actions.length : Array.isArray(args.steps) ? args.steps.length : 0})`,
       };
       return map[action] ?? (action ? `Phone screen: ${short(action, 22)}` : "Phone screen");
     }
@@ -1046,150 +1060,404 @@ async function runMcpTool(call: ToolCall, ctx: ToolContext): Promise<ToolOutcome
 
 /* ----------------------------------------------------- mobile screen use */
 
+type MobileOut = { ok: boolean; text: string; showcase?: Showcase };
+
+const MOBILE_ACTION_ALIASES: Record<string, string> = {
+  screen: "screen",
+  screenshot: "screen",
+  read_screen: "screen",
+  get_screen: "screen",
+  read: "screen",
+  tap: "tap",
+  click: "tap",
+  tap_text: "tap_text",
+  click_text: "tap_text",
+  type: "type",
+  type_text: "type",
+  fill: "type",
+  input: "type",
+  swipe: "swipe",
+  scroll: "scroll",
+  long_press: "long_press",
+  longpress: "long_press",
+  long_click: "long_press",
+  hold: "long_press",
+  key: "key",
+  press_key: "key",
+  press: "key",
+  home: "key",
+  back: "key",
+  recents: "key",
+  notifications: "key",
+  open_app: "open_app",
+  launch: "open_app",
+  app: "open_app",
+  open_uri: "open_uri",
+  open_url: "open_uri",
+  open_link: "open_uri",
+  uri: "open_uri",
+  list_apps: "list_apps",
+  apps: "list_apps",
+  installed_apps: "list_apps",
+  wait: "wait",
+  sleep: "wait",
+  batch: "batch",
+  steps: "batch",
+};
+
+function mobileAction(raw: unknown): string {
+  const key = normalizeAction(raw);
+  return MOBILE_ACTION_ALIASES[key] ?? key;
+}
+
+function hasValue(value: unknown): boolean {
+  return value !== undefined && value !== null && String(value).trim() !== "";
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
- * Mobile control, in the spirit of OpenPhoneUse (MIT): read the screen, tap,
- * type, swipe and press keys. The Lantas APK does this on the phone with
- * Android's accessibility service. In Expo Go the phone cannot use that
- * service, so the computer's ADB link does these steps instead.
+ * Mobile control, in the spirit of OpenPhoneUse (MIT): read the screen, decide
+ * one step, act, then read the new screen. The Lantas APK does this on the
+ * phone with Android's accessibility service (numbered elements, index taps,
+ * batch steps). In Expo Go the computer's ADB link does the steps instead.
+ * Every action that changes the screen returns the fresh screen, so weak
+ * models always see what happened without an extra call.
  */
 async function runMobileTool(call: ToolCall, ctx: ToolContext): Promise<ToolOutcome> {
   const args = call.args ?? {};
-  const action = normalizeAction(args.action ?? "screen");
+  const action = mobileAction(args.action ?? args.op ?? args.command ?? args.operation ?? "screen");
   const label = toolLabel(call);
   const fail = (text: string): ToolOutcome => ({ label, tool: "mobile", result: text, state: "error" });
-  if (!ctx.settings.screenAccess) {
-    return fail("Mobile control is off. Turn it on in Settings → Permissions.");
-  }
-  if (hasNativeDevice()) {
+  if (!ctx.settings.screenAccess) return fail("Mobile control is off. Turn it on in Settings → Mobile control.");
+
+  const native = hasNativeDevice();
+  let useNative = false;
+  if (native) {
     const status = await deviceStatus();
-    if (status.accessibility) {
-      const nativeCall = async (name: string, nativeArgs: Record<string, unknown>): Promise<ToolOutcome> => {
-        const out = await deviceRun(name, nativeArgs);
-        return {
-          label,
-          tool: "mobile",
-          result: out.text,
-          showcase: out.screenshot ? screenshotShowcase(out.screenshot) : undefined,
-          state: out.ok ? "done" : "error",
-        };
-      };
-      switch (action) {
-        case "screen":
-        case "screenshot":
-        case "read_screen":
-          return await nativeCall("screen", {});
-        case "tap":
-          return await nativeCall("tap", { x: Number(args.x), y: Number(args.y) });
-        case "tap_text":
-        case "click_text":
-          return await nativeCall("tap_text", { text: String(args.text ?? args.label ?? "") });
-        case "type":
-        case "type_text":
-          return await nativeCall("type", { text: String(args.text ?? args.value ?? "") });
-        case "swipe":
-        case "scroll":
-          return await nativeCall("swipe", {
-            direction: String(args.direction ?? "up"),
-            x1: args.x1,
-            y1: args.y1,
-            x2: args.x2,
-            y2: args.y2,
-            duration: args.duration,
-          });
-        case "key":
-        case "press":
-          return await nativeCall("key", { key: String(args.key ?? args.name ?? "enter") });
-        case "home":
-          return await nativeCall("key", { key: "home" });
-        case "back":
-          return await nativeCall("key", { key: "back" });
-        case "recents":
-          return await nativeCall("key", { key: "recents" });
-        case "open_app":
-        case "launch":
-          return await nativeCall("open_app", {
-            app: String(args.app ?? args.package ?? args.name ?? ""),
-            package: String(args.package ?? ""),
-          });
-        case "wait":
-          return await nativeCall("wait", { ms: Number(args.ms ?? 1000) });
-        default:
-          return fail(
-            `Unknown mobile action "${action}". Actions: screen, tap {x,y}, tap_text {text}, type {text}, swipe {direction}, key {key}, home, back, recents, open_app {app}, wait {ms}.`,
-          );
-      }
-    }
+    if (status.accessibility) useNative = true;
   }
-  if (!ctx.connected) {
-    if (hasNativeDevice()) {
+  const useAdb = !useNative && ctx.connected;
+  if (!useNative && !useAdb) {
+    if (native) {
       return fail(
         "Android's accessibility service for Lantas is off. Open Settings → Mobile control → Turn on accessibility, then try again.",
       );
     }
     return fail(
-      "Mobile screen control needs the Lantas Android app (the APK) with Android's accessibility service, or the computer link with ADB. In Expo Go, open Settings → Computer on the phone, connect to your computer, then open Settings → Mobile control on the computer side and connect the phone with USB or wireless debugging.",
+      "Mobile screen control needs the Lantas Android app (the APK) with Android's accessibility service, or the computer link with ADB. In Expo Go, pair with your computer and turn on Mobile control.",
     );
   }
-  try {
-    let done: { ok: boolean; text: string; showcase?: Showcase };
-    switch (action) {
-      case "screen":
-      case "screenshot":
-      case "read_screen":
-        done = await mobileAdb(ctx.settings.sync, "screen", {});
-        break;
-      case "tap":
-        done = await mobileAdb(ctx.settings.sync, "tap", { x: Number(args.x), y: Number(args.y) });
-        break;
-      case "tap_text":
-      case "click_text":
-        done = await mobileAdb(ctx.settings.sync, "tap_text", { text: String(args.text ?? "") });
-        break;
-      case "type":
-      case "type_text":
-        done = await mobileAdb(ctx.settings.sync, "type", { text: String(args.text ?? "") });
-        break;
-      case "swipe":
-      case "scroll":
-        done = await mobileAdb(ctx.settings.sync, "swipe", {
-          direction: String(args.direction ?? "up"),
-          x1: args.x1,
-          y1: args.y1,
-          x2: args.x2,
-          y2: args.y2,
-          duration: args.duration,
+
+  const callNative = async (name: string, a: Record<string, unknown>): Promise<MobileOut> => {
+    switch (name) {
+      case "screen": {
+        const out = await deviceRun("screen", { screenshot: a.screenshot !== false });
+        return { ok: out.ok, text: out.text, showcase: out.screenshot ? screenshotShowcase(out.screenshot) : undefined };
+      }
+      case "tap": {
+        if (hasValue(a.index)) {
+          const out = await deviceRun("tap", { index: Number(a.index) });
+          return { ok: out.ok, text: out.text };
+        }
+        if (hasValue(a.x) && hasValue(a.y) && Number.isFinite(Number(a.x)) && Number.isFinite(Number(a.y))) {
+          const out = await deviceRun("tap", { x: Number(a.x), y: Number(a.y) });
+          return { ok: out.ok, text: out.text };
+        }
+        const text = a.text ?? a.label ?? a.target ?? a.name;
+        if (hasValue(text)) {
+          const out = await deviceRun("tap_text", { text: String(text) });
+          return { ok: out.ok, text: out.text };
+        }
+        return { ok: false, text: "tap needs index, x and y, or the text of the control." };
+      }
+      case "tap_text": {
+        const text = String(a.text ?? a.label ?? a.target ?? "").trim();
+        if (!text) return { ok: false, text: "Give the text of the control to tap." };
+        const out = await deviceRun("tap_text", { text });
+        return { ok: out.ok, text: out.text };
+      }
+      case "long_press": {
+        if (hasValue(a.index)) {
+          const out = await deviceRun("long_press", { index: Number(a.index) });
+          return { ok: out.ok, text: out.text };
+        }
+        if (hasValue(a.x) && hasValue(a.y)) {
+          const out = await deviceRun("long_press", { x: Number(a.x), y: Number(a.y) });
+          return { ok: out.ok, text: out.text };
+        }
+        return { ok: false, text: "long_press needs index, or x and y." };
+      }
+      case "type": {
+        const text = String(a.text ?? a.value ?? a.content ?? "");
+        if (!text) return { ok: false, text: "Give the text to type." };
+        const out = await deviceRun("type", {
+          text,
+          ...(hasValue(a.index) ? { index: Number(a.index) } : {}),
+          submit: Boolean(a.submit || a.enter),
         });
-        break;
-      case "key":
-      case "press":
-        done = await mobileAdb(ctx.settings.sync, "key", { key: String(args.key ?? args.name ?? "enter") });
-        break;
-      case "home":
-        done = await mobileAdb(ctx.settings.sync, "key", { key: "home" });
-        break;
-      case "back":
-        done = await mobileAdb(ctx.settings.sync, "key", { key: "back" });
-        break;
-      case "recents":
-        done = await mobileAdb(ctx.settings.sync, "key", { key: "recents" });
-        break;
-      case "open_app":
-      case "launch":
-        done = await mobileAdb(ctx.settings.sync, "open_app", {
-          app: String(args.app ?? args.package ?? args.name ?? ""),
-          package: String(args.package ?? ""),
+        return { ok: out.ok, text: out.text };
+      }
+      case "swipe": {
+        const out = await deviceRun("swipe", {
+          direction: String(a.direction ?? "up"),
+          x1: hasValue(a.x1) ? Number(a.x1) : undefined,
+          y1: hasValue(a.y1) ? Number(a.y1) : undefined,
+          x2: hasValue(a.x2) ? Number(a.x2) : undefined,
+          y2: hasValue(a.y2) ? Number(a.y2) : undefined,
+          duration: hasValue(a.duration) ? Number(a.duration) : hasValue(a.duration_ms) ? Number(a.duration_ms) : undefined,
         });
-        break;
-      case "wait":
-        done = await mobileAdb(ctx.settings.sync, "wait", { ms: Number(args.ms ?? 1000) });
-        break;
+        return { ok: out.ok, text: out.text };
+      }
+      case "scroll": {
+        const out = await deviceRun("scroll", {
+          direction: String(a.direction ?? "down"),
+          ...(hasValue(a.index) ? { index: Number(a.index) } : {}),
+        });
+        return { ok: out.ok, text: out.text };
+      }
+      case "key": {
+        let key = String(a.key ?? a.name ?? a.action ?? "enter")
+          .toLowerCase()
+          .replace(/[\s-]+/g, "_");
+        if (["key", "press", "press_key"].includes(key)) key = "enter";
+        const out = await deviceRun("key", { key });
+        return { ok: out.ok, text: out.text };
+      }
+      case "open_app": {
+        const app = String(a.app ?? a.name ?? a.package ?? "").trim();
+        if (!app) return { ok: false, text: "Say which app to open." };
+        const out = await deviceRun("open_app", { app, package: hasValue(a.package) ? String(a.package) : "" });
+        return { ok: out.ok, text: out.text };
+      }
+      case "open_uri": {
+        const uri = String(a.uri ?? a.url ?? a.target ?? "").trim();
+        if (!uri) return { ok: false, text: "Give a link, an intent: link or a settings action." };
+        const out = await deviceRun("open_uri", { uri });
+        return { ok: out.ok, text: out.text };
+      }
+      case "list_apps": {
+        const out = await deviceRun("list_apps", { query: String(a.query ?? "") });
+        return { ok: out.ok, text: out.text };
+      }
+      case "wait": {
+        const ms = Math.max(0, Math.min(5000, Number(a.ms ?? 800) || 800));
+        const out = await deviceRun("wait", { ms });
+        return { ok: out.ok, text: out.text };
+      }
       default:
-        return fail(`Unknown mobile action "${action}". Actions: screen, tap {x,y}, tap_text {text}, type {text}, swipe {direction}, key {key}, home, back, recents, open_app {app}, wait {ms}.`);
+        return { ok: false, text: `Unknown mobile action "${name}".` };
     }
-    return { label, tool: "mobile", result: done.text, showcase: done.showcase, state: done.ok ? "done" : "error" };
-  } catch (error) {
-    return fail(`Mobile screen control failed: ${errorText(error)}`);
+  };
+
+  const callAdb = async (name: string, a: Record<string, unknown>): Promise<MobileOut> => {
+    try {
+      if (name === "screen") {
+        const done = await mobileAdb(ctx.settings.sync, "screen", {});
+        return { ok: done.ok, text: done.text, showcase: done.showcase };
+      }
+      if (name === "tap") {
+        if (hasValue(a.index)) {
+          return { ok: false, text: "Acting on element numbers needs the Lantas Android app (the APK). Use tap with text or x,y." };
+        }
+        if (hasValue(a.x) && hasValue(a.y)) {
+          const done = await mobileAdb(ctx.settings.sync, "tap", { x: Number(a.x), y: Number(a.y) });
+          return { ok: done.ok, text: done.text };
+        }
+        const text = a.text ?? a.label ?? a.target ?? a.name;
+        if (hasValue(text)) {
+          const done = await mobileAdb(ctx.settings.sync, "tap_text", { text: String(text) });
+          return { ok: done.ok, text: done.text };
+        }
+        return { ok: false, text: "tap needs x and y, or the text of the control." };
+      }
+      if (name === "tap_text") {
+        const text = String(a.text ?? a.label ?? a.target ?? "").trim();
+        if (!text) return { ok: false, text: "Give the text of the control to tap." };
+        const done = await mobileAdb(ctx.settings.sync, "tap_text", { text });
+        return { ok: done.ok, text: done.text };
+      }
+      if (name === "type") {
+        const text = String(a.text ?? a.value ?? "");
+        if (!text) return { ok: false, text: "Give the text to type." };
+        const done = await mobileAdb(ctx.settings.sync, "type", { text });
+        return { ok: done.ok, text: done.text };
+      }
+      if (name === "swipe" || name === "scroll") {
+        let direction = String(a.direction ?? (name === "scroll" ? "down" : "up"));
+        if (name === "scroll") direction = direction === "down" ? "up" : direction === "up" ? "down" : direction;
+        const done = await mobileAdb(ctx.settings.sync, "swipe", {
+          direction,
+          x1: hasValue(a.x1) ? Number(a.x1) : undefined,
+          y1: hasValue(a.y1) ? Number(a.y1) : undefined,
+          x2: hasValue(a.x2) ? Number(a.x2) : undefined,
+          y2: hasValue(a.y2) ? Number(a.y2) : undefined,
+          duration: hasValue(a.duration) ? Number(a.duration) : undefined,
+        });
+        return { ok: done.ok, text: done.text };
+      }
+      if (name === "key") {
+        let key = String(a.key ?? a.name ?? a.action ?? "enter")
+          .toLowerCase()
+          .replace(/[\s-]+/g, "_");
+        if (["key", "press", "press_key"].includes(key)) key = "enter";
+        const done = await mobileAdb(ctx.settings.sync, "key", { key });
+        return { ok: done.ok, text: done.text };
+      }
+      if (name === "open_app") {
+        const app = String(a.app ?? a.name ?? a.package ?? "").trim();
+        if (!app) return { ok: false, text: "Say which app to open." };
+        const done = await mobileAdb(ctx.settings.sync, "open_app", {
+          app,
+          package: hasValue(a.package) ? String(a.package) : "",
+        });
+        return { ok: done.ok, text: done.text };
+      }
+      if (name === "wait") {
+        const ms = Math.max(0, Math.min(5000, Number(a.ms ?? 800) || 800));
+        const done = await mobileAdb(ctx.settings.sync, "wait", { ms });
+        return { ok: done.ok, text: done.text };
+      }
+      if (name === "open_uri") {
+        return { ok: false, text: "open_uri needs the Lantas Android app (the APK). In Expo Go use the phone tool action open_url." };
+      }
+      if (name === "list_apps") {
+        return { ok: false, text: "Listing apps needs the Lantas Android app (the APK). Try open_app with the app name." };
+      }
+      if (name === "long_press") {
+        return { ok: false, text: "Long-press needs the Lantas Android app (the APK)." };
+      }
+      return { ok: false, text: `Unknown mobile action "${name}".` };
+    } catch (error) {
+      return { ok: false, text: `Mobile screen control failed: ${errorText(error)}` };
+    }
+  };
+
+  const run = useNative ? callNative : callAdb;
+
+  const freshScreen = async (): Promise<string> => {
+    try {
+      if (useNative) {
+        const out = await deviceRun("screen", { screenshot: false });
+        return out.ok ? out.text : "";
+      }
+      const out = await mobileAdb(ctx.settings.sync, "screen", {});
+      return out.ok ? out.text : "";
+    } catch {
+      return "";
+    }
+  };
+
+  const settleFor = (name: string): number => {
+    if (name === "open_app" || name === "open_uri") return 950;
+    if (name === "type" || name === "key") return 600;
+    if (name === "scroll" || name === "swipe") return 450;
+    return 420;
+  };
+
+  if (action === "batch") {
+    const list = Array.isArray(args.actions) ? args.actions : Array.isArray(args.steps) ? args.steps : [];
+    if (!list.length) return fail("batch needs an actions list.");
+    const pieces: string[] = [];
+    let allOk = true;
+    for (let i = 0; i < list.length && i < 10; i += 1) {
+      if (ctx.signal?.aborted) break;
+      const raw = (list[i] ?? {}) as Record<string, unknown>;
+      const nested =
+        raw.args && typeof raw.args === "object" && !Array.isArray(raw.args) ? (raw.args as Record<string, unknown>) : {};
+      const stepArgs: Record<string, unknown> = { ...nested };
+      for (const [key, value] of Object.entries(raw)) {
+        if (!["action", "tool", "name", "args"].includes(key)) stepArgs[key] = value;
+      }
+      const guessed =
+        raw.action ??
+        raw.tool ??
+        raw.name ??
+        (hasValue(raw.x) ? "tap" : hasValue(raw.app) ? "open_app" : hasValue(raw.text) ? "tap" : "wait");
+      const stepAct = mobileAction(guessed);
+      let result: MobileOut;
+      if (stepAct === "batch") {
+        result = { ok: false, text: "batch cannot contain batch." };
+      } else if (stepAct === "screen") {
+        result = await run("screen", { screenshot: false });
+      } else if (
+        (stepAct === "tap" || stepAct === "tap_text") &&
+        !hasValue(stepArgs.index) &&
+        !(hasValue(stepArgs.x) && hasValue(stepArgs.y))
+      ) {
+        const target = String(stepArgs.text ?? stepArgs.target ?? stepArgs.label ?? "").trim();
+        if (!target) {
+          result = { ok: false, text: "tap needs index, x and y, or target." };
+        } else {
+          result = { ok: false, text: "No control found." };
+          for (let attempt = 0; attempt < 6; attempt += 1) {
+            result = await run("tap_text", { text: target });
+            if (result.ok) break;
+            await delay(350);
+          }
+        }
+      } else if (stepAct === "type" && hasValue(stepArgs.target) && !hasValue(stepArgs.index)) {
+        const target = String(stepArgs.target).trim();
+        const value = String(stepArgs.text ?? stepArgs.value ?? "");
+        let found: MobileOut = { ok: false, text: "Field not found." };
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          found = await run("tap_text", { text: target });
+          if (found.ok) break;
+          await delay(350);
+        }
+        if (!found.ok) {
+          result = { ok: false, text: `Could not find the field "${target}".` };
+        } else {
+          result = await run("type", { text: value, submit: stepArgs.submit || stepArgs.enter });
+        }
+      } else if (stepAct === "wait") {
+        const waitOut = await run("wait", stepArgs);
+        result = { ok: true, text: waitOut.text };
+      } else {
+        result = await run(stepAct, stepArgs);
+      }
+      pieces.push(`Step ${i + 1} (${stepAct}): ${result.text}`);
+      if (!result.ok) {
+        allOk = false;
+        break;
+      }
+      if (stepAct !== "wait" && stepAct !== "screen") await delay(settleFor(stepAct));
+    }
+    if (allOk) await delay(400);
+    const screen = await freshScreen();
+    return {
+      label: toolLabel(call),
+      tool: "mobile",
+      result: `${pieces.join("\n")}${screen ? `\n\nCurrent screen:\n${screen}` : ""}`.trim(),
+      state: allOk ? "done" : "error",
+    };
   }
+
+  const result = await run(action, args);
+  const mutates = ["tap", "tap_text", "long_press", "type", "swipe", "scroll", "key", "open_app", "open_uri"].includes(action);
+  if (!mutates) {
+    if (!result.ok && action !== "screen") {
+      return { label, tool: "mobile", result: result.text, state: "error" };
+    }
+    return {
+      label: toolLabel(call),
+      tool: "mobile",
+      result: result.text,
+      showcase: result.showcase,
+      state: result.ok ? "done" : "error",
+    };
+  }
+  if (result.ok) await delay(settleFor(action));
+  const screen = await freshScreen();
+  return {
+    label: toolLabel(call),
+    tool: "mobile",
+    result: `${result.text}${screen ? `\n\nCurrent screen:\n${screen}` : ""}`,
+    showcase: result.showcase,
+    state: result.ok ? "done" : "error",
+  };
 }
 
 /* --------------------------------------------------------------- entry */

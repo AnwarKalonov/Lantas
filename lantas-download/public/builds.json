@@ -4,7 +4,7 @@
       "version": "1.66.0",
       "label": "Lantas 1.66.0 development build",
       "dev": true,
-      "builtAt": "2027-01-02T00:53:21Z",
+      "builtAt": "2027-01-02T02:20:52Z",
       "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-arm64.dmg",
       "arch": "arm64",
       "platforms": {
@@ -13,35 +13,45 @@
           "arch": "Apple silicon",
           "format": "dmg",
           "file": "Lantas-1.66.0-arm64.dmg",
-          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-arm64.dmg"
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-arm64.dmg",
+          "size": 212901035,
+          "sha256": "522dbf2b6e8428089b0c3cb3c01f5763ce24fa8db6d88a28a76996e7c1195ea6"
         },
         "macos-x64": {
           "label": "macOS (Intel)",
           "arch": "Intel",
           "format": "dmg",
           "file": "Lantas-1.66.0-x64.dmg",
-          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-x64.dmg"
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-x64.dmg",
+          "size": 217411585,
+          "sha256": "8f27de14e20bcf48c545c17c032ed7b220e333410f6809f1721995a1182eaf5f"
         },
         "windows": {
           "label": "Windows",
           "arch": "x64",
           "format": "exe",
           "file": "Lantas-1.66.0-x64-setup.exe",
-          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-x64-setup.exe"
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-x64-setup.exe",
+          "size": 95860810,
+          "sha256": "1189b270cdefcfccb8b3d425fb290fa62345e6f02aa6e70805a7149fca5313d2"
         },
         "linux": {
           "label": "Linux",
           "arch": "amd64",
           "format": "AppImage",
           "file": "Lantas-1.66.0-amd64.AppImage",
-          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-amd64.AppImage"
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-amd64.AppImage",
+          "size": 244120056,
+          "sha256": "bff8eed0b133217741d86663b07fa27a92efb5b78b0a02246691133e5df98c4b"
         },
         "linux-deb": {
           "label": "Linux (Debian)",
           "arch": "amd64",
           "format": "deb",
           "file": "Lantas-1.66.0-amd64.deb",
-          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-amd64.deb"
+          "url": "https://github.com/AnwarKalonov/Lantas/releases/download/dev-latest/Lantas-1.66.0-amd64.deb",
+          "size": 172505564,
+          "sha256": "185286bbbb8517453932b10a7385e92eca031a9ecdfdf604d7081d37b85b5d8a"
         }
       },
       "sections": [
@@ -72,7 +82,9 @@
         "Phone app: desktop mascots, appearance, mic button, system and API voice, permissions, skills, integrations, MCP, projects with files and GitHub.",
         "Local models from your computer work on the phone through the new “This computer” provider.",
         "Mobile control and remote MCP through the paired computer."
-      ]
+      ],
+      "size": 212901035,
+      "sha256": "522dbf2b6e8428089b0c3cb3c01f5763ce24fa8db6d88a28a76996e7c1195ea6"
     },
     {
       "version": "1.65.0",

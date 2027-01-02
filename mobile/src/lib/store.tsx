@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AppState as RNAppState } from "react-native";
+import { AppState as RNAppState, DeviceEventEmitter } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { File, Paths } from "expo-file-system";
 import * as Network from "expo-network";
@@ -33,6 +33,8 @@ import {
   syncWithComputer,
   withComputerProvider,
 } from "./sync";
+import { hasNativeDevice, notchApplyBoard, notchGetBoard } from "./device";
+import type { BoardPayload } from "./sync";
 import type { ToolCall } from "./tools";
 import type {
   AccentId,
@@ -339,6 +341,8 @@ interface StoreValue {
   setSettingsOpen: (open: boolean) => void;
   setProjectsOpen: (open: boolean) => void;
   openSettings: () => void;
+  /** Goes back to the home screen (no chat selected). */
+  goHome: () => void;
   createSession: (agent?: AgentId, provider?: ProviderId, model?: string) => string;
   selectSession: (id: string) => void;
   deleteSession: (id: string) => void;
@@ -453,6 +457,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
     return () => subscription.remove();
   }, []);
+
+  /** Back to the home screen: no chat open, chat mode, overlays stay as they are. */
+  const goHome = useCallback(() => {
+    commit((prev) => ({ ...prev, activeId: null }));
+    setModeState("chat");
+  }, [commit]);
 
   /* ------------------------------------------------------------ settings */
 
@@ -664,6 +674,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setSync("connecting");
       try {
         const snapshot = stateRef.current;
+        // Clipboard history and Shelf: push this phone's items, take the merged board back.
+        let board: BoardPayload | undefined;
+        if (hasNativeDevice()) {
+          const nativeBoard = await notchGetBoard(true).catch(() => null);
+          if (nativeBoard) {
+            board = {
+              clips: nativeBoard.clips,
+              clipDeleted: nativeBoard.clipDeleted,
+              clearedAt: nativeBoard.clearedAt,
+              shelf: nativeBoard.shelf,
+              shelfDeleted: nativeBoard.shelfDeleted,
+            };
+          }
+        }
         const answer = await syncWithComputer(cfg, {
           deviceId: cfg.deviceId,
           deviceName: cfg.deviceName,
@@ -672,7 +696,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           settingsUpdatedAt: snapshot.settingsUpdatedAt,
           deleted: snapshot.deleted,
           projects: snapshot.projects,
+          ...(board ? { board } : {}),
         });
+        if (hasNativeDevice() && answer.board) {
+          const merged = answer.board;
+          void notchApplyBoard({
+            clips: merged.clips,
+            shelf: merged.shelf,
+            shelfRemove: merged.shelfRemove,
+            clipClearedAt: merged.clipClearedAt,
+          }).catch(() => undefined);
+        }
         if (streamingRef.current) {
           syncingRef.current = false;
           setSync("connected");
@@ -806,11 +840,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const netSub = Network.addNetworkStateListener((network) => {
       if (network.isConnected) tick();
     });
+    // A new clipboard clip, a shared file or a delete on the phone syncs right away.
+    const boardSub = DeviceEventEmitter.addListener("LantasNotchBoard", () => {
+      tick();
+    });
     return () => {
       stopped = true;
       clearInterval(timer);
       appSub.remove();
       netSub.remove();
+      boardSub.remove();
     };
   }, [hydrated, state.settings.sync.url, state.settings.sync.token, state.settings.sync.autoSync, setSync, syncNow]);
 
@@ -1068,6 +1107,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setSettingsOpen,
       setProjectsOpen,
       openSettings: () => setSettingsOpen(true),
+      goHome,
       createSession,
       selectSession,
       deleteSession,
@@ -1099,6 +1139,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       syncStatus,
       toast,
       setMode,
+      goHome,
       createSession,
       selectSession,
       deleteSession,

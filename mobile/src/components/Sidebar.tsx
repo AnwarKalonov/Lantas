@@ -1,11 +1,15 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
+  Animated,
+  Easing,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -36,7 +40,55 @@ export function Sidebar() {
     syncStatus,
   } = useStore();
   const insets = useSafeAreaInsets();
+  const { width: screenW } = useWindowDimensions();
+  const panelW = Math.min(322, (screenW * 82) / 100);
   const [query, setQuery] = useState("");
+  const [mounted, setMounted] = useState(sidebarOpen);
+  const anim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (sidebarOpen) {
+      setMounted(true);
+      Animated.timing(anim, {
+        toValue: 1,
+        duration: 250,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    } else if (mounted) {
+      Animated.timing(anim, {
+        toValue: 0,
+        duration: 190,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) setMounted(false);
+      });
+    }
+  }, [sidebarOpen, mounted, anim]);
+
+  // Swipe the panel left to close it.
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) => g.dx < -12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+        onPanResponderMove: (_, g) => {
+          const next = 1 + g.dx / panelW;
+          anim.setValue(Math.max(0, Math.min(1, next)));
+        },
+        onPanResponderRelease: (_, g) => {
+          if (g.dx < -70 || g.vx < -0.45) {
+            setSidebarOpen(false);
+          } else {
+            Animated.spring(anim, { toValue: 1, useNativeDriver: true, speed: 18, bounciness: 4 }).start();
+          }
+        },
+        onPanResponderTerminate: () => {
+          Animated.spring(anim, { toValue: 1, useNativeDriver: true, speed: 18, bounciness: 4 }).start();
+        },
+      }),
+    [anim, panelW, setSidebarOpen],
+  );
 
   const sessions = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -49,7 +101,7 @@ export function Sidebar() {
     });
   }, [state.sessions, query]);
 
-  if (!sidebarOpen) return null;
+  if (!mounted) return null;
 
   const settings = state.settings;
   const activeProvider = providerMeta(settings.defaultProvider);
@@ -70,10 +122,20 @@ export function Sidebar() {
     ]);
   };
 
+  const translateX = anim.interpolate({ inputRange: [0, 1], outputRange: [-panelW - 12, 0] });
+
   return (
-    <View style={[StyleSheet.absoluteFill, { zIndex: 15 }]}>
-      <Pressable style={styles.backdrop} onPress={() => setSidebarOpen(false)} />
-      <View style={[styles.panel, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 10 }]}>
+    <View style={[StyleSheet.absoluteFill, { zIndex: 15 }]} pointerEvents={sidebarOpen ? "auto" : "none"}>
+      <Animated.View style={[StyleSheet.absoluteFill, { opacity: anim }]}>
+        <Pressable style={styles.backdrop} onPress={() => setSidebarOpen(false)} />
+      </Animated.View>
+      <Animated.View
+        {...pan.panHandlers}
+        style={[
+          styles.panel,
+          { width: panelW, paddingTop: insets.top + 10, paddingBottom: insets.bottom + 10, transform: [{ translateX }] },
+        ]}
+      >
         <View style={styles.brandRow}>
           <Mascot size={30} />
           <Text style={styles.brand}>Lantas</Text>
@@ -198,7 +260,7 @@ export function Sidebar() {
             <Text style={styles.settingsText}>Settings</Text>
           </Pressable>
         </View>
-      </View>
+      </Animated.View>
     </View>
   );
 }
@@ -210,7 +272,6 @@ const styles = StyleSheet.create({
     left: 0,
     top: 0,
     bottom: 0,
-    width: "82%",
     maxWidth: 322,
     backgroundColor: "#19191a",
     borderRightWidth: 1,

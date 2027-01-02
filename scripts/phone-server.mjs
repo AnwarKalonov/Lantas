@@ -21,9 +21,12 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 
-const VERSION = "1.66.0";
+const VERSION = "1.70.0";
 const PORT = Number(process.env.LANTAS_PHONE_PORT || 47820);
 const MAX_BODY = 30 * 1024 * 1024;
+/** Synced Shelf files live here on the computer, next to phone-sync.json. */
+const BOARD_MAX_FILE = 3 * 1024 * 1024;
+const BOARD_SYNC_BUDGET = 12 * 1024 * 1024;
 const SHARED_SETTING_KEYS = [
   "defaultAgent",
   "defaultProvider",
@@ -62,6 +65,10 @@ const DATA_DIR = appDataDir();
 const SESSIONS_FILE = path.join(DATA_DIR, "sessions.json");
 const SYNC_FILE = path.join(DATA_DIR, "phone-sync.json");
 const SHOTS_DIR = path.join(DATA_DIR, "phone-shots");
+const BOARD_SHELF_DIR = path.join(DATA_DIR, "phone-shelf");
+// The desktop app's clipboard history and the snapshot its notch reads.
+const DESKTOP_CLIPBOARD_FILE = path.join(os.homedir(), ".lantas", "clipboard-history.json");
+const DESKTOP_NOTCH_CLIPBOARD_FILE = path.join(os.homedir(), ".lantas", "notch", "clipboard.json");
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 function log(message) {
@@ -96,7 +103,212 @@ function loadSyncState() {
     phoneSharedSettings: saved.phoneSharedSettings && typeof saved.phoneSharedSettings === "object" ? saved.phoneSharedSettings : {},
     phoneProviders: saved.phoneProviders && typeof saved.phoneProviders === "object" ? saved.phoneProviders : {},
     desktopBeforePhone: typeof saved.desktopBeforePhone === "string" ? saved.desktopBeforePhone : "",
+    board: normalizeBoard(saved.board),
   };
+}
+
+/* ------------------------------------------------------ clipboard & shelf */
+
+/** The shared board: phone clipboard clips, the Shelf, and delete tombstones. */
+function normalizeBoard(raw) {
+  const b = raw && typeof raw === "object" ? raw : {};
+  const tombstones = (list) =>
+    (Array.isArray(list) ? list : [])
+      .filter((item) => item && typeof item.id === "string" && item.id)
+      .map((item) => ({ id: String(item.id), at: Number(item.at) || 0 }));
+  return {
+    clips: (Array.isArray(b.clips) ? b.clips : [])
+      .filter((clip) => clip && typeof clip.id === "string" && typeof clip.text === "string" && clip.text.trim())
+      .map((clip) => ({
+        id: String(clip.id),
+        text: String(clip.text).slice(0, 4000),
+        at: Number(clip.at) || 0,
+        source: "phone",
+      })),
+    clipDeleted: tombstones(b.clipDeleted),
+    shelf: (Array.isArray(b.shelf) ? b.shelf : [])
+      .filter((item) => item && typeof item.id === "string" && item.id)
+      .map((item) => ({
+        id: String(item.id),
+        name: String(item.name || "Shared file").slice(0, 160),
+        size: Number(item.size) || 0,
+        kind: String(item.kind || "file"),
+        added: Number(item.added) || 0,
+        source: item.source === "desktop" ? "desktop" : "phone",
+        mime: String(item.mime || ""),
+      })),
+    shelfDeleted: tombstones(b.shelfDeleted),
+    clearedAt: Number(b.clearedAt) || 0,
+  };
+}
+
+function mergeTombstones(a, b) {
+  const map = new Map();
+  for (const item of [...(a || []), ...(b || [])]) {
+    if (!item || !item.id) continue;
+    const at = Number(item.at) || 0;
+    const existing = map.get(item.id);
+    if (!existing || at > existing.at) map.set(item.id, { id: item.id, at });
+  }
+  return [...map.values()].sort((x, y) => y.at - x.at).slice(0, 400);
+}
+
+function shelfFilePath(id) {
+  return path.join(BOARD_SHELF_DIR, `${String(id).replace(/[^a-zA-Z0-9_-]/g, "_")}.bin`);
+}
+
+function writeShelfData(id, base64) {
+  try {
+    fs.mkdirSync(BOARD_SHELF_DIR, { recursive: true });
+    const bytes = Buffer.from(String(base64), "base64");
+    if (!bytes.length || bytes.length > BOARD_MAX_FILE) return 0;
+    fs.writeFileSync(shelfFilePath(id), bytes);
+    return bytes.length;
+  } catch {
+    return 0;
+  }
+}
+
+function readShelfData(id) {
+  try {
+    const file = shelfFilePath(id);
+    if (!fs.existsSync(file)) return "";
+    const stat = fs.statSync(file);
+    if (!stat.isFile() || stat.size <= 0 || stat.size > BOARD_MAX_FILE) return "";
+    return fs.readFileSync(file).toString("base64");
+  } catch {
+    return "";
+  }
+}
+
+function deleteShelfData(id) {
+  try {
+    fs.rmSync(shelfFilePath(id), { force: true });
+  } catch {
+    /* already gone */
+  }
+}
+
+/** Desktop clipboard history, read from the file the desktop app keeps. */
+function readDesktopClips() {
+  const raw = readJson(DESKTOP_CLIPBOARD_FILE, []);
+  const rows = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (const row of rows) {
+    if (!row || typeof row.text !== "string" || !row.text.trim()) continue;
+    // Clips that came from the phone are stored in the board itself.
+    if (String(row.source || "").toLowerCase() === "phone") continue;
+    out.push({
+      id: String(row.id || `c${Number(row.at) || 0}`),
+      text: row.text,
+      at: Number(row.at) || 0,
+      source: "desktop",
+    });
+  }
+  return out;
+}
+
+/** Mirrors the merged clipboard into the desktop history and the notch snapshot. */
+function writeDesktopClips(items) {
+  try {
+    const history = items.map((clip) => ({
+      id: clip.id,
+      text: clip.text,
+      at: clip.at,
+      source: clip.source === "phone" ? "phone" : "desktop",
+    }));
+    for (const file of [DESKTOP_CLIPBOARD_FILE, DESKTOP_NOTCH_CLIPBOARD_FILE]) {
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        const compact = file === DESKTOP_NOTCH_CLIPBOARD_FILE;
+        const temp = `${file}.${process.pid}.tmp`;
+        fs.writeFileSync(temp, compact ? JSON.stringify(history) : JSON.stringify(history, null, 2));
+        fs.renameSync(temp, file);
+      } catch {
+        /* the computer may not have the desktop app installed */
+      }
+    }
+  } catch {
+    /* never let the board break a sync */
+  }
+}
+
+/** Merges the phone's clipboard and Shelf with the computer's and answers both lists. */
+function mergeBoard(incomingRaw) {
+  const board = state.board;
+  const incoming = normalizeBoard(incomingRaw);
+  board.clearedAt = Math.max(Number(board.clearedAt) || 0, Number(incoming.clearedAt) || 0);
+  board.clipDeleted = mergeTombstones(board.clipDeleted, incoming.clipDeleted);
+  board.shelfDeleted = mergeTombstones(board.shelfDeleted, incoming.shelfDeleted);
+  const clipDead = new Map(board.clipDeleted.map((t) => [t.id, t.at]));
+  const shelfDead = new Map(board.shelfDeleted.map((t) => [t.id, t.at]));
+
+  // Phone clipboard clips.
+  for (const clip of incoming.clips) {
+    if (clipDead.has(clip.id) || clip.at <= board.clearedAt) continue;
+    const existing = board.clips.find((item) => item.id === clip.id);
+    if (existing) {
+      existing.text = clip.text;
+      existing.at = Math.max(existing.at || 0, clip.at);
+    } else {
+      board.clips.push({ id: clip.id, text: clip.text.slice(0, 4000), at: clip.at, source: "phone" });
+    }
+  }
+  board.clips = board.clips
+    .filter((clip) => !clipDead.has(clip.id) && (Number(clip.at) || 0) > board.clearedAt)
+    .sort((a, b) => (b.at || 0) - (a.at || 0))
+    .slice(0, 80);
+
+  // Phone Shelf items and their files.
+  for (const item of incoming.shelf) {
+    if (shelfDead.has(item.id)) continue;
+    let stored = board.shelf.find((row) => row.id === item.id);
+    if (!stored) {
+      stored = { ...item, source: item.source === "desktop" ? "desktop" : "phone" };
+      board.shelf.push(stored);
+    }
+    const raw = incomingRaw && Array.isArray(incomingRaw.shelf) ? incomingRaw.shelf.find((row) => row && row.id === item.id) : null;
+    if (raw && typeof raw.data === "string" && raw.data.length > 0 && raw.data.length <= Math.ceil(BOARD_MAX_FILE * 1.4)) {
+      if (!readShelfData(item.id)) {
+        const size = writeShelfData(item.id, raw.data);
+        if (size > 0) stored.size = size;
+      }
+    }
+  }
+  for (const key of [...shelfDead.keys()]) deleteShelfData(key);
+  board.shelf = board.shelf.filter((item) => !shelfDead.has(item.id));
+
+  // Merged clipboard: computer clips + phone clips, newest first, deletes applied.
+  const desktop = readDesktopClips().filter((clip) => !clipDead.has(clip.id) && clip.at > board.clearedAt);
+  const byText = new Map();
+  for (const clip of [...desktop, ...board.clips]) {
+    if (!clip.text || !clip.text.trim()) continue;
+    if (clipDead.has(clip.id) || clip.at <= board.clearedAt) continue;
+    const prev = byText.get(clip.text);
+    if (!prev || (clip.at || 0) >= (prev.at || 0)) byText.set(clip.text, clip);
+  }
+  const clips = [...byText.values()].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 80);
+  writeDesktopClips(clips);
+
+  // Merged Shelf: send files the phone does not have yet (within the sync budget).
+  const shelf = board.shelf.slice().sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, 80);
+  const serverIds = new Set(shelf.map((item) => item.id));
+  const incomingShelfIds = new Set(incoming.shelf.map((item) => item.id));
+  const shelfRemove = [...incomingShelfIds].filter((id) => !serverIds.has(id));
+  const answerShelf = [];
+  let budget = BOARD_SYNC_BUDGET;
+  for (const item of shelf) {
+    const out = { ...item };
+    if (!incomingShelfIds.has(item.id) && budget > 0) {
+      const data = readShelfData(item.id);
+      if (data && data.length * 0.75 <= budget) {
+        out.data = data;
+        budget -= Math.floor(data.length * 0.75);
+      }
+    }
+    answerShelf.push(out);
+  }
+  return { clips, shelf: answerShelf, shelfRemove, clipClearedAt: board.clearedAt };
 }
 
 const state = loadSyncState();
@@ -381,6 +593,7 @@ async function handleSync(req, res) {
   const incomingSettings = body.settings && typeof body.settings === "object" ? body.settings : null;
   const incomingStamp = typeof body.settingsUpdatedAt === "number" ? body.settingsUpdatedAt : 0;
   const incomingProjects = Array.isArray(body.projects) ? body.projects : [];
+  const incomingBoard = body.board && typeof body.board === "object" ? body.board : null;
 
   const desktop = readDesktop();
   let desktopSettings = desktop.settings;
@@ -448,6 +661,7 @@ async function handleSync(req, res) {
     (a, b) => (b.updated ?? 0) - (a.updated ?? 0),
   );
   const projects = mergeProjects(desktop.raw?.projects, incomingProjects);
+  const boardAnswer = mergeBoard(incomingBoard);
 
   writeDesktop(sessions, desktopSettings, projects);
   state.lastDesktopSettings = JSON.stringify(desktopSettings);
@@ -470,6 +684,7 @@ async function handleSync(req, res) {
     projects,
     skills: Array.isArray(desktop.raw?.skills) ? desktop.raw.skills : desktopSettings.skills ?? [],
     mcpServers: Array.isArray(desktop.raw?.mcpServers) ? desktop.raw.mcpServers : desktopSettings.mcpServers ?? [],
+    board: boardAnswer,
   });
 }
 

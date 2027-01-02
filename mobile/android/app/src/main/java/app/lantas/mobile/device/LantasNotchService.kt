@@ -6,11 +6,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
@@ -21,7 +21,6 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
-import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -49,14 +48,14 @@ import kotlin.math.max
  * When accessibility is off but "display over other apps" is allowed, it falls
  * back to TYPE_APPLICATION_OVERLAY drawn below the status bar.
  *
- * This service mirrors the phone's own state; it does not run its own timers.
- * Music appears only while music is playing. Timers and stopwatches come from
- * the phone's Clock app notification. Notifications, media info and the Clock
- * timer need notification access; everything else works without it.
+ * This service mirrors the phone's own state:
+ *  - music: the active media session (art, title, artist, play/pause, skip);
+ *  - timer / stopwatch: the phone Clock notification, controlled with that
+ *    notification's own Pause / Resume / +1 min / Stop actions;
+ *  - clipboard and Shelf: LantasBoardStore, shared with the paired computer.
  *
- * Original Kotlin code written for Lantas. Smart Island (GPL-3.0), Boring Notch,
- * Dynamic Island, Dot Island and Material Island were feature and look
- * references only; no code was copied from them.
+ * Original Kotlin code written for Lantas. Smart Island (GPL-3.0) was a UI
+ * reference for the live music and timer layout only; no code was copied.
  */
 class LantasNotchService : Service(), LantasNotchView.Host {
 
@@ -76,24 +75,28 @@ class LantasNotchService : Service(), LantasNotchView.Host {
     // Live data.
     private var media = NotchMedia()
     private var activeController: MediaController? = null
-    private var notifications: List<NotchNotification> = emptyList()
     private var phoneTimer: NotchTimer? = null
-    private var clipboardText = ""
-    private var clipboardReadable = false
-    private var batteryPct = 0
-    private var charging = false
-    private var alarmText = ""
+    private var timerTotals = HashMap<String, Long>()
+    private var clips: List<NotchClip> = emptyList()
+    private var shelf: List<NotchShelfItem> = emptyList()
     private var lastLiveRefresh = 0L
+    private var lastClipPoke = 0L
+    private var lastClipText = ""
+    private var lastClipboardRead = 0L
     private val iconCache = ConcurrentHashMap<String, Drawable>()
 
     private val tickRunnable = object : Runnable {
         override fun run() {
             val v = view
-            if (v != null && v.isExpandedNow()) {
-                val now = SystemClock.uptimeMillis()
-                if (now - lastLiveRefresh >= 850L) refreshLiveData()
+            val now = SystemClock.uptimeMillis()
+            val expandedNow = v?.isExpandedNow() == true
+            val gap = if (expandedNow) 850L else 1600L
+            if (v != null && now - lastLiveRefresh >= gap) refreshLiveData()
+            if (now - lastClipboardRead >= 2200L) {
+                lastClipboardRead = now
+                readSystemClipboard()
             }
-            main.postDelayed(this, 500L)
+            main.postDelayed(this, 400L)
         }
     }
 
@@ -183,7 +186,7 @@ class LantasNotchService : Service(), LantasNotchView.Host {
             val notification = builder
                 .setSmallIcon(R.drawable.ic_stat_lantas)
                 .setContentTitle("Lantas notch is on")
-                .setContentText("Tap the camera for the Lantas AI bar, clipboard, shelf and widgets.")
+                .setContentText("Tap the camera for Lantas AI, your Shelf, clipboard, music and timers.")
                 .setContentIntent(tap)
                 .setOngoing(true)
                 .setShowWhen(false)
@@ -250,7 +253,6 @@ class LantasNotchService : Service(), LantasNotchView.Host {
             w = dm.widthPixels
             h = dm.heightPixels
         }
-        // Some skins pad the cutout rect; use it only when it looks like a real camera hole.
         val c = cutout
         if (c != null) {
             val sb = statusBarHeight()
@@ -462,16 +464,41 @@ class LantasNotchService : Service(), LantasNotchView.Host {
         }
     }
 
-    override fun onRefreshClipboard() {
-        refreshClipboard()
+    override fun onRefreshBoard() {
+        refreshBoard()
+        readSystemClipboard()
         main.post { refreshLiveData() }
+    }
+
+    override fun onCopyClip(text: String) {
+        if (text.isEmpty()) return
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("Lantas", text))
+            lastClipText = text.trim()
+        } catch (_: Throwable) {
+        }
+        LantasBoardStore.recordClip(this, text)
+    }
+
+    override fun onDeleteClip(id: String) {
+        LantasBoardStore.deleteClip(this, id)
+    }
+
+    override fun onClearClips() {
+        LantasBoardStore.clearClips(this)
+    }
+
+    override fun onDeleteShelf(id: String) {
+        LantasBoardStore.deleteShelf(this, id)
+        toast("Removed from Shelf.")
     }
 
     override fun onOpenFile(file: File) {
         try {
             val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mimeOf(file))
+                setDataAndType(uri, LantasBoardStore.mimeOfName(file.name))
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             startActivity(intent)
@@ -551,40 +578,50 @@ class LantasNotchService : Service(), LantasNotchView.Host {
         }
     }
 
+    fun onBoardChanged() {
+        main.post {
+            refreshBoard()
+            refreshLiveData()
+        }
+    }
+
+    private fun refreshBoard() {
+        clips = try {
+            LantasBoardStore.clips(this)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        shelf = try {
+            LantasBoardStore.shelf(this)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
     private fun refreshLiveData() {
-        refreshClipboard()
+        refreshBoard()
         refreshMedia()
         refreshPhoneTimer()
-        refreshNotifications()
-        refreshBattery()
-        refreshAlarm()
-        view?.setLiveData(
-            media,
-            notifications,
-            LantasNotificationListener.hasAccess(this),
-            clipboardText,
-            clipboardReadable,
-            phoneTimer,
-            batteryPct,
-            charging,
-            alarmText,
-        )
+        view?.setLiveData(media, phoneTimer, clips, shelf, LantasNotificationListener.hasAccess(this))
         lastLiveRefresh = SystemClock.uptimeMillis()
     }
 
-    private fun refreshClipboard() {
+    /** Reads the phone clipboard when Android lets a background app read it. */
+    private fun readSystemClipboard() {
         try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             val clip = cm?.primaryClip
             if (clip != null && clip.itemCount > 0) {
                 val value = clip.getItemAt(0).coerceToText(this)?.toString()?.trim().orEmpty()
-                if (value.isNotEmpty()) {
-                    clipboardText = value.take(400)
-                    clipboardReadable = true
+                if (value.isNotEmpty() && value != lastClipText) {
+                    lastClipText = value
+                    if (LantasBoardStore.recordClip(this, value)) {
+                        // recordClip tells the service and the JS bridge.
+                    }
                 }
             }
         } catch (_: Throwable) {
-            // Android keeps other apps' clipboard private. Keep the last text Lantas could read.
+            // Android keeps other apps' clipboard private in the background.
         }
     }
 
@@ -679,9 +716,31 @@ class LantasNotchService : Service(), LantasNotchView.Host {
         }
     }
 
+    private fun actionKind(title: String): String {
+        val t = title.lowercase()
+        return when {
+            t.contains("+1") || t.contains("1 min") || t.contains("add") || t.contains("minute") || t.contains("snooze") -> "plus1"
+            t.contains("resume") || t.contains("start") || t.contains("continue") || t.contains("play") -> "resume"
+            t.contains("pause") || t.contains("hold") -> "pause"
+            t.contains("stop") || t.contains("dismiss") || t.contains("delete") || t.contains("cancel") || t.contains("clear") || t.contains("reset") || t.contains("end") -> "stop"
+            else -> "other"
+        }
+    }
+
+    private fun parseClock(text: String): Long {
+        val m = Regex("(\\d{1,2}:)?\\d{1,2}:\\d{2}").find(text) ?: return 0L
+        val parts = m.value.split(":").mapNotNull { it.toLongOrNull() }
+        return when (parts.size) {
+            3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]) * 1000L
+            2 -> (parts[0] * 60L + parts[1]) * 1000L
+            else -> 0L
+        }
+    }
+
     /**
-     * Mirrors the phone's own Clock timer or stopwatch from its notification.
-     * Lantas never creates a timer of its own.
+     * Mirrors the phone's own Clock timer or stopwatch from its notification,
+     * and keeps that notification's action buttons so the notch can pause,
+     * resume, add a minute or stop the timer with the Clock app's own controls.
      */
     private fun refreshPhoneTimer() {
         if (!LantasNotificationListener.hasAccess(this)) {
@@ -727,18 +786,35 @@ class LantasNotchService : Service(), LantasNotchView.Host {
                 } catch (_: Throwable) {
                     null
                 }
+                val actions = ArrayList<NotchTimerAction>()
+                try {
+                    val raw = n.actions
+                    if (raw != null) {
+                        for (a in raw) {
+                            val label = a.title?.toString()?.trim().orEmpty()
+                            if (label.isEmpty()) continue
+                            actions.add(NotchTimerAction(actionKind(label), label, a.actionIntent))
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
                 if (showsChrono && countDown) {
                     val endAt = n.`when`
                     if (endAt > now) {
+                        val remaining = endAt - now
+                        val prev = timerTotals[sbn.key]
+                        if (prev == null || prev < remaining) timerTotals[sbn.key] = remaining
                         found = NotchTimer(
                             title = title.ifEmpty { "Timer" },
                             appLabel = appLabel,
                             stopwatch = false,
                             running = true,
                             anchorMs = endAt,
+                            totalMs = timerTotals[sbn.key] ?: remaining,
                             icon = iconFor(pkg),
                             pendingIntent = intent,
                             key = sbn.key,
+                            actions = actions,
                         )
                     }
                 } else if (showsChrono && !countDown && stopwatch) {
@@ -750,31 +826,44 @@ class LantasNotchService : Service(), LantasNotchView.Host {
                             stopwatch = true,
                             running = true,
                             anchorMs = startAt,
+                            totalMs = 0L,
                             icon = iconFor(pkg),
                             pendingIntent = intent,
                             key = sbn.key,
+                            actions = actions,
                         )
                     }
                 } else if (mentionsTimer) {
-                    // A paused timer usually shows its remaining time as text instead of a chronometer.
-                    val m = Regex("(\\d{1,2}:)?\\d{1,2}:\\d{2}").find(text)
-                    if (m != null) {
-                        val parts = m.value.split(":").mapNotNull { it.toLongOrNull() }
-                        val remaining = when (parts.size) {
-                            3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]) * 1000L
-                            2 -> (parts[0] * 60L + parts[1]) * 1000L
-                            else -> 0L
-                        }
-                        if (remaining > 0L) {
+                    // A paused timer or stopwatch usually shows its time as text.
+                    val remaining = parseClock(text)
+                    if (remaining > 0L) {
+                        if (stopwatch) {
+                            found = NotchTimer(
+                                title = title.ifEmpty { "Stopwatch" },
+                                appLabel = appLabel,
+                                stopwatch = true,
+                                running = false,
+                                anchorMs = remaining,
+                                totalMs = 0L,
+                                icon = iconFor(pkg),
+                                pendingIntent = intent,
+                                key = sbn.key,
+                                actions = actions,
+                            )
+                        } else {
+                            val prev = timerTotals[sbn.key]
+                            if (prev == null || prev < remaining) timerTotals[sbn.key] = remaining
                             found = NotchTimer(
                                 title = title.ifEmpty { "Timer" },
                                 appLabel = appLabel,
                                 stopwatch = false,
                                 running = false,
                                 anchorMs = remaining,
+                                totalMs = timerTotals[sbn.key] ?: remaining,
                                 icon = iconFor(pkg),
                                 pendingIntent = intent,
                                 key = sbn.key,
+                                actions = actions,
                             )
                         }
                     }
@@ -782,112 +871,48 @@ class LantasNotchService : Service(), LantasNotchView.Host {
             } catch (_: Throwable) {
             }
         }
+        // Forget the stored length once that timer is gone.
+        if (found == null) {
+            timerTotals.clear()
+        } else if (timerTotals.size > 3) {
+            val keep = found.key
+            timerTotals.keys.retainAll(setOf(keep))
+        }
         phoneTimer = found
     }
 
-    private fun refreshNotifications() {
-        if (!LantasNotificationListener.hasAccess(this)) {
-            notifications = emptyList()
+    override fun onTimerAction(kind: String) {
+        val t = phoneTimer
+        if (t == null) {
+            toast("No timer is running.")
             return
         }
-        val timerKey = phoneTimer?.key
-        val list = try {
-            LantasNotificationListener.active()
-                .filter { it.packageName != packageName && it.packageName != "android" && it.key != timerKey }
-                .sortedByDescending { it.postTime }
-                .take(8)
-        } catch (_: Throwable) {
-            emptyList()
+        if (kind == "open") {
+            openTimerApp(t)
+            return
         }
-        val out = ArrayList<NotchNotification>()
-        for (sbn in list) {
-            if (out.size >= 3) break
+        val action = t.actions.firstOrNull { it.kind == kind }
+        if (action?.pendingIntent != null) {
             try {
-                val n = sbn.notification
-                val extras = n.extras
-                val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-                val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
-                    ?: extras.getCharSequence(Notification.EXTRA_TEXT)
-                    ?: extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT))
-                    ?.toString()
-                    ?.replace(Regex("\\s+"), " ")
-                    ?.trim()
-                    .orEmpty()
-                if (title.isEmpty() && text.isEmpty()) continue
-                val appLabel = labelFor(sbn.packageName)
-                val icon = iconFor(sbn.packageName) ?: try {
-                    n.smallIcon?.loadDrawable(this)
-                } catch (_: Throwable) {
-                    null
-                }
-                out.add(
-                    NotchNotification(
-                        key = sbn.key,
-                        title = title.ifEmpty { appLabel },
-                        text = text,
-                        appLabel = appLabel,
-                        icon = icon,
-                        time = sbn.postTime,
-                        pendingIntent = n.contentIntent,
-                    ),
-                )
+                action.pendingIntent.send()
             } catch (_: Throwable) {
+                openTimerApp(t)
+                return
             }
-        }
-        notifications = out
-    }
-
-    private fun refreshBattery() {
-        try {
-            val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            if (i != null) {
-                val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-                batteryPct = if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else batteryPct
-                val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-                charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-            }
-        } catch (_: Throwable) {
+            main.postDelayed({ refreshLiveData() }, 300L)
+            main.postDelayed({ refreshLiveData() }, 900L)
+        } else {
+            openTimerApp(t)
         }
     }
 
-    private fun refreshAlarm() {
+    private fun openTimerApp(t: NotchTimer) {
         try {
-            val am = getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-            val next = am?.nextAlarmClock
-            alarmText = if (next != null) android.text.format.DateFormat.getTimeFormat(this).format(Date(next.triggerTime)) else ""
-        } catch (_: Throwable) {
-            alarmText = ""
-        }
-    }
-
-    override fun onOpenNotification(item: NotchNotification) {
-        try {
-            item.pendingIntent?.send()
+            t.pendingIntent?.send()
             view?.collapseFromHost()
         } catch (_: Throwable) {
-            toast("Could not open that notification.")
+            toast("Open the Clock app to see this timer.")
         }
-        main.postDelayed({ refreshLiveData() }, 400L)
-    }
-
-    override fun onDismissNotification(item: NotchNotification) {
-        try {
-            LantasNotificationListener.instance?.cancelNotification(item.key)
-        } catch (_: Throwable) {
-        }
-        main.postDelayed({ refreshLiveData() }, 160L)
-    }
-
-    override fun onClearNotifications() {
-        val listener = LantasNotificationListener.instance
-        for (item in notifications) {
-            try {
-                listener?.cancelNotification(item.key)
-            } catch (_: Throwable) {
-            }
-        }
-        main.postDelayed({ refreshLiveData() }, 200L)
     }
 
     override fun onMediaPrev() {
@@ -939,6 +964,7 @@ class LantasNotchService : Service(), LantasNotchView.Host {
             }
         }
         main.postDelayed({ refreshLiveData() }, 350L)
+        main.postDelayed({ refreshLiveData() }, 900L)
     }
 
     override fun onRequestNotificationAccess() {
@@ -982,35 +1008,6 @@ class LantasNotchService : Service(), LantasNotchView.Host {
         }
     }
 
-    private fun mimeOf(file: File): String {
-        val ext = file.extension.lowercase()
-        return when (ext) {
-            "jpg", "jpeg" -> "image/jpeg"
-            "png" -> "image/png"
-            "webp" -> "image/webp"
-            "gif" -> "image/gif"
-            "bmp" -> "image/bmp"
-            "pdf" -> "application/pdf"
-            "txt", "md", "log", "json", "csv" -> "text/plain"
-            "mp4" -> "video/mp4"
-            "mkv" -> "video/x-matroska"
-            "webm" -> "video/webm"
-            "mp3" -> "audio/mpeg"
-            "m4a" -> "audio/mp4"
-            "wav" -> "audio/wav"
-            "ogg" -> "audio/ogg"
-            "zip" -> "application/zip"
-            "apk" -> "application/vnd.android.package-archive"
-            "doc" -> "application/msword"
-            "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            "xls" -> "application/vnd.ms-excel"
-            "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            "ppt" -> "application/vnd.ms-powerpoint"
-            "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-            else -> "*/*"
-        }
-    }
-
     private fun toast(text: String) {
         try {
             android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
@@ -1043,40 +1040,32 @@ class LantasNotchService : Service(), LantasNotchView.Host {
             return value
         }
 
-        fun update(context: Context, state: String, title: String, detail: String, prompt: String = "") {
-            val intent = Intent(context, LantasNotchService::class.java).apply {
-                putExtra(EXTRA_STATE, state)
-                putExtra(EXTRA_TITLE, title.take(80))
-                putExtra(EXTRA_DETAIL, detail.take(400))
-                putExtra(EXTRA_PROMPT, prompt.take(240))
-            }
-            val running = instance
-            if (running != null) {
-                running.main.post {
-                    running.view?.applyState(state, title.take(80), detail.take(400), prompt.take(240))
-                }
-            } else {
-                startService(context, intent)
-            }
-        }
+        fun loadConfig(context: Context): NotchConfig = NotchConfig.load(context)
 
-        /** Merges a config patch, saves it, and applies it live when the notch is on. */
+        /** Saves a config patch and applies it live when the notch is running. */
         fun configure(context: Context, patch: JSONObject): NotchConfig {
-            val running = instance
-            val base = running?.config ?: NotchConfig.load(context)
-            val next = base.withPatch(patch)
+            val next = NotchConfig.load(context).withPatch(patch)
             NotchConfig.save(context, next)
-            if (running != null) running.applyConfig(next, true)
+            instance?.applyConfig(next, false)
             return next
         }
 
-        fun loadConfig(context: Context): NotchConfig = instance?.config ?: NotchConfig.load(context)
-
-        fun startService(context: Context, intent: Intent) {
+        private fun start(context: Context, state: String, title: String, detail: String, prompt: String) {
+            if (!(LantasAccessibilityService.instance != null || Settings.canDrawOverlays(context))) return
             try {
+                val intent = Intent(context, LantasNotchService::class.java).apply {
+                    putExtra(EXTRA_STATE, state)
+                    putExtra(EXTRA_TITLE, title)
+                    putExtra(EXTRA_DETAIL, detail)
+                    putExtra(EXTRA_PROMPT, prompt)
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
             } catch (_: Throwable) {
             }
+        }
+
+        fun update(context: Context, state: String = "idle", title: String = "", detail: String = "", prompt: String = "") {
+            start(context, state, title, detail, prompt)
         }
 
         fun stop(context: Context) {

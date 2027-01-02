@@ -1,54 +1,69 @@
 {
-  "version": "1.69.0",
-  "label": "Lantas 1.69.0 for Android",
-  "builtAt": "2027-01-02T08:48:36Z",
-  "file": "Lantas-1.69.0-android-arm64.apk",
-  "url": "/Lantas-1.69.0-android-arm64.apk",
-  "size": 42039437,
-  "sha256": "4f296a2e53594dbc2a17d82383d2ecb9243bd9a0c1947df1f9640ab0bc5b010a",
+  "version": "1.70.0",
+  "label": "Lantas 1.70.0 for Android",
+  "builtAt": "2027-01-02T09:40:00Z",
+  "file": "Lantas-1.70.0-android-arm64.apk",
+  "url": "/Lantas-1.70.0-android-arm64.apk",
+  "size": 42048201,
+  "sha256": "2e9e047490128387e5044c51bc4cec41548c5a8aa7f3e2cb050c44f146217c48",
   "arch": "arm64",
   "minAndroid": "Android 7.0+ · screen control and the notch over the camera need Android 8+ (notch works best on Android 11+)",
   "steps": [
     "Open this page on your phone and tap Download APK. If you downloaded it on the computer, copy the file to the phone first.",
     "Open the downloaded APK. If Android asks, allow installs from this browser or file manager, then tap Install. Play Protect may warn because the app is not from the Play Store: tap More details → Install anyway.",
     "Open Lantas. Go to Settings → Mobile control and tap Turn on accessibility, then tap Lantas and switch it on. This lets the assistant read the screen as a numbered list and tap, type, scroll and swipe in other apps. It also lets the Lantas notch draw over the status bar and camera cutout and receive taps on the camera.",
-    "On the same screen tap Allow all files so the assistant can list, read and write files in /sdcard/Download, Documents, DCIM and more, and so the shelf can show your recent files.",
-    "The Lantas notch turns on with Settings → Mobile control → Notch → Lantas notch. Out of the box it is hidden at rest and sits on the camera cutout: tap the camera (or the notch, if you turned hidden mode off) and the simple one-line Lantas AI bar opens, like Lantas on the desktop. Swipe up for Clipboard & Shelf in one place (drag any file or photo onto the notch to save it to the shelf, drag shelf items out to other apps), swipe up again for widgets, and swipe down or tap outside to close.",
-    "Make it yours: long-press the closed notch, tap the tune icon on Clipboard & Shelf or Widgets, or use Settings → Mobile control → Notch. Pick a look (Black, Graphite, Frosted, Outlined, Lantas), a size, hidden-at-rest on or off, six widget switches, and Place notch… to drag the notch anywhere (Reset position puts it back on the camera).",
-    "Optional: give Lantas notification access (the Allow card on the Widgets page, or Android Settings → Notification access → Lantas) so the notch can show the song that is playing (music appears only while music plays), notifications, and the timer or stopwatch you started in the phone's Clock app. Lantas has no timer of its own. Without notification access the notch still opens, the clipboard and shelf still work, and media keys still control playback.",
-    "Optional: if accessibility is off but display over other apps is allowed, the notch still shows below the status bar as a fallback. Turn accessibility on to move it onto the camera.",
-    "Optional: open Settings → Computer and pair with Lantas on your computer using the 6-digit code from the desktop Phone tab. Then pick “This computer” in the model picker to use the computer’s local models."
+    "On the same screen tap Allow all files so the assistant can list, read and write files, and so the shelf can open files in Download/Lantas Shelf.",
+    "The notch turns on with Settings → Mobile control → Notch → Lantas notch. Out of the box it is hidden at rest and sits on the camera cutout: tap the camera and the simple one-line Lantas AI bar opens, like Lantas on the desktop. Swipe left or right between Lantas AI, Shelf & Clipboard and the music player (only while a song is playing). Swipe down or tap outside to close.",
+    "Save files with the share sheet: in Photos, Files or any app, tap Share and pick Lantas. The file is saved to the Shelf and appears in the notch; tap it there to open it, or tap × to delete it.",
+    "Music and timers show in the closed notch. While a song plays, the closed notch shows the album cover and moving bars: tap the music to open its player (cover, name, wavy progress, previous / play-pause / next) or swipe sideways on the closed notch to skip. When your phone's Clock timer or stopwatch runs, the closed notch shows it; tap the timer part to open its card with Pause / Resume, +1 min, Stop and Open. Lantas never runs a timer of its own.",
+    "Optional: allow notification access (Android Settings → Notification access → Lantas, or the Allow card on the Shelf & Clipboard page) so the notch can read the song that is playing and the Clock timer or stopwatch. Without it the notch still opens, music keys still work, and the Shelf and clipboard still work.",
+    "Make it yours: long-press the closed notch, use Settings → Mobile control → Notch, or tap the tune icon on the Shelf & Clipboard page. Pick a look (Black, Graphite, Frosted, Outlined, Lantas), a size, a shape (Notch on the camera, or a floating Capsule), hidden-at-rest on or off, and Place notch… to drag it anywhere (Reset position puts it back).",
+    "Sync with your computer: open Settings → Computer on the phone and pair with Lantas on the computer using the 6-digit code from the desktop Phone tab. Clipboard history and the Shelf then sync both ways; each item says Phone or Desktop, and you can delete items from either side. The computer needs the updated phone server (scripts/phone-server.mjs, started from the desktop Phone tab)."
   ],
   "sections": [
-    {
-      "title": "Phone use that works with any model",
-      "items": [
-        "Reads the screen as a compact numbered list: [3] Button \"Search\" (540,212) clickable, with more-below hints for long lists. Tap by element number, visible text or point; long-press, type into a field, scroll one list, swipe and press keys.",
-        "Every action that changes the screen returns the fresh numbered screen automatically, so weak and strong models always see what happened. Batch runs up to 10 steps in one call and waits for labels on new screens.",
-        "Actions: open any installed app by name, open links and settings pages (open_uri), list installed apps, quick settings, wait, volume and media keys. The assistant loop allows 24 steps, old screens shrink to one line, and loose tool-call formats from small models are accepted.",
-        "Safety follows OpenPhoneUse (MIT): stop and ask before payments, security changes, deletes and sends; never type passwords."
-      ]
-    },
     {
       "title": "The Lantas notch, like the desktop notch",
       "items": [
         "Sits on the camera cutout through Lantas's accessibility service, so it draws over the status bar and camera and gets taps there. It is hidden at rest by default: tap the camera itself to open it. With accessibility off and display over other apps on, it falls back below the status bar.",
-        "Default view is a simple one-line Lantas AI bar, the same format as the Lantas notch on the Mac: pure black, animated Lantas mascot on the left, one line to type a prompt, a send arrow that becomes Stop while Lantas works, and up to four reply lines below. Small Lantas emblem in the closed notch. Swipe down or tap outside to close.",
-        "Music only while music plays: the closed shoulders, the music strip under the AI bar and the music widget card appear only while a song is playing. Nothing about music shows at rest.",
-        "Swipe up: Clipboard & Shelf in one place. Tap the clipboard card to put its text in the prompt. Tap a shelf item to open it, drag a shelf item out to another app, or drag a file or photo from any app up onto the notch (closed or open) to save it to Download/Lantas Shelf (with an app-storage fallback). Up to 12 recent files from Shelf, Downloads, Documents, Screenshots, Pictures and Camera show with thumbnails.",
-        "Swipe up again for Widgets: music (only while playing), your phone Clock timer or stopwatch with countdown and tap-to-open Clock, notifications (tap to open, × or hold to dismiss, Clear), clock, battery and next alarm. Every widget has a switch in Customize.",
-        "No Lantas timer: the old notch timer and mobile timer tool are removed. The notch mirrors the timer or stopwatch already running in your phone's Clock app, read from its notification.",
-        "Customize: long-press the closed notch, tap the tune icon on Clipboard & Shelf or Widgets, or use Settings. Five looks (Black, Graphite, Frosted, Outlined, Lantas), three sizes (Compact, Standard, Large), hidden-at-rest toggle, Position (Place notch… drags a dashed guide anywhere; Reset position), and six widget switches. Hidden mode remembers the moved spot.",
-        "Prompts typed in the notch run through the full Lantas assistant, so Thinking, each step and Done show in the notch while you stay in other apps. If the app is not running, it opens with the prompt ready.",
-        "Original Kotlin implementation written for Lantas on Android's public APIs. Smart Island (GPL-3.0), Boring Notch, Dynamic Island, Dot Island and Material Island were feature and look references only; no code was copied from them."
+        "Default view is a simple one-line Lantas AI bar, the same format as the Lantas notch on the Mac: pure black, animated Lantas mascot on the left, one line to type a prompt, a send arrow that becomes Stop while Lantas works, and up to three reply lines below. Swipe down or tap outside to close.",
+        "Shape: choose Notch (hangs from the top on the camera) or Capsule (a floating pill just under the camera). Both show the same live content in the closed state and open into the same small panel, which no longer covers half the screen.",
+        "Live in the closed notch: while music plays, the album cover and moving music bars; while a phone Clock timer or stopwatch runs, the countdown. Tap the music part to open the player, tap the timer part to open its controls, tap anywhere else for the AI bar. Swipe sideways on the closed notch to skip a song. Long-press for Customize.",
+        "Only two main pages plus music: Lantas AI and Shelf & Clipboard always, and the Music player only while a player has a session. Swipe left or right to move between pages; the page follows your finger and slides in smoothly. Swipe up or down also moves pages; swipe down closes.",
+        "Customize page: look (Black, Graphite, Frosted, Outlined, Lantas), size (Compact, Standard, Large), shape (Notch, Capsule), hidden at rest, Place notch… (drag it anywhere, then Done) and Reset position. The Widgets page and the six widget switches from 1.69.0 are removed."
+      ]
+    },
+    {
+      "title": "Music player and phone timer",
+      "items": [
+        "Music is its own page, not part of the AI chat: large album cover, song name, artist, a wavy seek bar that moves while playing, elapsed and total time, previous, play/pause and next, and animated equalizer bars. Music appears only while a player is actually playing; a paused player keeps its page while the notch stays open so you can press play again.",
+        "No Lantas timer: the notch mirrors the timer or stopwatch already running in your phone's Clock app from its notification. The closed notch shows the countdown; tapping it opens the timer card with a progress ring and buttons that send the Clock notification's own actions: Pause, Resume, +1 min, Stop, and Open Clock. Button names follow whatever the Clock app provides.",
+        "Notification access is optional; the Shelf & Clipboard page shows an Allow card when music info or the Clock timer cannot be read yet."
+      ]
+    },
+    {
+      "title": "Shelf and clipboard, synced with your computer",
+      "items": [
+        "Share any photo, file or text to Lantas from Android's share sheet; Lantas saves it straight into the Shelf (Download/Lantas Shelf, with an app-storage fallback) and lists it in the notch. Dragging files into the notch is gone because Android does not pass drags reliably to an overlay.",
+        "Shelf & Clipboard is one page: clipboard history on top (up to 2 recent items shown, with × to delete and Clear), Shelf below (up to 8 files in a grid, tap to open, × to delete, each with a source dot).",
+        "Clipboard history marks every item Phone or Desktop; tap a clip to copy it to the phone clipboard and put its text in the Lantas prompt. Delete with × or Clear. Deletes reach the computer and show on the desktop notch clipboard tab.",
+        "Shelf sync: files shared to Lantas travel to the paired computer's phone server (up to 3 MB each, 12 MB per sync) and files from the computer come back into the phone's Shelf; deletes sync both ways. Each item says Phone or Desktop.",
+        "Computer side: scripts/phone-server.mjs in this repo merges the board on every /sync, writes the merged clipboard into the desktop clipboard history and the desktop notch clipboard snapshot, and keeps synced files under phone-shelf. The desktop app's own Shelf panel still needs a desktop update to list phone files there."
+      ]
+    },
+    {
+      "title": "Smoother phone app",
+      "items": [
+        "Swipe right on the home or chat screen to open the left sidebar; swipe the sidebar left to close it. The sidebar slides in and fades its backdrop.",
+        "The phone's back button now steps back through the app: sidebar → Settings → Projects → Browser → chat to home, and exits only from the home screen.",
+        "Settings and Projects slide and fade in, and switching between home, chat and a chat session fades smoothly. The notch has eased expand and close, slide-follow page swipes, animated music bars, a wavy seek bar and timer ring."
       ]
     },
     {
       "title": "On the phone itself",
       "items": [
         "Real phone audio: volume up, down, mute, set level, mute all, play/pause, next and previous track, and Music by name.",
-        "The full Lantas chat, browser, voice, projects, GitHub, MCP and the grouped Settings with search. Settings opens without crashing, the app icon and splash use the real Lantas mark, and a short animated launch screen plays when the app starts.",
-        "The Lantas mascot in the top bar and on the home screen shows the thinking face while a turn runs, and the chat thinking row uses the animated mascot instead of a spinner."
+        "The full Lantas chat, browser, voice, projects, GitHub, MCP and the grouped Settings with search. The app icon and splash use the real Lantas mark, and a short animated launch screen plays when the app starts.",
+        "The Lantas mascot in the top bar and on the home screen shows the thinking face while a turn runs."
       ]
     },
     {
@@ -62,15 +77,16 @@
       "title": "Pairing with the computer",
       "items": [
         "Settings → Computer pairs with Lantas on the same Wi-Fi using the 6-digit code from the desktop Phone tab.",
-        "The “This computer” provider streams chat through the paired computer to Lantas Local, Ollama, LM Studio, llama.cpp or a local Custom provider, so the phone can use the computer’s local models."
+        "Chats, projects, settings, clipboard history and the Shelf sync over the link. The “This computer” provider can use the computer’s local models."
       ]
     }
   ],
   "notes": [
     "Free development build, signed with the Android debug key. It is not on the Play Store and it is not a store release.",
     "arm64 only: it runs on most Android phones from the last few years. It does not run on 32-bit phones or on iPhones.",
-    "New in this build: the notch was rebuilt to sit on the camera cutout through Lantas's accessibility service, hidden at rest until the camera is tapped. It opens as the simple one-line Lantas AI bar; music shows only while playing; swipe up for Clipboard & Shelf (drag files in and out), then widgets; customize look, size, hidden mode and placement; the phone Clock timer is mirrored and the Lantas timer tool is removed.",
-    "Everything in the app bundles and builds, but the notch was not yet run on a real phone. Sitting over the camera cutout, tapping the camera, swiping pages, typing with the notch keyboard, drag in and drag out, notification access, Clock timer mirroring, moving the notch and the prompt-to-assistant round trip still need a check on your phone.",
-    "The old 1.68.0 APK is replaced by 1.69.0. Install 1.69.0 over it; the app keeps its data (notch look settings start at defaults)."
+    "New in this build: the notch gained a Capsule shape, live timer and music in the closed state, a separate music player page with cover, wavy progress and equalizer bars, a timer card with Pause / Resume / +1 min / Stop from the Clock notification, Shelf & Clipboard with Phone / Desktop labels and delete, share-to-Lantas saving straight to the Shelf, and a smaller expanded panel. Widgets and the widgets page were removed.",
+    "Sync notes: the phone syncs clipboard history and Shelf through the phone server in this repo. The desktop Clipboard tab in the notch snapshot updates live; the desktop app's own clipboard page picks up phone clips when it reloads history, and its Shelf panel is not updated by this build.",
+    "Everything in the app bundles and builds, but this build was not run on a real phone here. On-device behaviour still needs a check: sitting over the camera, tapping the camera, the capsule under the status bar, swipe page transitions, timer Pause / Stop actions from specific Clock apps, music session controls, share sheet import, the shelf and clipboard sync with a paired computer, keyboard input in the notch and the back button behaviour.",
+    "The old 1.69.0 APK is replaced by 1.70.0. Install 1.70.0 over it; the app keeps its data. Widget settings are ignored."
   ]
 }

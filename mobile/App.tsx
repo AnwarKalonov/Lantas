@@ -1,5 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, DeviceEventEmitter, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Animated,
+  AppState,
+  BackHandler,
+  DeviceEventEmitter,
+  PanResponder,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,6 +27,16 @@ import { colors, radius } from "./src/theme";
 // Keep the native splash (the Lantas mark) up until the animated launch screen is mounted.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
+/** Fades its children in whenever its key changes (home ↔ chat, new chat). */
+function FadeIn({ children }: { children: React.ReactNode }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    opacity.setValue(0);
+    Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: true }).start();
+  }, [opacity]);
+  return <Animated.View style={{ flex: 1, opacity }}>{children}</Animated.View>;
+}
+
 /** Keeps a tiny camera view mounted while the flashlight is on. */
 function TorchHost() {
   const [on, setOn] = useState(false);
@@ -27,10 +46,82 @@ function TorchHost() {
 }
 
 function Root() {
-  const { hydrated, mode, activeSession, toast, streaming, state, sendMessage, setMode, stop } = useStore();
+  const {
+    hydrated,
+    mode,
+    activeSession,
+    toast,
+    streaming,
+    state,
+    sendMessage,
+    setMode,
+    stop,
+    sidebarOpen,
+    settingsOpen,
+    projectsOpen,
+    setSidebarOpen,
+    setSettingsOpen,
+    setProjectsOpen,
+    goHome,
+  } = useStore();
   const insets = useSafeAreaInsets();
   const [launchDone, setLaunchDone] = useState(false);
   const showChat = mode === "chat";
+
+  // The phone's back button steps back through the app before it leaves the app:
+  // sidebar → settings → projects → browser → chat → home → exit.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (sidebarOpen) {
+        setSidebarOpen(false);
+        return true;
+      }
+      if (settingsOpen) {
+        setSettingsOpen(false);
+        return true;
+      }
+      if (projectsOpen) {
+        setProjectsOpen(false);
+        return true;
+      }
+      if (mode === "browser") {
+        setMode("chat");
+        return true;
+      }
+      if (activeSession) {
+        goHome();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [
+    activeSession,
+    goHome,
+    mode,
+    projectsOpen,
+    setMode,
+    setProjectsOpen,
+    setSettingsOpen,
+    setSidebarOpen,
+    settingsOpen,
+    sidebarOpen,
+  ]);
+
+  // Swipe right on the home or chat screen to open the left sidebar.
+  const overlayOpen = useRef(false);
+  overlayOpen.current = sidebarOpen || settingsOpen || projectsOpen;
+  const swipePan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) =>
+          !overlayOpen.current && g.dx > 18 && Math.abs(g.dx) > Math.abs(g.dy) * 1.7,
+        onPanResponderRelease: (_, g) => {
+          if (g.dx > 64 || g.vx > 0.4) setSidebarOpen(true);
+        },
+      }),
+    [setSidebarOpen],
+  );
   const notchOn = state.settings.notchOverlay !== false;
   const promptQueue = useRef<string[]>([]);
   const promptBusy = useRef(false);
@@ -99,14 +190,18 @@ function Root() {
       <StatusBar style="light" />
       <View style={{ flex: 1, paddingTop: insets.top }}>
         <TopBar />
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1 }} {...swipePan.panHandlers}>
           {!hydrated ? (
             <View style={{ flex: 1 }} />
           ) : showChat ? (
             activeSession && activeSession.messages.length > 0 ? (
-              <ChatScreen />
+              <FadeIn key={activeSession.id}>
+                <ChatScreen />
+              </FadeIn>
             ) : (
-              <HomeScreen />
+              <FadeIn key="home">
+                <HomeScreen />
+              </FadeIn>
             )
           ) : (
             <View style={{ flex: 1 }} />

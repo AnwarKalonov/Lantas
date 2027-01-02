@@ -2,6 +2,19 @@
 
 This build adds the full Lantas phone experience through Expo Go and the Lantas APK, one-click phone pairing in the desktop app (Settings → Phone), local models from your computer on your phone, on-device phone control adapted from OpenPhoneUse, and mobile voice, projects, GitHub, MCP and skills.
 
+## Android 1.70.0 update — 2 January 2027
+
+- **Widgets are gone.** No Widgets page, no widget switches. Two main pages remain, **Lantas AI** and **Shelf & Clipboard**, plus the **Music player** only while music is playing.
+- **Live in the closed notch.** A running phone Clock timer shows its countdown; tap it to open a card with Pause / Resume, +1 min, Stop and Open. While music plays the closed notch shows the album cover and moving bars; tap to open the player, swipe sideways to skip.
+- **Music player page.** Album cover, name, artist, wavy seek bar, previous / play-pause / next and animated equalizer bars.
+- **Share to Lantas.** Share a photo or file to the Lantas app from any app and it saves to the Shelf. The Shelf & Clipboard page shows clips and shelf files with Phone / Desktop labels and × delete.
+- **Sync with the computer.** Clipboard history and the Shelf sync both ways when paired: each item says Phone or Desktop, deletes carry across, and shelf files travel between the phone and the computer's phone server.
+- **Notch or capsule.** Switch the notch between a notch on the camera and a floating capsule.
+- **Smaller panel, smoother motion.** The expanded panel is capped around 440 dp, pages follow your finger while swiping, and the notch opens and closes with eased motion.
+- **Phone app.** Swipe right on home or chat to open the sidebar; the back button now steps back (sidebar, Settings, Projects, Browser, chat to home) instead of closing the app; Settings, Projects and home/chat transitions animate.
+- **New APK.** lantas-download.vercel.app offers Lantas 1.70.0 for Android (arm64, debug-signed).
+- **Not tested on a real phone here.** It builds and the sync merge was tested against a temporary server; on-device behaviour (overlay, capsule, timer actions, music, share import, sync with a computer, back button) needs a check on a phone.
+
 ## Android 1.69.0 update — 2 January 2027
 
 - **On the camera, finally.** The notch is hosted by Lantas's accessibility service as an accessibility overlay, so it sits over the status bar and camera cutout and receives taps there. If accessibility is off but display over other apps is allowed, it shows below the status bar instead and Settings tells you to turn accessibility on.

@@ -41,6 +41,7 @@ import type { MusicProvider, ProviderId } from "../lib/types";
 import { accentColor, colors, radius } from "../theme";
 import { BUILT_IN_MASCOTS } from "../lib/mascot";
 import { ModelPickerSheet } from "./ModelPicker";
+import { SlideScreen } from "./SlideScreen";
 import {
   AppearancePanel,
   ComputerPanel,
@@ -421,7 +422,7 @@ export function SettingsScreen() {
         hint: (settings.mcpServers?.length ?? 0) ? `${settings.mcpServers.length} servers` : "None yet",
         Icon: Server,
       },
-      { id: "about", title: "About", hint: "Lantas 1.67.0", Icon: Info },
+      { id: "about", title: "About", hint: "Lantas 1.70.0", Icon: Info },
     ],
     [configuredCount, modelName, mascotName, paired, settings, syncStatus],
   );
@@ -442,6 +443,7 @@ export function SettingsScreen() {
   if (!settingsOpen) return null;
 
   return (
+    <SlideScreen>
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.bar}>
         {panel ? (
@@ -482,7 +484,7 @@ export function SettingsScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.heroTitle}>Lantas for Android</Text>
-                  <Text style={styles.heroSub}>Version 1.67.0</Text>
+                  <Text style={styles.heroSub}>Version 1.70.0</Text>
                 </View>
                 <View
                   style={[
@@ -593,7 +595,7 @@ export function SettingsScreen() {
               </View>
             ))}
 
-            <Text style={styles.foot}>Lantas 1.67.0 · Android</Text>
+            <Text style={styles.foot}>Lantas 1.70.0 · Android</Text>
           </>
         ) : (
           <>
@@ -660,7 +662,7 @@ export function SettingsScreen() {
                     <Image source={BRAND_LOGO} style={styles.logoBoxImg} resizeMode="contain" />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.aboutTitle}>Lantas Mobile 1.67.0</Text>
+                    <Text style={styles.aboutTitle}>Lantas Mobile 1.70.0</Text>
                     <Text style={styles.aboutSub}>Android · app.lantas.mobile</Text>
                   </View>
                 </View>
@@ -675,7 +677,7 @@ export function SettingsScreen() {
                   screen after every action without a cable or computer. Expo Go cannot add that service, so there
                   Lantas uses the computer's ADB link. The Lantas notch sits on the camera cutout (through Lantas's
                   accessibility service), hidden at rest until you tap the camera; it opens as a one-line Lantas AI bar, with
-                  Clipboard & Shelf and widgets on swipe up.
+                  Clipboard & Shelf, with a music player page while music plays and phone timer controls.
                 </Text>
                 <Text style={[styles.aboutText, { marginTop: 10 }]}>
                   The Lantas APK also changes media volume, sends media keys, opens any installed app by name, and
@@ -687,6 +689,7 @@ export function SettingsScreen() {
         )}
       </ScrollView>
     </View>
+    </SlideScreen>
   );
 }
 

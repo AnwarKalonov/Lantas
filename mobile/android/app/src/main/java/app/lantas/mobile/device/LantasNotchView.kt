@@ -3,7 +3,6 @@ package app.lantas.mobile.device
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
-import android.content.ClipData
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,57 +10,54 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PathEffect
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.drawable.Drawable
-import android.net.Uri
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.MediaStore
 import android.text.InputType
-import android.view.DragEvent
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
-import androidx.core.content.FileProvider
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
- * The Lantas notch. It mirrors the Lantas desktop notch: a pure black shape
- * that hugs the camera cutout (or hides until tapped), and opens into a single
- * one-line Lantas AI bar with an animated mascot, exactly like the desktop
- * resting bar. Swipe up for Clipboard & Shelf in one place, then widgets.
- * Long-press (or the tune icon) opens the customizer.
+ * The Lantas notch.
  *
- *  Page 0  Lantas AI bar (default when opened) + music strip only while playing
- *  Page 1  Clipboard and Shelf together: tap to open, drag files out, drag files in
- *  Page 2  Widgets: phone Clock timer, notifications, music, clock, battery, alarm
- *  Page 3  Customizer: look, size, hidden mode, position, widgets
+ *  - Collapsed: a black notch on the camera (or a floating capsule) that shows
+ *    live activity like a smart island: a running phone timer, and the album
+ *    art with moving music bars while music plays. Tap the timer to open its
+ *    controls, tap the music to open the player, tap anywhere else for the AI bar.
+ *  - Page 0  Lantas AI: one-line prompt bar with the mascot and the reply.
+ *  - Page 1  Shelf & Clipboard: clipboard history (Phone / Desktop, delete) and
+ *            the Shelf (files shared to Lantas, and synced computer files).
+ *  - Page 2  Music: only while a player has a session. Cover, name, wavy seek
+ *            bar, previous / play / next, moving bars.
+ *  - Page 3  Timer: opened from the collapsed timer. Ring, Pause/Resume,
+ *            +1 min, Stop, Open Clock (the Clock app's own notification actions).
+ *  - Page 4  Customize: look, size, shape (notch or capsule), hidden, position.
  *
- * The window is hosted by LantasAccessibilityService as a
- * TYPE_ACCESSIBILITY_OVERLAY so it sits over the status bar and camera cutout
- * and gets taps there. Without accessibility it falls back to display-over-
- * other-apps, drawn below the status bar.
+ * Swiping left or right moves between pages with the finger; swiping down
+ * closes. The window is hosted by LantasAccessibilityService as a
+ * TYPE_ACCESSIBILITY_OVERLAY so it sits over the camera cutout.
  *
- * Original Kotlin code written for Lantas. Smart Island (GPL-3.0), Boring Notch,
- * Dynamic Island, Dot Island and Material Island were feature and look
- * references only; no code was copied from them.
+ * Original Kotlin code written for Lantas. Smart Island (GPL-3.0) was a UI
+ * reference for the live music and timer layout only; no code was copied.
  */
 class LantasNotchView(context: Context) : FrameLayout(context) {
 
@@ -73,23 +69,24 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         fun onSubmitPrompt(text: String)
         fun onStopStreaming()
         fun onRequestNotificationAccess()
-        fun onOpenNotification(item: NotchNotification)
-        fun onDismissNotification(item: NotchNotification)
-        fun onClearNotifications()
         fun onMediaPrev()
         fun onMediaPlayPause()
         fun onMediaNext()
+        fun onTimerAction(kind: String)
+        fun onCopyClip(text: String)
+        fun onDeleteClip(id: String)
+        fun onClearClips()
+        fun onDeleteShelf(id: String)
         fun onOpenFile(file: File)
         fun onOpenApp()
-        fun onRefreshClipboard()
+        fun onRefreshBoard()
         fun onConfigChanged(config: NotchConfig)
     }
 
     var host: Host? = null
 
     private data class Hot(val rect: RectF, val action: () -> Unit, val longAction: (() -> Unit)? = null)
-    private data class ShelfHit(val rect: RectF, val file: File)
-    private data class PageInfo(val panel: RectF, val band: Float, val rows: Int)
+    private data class PageInfo(val panel: RectF, val band: Float)
 
     private val handler = Handler(Looper.getMainLooper())
     private val dm = resources.displayMetrics
@@ -107,8 +104,9 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
 
     private val cream = Color.parseColor("#EBE7DB")
     private val ink = Color.parseColor("#101012")
-    private val red = Color.parseColor("#FF7A7A")
-    private val softWhite = Color.parseColor("#F2F2F4")
+    private val red = Color.parseColor("#FF8A8A")
+    private val blue = Color.parseColor("#9EC1FF")
+    private val green = Color.parseColor("#9DE8AE")
     private val artPalette = intArrayOf(
         Color.parseColor("#3E4C66"),
         Color.parseColor("#5A4638"),
@@ -116,6 +114,8 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         Color.parseColor("#55445F"),
         Color.parseColor("#5C5240"),
     )
+    private val easeOut = PathInterpolator(0.2f, 0.9f, 0.28f, 1f)
+    private val easeInOut = PathInterpolator(0.3f, 0f, 0.2f, 1f)
 
     private fun dp(v: Float): Float = v * d
     private fun sp(v: Float): Float = v * scaled
@@ -142,28 +142,27 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
 
     var expanded = false
         private set
-    private var page = 0
+    private var page = PAGE_AI
     private var progress = 0f
     private var animating = false
     private var collapsing = false
     private var animator: ValueAnimator? = null
 
+    // Page slide: 0 is settled, +1 means the page enters from the right.
+    private var pageSlide = 0f
+    private var pageAnim: ValueAnimator? = null
+    private var pageDragging = false
+    private var hDrag = false
+
     private var media = NotchMedia()
-    private var notifications: List<NotchNotification> = emptyList()
     private var notificationAccess = false
-    private var clipboardText = ""
-    private var clipboardReadable = false
     private var phoneTimer: NotchTimer? = null
-    private var batteryPct = 0
-    private var charging = false
-    private var alarmText = ""
+    private var clips: List<NotchClip> = emptyList()
+    private var shelf: List<NotchShelfItem> = emptyList()
 
     private var config = NotchConfig()
 
-    // Shelf.
-    private var shelfFiles: List<File> = emptyList()
-    private var shelfLoadedAt = 0L
-    private val shelfHits = ArrayList<ShelfHit>()
+    // Thumbnails for shelf files.
     private val thumbCache = HashMap<String, Bitmap?>()
     private val thumbLoading = HashSet<String>()
 
@@ -175,12 +174,9 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
     private var downAt = 0L
     private var moved = false
     private var pressedHot: Hot? = null
-    private var shelfPress: File? = null
-    private var shelfDragStarted = false
-    private var localDragStarting = false
-    private var externalDragAccepted = false
-    private var dragHover = false
     private var ignoreFocusLossUntil = 0L
+    private val collapsedTimerRect = RectF()
+    private val collapsedMusicRect = RectF()
 
     private var notice = ""
     private var noticeUntil = 0L
@@ -213,9 +209,9 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         editText.visibility = View.GONE
         editText.setPadding(0, 0, 0, 0)
         editText.background = null
-        editText.setTextSize(13f)
+        editText.setTextSize(13.5f)
         editText.setTextColor(Color.WHITE)
-        editText.setHintTextColor(Color.argb(110, 255, 255, 255))
+        editText.setHintTextColor(Color.argb(105, 255, 255, 255))
         editText.setHint("Message Lantas…")
         editText.includeFontPadding = false
         editText.gravity = Gravity.CENTER_VERTICAL or Gravity.START
@@ -232,54 +228,6 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
             }
         }
         addView(editText)
-        setOnDragListener(object : View.OnDragListener {
-            override fun onDrag(v: View?, event: DragEvent?): Boolean {
-                if (event == null) return false
-                when (event.action) {
-                    DragEvent.ACTION_DRAG_STARTED -> {
-                        if (localDragStarting) return false
-                        val clip = event.clipData
-                        val has = clip != null && (0 until clip.itemCount).any { idx ->
-                            val item = clip.getItemAt(idx)
-                            item.uri != null || !item.text.isNullOrBlank()
-                        }
-                        externalDragAccepted = has
-                        return has
-                    }
-                    DragEvent.ACTION_DRAG_ENTERED -> {
-                        if (externalDragAccepted && !dragHover) {
-                            dragHover = true
-                            invalidate()
-                        }
-                        return externalDragAccepted
-                    }
-                    DragEvent.ACTION_DRAG_LOCATION -> return externalDragAccepted
-                    DragEvent.ACTION_DRAG_EXITED -> {
-                        if (dragHover) {
-                            dragHover = false
-                            invalidate()
-                        }
-                        return true
-                    }
-                    DragEvent.ACTION_DROP -> {
-                        dragHover = false
-                        externalDragAccepted = false
-                        importDrop(event.clipData)
-                        invalidate()
-                        return true
-                    }
-                    DragEvent.ACTION_DRAG_ENDED -> {
-                        externalDragAccepted = false
-                        if (dragHover) {
-                            dragHover = false
-                            invalidate()
-                        }
-                        return true
-                    }
-                }
-                return false
-            }
-        })
     }
 
     private inner class NotchEditText(ctx: Context) : EditText(ctx) {
@@ -382,8 +330,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         if (s == "done" || s == "error") handler.postDelayed(idleRunnable, 12_000L)
         if (expanded && page != PAGE_AI && page != PAGE_CUSTOMIZE && s != "idle") {
             if (inputActive) closeKeyboard()
-            page = PAGE_AI
-            host?.onPageChanged(PAGE_AI)
+            goPage(PAGE_AI)
         }
         syncWindow()
         requestLayout()
@@ -392,59 +339,42 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
 
     fun setLiveData(
         newMedia: NotchMedia,
-        newNotifications: List<NotchNotification>,
+        newTimer: NotchTimer?,
+        newClips: List<NotchClip>,
+        newShelf: List<NotchShelfItem>,
         access: Boolean,
-        clipboard: String,
-        clipboardCanRead: Boolean,
-        timer: NotchTimer?,
-        battery: Int,
-        isCharging: Boolean,
-        alarm: String,
     ) {
+        val hadSession = media.hasSession
         media = newMedia
-        notifications = newNotifications
+        phoneTimer = newTimer
+        clips = newClips
+        shelf = newShelf
         notificationAccess = access
-        clipboardText = clipboard
-        clipboardReadable = clipboardCanRead
-        phoneTimer = timer
-        batteryPct = battery
-        charging = isCharging
-        alarmText = alarm
-        syncWindow()
+        if (expanded && page == PAGE_MUSIC && !newMedia.hasSession) goPage(PAGE_AI)
+        if (expanded && page == PAGE_TIMER && newTimer == null) goPage(PAGE_AI)
+        if (hadSession != newMedia.hasSession) {
+            syncWindow()
+            requestLayout()
+        }
         invalidate()
     }
 
     fun openCustomizer() {
         if (placing) return
-        closeKeyboard()
-        loadShelf()
         if (!expanded) {
-            expanded = true
-            collapsing = false
-            page = PAGE_CUSTOMIZE
-            progress = 0f
-            animating = true
-            ignoreFocusLossUntil = SystemClock.uptimeMillis() + 400L
-            host?.onExpandedChanged(true)
-            syncWindow()
-            requestLayout()
-            animateTo(1f, 280) {
-                animating = false
-                invalidate()
-            }
-        } else {
-            page = PAGE_CUSTOMIZE
-            syncWindow()
-            requestLayout()
+            open(PAGE_CUSTOMIZE)
+        } else if (page != PAGE_CUSTOMIZE) {
+            closeKeyboard()
+            loadBoard()
+            goPage(PAGE_CUSTOMIZE)
         }
-        host?.onRefreshClipboard()
-        host?.onPageChanged(PAGE_CUSTOMIZE)
-        invalidate()
+        host?.onRefreshBoard()
     }
 
     fun startPlacement() {
         if (placing) return
         closeKeyboard()
+        stopPageAnim()
         placementExpandedBefore = expanded
         placementPageBefore = page
         placing = true
@@ -453,6 +383,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         collapsing = false
         expanded = false
         progress = 0f
+        pageSlide = 0f
         animator?.cancel()
         animator = null
         ignoreFocusLossUntil = SystemClock.uptimeMillis() + 400L
@@ -479,52 +410,81 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
     /* ------------------------------------------------------------ geometry */
 
     private fun basePillRect(cfg: NotchConfig = config): RectF {
-        val shoulders = when (cfg.size) {
-            0 -> 34f
-            2 -> 74f
-            else -> 52f
-        }
-        val minW = when (cfg.size) {
-            0 -> 108f
-            2 -> 164f
-            else -> 136f
-        }
-        val holeW = cutout?.width()?.toFloat() ?: 0f
-        val w = max(holeW + dp(shoulders * 2f), dp(minW)).coerceAtMost(max(dp(80f), screenW - dp(8f)))
-        val h = max(dp(26f), statusBarPx + dp(2f))
         val baseCx = cutout?.centerX()?.toFloat() ?: (screenW / 2f)
+        val holeW = cutout?.width()?.toFloat() ?: 0f
+        val w: Float
+        val h: Float
+        var top: Float
+        if (cfg.shape == SHAPE_CAPSULE) {
+            w = when (cfg.size) {
+                0 -> dp(150f)
+                2 -> dp(194f)
+                else -> dp(172f)
+            }.let { max(it, holeW + dp(84f)) }.coerceAtMost(max(dp(96f), screenW - dp(16f)))
+            h = when (cfg.size) {
+                0 -> dp(38f)
+                2 -> dp(46f)
+                else -> dp(42f)
+            }
+            // The floating capsule sits just under the camera and status bar.
+            top = systemInset + statusBarPx + dp(3f) + dp(cfg.offY)
+        } else {
+            val shoulders = when (cfg.size) {
+                0 -> 38f
+                2 -> 72f
+                else -> 54f
+            }
+            val minW = when (cfg.size) {
+                0 -> 118f
+                2 -> 172f
+                else -> 144f
+            }
+            w = max(holeW + dp(shoulders * 2f), dp(minW)).coerceAtMost(max(dp(80f), screenW - dp(8f)))
+            h = max(dp(28f), statusBarPx + dp(2f))
+            top = systemInset + dp(cfg.offY)
+        }
+        val maxTop = max(systemInset.toFloat(), screenH - dp(130f))
+        top = top.coerceIn(systemInset.toFloat(), maxTop)
         val askedLeft = baseCx + dp(cfg.offX) - w / 2f
         val left = askedLeft.coerceIn(dp(2f), max(dp(2f), screenW - w - dp(2f)))
-        val maxTop = max(systemInset.toFloat(), screenH - dp(120f))
-        val top = (dp(cfg.offY) + systemInset).coerceIn(systemInset.toFloat(), maxTop)
         return RectF(left, top, left + w, top + h)
     }
 
+    private fun isAttachedToTop(pill: RectF): Boolean = config.shape == SHAPE_NOTCH && pill.top <= dp(1f)
+
     private fun hotZoneRect(): RectF {
         val p = basePillRect()
-        val w = max(p.width() + dp(8f), dp(132f)).coerceAtMost(max(dp(80f), screenW.toFloat()))
-        val h = max(p.height() + dp(38f), dp(56f))
+        val w = max(p.width() + dp(16f), dp(132f)).coerceAtMost(max(dp(80f), screenW.toFloat()))
+        // The tap zone always starts at the camera, so a hidden capsule still
+        // opens from a tap on the camera itself.
+        val top = systemInset.toFloat()
+        val h = max(p.bottom - top + dp(18f), dp(62f)).coerceAtMost(max(dp(62f), screenH - top))
         val left = (p.centerX() - w / 2f).coerceIn(0f, max(0f, screenW - w))
-        val top = p.top.coerceIn(0f, max(0f, screenH - h))
         return RectF(left, top, left + w, top + h)
     }
 
     private fun collapsedWindowRect(): Rect {
         val p = basePillRect()
-        val l = (p.left - dp(4f)).coerceIn(0f, screenW.toFloat())
-        val r = (p.right + dp(4f)).coerceIn(0f, screenW.toFloat())
-        val t = (p.top - dp(2f)).coerceIn(0f, screenH.toFloat())
-        val b = (p.bottom + dp(34f)).coerceIn(0f, screenH.toFloat())
+        val l = (p.left - dp(8f)).coerceIn(0f, screenW.toFloat())
+        val r = (p.right + dp(8f)).coerceIn(0f, screenW.toFloat())
+        val t = (p.top - dp(6f)).coerceIn(0f, screenH.toFloat())
+        val b = (p.bottom + dp(16f)).coerceIn(0f, screenH.toFloat())
         return Rect(l.toInt(), t.toInt(), max(r.toInt(), l.toInt() + 1), max(b.toInt(), t.toInt() + 1))
     }
 
     private fun panelWidth(): Float {
         val base = when (config.size) {
-            0 -> dp(344f)
-            2 -> dp(412f)
-            else -> dp(384f)
+            0 -> dp(340f)
+            2 -> dp(392f)
+            else -> dp(366f)
         }
-        return min(base, max(dp(240f), screenW - dp(20f)))
+        return min(base, max(dp(260f), screenW - dp(20f)))
+    }
+
+    private fun expandedTop(): Float {
+        if (config.shape == SHAPE_NOTCH) return basePillRect().top
+        val wanted = systemInset + statusBarPx + dp(3f) + dp(config.offY)
+        return wanted.coerceIn(systemInset + statusBarPx + dp(3f), max(systemInset + dp(2f), screenH - dp(180f)))
     }
 
     private fun aiReplyText(): String {
@@ -539,96 +499,53 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         val text = aiReplyText()
         if (text.isEmpty()) return emptyList()
         pText.textSize = sp(12.5f)
-        return wrap(text, pText, pw - dp(32f), 4)
+        return wrap(text, pText, pw - dp(34f), 3)
     }
 
-    private fun aiMediaShown(): Boolean = config.music && media.playing
+    private fun shelfClipCount(): Int = min(2, clips.size)
 
-    private fun widgetsAccessRelevant(): Boolean = config.notifications || config.timer || config.music
-
-    private fun widgetsHasAny(): Boolean {
-        if (!notificationAccess && widgetsAccessRelevant()) return true
-        if (config.timer && phoneTimer != null) return true
-        if (config.music && media.playing) return true
-        if (config.notifications && notifications.isNotEmpty()) return true
-        if (config.clock || config.battery) return true
-        if (config.alarm && alarmText.isNotEmpty()) return true
-        return false
+    private fun shelfGridRows(): Int {
+        if (shelf.isEmpty()) return 0
+        return min(2, (min(shelf.size, 8) + 3) / 4)
     }
 
-    private fun widgetsBodyHeight(): Float {
-        var h = dp(6f)
-        var any = false
-        if (!notificationAccess && widgetsAccessRelevant()) {
-            h += dp(44f) + dp(6f)
-            any = true
-        }
-        if (config.timer && phoneTimer != null) {
-            h += dp(52f) + dp(6f)
-            any = true
-        }
-        if (config.music && media.playing) {
-            h += dp(48f) + dp(6f)
-            any = true
-        }
-        val nc = if (config.notifications) min(3, notifications.size) else 0
-        if (nc > 0) {
-            h += dp(20f) + nc * dp(34f) + dp(4f)
-            any = true
-        }
-        if (config.clock || config.battery) {
-            h += dp(54f) + dp(6f)
-            any = true
-        }
-        if (config.alarm && alarmText.isNotEmpty()) {
-            h += dp(28f)
-            any = true
-        }
-        if (!any) h += dp(42f)
-        return h + dp(6f)
+    private fun timerButtons(t: NotchTimer): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        val kinds = t.actions.map { it.kind }.toSet()
+        val main = if (t.running) "pause" else "resume"
+        if (main in kinds) out.add(main to (if (t.running) "Pause" else "Resume"))
+        if ("plus1" in kinds) out.add("plus1" to "+1 min")
+        if ("stop" in kinds) out.add("stop" to "Stop")
+        out.add("open" to (if (out.isEmpty()) "Open Clock" else "Open"))
+        return out.take(3)
     }
 
     private fun pageInfo(pg: Int = page): PageInfo {
         val pill = basePillRect()
         val w = panelWidth()
         val left = (pill.centerX() - w / 2f).coerceIn(dp(6f), max(dp(6f), screenW - w - dp(6f)))
-        val top = pill.top
-        val attached = top <= dp(1f)
+        val top = expandedTop()
+        val attached = config.shape == SHAPE_NOTCH && top <= dp(1f)
         val band = if (attached) max(pill.height(), statusBarPx) + dp(2f) else dp(10f)
-        val start = top + band
-        var h: Float
-        var rows = 3
-        when (pg) {
+        var h: Float = when (pg) {
             PAGE_AI -> {
-                val rowH = dp(40f)
                 val replyCount = aiReplyLines(w).size
-                val replyH = replyCount * dp(17f) + if (replyCount == 0) 0f else dp(6f)
-                val mediaH = if (aiMediaShown()) dp(48f) else 0f
-                h = band + rowH + replyH + mediaH + dp(26f)
+                val replyH = if (replyCount == 0) 0f else replyCount * dp(17f) + dp(4f)
+                band + dp(42f) + replyH + dp(26f)
             }
-            PAGE_CLIP -> {
-                val titleH = dp(26f)
-                val clipH = dp(58f)
-                val gap = dp(6f)
-                val headH = dp(22f)
-                val footH = dp(28f)
-                val rowH = dp(60f)
-                val gridTop = start + dp(4f) + titleH + clipH + gap + headH
-                val maxBottom = min(screenH - dp(8f), top + dp(580f))
-                rows = ((maxBottom - gridTop - footH) / rowH).toInt().coerceIn(2, 3)
-                h = (gridTop - top) + rows * rowH + footH
+            PAGE_SHELF -> {
+                val clipBlock = if (clips.isEmpty()) dp(26f) else shelfClipCount() * dp(36f)
+                val rows = shelfGridRows()
+                val shelfBlock = if (rows == 0) dp(34f) else rows * dp(56f)
+                band + dp(6f) + dp(24f) + dp(14f) + clipBlock + dp(8f) + dp(20f) + shelfBlock + dp(26f)
             }
-            PAGE_WIDGETS -> {
-                val titleH = dp(26f)
-                h = band + dp(4f) + titleH + widgetsBodyHeight() + dp(28f)
-            }
-            else -> {
-                h = band + dp(4f) + dp(356f)
-            }
+            PAGE_MUSIC -> band + dp(10f) + dp(166f) + dp(26f)
+            PAGE_TIMER -> band + dp(10f) + dp(168f) + dp(26f)
+            else -> band + dp(4f) + dp(304f)
         }
-        val maxH = max(dp(120f), screenH - top - dp(8f))
+        val maxH = max(dp(120f), min(screenH - top - dp(8f), dp(440f)))
         h = h.coerceAtMost(maxH)
-        return PageInfo(RectF(left, top, left + w, top + h), band, rows)
+        return PageInfo(RectF(left, top, left + w, top + h), band)
     }
 
     private fun expandedWindowRect(): Rect {
@@ -636,7 +553,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         val m = dp(10f)
         val l = (panel.left - m).coerceAtLeast(0f)
         val r = (panel.right + m).coerceAtMost(screenW.toFloat())
-        val t = panel.top.coerceAtLeast(0f)
+        val t = (panel.top - m).coerceAtLeast(0f)
         val b = (panel.bottom + m).coerceAtMost(screenH.toFloat())
         return Rect(l.toInt(), t.toInt(), max(r.toInt(), l.toInt() + 1), max(b.toInt(), t.toInt() + 1))
     }
@@ -663,10 +580,19 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
 
     /* ------------------------------------------------------- expand/collapse */
 
-    private fun animateTo(target: Float, durationMs: Long, end: () -> Unit) {
+    private fun visiblePages(): List<Int> {
+        val out = ArrayList<Int>(3)
+        out.add(PAGE_AI)
+        out.add(PAGE_SHELF)
+        if (media.hasSession) out.add(PAGE_MUSIC)
+        return out
+    }
+
+    private fun animateTo(target: Float, durationMs: Long, expanding: Boolean, end: () -> Unit) {
         animator?.cancel()
         animator = ValueAnimator.ofFloat(progress, target).apply {
             duration = durationMs
+            interpolator = if (expanding) easeOut else easeInOut
             addUpdateListener {
                 progress = it.animatedValue as Float
                 invalidate()
@@ -681,37 +607,55 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun open() {
-        if (expanded || placing || animating) return
-        host?.onRefreshClipboard()
-        loadShelf()
+    private fun loadBoard() {
+        clips = LantasBoardStore.clips(context)
+        shelf = LantasBoardStore.shelf(context)
+    }
+
+    private fun open(target: Int = PAGE_AI) {
+        if (placing || animating || collapsing) return
+        if (expanded) {
+            goPage(target)
+            return
+        }
+        host?.onRefreshBoard()
+        loadBoard()
+        var wanted = target
+        if (wanted == PAGE_TIMER && phoneTimer == null) wanted = PAGE_AI
+        if (wanted == PAGE_MUSIC && !media.hasSession) wanted = PAGE_AI
+        if (wanted != PAGE_CUSTOMIZE && wanted != PAGE_TIMER && wanted !in visiblePages()) wanted = PAGE_AI
         expanded = true
         collapsing = false
-        page = PAGE_AI
+        page = wanted
+        pageSlide = 0f
         progress = 0f
         animating = true
-        ignoreFocusLossUntil = SystemClock.uptimeMillis() + 400L
+        ignoreFocusLossUntil = SystemClock.uptimeMillis() + 420L
         host?.onExpandedChanged(true)
         syncWindow()
         requestLayout()
-        animateTo(1f, 280) {
+        animateTo(1f, 270, true) {
             animating = false
             invalidate()
         }
-        host?.onPageChanged(PAGE_AI)
+        host?.onPageChanged(page)
         invalidate()
     }
 
     private fun collapse() {
         if (!expanded || collapsing || placing) return
         closeKeyboard()
+        stopPageAnim()
+        pageDragging = false
+        pageSlide = 0f
         collapsing = true
         animating = false
-        animateTo(0f, 210) {
+        animateTo(0f, 200, false) {
             collapsing = false
             expanded = false
             progress = 0f
-            ignoreFocusLossUntil = SystemClock.uptimeMillis() + 300L
+            page = PAGE_AI
+            ignoreFocusLossUntil = SystemClock.uptimeMillis() + 320L
             host?.onExpandedChanged(false)
             syncWindow()
             requestLayout()
@@ -720,20 +664,89 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun goPage(target: Int) {
-        val clamped = target.coerceIn(0, PAGE_COUNT - 1)
-        if (clamped == page) return
-        if (inputActive) closeKeyboard()
-        page = clamped
-        if (clamped == PAGE_CLIP) {
-            loadShelf()
-            host?.onRefreshClipboard()
+    private fun stopPageAnim() {
+        pageAnim?.cancel()
+        pageAnim = null
+    }
+
+    private fun animatePageSlideTo(target: Float, duration: Long = 180L) {
+        stopPageAnim()
+        if (abs(pageSlide - target) < 0.001f) {
+            pageSlide = target
+            invalidate()
+            return
         }
-        if (clamped == PAGE_CUSTOMIZE) loadShelf()
+        pageAnim = ValueAnimator.ofFloat(pageSlide, target).apply {
+            this.duration = duration
+            interpolator = easeOut
+            addUpdateListener {
+                pageSlide = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    private fun goPage(target: Int, enterFrom: Int = 0) {
+        if (target == page) return
+        if (target != PAGE_CUSTOMIZE && target != PAGE_TIMER && target !in visiblePages()) return
+        if (inputActive) closeKeyboard()
+        val from = page
+        val pages = visiblePages()
+        var dir = enterFrom
+        if (dir == 0 && target != PAGE_CUSTOMIZE && target != PAGE_TIMER && from != PAGE_CUSTOMIZE && from != PAGE_TIMER) {
+            val a = pages.indexOf(from)
+            val b = pages.indexOf(target)
+            if (a >= 0 && b >= 0) dir = if (b > a) 1 else -1
+        }
+        page = target
+        pageDragging = false
+        if (target == PAGE_SHELF || target == PAGE_CUSTOMIZE) {
+            loadBoard()
+            host?.onRefreshBoard()
+        }
         syncWindow()
         requestLayout()
-        invalidate()
-        host?.onPageChanged(clamped)
+        host?.onPageChanged(target)
+        if (dir == 0) {
+            stopPageAnim()
+            pageSlide = 0f
+            invalidate()
+        } else {
+            stopPageAnim()
+            pageSlide = dir.toFloat()
+            pageAnim = ValueAnimator.ofFloat(dir.toFloat(), 0f).apply {
+                duration = 230L
+                interpolator = easeOut
+                addUpdateListener {
+                    pageSlide = it.animatedValue as Float
+                    invalidate()
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        pageAnim = null
+                        invalidate()
+                    }
+                })
+                start()
+            }
+            invalidate()
+        }
+    }
+
+    private fun goRelative(step: Int) {
+        val pages = visiblePages()
+        val idx = pages.indexOf(page)
+        if (idx < 0) {
+            animatePageSlideTo(0f)
+            return
+        }
+        val target = idx + step
+        if (target < 0 || target >= pages.size) {
+            animatePageSlideTo(0f)
+            return
+        }
+        goPage(pages[target], step)
     }
 
     /* --------------------------------------------------------- config edits */
@@ -742,16 +755,16 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         config = newConfig
         host?.onConfigChanged(newConfig)
         syncWindow()
+        requestLayout()
         invalidate()
     }
 
-    private fun useClipboardPrompt() {
-        if (clipboardText.isBlank()) {
-            host?.onRefreshClipboard()
-            return
-        }
-        editText.setText(clipboardText.replace(Regex("\\s+"), " ").trim().take(240))
+    private fun useClipPrompt(clip: NotchClip) {
+        host?.onCopyClip(clip.text)
+        notice = "Copied to clipboard"
+        noticeUntil = SystemClock.uptimeMillis() + 1800L
         if (page != PAGE_AI) goPage(PAGE_AI)
+        editText.setText(clip.text.replace(Regex("\\s+"), " ").trim().take(240))
         openKeyboard()
     }
 
@@ -822,7 +835,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
     private fun aiRowRect(): RectF {
         val info = pageInfo(PAGE_AI)
         val top = info.panel.top + info.band
-        return RectF(info.panel.left + dp(40f), top, info.panel.right - dp(40f), top + dp(40f))
+        return RectF(info.panel.left + dp(44f), top, info.panel.right - dp(48f), top + dp(42f))
     }
 
     private fun aiEditScreenRect(): RectF? {
@@ -875,14 +888,14 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         val now = SystemClock.uptimeMillis()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (animating || collapsing) return true
+                if (animating || collapsing || pageAnim?.isRunning == true) return true
                 downX = x
                 downY = y
                 downAt = now
                 moved = false
                 pressedHot = null
-                shelfPress = null
-                shelfDragStarted = false
+                pageDragging = false
+                hDrag = false
                 if (placing) {
                     handlePlacementDown(x, y)
                     return true
@@ -892,14 +905,6 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
                     if (hot[i].rect.contains(x, y)) {
                         pressedHot = hot[i]
                         break
-                    }
-                }
-                if (page == PAGE_CLIP) {
-                    for (i in shelfHits.indices.reversed()) {
-                        if (shelfHits[i].rect.contains(x, y)) {
-                            shelfPress = shelfHits[i].file
-                            break
-                        }
                     }
                 }
                 return true
@@ -912,14 +917,23 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
                 val dx = x - downX
                 val dy = y - downY
                 if (abs(dx) > dp(10f) || abs(dy) > dp(10f)) moved = true
-                if (!animating && !collapsing && expanded) {
-                    val f = shelfPress
-                    if (f != null && !shelfDragStarted && hypot(dx.toDouble(), dy.toDouble()) > dp(10f)) {
-                        shelfDragStarted = true
+                if (!expanded || animating || collapsing || inputActive) return true
+                if (!pageDragging) {
+                    if (abs(dx) > dp(16f) && abs(dx) > abs(dy) * 1.3f) {
+                        pageDragging = true
+                        hDrag = true
                         pressedHot = null
-                        startShelfDrag(f)
-                        return true
+                        stopPageAnim()
+                    } else if (abs(dy) > dp(16f) && abs(dy) > abs(dx) * 1.3f) {
+                        pageDragging = true
+                        hDrag = false
+                        pressedHot = null
                     }
+                }
+                if (pageDragging && hDrag) {
+                    val w = pageInfo().panel.width().coerceAtLeast(1f)
+                    pageSlide = (dx / (w * 0.78f)).coerceIn(-1f, 1f)
+                    invalidate()
                 }
                 return true
             }
@@ -933,36 +947,46 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
                 val dy = y - downY
                 val movedLocal = moved || abs(dx) > dp(12f) || abs(dy) > dp(12f)
                 val held = now - downAt > 520L
-                if (shelfDragStarted) {
-                    shelfDragStarted = false
-                    shelfPress = null
-                    return true
-                }
                 if (!expanded) {
                     if (!movedLocal) {
-                        if (held) openCustomizer() else open()
+                        if (held) {
+                            openCustomizer()
+                            return true
+                        }
+                        val target = when {
+                            phoneTimer != null && collapsedTimerRect.contains(x, y) -> PAGE_TIMER
+                            collapsedMusicRect.contains(x, y) && (media.playing || media.hasSession) -> PAGE_MUSIC
+                            else -> PAGE_AI
+                        }
+                        open(target)
                         performClick()
-                    } else if (dy > dp(26f) && abs(dy) > abs(dx) * 1.1f) {
-                        open()
+                        return true
+                    }
+                    if (abs(dy) > dp(24f) && abs(dy) > abs(dx) * 1.1f) {
+                        open(if (dy < 0) PAGE_SHELF else PAGE_AI)
                         performClick()
+                        return true
+                    }
+                    if (media.hasSession && abs(dx) > dp(34f) && abs(dx) > abs(dy) * 1.2f) {
+                        if (dx < 0) host?.onMediaNext() else host?.onMediaPrev()
+                        return true
                     }
                     return true
                 }
-                if (abs(dy) >= dp(42f) && abs(dy) > abs(dx) * 1.2f) {
-                    if (dy < 0) {
-                        when (page) {
-                            PAGE_AI -> goPage(PAGE_CLIP)
-                            PAGE_CLIP -> goPage(PAGE_WIDGETS)
-                            PAGE_CUSTOMIZE -> goPage(PAGE_AI)
+                if (pageDragging) {
+                    pageDragging = false
+                    if (hDrag) {
+                        val w = pageInfo().panel.width().coerceAtLeast(1f)
+                        if (abs(dx) > w * 0.2f || abs(pageSlide) > 0.34f) {
+                            if (dx < 0) goRelative(1) else goRelative(-1)
+                        } else {
+                            animatePageSlideTo(0f)
                         }
-                    } else {
-                        when (page) {
-                            PAGE_AI -> collapse()
-                            PAGE_CUSTOMIZE -> goPage(PAGE_AI)
-                            else -> goPage(page - 1)
-                        }
+                    } else if (dy > dp(34f)) {
+                        collapse()
+                    } else if (dy < -dp(34f)) {
+                        goRelative(1)
                     }
-                    pressedHot = null
                     return true
                 }
                 if (!movedLocal) {
@@ -977,15 +1001,20 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
                     if (!panel.contains(x, y)) {
                         if (page == PAGE_CUSTOMIZE) goPage(PAGE_AI) else if (inputActive) closeKeyboard() else collapse()
                     }
+                    pressedHot = null
+                    return true
+                }
+                if (abs(dy) > dp(42f) && abs(dy) > abs(dx) * 1.2f) {
+                    if (dy > 0) collapse() else goRelative(1)
                 }
                 pressedHot = null
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
                 placingDrag = false
-                shelfDragStarted = false
+                pageDragging = false
                 pressedHot = null
-                shelfPress = null
+                if (!animating && !collapsing) animatePageSlideTo(0f)
                 return true
             }
             MotionEvent.ACTION_OUTSIDE -> {
@@ -1017,7 +1046,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
                 return true
             }
             if (expanded) {
-                collapse()
+                if (page == PAGE_CUSTOMIZE || page == PAGE_TIMER) goPage(PAGE_AI) else collapse()
                 return true
             }
         }
@@ -1034,7 +1063,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
     private fun placementDoneRect(): RectF {
         val cx = screenW / 2f
         val top = screenH - dp(104f)
-        return RectF(cx - dp(52f), top, cx + dp(52f), top + dp(40f))
+        return RectF(cx - dp(56f), top, cx + dp(56f), top + dp(40f))
     }
 
     private fun handlePlacementDown(x: Float, y: Float) {
@@ -1044,7 +1073,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         }
         val pill = basePillRect()
         placingDrag = true
-        val hit = RectF(pill.left - dp(14f), pill.top - dp(14f), pill.right + dp(14f), pill.bottom + dp(20f))
+        val hit = RectF(pill.left - dp(16f), pill.top - dp(16f), pill.right + dp(16f), pill.bottom + dp(22f))
         if (hit.contains(x, y)) {
             placementAnchorX = x - pill.left
             placementAnchorY = y - pill.top
@@ -1066,9 +1095,10 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         val newTop = y - placementAnchorY
         val minOffX = (dp(2f) - base.left) / d
         val maxOffX = (screenW - dp(2f) - base.right) / d
-        val maxOffY = (screenH - systemInset - dp(130f) - base.height()) / d
+        val minOffY = 0f
+        val maxOffY = ((screenH - systemInset - dp(160f)) - base.top) / d
         val offX = ((newLeft - base.left) / d).coerceIn(minOffX, maxOffX.coerceAtLeast(minOffX))
-        val offY = ((newTop - base.top) / d).coerceIn(0f, maxOffY.coerceAtLeast(0f))
+        val offY = ((newTop - base.top) / d).coerceIn(minOffY, maxOffY.coerceAtLeast(minOffY))
         config = config.copy(offX = offX, offY = offY)
         invalidate()
     }
@@ -1089,299 +1119,15 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         requestLayout()
         invalidate()
         host?.onPageChanged(page)
-        host?.onRefreshClipboard()
+        host?.onRefreshBoard()
     }
 
-    /* ------------------------------------------------------------- shelf */
-
-    private fun shelfDir(): File = File(Environment.getExternalStorageDirectory(), "Download/Lantas Shelf")
-
-    /** Used when the public Download folder cannot be written (for example without All files access). */
-    private fun fallbackShelfDir(): File = File(context.getExternalFilesDir(null) ?: context.filesDir, "Shelf")
-
-    private fun writableShelfDir(): File {
-        val pub = shelfDir()
-        try {
-            if (pub.isDirectory || pub.mkdirs()) {
-                if (pub.isDirectory && pub.canWrite()) return pub
-            }
-        } catch (_: Throwable) {
-        }
-        val fb = fallbackShelfDir()
-        try {
-            fb.mkdirs()
-        } catch (_: Throwable) {
-        }
-        return fb
-    }
-
-    private fun loadShelf() {
-        val out = ArrayList<File>()
-        try {
-            val root = Environment.getExternalStorageDirectory()
-            val dirs = listOf(
-                shelfDir(),
-                fallbackShelfDir(),
-                File(root, "Download"),
-                File(root, "Documents"),
-                File(root, "Pictures/Screenshots"),
-                File(root, "Pictures"),
-                File(root, "DCIM/Screenshots"),
-                File(root, "DCIM/Camera"),
-            )
-            val seen = HashSet<String>()
-            for (dir in dirs) {
-                val items = try {
-                    dir.listFiles()
-                } catch (_: Throwable) {
-                    null
-                } ?: continue
-                for (f in items) {
-                    if (!f.isFile || f.length() <= 0L || f.name.startsWith(".")) continue
-                    if (seen.add(f.absolutePath)) out.add(f)
-                }
-            }
-        } catch (_: Throwable) {
-        }
-        shelfFiles = out.sortedByDescending { it.lastModified() }.take(12)
-    }
-
-    private fun isImageFile(f: File): Boolean {
-        return when (f.extension.lowercase()) {
-            "jpg", "jpeg", "png", "webp", "gif", "bmp" -> true
-            else -> false
-        }
-    }
-
-    private fun thumbFor(file: File): Bitmap? {
-        val key = file.absolutePath + ":" + file.lastModified()
-        if (thumbCache.containsKey(key)) return thumbCache[key]
-        if (thumbLoading.add(key)) {
-            Thread {
-                val bmp = decodeThumb(file)
-                handler.post {
-                    thumbCache[key] = bmp
-                    if (expanded && page == PAGE_CLIP) invalidate()
-                }
-            }.start()
-        }
-        return null
-    }
-
-    private fun decodeThumb(file: File): Bitmap? {
-        return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            var sample = 1
-            val longSide = max(bounds.outWidth, bounds.outHeight)
-            while (longSide / (sample * 2) >= 220) sample *= 2
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            val bmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
-            val side = max(bmp.width, bmp.height)
-            if (side > 240) {
-                val ratio = 240f / side
-                Bitmap.createScaledBitmap(bmp, max(1, (bmp.width * ratio).toInt()), max(1, (bmp.height * ratio).toInt()), true)
-            } else {
-                bmp
-            }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun displayNameFor(uri: Uri): String? {
-        try {
-            if (uri.scheme == "content") {
-                context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) {
-                        val i = c.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
-                        if (i >= 0) {
-                            val v = c.getString(i)
-                            if (!v.isNullOrBlank()) return v
-                        }
-                    }
-                }
-            }
-            val seg = uri.lastPathSegment
-            if (!seg.isNullOrBlank()) return seg.substringAfterLast('/')
-        } catch (_: Throwable) {
-        }
-        return null
-    }
-
-    private fun uniqueFile(dir: File, rawName: String): File {
-        val clean = rawName.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().ifEmpty { "Dropped " + System.currentTimeMillis() }.take(120)
-        val f = File(dir, clean)
-        if (!f.exists()) return f
-        val base = clean.substringBeforeLast('.', clean)
-        val ext = if (clean.contains('.')) "." + clean.substringAfterLast('.') else ""
-        var i = 2
-        var next = f
-        while (next.exists() && i < 1000) {
-            next = File(dir, "$base ($i)$ext")
-            i += 1
-        }
-        return next
-    }
-
-    private fun importDrop(clip: ClipData?) {
-        if (clip == null || clip.itemCount == 0) return
-        val items = ArrayList<ClipData.Item>()
-        for (i in 0 until clip.itemCount) items.add(clip.getItemAt(i))
-        Thread {
-            val dir = writableShelfDir()
-            var saved = 0
-            var failed = 0
-            for (item in items) {
-                val uri = item.uri
-                val text = item.text?.toString()
-                try {
-                    if (uri != null) {
-                        val name = displayNameFor(uri) ?: ("Dropped " + System.currentTimeMillis())
-                        val out = uniqueFile(dir, name)
-                        val input = context.contentResolver.openInputStream(uri) ?: throw IllegalStateException("no stream")
-                        input.use { src -> out.outputStream().use { dst -> src.copyTo(dst) } }
-                        if (out.length() <= 0L) {
-                            out.delete()
-                            throw IllegalStateException("empty")
-                        }
-                        saved += 1
-                        try {
-                            android.media.MediaScannerConnection.scanFile(context, arrayOf(out.absolutePath), arrayOf(mimeOf(out)), null)
-                        } catch (_: Throwable) {
-                        }
-                    } else if (!text.isNullOrBlank()) {
-                        val stamp = SimpleDateFormat("yyyy-MM-dd HH-mm", Locale.US).format(Date())
-                        val out = uniqueFile(dir, "Note $stamp.txt")
-                        out.writeText(text)
-                        saved += 1
-                    }
-                } catch (_: Throwable) {
-                    failed += 1
-                }
-            }
-            handler.post {
-                if (saved > 0) {
-                    loadShelf()
-                    notice = if (failed > 0) "Saved $saved to Shelf · $failed failed" else "Saved to Shelf"
-                    noticeUntil = SystemClock.uptimeMillis() + 2800L
-                    if (expanded && page == PAGE_AI) {
-                        // keep the AI bar; the footer and Shelf show the new items
-                    }
-                }
-                if (failed > 0) {
-                    toast(if (saved > 0) "Some files could not be read." else "Could not read that file. The app may not allow drops.")
-                }
-                invalidate()
-            }
-        }.start()
-    }
-
-    private fun mimeOf(file: File): String {
-        val ext = file.extension.lowercase()
-        return when (ext) {
-            "jpg", "jpeg" -> "image/jpeg"
-            "png" -> "image/png"
-            "webp" -> "image/webp"
-            "gif" -> "image/gif"
-            "bmp" -> "image/bmp"
-            "pdf" -> "application/pdf"
-            "txt", "md", "log", "json", "csv" -> "text/plain"
-            "mp4" -> "video/mp4"
-            "mkv" -> "video/x-matroska"
-            "webm" -> "video/webm"
-            "mp3" -> "audio/mpeg"
-            "m4a" -> "audio/mp4"
-            "wav" -> "audio/wav"
-            "ogg" -> "audio/ogg"
-            "zip" -> "application/zip"
-            "apk" -> "application/vnd.android.package-archive"
-            "doc" -> "application/msword"
-            "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            "xls" -> "application/vnd.ms-excel"
-            "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            "ppt" -> "application/vnd.ms-powerpoint"
-            "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-            else -> "*/*"
-        }
-    }
-
-    private inner class ShelfShadow(private val file: File, private val thumb: Bitmap?) : View.DragShadowBuilder() {
-        private val side = max(1, dp(88f).toInt())
-
-        override fun onProvideShadowMetrics(outShadowSize: android.graphics.Point, outShadowTouchPoint: android.graphics.Point) {
-            outShadowSize.set(side, side)
-            outShadowTouchPoint.set(side / 2, side / 2)
-        }
-
-        override fun onDrawShadow(canvas: Canvas) {
-            val w = side.toFloat()
-            val r = RectF(0f, 0f, w, w)
-            pFill.color = Color.argb(246, 28, 28, 32)
-            canvas.drawRoundRect(r, dp(18f), dp(18f), pFill)
-            pStroke.color = Color.argb(70, 235, 231, 219)
-            pStroke.strokeWidth = dp(1f)
-            canvas.drawRoundRect(r, dp(18f), dp(18f), pStroke)
-            val pad = dp(10f)
-            val art = RectF(pad, pad, w - pad, w - dp(26f))
-            if (thumb != null) {
-                drawBitmapCover(canvas, thumb, art, dp(12f), 1f)
-            } else if (isImageFile(file)) {
-                pFill.color = Color.argb(40, 255, 255, 255)
-                canvas.drawRoundRect(art, dp(12f), dp(12f), pFill)
-                drawFileIcon(canvas, file, art.centerX(), art.centerY(), 1f, dp(30f))
-            } else {
-                pFill.color = Color.argb(36, 255, 255, 255)
-                canvas.drawRoundRect(art, dp(12f), dp(12f), pFill)
-                drawFileIcon(canvas, file, art.centerX(), art.centerY(), 1f, dp(30f))
-            }
-            pText.textSize = sp(9.5f)
-            pText.color = Color.WHITE
-            canvas.drawText(ellipsize(file.name, pText, w - dp(18f)), dp(10f), w - dp(10f), pText)
-        }
-    }
-
-    private fun startShelfDrag(file: File) {
-        val uri = try {
-            FileProvider.getUriForFile(context, context.packageName + ".files", file)
-        } catch (_: Throwable) {
-            null
-        }
-        if (uri == null) {
-            toast("Could not prepare this file to drag.")
-            return
-        }
-        val clip = ClipData.newUri(context.contentResolver, file.name, uri)
-        val shadow = ShelfShadow(file, thumbCache[file.absolutePath + ":" + file.lastModified()])
-        val ok = try {
-            localDragStarting = true
-            val started = startDragAndDrop(clip, shadow, null, View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ)
-            handler.post { localDragStarting = false }
-            started
-        } catch (_: Throwable) {
-            localDragStarting = false
-            false
-        }
-        if (!ok) toast("Could not start the drag.")
-        invalidate()
-    }
-
-    private fun toast(text: String) {
-        handler.post {
-            try {
-                android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    /* ----------------------------------------------------------- drawing */
+    /* ------------------------------------------------------------ drawing */
 
     override fun dispatchDraw(canvas: Canvas) {
         hot.clear()
-        shelfHits.clear()
-        hotEnabled = placing || (!animating && !collapsing)
+        val sliding = pageAnim?.isRunning == true
+        hotEnabled = placing || (!animating && !collapsing && !sliding)
         val save = canvas.save()
         canvas.translate(-windowX.toFloat(), -windowY.toFloat())
         if (placing) {
@@ -1391,23 +1137,32 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         } else {
             drawCollapsed(canvas)
         }
-        canvas.restore()
+        canvas.restoreToCount(save)
         super.dispatchDraw(canvas)
         scheduleNextFrame()
     }
 
-    private fun scheduleNextFrame() {
+    private fun liveAnimating(): Boolean {
         val now = SystemClock.uptimeMillis()
+        if (animating || collapsing || pageAnim?.isRunning == true) return true
+        if (placing) return false
+        if (now < noticeUntil) return true
+        if (!expanded) {
+            if (media.playing || phoneTimer != null) return true
+            if (phase == "thinking" || phase == "done" || phase == "error") return now - stateAt < 4000L
+            return false
+        }
+        return when (page) {
+            PAGE_AI -> phase == "thinking" || (phase == "done" && now - stateAt < 1500L)
+            PAGE_MUSIC -> media.hasSession
+            PAGE_TIMER -> phoneTimer != null
+            else -> false
+        }
+    }
+
+    private fun scheduleNextFrame() {
         when {
-            animating || collapsing -> postInvalidateOnAnimation()
-            placing -> {}
-            dragHover -> postInvalidateOnAnimation()
-            phase == "thinking" && (expanded || !config.hidden) -> postInvalidateOnAnimation()
-            !config.hidden && !expanded && (media.playing || phoneTimer != null) -> postInvalidateDelayed(220)
-            expanded && page == PAGE_AI && media.playing && config.music -> postInvalidateDelayed(250)
-            expanded && page == PAGE_WIDGETS && phoneTimer != null -> postInvalidateDelayed(250)
-            now < noticeUntil -> postInvalidateDelayed(120)
-            phase == "done" && now - stateAt < 1500L && (expanded || !config.hidden) -> postInvalidateOnAnimation()
+            liveAnimating() -> postInvalidateOnAnimation()
             else -> {}
         }
     }
@@ -1416,12 +1171,10 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         if (hotEnabled) hot.add(Hot(rect, action, longAction))
     }
 
-    private fun alphaColor(color: Int, alpha: Float): Int {
+    private fun withAlpha(color: Int, alpha: Float): Int {
         val a = (Color.alpha(color) * alpha.coerceIn(0f, 1f)).toInt().coerceIn(0, 255)
         return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
     }
-
-    private fun withAlpha(color: Int, alpha: Float): Int = alphaColor(color, alpha)
 
     private fun baseline(cy: Float, paint: Paint): Float = cy - (paint.descent() + paint.ascent()) / 2f
 
@@ -1453,140 +1206,270 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         if (!attached && alpha > 0.05f) {
             pFill.color = Color.argb((28 * alpha).toInt(), 0, 0, 0)
             canvas.drawRoundRect(RectF(rect.left + dp(2f), rect.top + dp(8f), rect.right - dp(2f), rect.bottom + dp(9f)), radius, radius, pFill)
-            pFill.color = Color.argb((42 * alpha).toInt(), 0, 0, 0)
+            pFill.color = Color.argb((44 * alpha).toInt(), 0, 0, 0)
             canvas.drawRoundRect(RectF(rect.left + dp(1f), rect.top + dp(4f), rect.right - dp(1f), rect.bottom + dp(5f)), radius, radius, pFill)
         }
-        pFill.color = alphaColor(styleFillColor(), alpha)
+        pFill.color = withAlpha(styleFillColor(), alpha)
         canvas.drawPath(path, pFill)
         styleStroke()?.let { (color, width) ->
-            pStroke.color = alphaColor(color, alpha)
+            pStroke.color = withAlpha(color, alpha)
             pStroke.strokeWidth = dp(width)
+            pStroke.pathEffect = null
             canvas.drawPath(path, pStroke)
         }
     }
 
-    private fun drawCollapsedShape(canvas: Canvas, pill: RectF, alpha: Float = 1f) {
-        val attached = pill.top <= dp(1f)
-        val radius = if (attached) min(dp(15f), pill.height() * 0.48f) else pill.height() * 0.5f
+    private fun drawCollapsedShape(canvas: Canvas, pill: RectF, alpha: Float) {
+        val attached = isAttachedToTop(pill)
+        val radius = if (attached) min(dp(16f), pill.height() * 0.5f) else pill.height() * 0.5f
         if (!attached) {
             pFill.color = Color.argb((34 * alpha).toInt(), 0, 0, 0)
             canvas.drawRoundRect(RectF(pill.left, pill.top + dp(3f), pill.right, pill.bottom + dp(5f)), radius, radius, pFill)
         }
         val path = shapePath(pill, attached, radius, radius)
-        pFill.color = alphaColor(styleFillColor(), alpha)
+        pFill.color = withAlpha(styleFillColor(), alpha)
         canvas.drawPath(path, pFill)
         styleStroke()?.let { (color, width) ->
-            pStroke.color = alphaColor(color, alpha)
+            pStroke.color = withAlpha(color, alpha)
             pStroke.strokeWidth = dp(width)
+            pStroke.pathEffect = null
             canvas.drawPath(path, pStroke)
         }
     }
 
+    /* ---------------------------------------------------------- collapsed */
+
     private fun drawCollapsed(canvas: Canvas) {
         val pill = basePillRect()
-        if (config.hidden && !dragHover) {
-            hotEnabled = false
+        val musicOn = media.playing && media.hasSession
+        val musicActive = media.playing
+        val timer = phoneTimer
+        val live = musicOn || musicActive || timer != null
+        if (config.hidden && !live) {
+            collapsedTimerRect.setEmpty()
+            collapsedMusicRect.setEmpty()
             return
         }
-        val showShape = !config.hidden || dragHover
-        if (showShape) drawCollapsedShape(canvas, pill)
-        if (!dragHover) {
-            val holeW = cutout?.width()?.toFloat() ?: 0f
-            val inner = if (holeW > 0f) holeW else dp(54f)
-            val side = max(dp(20f), (pill.width() - inner) / 2f)
-            val leftCx = pill.left + side / 2f
-            val rightCx = pill.right - side / 2f
-            val cy = pill.centerY()
-            if (config.music && media.playing) {
-                val art = RectF(leftCx - dp(9f), cy - dp(9f), leftCx + dp(9f), cy + dp(9f))
-                val bmp = media.art
-                if (bmp != null) drawBitmapCover(canvas, bmp, art, dp(5f), 1f) else drawDefaultArt(canvas, art, dp(5f), 1f)
-            }
-            val timer = phoneTimer
-            if (config.timer && timer != null) {
-                pMedium.textSize = sp(10.5f)
-                pMedium.color = Color.argb(235, 255, 255, 255)
-                val text = ellipsize(timerText(timer, System.currentTimeMillis()), pMedium, side - dp(2f))
-                canvas.drawText(text, rightCx - pMedium.measureText(text) / 2f, baseline(cy, pMedium), pMedium)
-            } else if (phase == "thinking") {
-                drawWave(canvas, rightCx, cy, dp(10f), withAlpha(cream, 0.92f))
-            } else if (phase == "done" && SystemClock.uptimeMillis() - stateAt < 4000L) {
-                drawDotPulse(canvas, rightCx, cy, cream, SystemClock.uptimeMillis())
-            } else if (phase == "error" && SystemClock.uptimeMillis() - stateAt < 4000L) {
-                drawDotPulse(canvas, rightCx, cy, red, SystemClock.uptimeMillis())
+        collapsedTimerRect.setEmpty()
+        collapsedMusicRect.setEmpty()
+        drawCollapsedShape(canvas, pill, 1f)
+        val cy = pill.centerY()
+        val capsule = config.shape == SHAPE_CAPSULE
+        val holeW = cutout?.width()?.toFloat() ?: 0f
+        val inner = if (holeW > 0f) holeW else if (config.hidden) dp(0f) else dp(78f)
+        val side: Float
+        val leftCx: Float
+        val rightCx: Float
+        if (capsule) {
+            side = 0f
+            leftCx = pill.left + dp(8f)
+            rightCx = pill.right - dp(8f)
+        } else {
+            side = max(dp(24f), (pill.width() - inner) / 2f)
+            leftCx = pill.left + side / 2f
+            rightCx = pill.right - side / 2f
+        }
+
+        if (timer != null) {
+            if (musicOn) {
+                collapsedTimerRect.set(if (capsule) RectF(pill.right - dp(68f), pill.top, pill.right, pill.bottom) else RectF(pill.centerX(), pill.top, pill.right, pill.bottom))
+            } else if (capsule) {
+                collapsedTimerRect.set(pill)
+            } else {
+                collapsedTimerRect.set(RectF(pill.centerX(), pill.top, pill.right, pill.bottom))
             }
         }
-        if (dragHover) drawDropHint(canvas, pill)
+        if (musicOn || (musicActive && !hasTextInfo())) {
+            collapsedMusicRect.set(
+                when {
+                    capsule && timer != null -> RectF(pill.left, pill.top, pill.right - dp(66f), pill.bottom)
+                    capsule -> pill
+                    timer != null -> RectF(pill.left, pill.top, pill.centerX(), pill.bottom)
+                    else -> pill
+                },
+            )
+        }
+
+        if (capsule) {
+            drawCollapsedCapsule(canvas, pill, cy, musicOn, musicActive, timer)
+        } else {
+            drawCollapsedNotch(canvas, pill, cy, leftCx, rightCx, side, musicOn, musicActive, timer)
+        }
     }
 
-    private fun drawDropHint(canvas: Canvas, pill: RectF) {
-        val w = dp(178f)
-        val h = dp(26f)
-        val left = (pill.centerX() - w / 2f).coerceIn(dp(4f), max(dp(4f), screenW - w - dp(4f)))
-        val top = pill.bottom + dp(7f)
-        val r = RectF(left, top, left + w, top + h)
-        pFill.color = Color.argb(232, 26, 26, 30)
-        canvas.drawRoundRect(r, h / 2f, h / 2f, pFill)
-        pStroke.color = withAlpha(cream, 0.75f)
-        pStroke.strokeWidth = dp(1f)
-        canvas.drawRoundRect(r, h / 2f, h / 2f, pStroke)
-        drawDropIcon(canvas, r.left + dp(15f), r.centerY(), dp(10f), withAlpha(cream, 0.95f))
-        pMedium.textSize = sp(10f)
-        pMedium.color = Color.WHITE
-        canvas.drawText("Drop to save to Shelf", r.left + dp(27f), baseline(r.centerY(), pMedium), pMedium)
+    private fun hasTextInfo(): Boolean = media.hasSession && media.title.isNotEmpty()
+
+    private fun drawCollapsedCapsule(canvas: Canvas, pill: RectF, cy: Float, musicOn: Boolean, musicActive: Boolean, timer: NotchTimer?) {
+        val holeW = cutout?.width()?.toFloat() ?: 0f
+        val holeCx = cutout?.centerX()?.toFloat() ?: -1f
+        val contentL = pill.left + dp(9f)
+        val contentR = pill.right - dp(9f)
+        val safeL = if (holeW > 0f && holeCx in pill.left..pill.right) max(contentL, holeCx + holeW / 2f + dp(2f)) else contentL
+        val safeR = if (holeW > 0f && holeCx in pill.left..pill.right) min(contentR, holeCx - holeW / 2f - dp(2f)) else contentR
+        val timerReserve = if (timer != null) dp(58f) else 0f
+
+        if (musicOn) {
+            val artSize = pill.height() - dp(12f)
+            val art = RectF(contentL, cy - artSize / 2f, contentL + artSize, cy + artSize / 2f)
+            val bmp = media.art
+            if (bmp != null) drawBitmapCover(canvas, bmp, art, dp(8f), 1f) else drawDefaultArt(canvas, art, dp(8f), 1f)
+            val textL = art.right + dp(8f)
+            val barsW = dp(24f)
+            val textR = max(textL, contentR - timerReserve - barsW)
+            val titleText = ellipsize(media.title.ifEmpty { "Music" }, pMedium, textR - textL)
+            if (pill.height() >= dp(42f)) {
+                pMedium.textSize = sp(11.5f)
+                pMedium.color = Color.argb(242, 255, 255, 255)
+                canvas.drawText(titleText, textL, cy - dp(1.5f), pMedium)
+                pText.textSize = sp(9.5f)
+                pText.color = Color.argb(130, 255, 255, 255)
+                canvas.drawText(ellipsize(media.artist.ifEmpty { "Playing" }, pText, textR - textL), textL, cy + dp(11f), pText)
+            } else {
+                pMedium.textSize = sp(11f)
+                pMedium.color = Color.argb(240, 255, 255, 255)
+                canvas.drawText(titleText, textL, baseline(cy, pMedium), pMedium)
+            }
+            drawEq(canvas, min(contentR - timerReserve, safeR) - dp(1f), cy - dp(8f), dp(16f), cream, 1f, 1f)
+        } else if (musicActive) {
+            // Music is playing but the player does not expose its name (no notification access).
+            val label = "Music"
+            pMedium.textSize = sp(11.5f)
+            pMedium.color = Color.argb(240, 255, 255, 255)
+            canvas.drawText(label, contentL, baseline(cy, pMedium), pMedium)
+            drawEq(canvas, contentR - timerReserve, cy - dp(8f), dp(16f), cream, 1f, 1f)
+        }
+
+        if (timer != null) {
+            val color = if (timer.stopwatch) green else cream
+            val text = timerText(timer, System.currentTimeMillis())
+            pMedium.textSize = sp(11.5f)
+            pMedium.color = withAlpha(color, if (timer.running) 0.96f else 0.55f)
+            val w = pMedium.measureText(text)
+            val rightX = contentR
+            if (!musicOn && !musicActive) {
+                // Timer only: timer glyph on the left, time on the right, name in the middle when there is room.
+                drawTimerGlyph(canvas, contentL + dp(8f), cy, dp(10f), withAlpha(color, 0.95f))
+                canvas.drawText(text, rightX - w, baseline(cy, pMedium), pMedium)
+                val midL = contentL + dp(22f)
+                val midR = rightX - w - dp(8f)
+                if (midR - midL > dp(24f)) {
+                    pText.textSize = sp(10f)
+                    pText.color = Color.argb(130, 255, 255, 255)
+                    canvas.drawText(ellipsize(timer.title.ifEmpty { if (timer.stopwatch) "Stopwatch" else "Timer" }, pText, midR - midL), safeL + dp(22f), baseline(cy, pText), pText)
+                }
+            } else {
+                canvas.drawText(text, rightX - w, baseline(cy, pMedium), pMedium)
+            }
+        } else if (!musicOn && !musicActive) {
+            drawCollapsedAiState(canvas, pill.centerX(), cy)
+        }
     }
+
+    private fun drawCollapsedNotch(
+        canvas: Canvas,
+        pill: RectF,
+        cy: Float,
+        leftCx: Float,
+        rightCx: Float,
+        side: Float,
+        musicOn: Boolean,
+        musicActive: Boolean,
+        timer: NotchTimer?,
+    ) {
+        val artSize = min(dp(21f), side - dp(6f)).coerceAtLeast(dp(14f))
+        if (musicOn) {
+            val art = RectF(leftCx - artSize / 2f, cy - artSize / 2f, leftCx + artSize / 2f, cy + artSize / 2f)
+            val bmp = media.art
+            if (bmp != null) drawBitmapCover(canvas, bmp, art, dp(6f), 1f) else drawDefaultArt(canvas, art, dp(6f), 1f)
+        } else if (timer != null) {
+            val color = if (timer.stopwatch) green else cream
+            drawTimerGlyph(canvas, leftCx, cy, dp(10f), withAlpha(color, if (timer.running) 0.95f else 0.5f))
+        }
+        if (timer != null) {
+            val color = if (timer.stopwatch) green else cream
+            pMedium.textSize = sp(10.5f)
+            pMedium.color = withAlpha(color, if (timer.running) 0.96f else 0.55f)
+            val text = ellipsize(timerText(timer, System.currentTimeMillis()), pMedium, side * 2f - dp(6f))
+            canvas.drawText(text, rightCx - pMedium.measureText(text) / 2f, baseline(cy, pMedium), pMedium)
+        } else if (musicOn || musicActive) {
+            drawEq(canvas, rightCx + dp(9f), cy - dp(8f), dp(16f), cream, 1f, 1f)
+        } else {
+            drawCollapsedAiState(canvas, rightCx, cy)
+        }
+    }
+
+    private fun drawCollapsedAiState(canvas: Canvas, cx: Float, cy: Float) {
+        val now = SystemClock.uptimeMillis()
+        if (phase == "thinking") {
+            drawWave(canvas, cx, cy, dp(10f), withAlpha(cream, 0.92f))
+        } else if (phase == "done" && now - stateAt < 4000L) {
+            drawDotPulse(canvas, cx, cy, cream, now)
+        } else if (phase == "error" && now - stateAt < 4000L) {
+            drawDotPulse(canvas, cx, cy, red, now)
+        }
+    }
+
+    /* --------------------------------------------------------------- open */
 
     private fun drawOpen(canvas: Canvas) {
         val info = pageInfo()
         val panel = info.panel
         val pill = basePillRect()
         val p = progress.coerceIn(0f, 1f)
-        val anim = p < 0.999f
-        hotEnabled = !anim && !collapsing
+        val anim = p < 0.999f || collapsing
+        val sliding = pageAnim?.isRunning == true
+        hotEnabled = !anim && !collapsing && !sliding
         val rect: RectF
         val alpha: Float
         if (!anim) {
             rect = RectF(panel)
             alpha = 1f
         } else {
-            val t = p * p * (3f - 2f * p)
+            val t = easeOut.getInterpolation(p)
             rect = RectF(
                 lerp(pill.left, panel.left, t),
                 lerp(pill.top, panel.top, t),
                 lerp(pill.right, panel.right, t),
                 lerp(pill.bottom, panel.bottom, t),
             )
-            alpha = ((t - 0.25f) / 0.75f).coerceIn(0f, 1f)
+            alpha = ((t - 0.18f) / 0.82f).coerceIn(0f, 1f)
         }
-        val attachedNow = rect.top <= dp(1f)
-        drawPanelShape(canvas, rect, attachedNow, alpha, dp(27f))
-        canvas.save()
-        val clip = shapePath(rect, attachedNow, dp(27f))
+        val attachedNow = config.shape == SHAPE_NOTCH && rect.top <= dp(1f)
+        val radius = if (attachedNow) dp(28f) else dp(26f)
+        drawPanelShape(canvas, rect, attachedNow, alpha, radius)
+        val save = canvas.save()
+        val clip = shapePath(rect, attachedNow, radius)
         canvas.clipPath(clip)
         if (alpha > 0.01f) {
+            val slideAlpha = alpha * (1f - abs(pageSlide) * 0.85f).coerceIn(0f, 1f)
+            val tx = pageSlide * panel.width() * 0.32f
+            canvas.save()
+            canvas.translate(tx, 0f)
             when (page) {
-                PAGE_AI -> drawAiPage(canvas, info, alpha, anim)
-                PAGE_CLIP -> drawClipShelfPage(canvas, info, alpha)
-                PAGE_WIDGETS -> drawWidgetsPage(canvas, info, alpha)
-                else -> drawCustomizePage(canvas, info, alpha)
+                PAGE_AI -> drawAiPage(canvas, info, slideAlpha, !anim && !sliding)
+                PAGE_SHELF -> drawShelfPage(canvas, info, slideAlpha, !anim && !sliding)
+                PAGE_MUSIC -> drawMusicPage(canvas, info, slideAlpha, !anim && !sliding)
+                PAGE_TIMER -> drawTimerPage(canvas, info, slideAlpha, !anim && !sliding)
+                else -> drawCustomizePage(canvas, info, slideAlpha, !anim && !sliding)
             }
+            canvas.restore()
         }
-        canvas.restore()
+        canvas.restoreToCount(save)
     }
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
-    /* ---------------------------------------------------------- AI page */
+    /* ------------------------------------------------------------- AI page */
 
-    private fun drawAiPage(canvas: Canvas, info: PageInfo, alpha: Float, anim: Boolean) {
+    private fun drawAiPage(canvas: Canvas, info: PageInfo, alpha: Float, interactive: Boolean) {
         val panel = info.panel
         val pw = panel.width()
         val rowTop = panel.top + info.band
-        val rowH = dp(40f)
+        val rowH = dp(42f)
         val rowCy = rowTop + rowH / 2f
-        val nearEdge = panel.right - dp(22f)
-        val textLeft = panel.left + dp(40f)
-        val textRight = panel.right - dp(46f)
+        val nearEdge = panel.right - dp(23f)
+        val textLeft = panel.left + dp(44f)
+        val textRight = panel.right - dp(48f)
         val now = SystemClock.uptimeMillis()
 
         val mood = when (phase) {
@@ -1595,7 +1478,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
             "error" -> "error"
             else -> "idle"
         }
-        LantasNotchMascot.draw(canvas, panel.left + dp(20f), rowCy, dp(23f), mood, now, now - stateAt, pFill)
+        LantasNotchMascot.draw(canvas, panel.left + dp(22f), rowCy, dp(23f), mood, now, now - stateAt, pFill)
 
         if (!inputActive) {
             val isPlaceholder = phase != "thinking" && phase != "done" && phase != "error"
@@ -1610,392 +1493,502 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
                 pText.color = withAlpha(Color.WHITE, 0.38f * alpha)
                 canvas.drawText(ellipsize(line, pText, textRight - textLeft), textLeft, baseline(rowCy, pText), pText)
             } else {
-                pMedium.textSize = sp(13f)
-                pMedium.color = if (phase == "error") withAlpha(red, 0.95f * alpha) else withAlpha(Color.WHITE, 0.9f * alpha)
+                pMedium.textSize = sp(13.5f)
+                pMedium.color = if (phase == "error") withAlpha(red, 0.95f * alpha) else withAlpha(Color.WHITE, 0.92f * alpha)
                 canvas.drawText(ellipsize(line, pMedium, textRight - textLeft), textLeft, baseline(rowCy, pMedium), pMedium)
             }
-            if (!anim) {
+            if (interactive) {
                 addHot(RectF(textLeft, rowTop, textRight, rowTop + rowH)) { openKeyboard() }
             }
         }
 
-        // Right control: stop while working, send arrow otherwise.
         if (phase == "thinking") {
-            val r = dp(15f)
             pFill.color = withAlpha(Color.WHITE, 0.16f * alpha)
-            canvas.drawCircle(nearEdge, rowCy, r, pFill)
+            canvas.drawCircle(nearEdge, rowCy, dp(15f), pFill)
             drawStopIcon(canvas, nearEdge, rowCy, dp(8f), withAlpha(Color.WHITE, 0.95f * alpha))
-            if (!anim) {
+            if (interactive) {
                 addHot(RectF(nearEdge - dp(18f), rowCy - dp(18f), nearEdge + dp(18f), rowCy + dp(18f))) { host?.onStopStreaming() }
-                addHot(RectF(panel.left + dp(4f), rowTop, panel.left + dp(38f), rowTop + rowH)) { collapse() }
+                addHot(RectF(panel.left + dp(4f), rowTop, panel.left + dp(40f), rowTop + rowH)) { collapse() }
             }
         } else {
-            val r = dp(15f)
             pFill.color = withAlpha(Color.WHITE, 0.14f * alpha)
-            canvas.drawCircle(nearEdge, rowCy, r, pFill)
+            canvas.drawCircle(nearEdge, rowCy, dp(15f), pFill)
             drawSendIcon(canvas, nearEdge, rowCy, dp(9f), withAlpha(Color.WHITE, 0.95f * alpha))
-            if (!anim) {
+            if (interactive) {
                 addHot(RectF(nearEdge - dp(18f), rowCy - dp(18f), nearEdge + dp(18f), rowCy + dp(18f))) {
                     if (inputActive) submitInput() else openKeyboard()
                 }
-                addHot(RectF(panel.left + dp(4f), rowTop, panel.left + dp(38f), rowTop + rowH)) { collapse() }
+                addHot(RectF(panel.left + dp(4f), rowTop, panel.left + dp(40f), rowTop + rowH)) { collapse() }
             }
         }
 
-        // Reply lines under the bar.
         val lines = aiReplyLines(pw)
         var y = rowTop + rowH
         if (lines.isNotEmpty()) {
             pText.textSize = sp(12.5f)
             pText.color = withAlpha(Color.WHITE, 0.82f * alpha)
             for (line in lines) {
-                canvas.drawText(line, panel.left + dp(16f), y + dp(13f), pText)
+                canvas.drawText(line, panel.left + dp(17f), y + dp(13f), pText)
                 y += dp(17f)
             }
             y += dp(4f)
-            val openRect = RectF(panel.left, rowTop + rowH, panel.right, y)
-            if (!anim) addHot(openRect) { host?.onOpenApp() }
+            if (interactive) {
+                addHot(RectF(panel.left, rowTop + rowH, panel.right, y)) { host?.onOpenApp() }
+            }
         }
 
-        // Music strip only while music is playing.
-        if (aiMediaShown()) {
-            val stripTop = rowTop + rowH + lines.size * dp(17f) + if (lines.isEmpty()) 0f else dp(6f)
-            pStroke.color = withAlpha(Color.WHITE, 0.08f * alpha)
-            pStroke.strokeWidth = dp(0.7f)
-            canvas.drawLine(panel.left + dp(14f), stripTop, panel.right - dp(14f), stripTop, pStroke)
-            val r = RectF(panel.left + dp(14f), stripTop + dp(2f), panel.right - dp(14f), stripTop + dp(42f))
-            drawMusicContent(canvas, r, alpha, interactive = !anim)
-        }
-
-        drawFooter(canvas, info, alpha, !anim)
+        drawFooter(canvas, info, alpha, interactive, "Swipe for Shelf · tap outside to close")
     }
 
-    /* ------------------------------------------------- clipboard & shelf */
+    private fun drawFooter(canvas: Canvas, info: PageInfo, alpha: Float, interactive: Boolean, hint: String) {
+        val panel = info.panel
+        val cy = panel.bottom - dp(14f)
+        val pages = visiblePages()
+        val activeIdx = pages.indexOf(page)
+        if (activeIdx >= 0) {
+            val widths = FloatArray(pages.size) { if (it == activeIdx) dp(16f) else dp(5f) }
+            val gap = dp(6f)
+            val total = widths.sum() + gap * (pages.size - 1)
+            var x = panel.centerX() - total / 2f
+            val h = dp(5f)
+            for (i in pages.indices) {
+                val r = RectF(x, cy - h / 2f, x + widths[i], cy + h / 2f)
+                pFill.color = withAlpha(if (i == activeIdx) cream else Color.argb(88, 255, 255, 255), alpha)
+                canvas.drawRoundRect(r, h / 2f, h / 2f, pFill)
+                if (interactive && i != activeIdx) {
+                    val idx = pages[i]
+                    addHot(RectF(x - dp(6f), cy - dp(12f), x + widths[i] + dp(6f), cy + dp(12f))) {
+                        if (idx != page) goPage(idx)
+                    }
+                }
+                x += widths[i] + gap
+            }
+        }
+        val now = SystemClock.uptimeMillis()
+        if (now < noticeUntil && notice.isNotEmpty()) {
+            pMedium.textSize = sp(9.5f)
+            pMedium.color = withAlpha(cream, 0.95f * alpha)
+            canvas.drawText(ellipsize(notice, pMedium, panel.width() - dp(84f)), panel.left + dp(16f), baseline(cy, pMedium), pMedium)
+        } else if (hint.isNotEmpty()) {
+            pText.textSize = sp(9f)
+            pText.color = Color.argb(112, 255, 255, 255)
+            canvas.drawText(ellipsize(hint, pText, panel.width() - dp(84f)), panel.left + dp(16f), baseline(cy, pText), pText)
+        }
+    }
 
-    private fun drawClipShelfPage(canvas: Canvas, info: PageInfo, alpha: Float) {
+    /* ---------------------------------------------------- Shelf & Clipboard */
+
+    private fun drawShelfPage(canvas: Canvas, info: PageInfo, alpha: Float, interactive: Boolean) {
         val panel = info.panel
         val left = panel.left + dp(16f)
         val right = panel.right - dp(16f)
-        val start = panel.top + info.band + dp(4f)
+        val contentW = right - left
+        var y = panel.top + info.band + dp(6f)
 
-        // Title row.
-        var y = start
+        // Header.
         pMedium.textSize = sp(13f)
-        pMedium.color = withAlpha(Color.WHITE, 0.92f * alpha)
-        canvas.drawText("Clipboard & Shelf", left, baseline(y + dp(13f), pMedium), pMedium)
-        drawTuneIcon(canvas, right - dp(10f), y + dp(13f), dp(9f), withAlpha(Color.WHITE, 0.55f * alpha))
-        addHot(RectF(right - dp(26f), y, right + dp(4f), y + dp(26f))) { openCustomizer() }
-        y += dp(26f)
+        pMedium.color = withAlpha(Color.WHITE, 0.93f * alpha)
+        canvas.drawText("Shelf & Clipboard", left, baseline(y + dp(12f), pMedium), pMedium)
+        drawTuneIcon(canvas, right - dp(10f), y + dp(12f), dp(9f), withAlpha(Color.WHITE, 0.55f * alpha))
+        if (interactive) addHot(RectF(right - dp(28f), y - dp(2f), right + dp(4f), y + dp(26f))) { openCustomizer() }
+        y += dp(24f)
 
-        // Clipboard card.
-        val clip = RectF(left, y, right, y + dp(58f))
-        drawCard(canvas, clip, alpha, dp(14f))
+        // Clipboard label + Clear.
         pText.textSize = sp(9.5f)
         pText.color = withAlpha(Color.WHITE, 0.45f * alpha)
-        canvas.drawText("Clipboard", clip.left + dp(12f), clip.top + dp(16f), pText)
-        if (clipboardText.isNotBlank()) {
-            pText.textSize = sp(12f)
-            pText.color = withAlpha(Color.WHITE, 0.9f * alpha)
-            val lines = wrap(clipboardText, pText, clip.width() - dp(24f), 2)
-            var ly = clip.top + dp(29f)
-            for (line in lines) {
-                canvas.drawText(line, clip.left + dp(12f), ly + dp(4f), pText)
-                ly += dp(15f)
-            }
-            addHot(clip) { useClipboardPrompt() }
-        } else {
+        canvas.drawText("CLIPBOARD", left + dp(2f), y + dp(10f), pText)
+        if (clips.isNotEmpty()) {
+            pMedium.textSize = sp(9.5f)
+            pMedium.color = withAlpha(cream, 0.75f * alpha)
+            val clear = "Clear"
+            val clearX = right - pMedium.measureText(clear)
+            canvas.drawText(clear, clearX, y + dp(10f), pMedium)
+            if (interactive) addHot(RectF(clearX - dp(10f), y - dp(4f), right + dp(2f), y + dp(16f))) { host?.onClearClips() }
+        }
+        y += dp(14f)
+
+        if (clips.isEmpty()) {
             pText.textSize = sp(10.5f)
             pText.color = withAlpha(Color.WHITE, 0.5f * alpha)
-            val msg = if (clipboardReadable) "Clipboard is empty." else "Nothing readable. Android hides the clipboard from background apps; copy text again with Lantas open."
-            val lines = wrap(msg, pText, clip.width() - dp(24f), 2)
-            var ly = clip.top + dp(29f)
-            for (line in lines) {
-                canvas.drawText(line, clip.left + dp(12f), ly + dp(4f), pText)
-                ly += dp(14f)
-            }
-            addHot(clip) { host?.onRefreshClipboard() }
-        }
-        y = clip.bottom + dp(6f)
-
-        // Shelf header.
-        val shown = shelfFiles.take(info.rows * 4)
-        pMedium.textSize = sp(11f)
-        pMedium.color = withAlpha(Color.WHITE, 0.82f * alpha)
-        canvas.drawText("Shelf", left, baseline(y + dp(11f), pMedium), pMedium)
-        pText.textSize = sp(9.5f)
-        pText.color = withAlpha(Color.WHITE, 0.42f * alpha)
-        val headRight = if (shown.isEmpty()) "Drag files in or out" else "${shelfFiles.size} items · drag in or out"
-        canvas.drawText(headRight, right - pText.measureText(headRight), baseline(y + dp(11f), pText), pText)
-        y += dp(22f)
-
-        // Grid.
-        val cols = 4
-        val gap = dp(6f)
-        val cellW = (right - left - gap * 3) / cols
-        val rowH = dp(60f)
-        val thumbSize = min(dp(44f), cellW - dp(8f))
-        if (shown.isEmpty()) {
-            pText.textSize = sp(11f)
-            pText.color = withAlpha(Color.WHITE, 0.5f * alpha)
-            val msg = "Nothing here yet. Drag a photo or file onto the notch to save it to the Shelf."
-            val lines = wrap(msg, pText, panel.width() - dp(64f), 2)
-            var ty = y + dp(26f)
-            for (line in lines) {
-                canvas.drawText(line, panel.centerX() - pText.measureText(line) / 2f, ty, pText)
-                ty += dp(15f)
-            }
+            val msg = if (notificationAccess || true) "Copied text from this phone or your computer shows here." else ""
+            canvas.drawText(ellipsize(msg, pText, contentW), left + dp(2f), y + dp(15f), pText)
+            y += dp(26f)
         } else {
-            for ((i, file) in shown.withIndex()) {
+            for (clip in clips.take(2)) {
+                val row = RectF(left, y, right, y + dp(32f))
+                val cy = row.centerY()
+                drawCard(canvas, row, alpha, dp(10f))
+                val phone = clip.source == "phone"
+                val chipColor = if (phone) cream else blue
+                val chip = RectF(row.left + dp(5f), cy - dp(9f), row.left + dp(49f), cy + dp(9f))
+                pFill.color = withAlpha(chipColor, 0.16f * alpha)
+                canvas.drawRoundRect(chip, dp(9f), dp(9f), pFill)
+                pMedium.textSize = sp(8f)
+                pMedium.color = withAlpha(chipColor, 0.95f * alpha)
+                val chipLabel = if (phone) "Phone" else "Desktop"
+                canvas.drawText(ellipsize(chipLabel, pMedium, chip.width() - dp(4f)).let { chipLabel }, chip.centerX() - pMedium.measureText(chipLabel) / 2f, baseline(cy, pMedium), pMedium)
+                pText.textSize = sp(11.5f)
+                pText.color = withAlpha(Color.WHITE, 0.88f * alpha)
+                val textL = chip.right + dp(8f)
+                val textR = row.right - dp(30f)
+                canvas.drawText(ellipsize(clip.text.replace(Regex("\\s+"), " ").trim(), pText, textR - textL), textL, baseline(cy, pText), pText)
+                val xCx = row.right - dp(14f)
+                pText.textSize = sp(15f)
+                pText.color = withAlpha(Color.WHITE, 0.42f * alpha)
+                canvas.drawText("×", xCx - pText.measureText("×") / 2f, baseline(cy, pText), pText)
+                val clipId = clip.id
+                if (interactive) {
+                    addHot(RectF(row.left, row.top, row.right - dp(28f), row.bottom)) { useClipPrompt(clip) }
+                    addHot(RectF(xCx - dp(14f), cy - dp(15f), xCx + dp(14f), cy + dp(15f))) { host?.onDeleteClip(clipId) }
+                }
+                y += dp(36f)
+            }
+        }
+        y += dp(8f)
+
+        // Shelf label with source legend.
+        pMedium.textSize = sp(9.5f)
+        pMedium.color = withAlpha(Color.WHITE, 0.45f * alpha)
+        canvas.drawText("SHELF", left + dp(2f), y + dp(10f), pMedium)
+        pText.textSize = sp(8.5f)
+        pText.color = withAlpha(Color.WHITE, 0.42f * alpha)
+        val legend = "● Phone   ● Desktop"
+        val legendX = right - pText.measureText(legend)
+        val dotPhoneX = legendX + pText.measureText("● ") / 2f
+        val dotDeskX = legendX + pText.measureText("● Phone   ● ") / 2f
+        pFill.color = withAlpha(cream, 0.9f * alpha)
+        canvas.drawCircle(dotPhoneX, y + dp(7f), dp(2.4f), pFill)
+        pFill.color = withAlpha(blue, 0.9f * alpha)
+        canvas.drawCircle(dotDeskX, y + dp(7f), dp(2.4f), pFill)
+        pText.color = withAlpha(Color.WHITE, 0.42f * alpha)
+        val phoneWordX = legendX + pText.measureText("● ")
+        val deskWordX = legendX + pText.measureText("● Phone   ● ")
+        canvas.drawText("Phone", phoneWordX, y + dp(10f), pText)
+        canvas.drawText("Desktop", deskWordX, y + dp(10f), pText)
+        y += dp(20f)
+
+        val rows = shelfGridRows()
+        if (rows == 0) {
+            pText.textSize = sp(10.5f)
+            pText.color = withAlpha(Color.WHITE, 0.5f * alpha)
+            val msg1 = "Nothing yet. Share a photo or file to Lantas"
+            val msg2 = "and it saves to your Shelf."
+            canvas.drawText(msg1, panel.centerX() - pText.measureText(msg1) / 2f, y + dp(12f), pText)
+            canvas.drawText(msg2, panel.centerX() - pText.measureText(msg2) / 2f, y + dp(26f), pText)
+        } else {
+            val cols = 4
+            val gap = dp(6f)
+            val cellW = (contentW - gap * (cols - 1)) / cols
+            val rowH = dp(56f)
+            val thumbSize = min(dp(36f), cellW - dp(12f))
+            for ((i, item) in shelf.take(rows * cols).withIndex()) {
                 val col = i % cols
                 val row = i / cols
                 val cellLeft = left + col * (cellW + gap)
                 val cellTop = y + row * rowH
-                val cell = RectF(cellLeft, cellTop, cellLeft + cellW, cellTop + rowH - dp(4f))
+                val cell = RectF(cellLeft, cellTop, cellLeft + cellW, cellTop + rowH - dp(3f))
                 drawCard(canvas, cell, alpha, dp(12f))
-                val thumb = RectF(cellLeft + (cellW - thumbSize) / 2f, cellTop + dp(3f), cellLeft + (cellW + thumbSize) / 2f, cellTop + dp(3f) + thumbSize)
+                val thumb = RectF(cellLeft + (cellW - thumbSize) / 2f, cellTop + dp(4f), cellLeft + (cellW + thumbSize) / 2f, cellTop + dp(4f) + thumbSize)
+                val file = File(item.path)
                 if (isImageFile(file)) {
-                    val bmp = thumbFor(file)
+                    val bmp = thumbFor(item)
                     if (bmp != null) {
-                        drawBitmapCover(canvas, bmp, thumb, dp(9f), alpha)
+                        drawBitmapCover(canvas, bmp, thumb, dp(8f), alpha)
                     } else {
                         pFill.color = withAlpha(Color.WHITE, 0.08f * alpha)
-                        canvas.drawRoundRect(thumb, dp(9f), dp(9f), pFill)
-                        drawImageGlyph(canvas, thumb.centerX(), thumb.centerY(), dp(14f), withAlpha(Color.WHITE, 0.4f * alpha))
+                        canvas.drawRoundRect(thumb, dp(8f), dp(8f), pFill)
+                        drawImageGlyph(canvas, thumb.centerX(), thumb.centerY(), dp(12f), withAlpha(Color.WHITE, 0.4f * alpha))
                     }
                 } else {
                     pFill.color = withAlpha(Color.WHITE, 0.05f * alpha)
-                    canvas.drawRoundRect(thumb, dp(9f), dp(9f), pFill)
-                    drawFileIcon(canvas, file, thumb.centerX(), thumb.centerY(), alpha, dp(24f))
+                    canvas.drawRoundRect(thumb, dp(8f), dp(8f), pFill)
+                    drawFileIcon(canvas, file, thumb.centerX(), thumb.centerY(), alpha, dp(22f))
                 }
-                pText.textSize = sp(9f)
+                pText.textSize = sp(8.5f)
                 pText.color = withAlpha(Color.WHITE, 0.72f * alpha)
-                val name = ellipsize(file.name, pText, cellW - dp(6f))
+                val name = ellipsize(item.name, pText, cellW - dp(6f))
                 canvas.drawText(name, cellLeft + (cellW - pText.measureText(name)) / 2f, cellTop + dp(51f), pText)
-                shelfHits.add(ShelfHit(RectF(cellLeft, cellTop, cellLeft + cellW, cellTop + rowH - dp(2f)), file))
-                addHot(RectF(cellLeft, cellTop, cellLeft + cellW, cellTop + rowH - dp(2f))) { host?.onOpenFile(file) }
+                // Source dot.
+                pFill.color = withAlpha(if (item.source == "phone") cream else blue, 0.95f * alpha)
+                canvas.drawCircle(cell.left + dp(8f), cell.top + dp(8f), dp(2.4f), pFill)
+                // Delete badge.
+                val bx = cell.right - dp(9f)
+                val by = cell.top + dp(9f)
+                pFill.color = Color.argb((190 * alpha).toInt().coerceIn(0, 255), 24, 24, 28)
+                canvas.drawCircle(bx, by, dp(8f), pFill)
+                pText.textSize = sp(10.5f)
+                pText.color = withAlpha(Color.WHITE, 0.85f * alpha)
+                canvas.drawText("×", bx - pText.measureText("×") / 2f, baseline(by, pText), pText)
+                val itemId = item.id
+                if (interactive) {
+                    addHot(RectF(cellLeft, cellTop + dp(12f), cellLeft + cellW, cellTop + rowH - dp(3f))) { host?.onOpenFile(file) }
+                    addHot(RectF(bx - dp(13f), by - dp(13f), bx + dp(13f), by + dp(13f))) { host?.onDeleteShelf(itemId) }
+                }
             }
         }
 
-        drawFooter(canvas, info, alpha, true)
+        drawFooter(canvas, info, alpha, interactive, "Tap a clip to use it · × deletes")
     }
 
-    /* ---------------------------------------------------------- widgets */
+    /* ----------------------------------------------------------- music page */
 
-    private fun drawWidgetsPage(canvas: Canvas, info: PageInfo, alpha: Float) {
+    private fun drawMusicPage(canvas: Canvas, info: PageInfo, alpha: Float, interactive: Boolean) {
         val panel = info.panel
         val left = panel.left + dp(16f)
         val right = panel.right - dp(16f)
-        val start = panel.top + info.band + dp(4f)
+        val start = panel.top + info.band + dp(8f)
 
-        pMedium.textSize = sp(13f)
-        pMedium.color = withAlpha(Color.WHITE, 0.92f * alpha)
-        canvas.drawText("Widgets", left, baseline(start + dp(13f), pMedium), pMedium)
-        drawTuneIcon(canvas, right - dp(10f), start + dp(13f), dp(9f), withAlpha(Color.WHITE, 0.55f * alpha))
-        addHot(RectF(right - dp(26f), start, right + dp(4f), start + dp(26f))) { openCustomizer() }
-        var y = start + dp(26f)
-
-        if (!notificationAccess && widgetsAccessRelevant()) {
-            val card = RectF(left, y, right, y + dp(44f))
-            drawCard(canvas, card, alpha, dp(14f))
-            pMedium.textSize = sp(10.5f)
-            pMedium.color = withAlpha(Color.WHITE, 0.88f * alpha)
-            pText.textSize = sp(9.5f)
-            pText.color = withAlpha(Color.WHITE, 0.45f * alpha)
-            val line1 = ellipsize("Show notifications, music info and Clock timers", pMedium, card.width() - dp(76f))
-            canvas.drawText(line1, card.left + dp(12f), card.top + dp(18f), pMedium)
-            canvas.drawText("Allow notification access", card.left + dp(12f), card.top + dp(33f), pText)
-            val btn = RectF(card.right - dp(62f), card.top + dp(11f), card.right - dp(8f), card.top + dp(33f))
-            drawPill(canvas, btn, "Allow", alpha, true, 10f)
-            addHot(card) { host?.onRequestNotificationAccess() }
-            y += dp(44f) + dp(6f)
+        val artSize = dp(86f)
+        val art = RectF(left, start + dp(8f), left + artSize, start + dp(8f) + artSize)
+        val bmp = media.art
+        if (bmp != null) drawBitmapCover(canvas, bmp, art, dp(18f), alpha) else drawDefaultArt(canvas, art, dp(18f), alpha)
+        // Soft glow ring while playing.
+        if (media.playing) {
+            pStroke.color = withAlpha(cream, 0.22f * alpha)
+            pStroke.strokeWidth = dp(1.2f)
+            pStroke.pathEffect = null
+            val glow = RectF(art.left - dp(3f), art.top - dp(3f), art.right + dp(3f), art.bottom + dp(3f))
+            canvas.drawRoundRect(glow, dp(21f), dp(21f), pStroke)
         }
 
-        val timer = phoneTimer
-        if (config.timer && timer != null) {
-            val card = RectF(left, y, right, y + dp(52f))
-            drawCard(canvas, card, alpha, dp(14f))
-            val cy = card.centerY()
-            val icon = timer.icon
-            if (icon != null) {
-                try {
-                    icon.setBounds((card.left + dp(12f)).toInt(), (cy - dp(11f)).toInt(), (card.left + dp(34f)).toInt(), (cy + dp(11f)).toInt())
-                    icon.alpha = (255 * alpha).toInt().coerceIn(0, 255)
-                    icon.draw(canvas)
-                } catch (_: Throwable) {
-                }
-            } else {
-                drawTimerGlyph(canvas, card.left + dp(23f), cy, dp(11f), withAlpha(cream, alpha))
-            }
-            pMedium.textSize = sp(11.5f)
-            pMedium.color = withAlpha(Color.WHITE, 0.92f * alpha)
-            val name = timer.title.ifEmpty { if (timer.stopwatch) "Stopwatch" else "Timer" }
-            canvas.drawText(ellipsize(name, pMedium, card.width() - dp(150f)), card.left + dp(44f), cy - dp(2f), pMedium)
-            pText.textSize = sp(9.5f)
-            pText.color = withAlpha(Color.WHITE, 0.45f * alpha)
-            val sub = (if (timer.appLabel.isNotEmpty()) "from ${timer.appLabel}" else "Clock app") + (if (!timer.running) " · paused" else "")
-            canvas.drawText(ellipsize(sub, pText, card.width() - dp(150f)), card.left + dp(44f), cy + dp(11f), pText)
-            pMedium.textSize = sp(17f)
-            pMedium.color = withAlpha(cream, alpha)
-            val time = timerText(timer, System.currentTimeMillis())
-            canvas.drawText(time, card.right - dp(14f) - pMedium.measureText(time), baseline(cy, pMedium), pMedium)
-            addHot(card) {
-                try {
-                    timer.pendingIntent?.send()
-                    collapse()
-                } catch (_: Throwable) {
-                    toast("Open the Clock app to see this timer.")
-                }
-            }
-            y += dp(52f) + dp(6f)
+        val colL = art.right + dp(14f)
+        val colR = right
+        pMedium.textSize = sp(14.5f)
+        pMedium.color = withAlpha(Color.WHITE, 0.95f * alpha)
+        canvas.drawText(ellipsize(media.title.ifEmpty { "Music" }, pMedium, colR - colL - dp(24f)), colL, art.top + dp(14f), pMedium)
+        pText.textSize = sp(11.5f)
+        pText.color = withAlpha(Color.WHITE, 0.55f * alpha)
+        canvas.drawText(ellipsize(media.artist.ifEmpty { "Playing" }, pText, colR - colL - dp(24f)), colL, art.top + dp(32f), pText)
+        drawEq(canvas, colR, art.top + dp(2f), dp(14f), cream, if (media.playing) 1f else 0.35f, alpha)
+
+        // Wavy seek bar.
+        val dur = media.durationMs
+        val pos = currentPositionMs()
+        val frac = if (dur > 0L) (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+        drawWavyProgress(canvas, colL, colR, art.top + dp(63f), dp(22f), frac, alpha, media.playing)
+        pText.textSize = sp(9.5f)
+        pText.color = withAlpha(Color.WHITE, 0.45f * alpha)
+        canvas.drawText(formatTime(pos), colL, art.top + dp(91f), pText)
+        val total = formatTime(dur)
+        canvas.drawText(total, colR - pText.measureText(total), art.top + dp(91f), pText)
+
+        // Divider.
+        pStroke.color = withAlpha(Color.WHITE, 0.07f * alpha)
+        pStroke.strokeWidth = dp(0.8f)
+        pStroke.pathEffect = null
+        canvas.drawLine(left, start + dp(106f), right, start + dp(106f), pStroke)
+
+        // Controls.
+        val cy = start + dp(132f)
+        val prevCx = panel.centerX() - dp(66f)
+        val playCx = panel.centerX()
+        val nextCx = panel.centerX() + dp(66f)
+        drawTransport(canvas, 0, prevCx, cy, dp(11f), withAlpha(Color.WHITE, 0.85f * alpha))
+        pFill.color = withAlpha(cream, alpha)
+        canvas.drawCircle(playCx, cy, dp(21f), pFill)
+        drawTransport(canvas, if (media.playing) 3 else 1, playCx, cy, dp(12f), withAlpha(ink, alpha))
+        drawTransport(canvas, 2, nextCx, cy, dp(11f), withAlpha(Color.WHITE, 0.85f * alpha))
+        if (interactive) {
+            addHot(RectF(prevCx - dp(22f), cy - dp(22f), prevCx + dp(22f), cy + dp(22f))) { host?.onMediaPrev() }
+            addHot(RectF(playCx - dp(26f), cy - dp(26f), playCx + dp(26f), cy + dp(26f))) { host?.onMediaPlayPause() }
+            addHot(RectF(nextCx - dp(22f), cy - dp(22f), nextCx + dp(22f), cy + dp(22f))) { host?.onMediaNext() }
         }
 
-        if (config.music && media.playing) {
-            val card = RectF(left, y, right, y + dp(48f))
-            drawCard(canvas, card, alpha, dp(14f))
-            drawMusicContent(canvas, RectF(card.left + dp(10f), card.top + dp(2f), card.right - dp(10f), card.bottom - dp(4f)), alpha, true)
-            y += dp(48f) + dp(6f)
-        }
+        drawFooter(canvas, info, alpha, interactive, "Tap the cover in the notch to close · swipe down")
+    }
 
-        val nc = if (config.notifications) min(3, notifications.size) else 0
-        if (nc > 0) {
-            pMedium.textSize = sp(11f)
-            pMedium.color = withAlpha(Color.WHITE, 0.82f * alpha)
-            canvas.drawText("Notifications", left, baseline(y + dp(11f), pMedium), pMedium)
-            pText.textSize = sp(10f)
-            pText.color = withAlpha(Color.WHITE, 0.6f * alpha)
-            val clear = "Clear"
-            val clearRect = RectF(right - dp(42f), y, right, y + dp(20f))
-            canvas.drawText(clear, right - pText.measureText(clear), baseline(y + dp(11f), pText), pText)
-            addHot(clearRect) { host?.onClearNotifications() }
-            y += dp(20f)
-            for (item in notifications.take(3)) {
-                val row = RectF(left, y, right, y + dp(32f))
-                val cy = row.centerY()
-                val icon = item.icon
-                if (icon != null) {
-                    try {
-                        icon.setBounds((row.left + dp(1f)).toInt(), (cy - dp(11f)).toInt(), (row.left + dp(23f)).toInt(), (cy + dp(11f)).toInt())
-                        icon.alpha = (255 * alpha).toInt().coerceIn(0, 255)
-                        icon.draw(canvas)
-                    } catch (_: Throwable) {
-                    }
+    private fun currentPositionMs(): Long {
+        val dur = media.durationMs
+        var pos = media.positionMs
+        if (media.playing) pos += (SystemClock.elapsedRealtime() - media.fetchedAt).coerceAtLeast(0L)
+        if (pos < 0L) pos = 0L
+        if (dur > 0L) pos = pos.coerceAtMost(dur)
+        return pos
+    }
+
+    private fun drawWavyProgress(canvas: Canvas, left: Float, right: Float, cy: Float, height: Float, frac: Float, alpha: Float, playing: Boolean) {
+        val w = right - left
+        if (w <= 0f) return
+        // Faint straight track under the wave.
+        pFill.color = withAlpha(Color.WHITE, 0.10f * alpha)
+        canvas.drawRoundRect(RectF(left, cy - dp(1f), right, cy + dp(1f)), dp(1f), dp(1f), pFill)
+        val t = SystemClock.uptimeMillis() / 1000f
+        val amp = height * 0.24f * if (playing) 1f else 0.35f
+        val wavelength = dp(22f)
+        for (part in 0..1) {
+            val startX = if (part == 0) 0f else frac * w
+            val endX = if (part == 0) frac * w else w
+            if (endX - startX < dp(2f)) continue
+            val path = Path()
+            var x = startX
+            var first = true
+            val step = dp(2f).coerceAtLeast(1.5f)
+            while (x <= endX + 0.01f) {
+                val local = (x / w).coerceIn(0f, 1f)
+                val env = 0.62f + 0.38f * sin(local * Math.PI).toFloat()
+                val phase = t * 3.0f + (x / wavelength) * 2f * Math.PI.toFloat()
+                val y = cy + sin(phase) * amp * env
+                if (first) {
+                    path.moveTo(left + x, y)
+                    first = false
                 } else {
-                    drawLetterTile(canvas, row.left + dp(12f), cy, dp(11f), item.appLabel.ifEmpty { item.title }.take(1).uppercase(Locale.US), alpha)
+                    path.lineTo(left + x, y)
                 }
-                val textLeft = row.left + dp(32f)
-                val textRight = row.right - dp(30f)
-                pMedium.textSize = sp(11f)
-                pMedium.color = withAlpha(Color.WHITE, 0.92f * alpha)
-                canvas.drawText(ellipsize(item.title, pMedium, textRight - textLeft), textLeft, cy - dp(1.5f), pMedium)
-                pText.textSize = sp(9.5f)
-                pText.color = withAlpha(Color.WHITE, 0.48f * alpha)
-                canvas.drawText(ellipsize(item.text.ifEmpty { item.appLabel }, pText, textRight - textLeft), textLeft, cy + dp(10.5f), pText)
-                val xCx = row.right - dp(11f)
-                pText.textSize = sp(15f)
-                pText.color = withAlpha(Color.WHITE, 0.42f * alpha)
-                canvas.drawText("×", xCx - pText.measureText("×") / 2f, baseline(cy, pText), pText)
-                addHot(RectF(xCx - dp(14f), cy - dp(14f), xCx + dp(14f), cy + dp(14f))) { host?.onDismissNotification(item) }
-                addHot(RectF(row.left, row.top, row.right - dp(28f), row.bottom)) { host?.onOpenNotification(item) }
-                y += dp(34f)
+                x += step
             }
-            y += dp(4f)
+            pStroke.color = if (part == 0) withAlpha(cream, 0.95f * alpha) else withAlpha(Color.WHITE, 0.22f * alpha)
+            pStroke.strokeWidth = dp(1.7f)
+            pStroke.pathEffect = null
+            canvas.drawPath(path, pStroke)
         }
-
-        val showClock = config.clock
-        val showBattery = config.battery
-        if (showClock || showBattery) {
-            val gap = dp(8f)
-            val cardH = dp(54f)
-            if (showClock && showBattery) {
-                val half = (right - left - gap) / 2f
-                drawClockCard(canvas, RectF(left, y, left + half, y + cardH), alpha)
-                drawBatteryCard(canvas, RectF(left + half + gap, y, right, y + cardH), alpha)
-            } else if (showClock) {
-                drawClockCard(canvas, RectF(left, y, right, y + cardH), alpha)
-            } else {
-                drawBatteryCard(canvas, RectF(left, y, right, y + cardH), alpha)
-            }
-            y += cardH + dp(6f)
-        }
-
-        if (config.alarm && alarmText.isNotEmpty()) {
-            val card = RectF(left, y, right, y + dp(28f))
-            drawCard(canvas, card, alpha, dp(12f))
-            drawAlarmGlyph(canvas, card.left + dp(15f), card.centerY(), dp(8f), withAlpha(Color.WHITE, 0.6f * alpha))
-            pText.textSize = sp(10.5f)
-            pText.color = withAlpha(Color.WHITE, 0.72f * alpha)
-            canvas.drawText("Next alarm · $alarmText", card.left + dp(29f), baseline(card.centerY(), pText), pText)
-            y += dp(28f)
-        }
-
-        if (!widgetsHasAny()) {
-            pText.textSize = sp(11f)
-            pText.color = withAlpha(Color.WHITE, 0.5f * alpha)
-            val msg = if (!config.music && !config.notifications && !config.timer && !config.clock && !config.battery && !config.alarm) {
-                "All widgets are off. Turn them on in Customize."
-            } else {
-                "Nothing active right now. Play music, start a timer or get a notification."
-            }
-            val lines = wrap(msg, pText, panel.width() - dp(64f), 2)
-            var ty = y + dp(20f)
-            for (line in lines) {
-                canvas.drawText(line, panel.centerX() - pText.measureText(line) / 2f, ty, pText)
-                ty += dp(15f)
-            }
-        }
-
-        drawFooter(canvas, info, alpha, true)
+        val kx = left + frac * w
+        pFill.color = withAlpha(cream, alpha)
+        canvas.drawCircle(kx, cy, dp(3.4f), pFill)
     }
 
-    private fun drawClockCard(canvas: Canvas, r: RectF, alpha: Float) {
-        drawCard(canvas, r, alpha, dp(14f))
-        val now = Date()
-        pMedium.textSize = sp(18f)
-        pMedium.color = withAlpha(Color.WHITE, 0.94f * alpha)
-        canvas.drawText(SimpleDateFormat("HH:mm", Locale.getDefault()).format(now), r.left + dp(12f), r.top + dp(26f), pMedium)
-        pText.textSize = sp(9.5f)
-        pText.color = withAlpha(Color.WHITE, 0.48f * alpha)
-        canvas.drawText(ellipsize(SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now), pText, r.width() - dp(24f)), r.left + dp(12f), r.top + dp(42f), pText)
+    private fun drawEq(canvas: Canvas, rightX: Float, topY: Float, height: Float, color: Int, scale: Float, alpha: Float) {
+        val t = SystemClock.uptimeMillis() / 1000f
+        val barW = dp(2.2f)
+        val gap = dp(2.4f)
+        val count = 4
+        pFill.color = withAlpha(color, 0.95f * alpha)
+        for (i in 0 until count) {
+            val speed = if (i % 2 == 0) 5.2f else 6.1f
+            val wave = abs(sin(t * speed + i * 1.17f))
+            val level = (0.28f + 0.72f * wave) * scale
+            val h = max(dp(2.5f), height * level.coerceIn(0.18f, 1f))
+            val x = rightX - (count - i) * (barW + gap)
+            canvas.drawRoundRect(RectF(x, topY + (height - h), x + barW, topY + height), barW / 2f, barW / 2f, pFill)
+        }
     }
 
-    private fun drawBatteryCard(canvas: Canvas, r: RectF, alpha: Float) {
-        drawCard(canvas, r, alpha, dp(14f))
-        val pct = "$batteryPct%"
-        pMedium.textSize = sp(18f)
-        pMedium.color = if (charging) withAlpha(Color.parseColor("#8EF0A6"), alpha) else withAlpha(Color.WHITE, 0.94f * alpha)
-        canvas.drawText(pct, r.left + dp(12f), r.top + dp(26f), pMedium)
-        pText.textSize = sp(9.5f)
-        pText.color = withAlpha(Color.WHITE, 0.48f * alpha)
-        canvas.drawText(if (charging) "Charging" else "On battery", r.left + dp(12f), r.top + dp(42f), pText)
-        // Small battery shell on the right.
-        val shell = RectF(r.right - dp(38f), r.top + dp(14f), r.right - dp(12f), r.top + dp(27f))
-        val okGreen = Color.parseColor("#8EF0A6")
-        pStroke.color = withAlpha(if (charging) okGreen else Color.WHITE, alpha * 0.7f)
-        pStroke.strokeWidth = dp(1.2f)
-        canvas.drawRoundRect(shell, dp(3f), dp(3f), pStroke)
-        pFill.color = withAlpha(if (charging) okGreen else Color.WHITE, alpha * 0.7f)
-        canvas.drawRoundRect(RectF(shell.right, shell.centerY() - dp(2f), shell.right + dp(2f), shell.centerY() + dp(2f)), dp(1f), dp(1f), pFill)
-        val fillW = max(0f, (shell.width() - dp(4f)) * (batteryPct.coerceIn(0, 100) / 100f))
-        pFill.color = withAlpha(if (charging) okGreen else cream, alpha * 0.85f)
-        canvas.drawRoundRect(RectF(shell.left + dp(2f), shell.top + dp(2f), shell.left + dp(2f) + fillW, shell.bottom - dp(2f)), dp(1.5f), dp(1.5f), pFill)
+    private fun formatTime(ms: Long): String {
+        val total = (ms.coerceAtLeast(0L)) / 1000L
+        val h = total / 3600L
+        val m = (total % 3600L) / 60L
+        val s = total % 60L
+        return if (h > 0L) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%d:%02d", m, s)
+    }
+
+    /* ----------------------------------------------------------- timer page */
+
+    private fun drawTimerPage(canvas: Canvas, info: PageInfo, alpha: Float, interactive: Boolean) {
+        val timer = phoneTimer
+        val panel = info.panel
+        val cx = panel.centerX()
+        val start = panel.top + info.band + dp(10f)
+        if (timer == null) {
+            drawFooter(canvas, info, alpha, interactive, "No timer is running")
+            return
+        }
+        val ringCy = start + dp(42f)
+        val radius = dp(33f)
+        pStroke.color = withAlpha(Color.WHITE, 0.12f * alpha)
+        pStroke.strokeWidth = dp(4f)
+        pStroke.pathEffect = null
+        pStroke.strokeCap = Paint.Cap.ROUND
+        canvas.drawCircle(cx, ringCy, radius, pStroke)
+
+        val ring = RectF(cx - radius, ringCy - radius, cx + radius, ringCy + radius)
+        val now = System.currentTimeMillis()
+        val frac: Float
+        val ringColor: Int
+        if (timer.stopwatch) {
+            val elapsed = (if (timer.running) now - timer.anchorMs else timer.anchorMs).coerceAtLeast(0L)
+            frac = (elapsed % 60_000L) / 60_000f
+            ringColor = green
+        } else {
+            val remaining = (if (timer.running) timer.anchorMs - now else timer.anchorMs).coerceAtLeast(0L)
+            val total = if (timer.totalMs > remaining && timer.totalMs > 0L) timer.totalMs else max(remaining, 1L)
+            frac = (remaining.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+            ringColor = cream
+        }
+        pStroke.color = withAlpha(ringColor, if (timer.running) 0.96f * alpha else 0.45f * alpha)
+        pStroke.strokeWidth = dp(4f)
+        if (frac > 0.001f) {
+            canvas.drawArc(ring, -90f, 360f * frac, false, pStroke)
+        }
+        // Dot at the end of the arc while running.
+        if (timer.running && frac > 0.01f) {
+            val angle = Math.toRadians((-90f + 360f * frac).toDouble())
+            val dx = cx + radius * kotlin.math.cos(angle).toFloat()
+            val dy = ringCy + radius * kotlin.math.sin(angle).toFloat()
+            pFill.color = withAlpha(ringColor, alpha)
+            canvas.drawCircle(dx, dy, dp(3.4f), pFill)
+        }
+
+        pMedium.textSize = sp(19f)
+        pMedium.color = withAlpha(Color.WHITE, if (timer.running) 0.96f * alpha else 0.62f * alpha)
+        val label = timerText(timer, now)
+        canvas.drawText(label, cx - pMedium.measureText(label) / 2f, baseline(ringCy, pMedium), pMedium)
+
+        pText.textSize = sp(10.5f)
+        pText.color = withAlpha(Color.WHITE, 0.58f * alpha)
+        val name = timer.title.ifEmpty { if (timer.stopwatch) "Stopwatch" else "Timer" }
+        val sub = buildString {
+            append(name)
+            if (timer.appLabel.isNotEmpty()) append(" · ").append(timer.appLabel)
+            if (!timer.running) append(" · Paused")
+        }
+        val subText = ellipsize(sub, pText, panel.width() - dp(48f))
+        canvas.drawText(subText, cx - pText.measureText(subText) / 2f, ringCy + radius + dp(20f), pText)
+
+        val buttons = timerButtons(timer)
+        val left = panel.left + dp(16f)
+        val right = panel.right - dp(16f)
+        val gap = dp(6f)
+        val btnTop = start + dp(126f)
+        val btnH = dp(34f)
+        val btnW = ((right - left) - gap * (buttons.size - 1)) / buttons.size
+        for ((i, def) in buttons.withIndex()) {
+            val r = RectF(left + i * (btnW + gap), btnTop, left + i * (btnW + gap) + btnW, btnTop + btnH)
+            val primary = def.first == "pause" || def.first == "resume"
+            val danger = def.first == "stop"
+            when {
+                primary -> {
+                    pFill.color = withAlpha(cream, alpha)
+                    canvas.drawRoundRect(r, btnH / 2f, btnH / 2f, pFill)
+                    pMedium.textSize = sp(11f)
+                    pMedium.color = withAlpha(ink, alpha)
+                }
+                danger -> {
+                    pFill.color = withAlpha(red, 0.16f * alpha)
+                    canvas.drawRoundRect(r, btnH / 2f, btnH / 2f, pFill)
+                    pMedium.textSize = sp(11f)
+                    pMedium.color = withAlpha(red, 0.95f * alpha)
+                }
+                else -> {
+                    pFill.color = withAlpha(Color.WHITE, 0.09f * alpha)
+                    canvas.drawRoundRect(r, btnH / 2f, btnH / 2f, pFill)
+                    pMedium.textSize = sp(11f)
+                    pMedium.color = withAlpha(Color.WHITE, 0.9f * alpha)
+                }
+            }
+            canvas.drawText(def.second, r.centerX() - pMedium.measureText(def.second) / 2f, baseline(r.centerY(), pMedium), pMedium)
+            val kind = def.first
+            if (interactive) {
+                addHot(r) { host?.onTimerAction(kind) }
+            }
+        }
+
+        drawFooter(canvas, info, alpha, interactive, if (timer.appLabel.isNotEmpty()) "From ${timer.appLabel} · swipes stay on the phone" else "Phone Clock timer")
     }
 
     /* -------------------------------------------------------- customizer */
 
-    private fun drawCustomizePage(canvas: Canvas, info: PageInfo, alpha: Float) {
+    private fun drawCustomizePage(canvas: Canvas, info: PageInfo, alpha: Float, interactive: Boolean) {
         val panel = info.panel
         val left = panel.left + dp(16f)
         val right = panel.right - dp(16f)
         val contentW = right - left
         val start = panel.top + info.band + dp(4f)
 
-        // Title + Done.
         pMedium.textSize = sp(13f)
-        pMedium.color = withAlpha(Color.WHITE, 0.92f * alpha)
+        pMedium.color = withAlpha(Color.WHITE, 0.93f * alpha)
         canvas.drawText("Customize", left, baseline(start + dp(13f), pMedium), pMedium)
-        val done = RectF(right - dp(52f), start + dp(1f), right, start + dp(25f))
+        val done = RectF(right - dp(54f), start + dp(1f), right, start + dp(25f))
         drawPill(canvas, done, "Done", alpha, true, 10.5f)
-        addHot(done) { goPage(PAGE_AI) }
+        if (interactive) addHot(done) { goPage(PAGE_AI) }
         var y = start + dp(26f)
 
         // Look row.
@@ -2003,7 +1996,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         pText.color = withAlpha(Color.WHITE, 0.45f * alpha)
         canvas.drawText("Look", left, y + dp(10f), pText)
         y += dp(14f)
-        val styleNames = listOf("Black", "Graphite", "Frosted", "Outline", "Lantas")
+        val styleNames = listOf("Black", "Graphite", "Frosted", "Outlined", "Lantas")
         val styleSwatches = intArrayOf(Color.BLACK, Color.parseColor("#1C1C1E"), Color.parseColor("#C9CDD6"), Color.BLACK, cream)
         val styleGap = dp(4f)
         val styleW = (contentW - styleGap * 4) / 5f
@@ -2016,6 +2009,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
             if (selected) {
                 pStroke.color = withAlpha(cream, 0.8f * alpha)
                 pStroke.strokeWidth = dp(1f)
+                pStroke.pathEffect = null
                 canvas.drawRoundRect(r, dp(10f), dp(10f), pStroke)
             }
             pFill.color = withAlpha(styleSwatches[i], alpha)
@@ -2029,11 +2023,10 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
             pText.color = withAlpha(Color.WHITE, (if (selected) 0.95f else 0.62f) * alpha)
             val label = styleNames[i]
             val avail = r.width() - dp(17f)
-            val size = if (pText.measureText(label) <= avail) sp(8.8f) else sp(7.8f)
-            pText.textSize = size
+            if (pText.measureText(label) > avail) pText.textSize = sp(7.8f)
             canvas.drawText(label, r.left + dp(16f), baseline(r.centerY(), pText), pText)
             val idx = i
-            addHot(r) { updateConfig(config.copy(style = idx)) }
+            if (interactive) addHot(r) { updateConfig(config.copy(style = idx)) }
         }
         y += styleH + dp(6f)
 
@@ -2059,7 +2052,51 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
             val label = sizeNames[i]
             canvas.drawText(label, r.centerX() - pMedium.measureText(label) / 2f, baseline(r.centerY(), pMedium), pMedium)
             val idx = i
-            addHot(r) { updateConfig(config.copy(size = idx)) }
+            if (interactive) addHot(r) { updateConfig(config.copy(size = idx)) }
+        }
+        y += styleH + dp(6f)
+
+        // Shape row: hanging notch or floating capsule.
+        pText.textSize = sp(9.5f)
+        pText.color = withAlpha(Color.WHITE, 0.45f * alpha)
+        canvas.drawText("Shape", left, y + dp(10f), pText)
+        y += dp(14f)
+        val shapeNames = listOf("Notch", "Capsule")
+        val shapeW = (contentW - styleGap) / 2f
+        for (i in shapeNames.indices) {
+            val r = RectF(left + i * (shapeW + styleGap), y, left + i * (shapeW + styleGap) + shapeW, y + styleH)
+            val selected = config.shape == i
+            pFill.color = withAlpha(Color.WHITE, (if (selected) 0.18f else 0.055f) * alpha)
+            canvas.drawRoundRect(r, dp(10f), dp(10f), pFill)
+            if (selected) {
+                pStroke.color = withAlpha(cream, 0.8f * alpha)
+                pStroke.strokeWidth = dp(1f)
+                canvas.drawRoundRect(r, dp(10f), dp(10f), pStroke)
+            }
+            val iconColor = withAlpha(cream, if (selected) 0.95f * alpha else 0.6f * alpha)
+            pFill.color = iconColor
+            val gx = r.left + dp(12f)
+            val gy = r.centerY()
+            if (i == 0) {
+                val notchPath = Path().apply {
+                    moveTo(gx, gy - dp(6f))
+                    lineTo(gx + dp(18f), gy - dp(6f))
+                    lineTo(gx + dp(18f), gy + dp(1f))
+                    quadTo(gx + dp(18f), gy + dp(6f), gx + dp(13f), gy + dp(6f))
+                    lineTo(gx + dp(5f), gy + dp(6f))
+                    quadTo(gx, gy + dp(6f), gx, gy + dp(1f))
+                    close()
+                }
+                canvas.drawPath(notchPath, pFill)
+            } else {
+                canvas.drawRoundRect(RectF(gx + dp(1f), gy - dp(4f), gx + dp(17f), gy + dp(4f)), dp(4f), dp(4f), pFill)
+            }
+            pMedium.textSize = sp(10.5f)
+            pMedium.color = withAlpha(Color.WHITE, (if (selected) 0.95f else 0.62f) * alpha)
+            val label = shapeNames[i]
+            canvas.drawText(label, gx + dp(26f), baseline(r.centerY(), pMedium), pMedium)
+            val idx = i
+            if (interactive) addHot(r) { updateConfig(config.copy(shape = idx)) }
         }
         y += styleH + dp(6f)
 
@@ -2067,74 +2104,22 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         val hiddenRow = RectF(left, y, right, y + dp(46f))
         pMedium.textSize = sp(12f)
         pMedium.color = withAlpha(Color.WHITE, 0.92f * alpha)
-        canvas.drawText("Hidden until tapped", hiddenRow.left, hiddenRow.top + dp(16f), pMedium)
+        canvas.drawText("Hidden at rest", hiddenRow.left, hiddenRow.top + dp(17f), pMedium)
         pText.textSize = sp(9.5f)
         pText.color = withAlpha(Color.WHITE, 0.42f * alpha)
-        canvas.drawText(ellipsize("Tap the camera to open. Off shows the notch at rest.", pText, contentW - dp(54f)), hiddenRow.left, hiddenRow.top + dp(32f), pText)
-        drawSwitch(canvas, right, hiddenRow.top + dp(18f), config.hidden, alpha)
-        addHot(hiddenRow) { updateConfig(config.copy(hidden = !config.hidden)) }
-        y += dp(46f)
+        canvas.drawText(ellipsize("Tap the camera to open. Music and timers still show.", pText, contentW - dp(54f)), hiddenRow.left, hiddenRow.top + dp(33f), pText)
+        drawSwitch(canvas, right, hiddenRow.top + dp(20f), config.hidden, alpha)
+        if (interactive) addHot(hiddenRow) { updateConfig(config.copy(hidden = !config.hidden)) }
+        y += dp(48f)
 
         // Move / reset.
         val halfW = (contentW - dp(8f)) / 2f
-        val placeBtn = RectF(left, y + dp(2f), left + halfW, y + dp(38f))
+        val placeBtn = RectF(left, y, left + halfW, y + dp(36f))
         drawPill(canvas, placeBtn, "Place notch…", alpha, true, 11f)
-        addHot(placeBtn) { startPlacement() }
-        val resetBtn = RectF(left + halfW + dp(8f), y + dp(2f), right, y + dp(38f))
+        if (interactive) addHot(placeBtn) { startPlacement() }
+        val resetBtn = RectF(left + halfW + dp(8f), y, right, y + dp(36f))
         drawPill(canvas, resetBtn, "Reset position", alpha, false, 11f)
-        addHot(resetBtn) {
-            updateConfig(config.copy(offX = 0f, offY = 0f))
-        }
-        y += dp(46f)
-
-        // Widgets.
-        pText.textSize = sp(9.5f)
-        pText.color = withAlpha(Color.WHITE, 0.45f * alpha)
-        canvas.drawText("Widgets", left, y + dp(10f), pText)
-        y += dp(16f)
-        val widgetDefs = listOf(
-            Triple("Music", config.music, 0),
-            Triple("Notifications", config.notifications, 1),
-            Triple("Phone timer", config.timer, 2),
-            Triple("Clock", config.clock, 3),
-            Triple("Battery", config.battery, 4),
-            Triple("Next alarm", config.alarm, 5),
-        )
-        val chipGap = dp(6f)
-        val chipW = (contentW - chipGap) / 2f
-        val chipH = dp(28f)
-        for ((i, def) in widgetDefs.withIndex()) {
-            val col = i % 2
-            val row = i / 2
-            val r = RectF(left + col * (chipW + chipGap), y + row * dp(32f), left + col * (chipW + chipGap) + chipW, y + row * dp(32f) + chipH)
-            val on = def.second
-            pFill.color = withAlpha(if (on) cream else Color.WHITE, (if (on) 0.17f else 0.055f) * alpha)
-            canvas.drawRoundRect(r, dp(10f), dp(10f), pFill)
-            // Toggle dot.
-            pFill.color = if (on) withAlpha(cream, alpha) else withAlpha(Color.WHITE, 0.25f * alpha)
-            canvas.drawCircle(r.left + dp(14f), r.centerY(), dp(4f), pFill)
-            if (!on) {
-                pStroke.color = withAlpha(Color.WHITE, 0.3f * alpha)
-                pStroke.strokeWidth = dp(1f)
-                canvas.drawCircle(r.left + dp(14f), r.centerY(), dp(4f), pStroke)
-            }
-            pMedium.textSize = sp(10.5f)
-            pMedium.color = withAlpha(Color.WHITE, (if (on) 0.95f else 0.58f) * alpha)
-            canvas.drawText(def.first, r.left + dp(24f), baseline(r.centerY(), pMedium), pMedium)
-            val idx = def.third
-            addHot(r) {
-                updateConfig(
-                    when (idx) {
-                        0 -> config.copy(music = !config.music)
-                        1 -> config.copy(notifications = !config.notifications)
-                        2 -> config.copy(timer = !config.timer)
-                        3 -> config.copy(clock = !config.clock)
-                        4 -> config.copy(battery = !config.battery)
-                        else -> config.copy(alarm = !config.alarm)
-                    },
-                )
-            }
-        }
+        if (interactive) addHot(resetBtn) { updateConfig(config.copy(offX = 0f, offY = 0f)) }
     }
 
     /* ---------------------------------------------------------- placement */
@@ -2149,17 +2134,17 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         canvas.drawText(hint, screenW / 2f - pMedium.measureText(hint) / 2f, statusBarPx + dp(52f), pMedium)
         pText.textSize = sp(10.5f)
         pText.color = Color.argb(170, 255, 255, 255)
-        val sub = if (config.hidden) "Tap the camera or this placed spot to open" else "Tap Done to save"
+        val sub = if (config.shape == SHAPE_CAPSULE) "Move the capsule to where you can reach it" else "Tap the camera or this placed spot to open"
         canvas.drawText(sub, screenW / 2f - pText.measureText(sub) / 2f, statusBarPx + dp(70f), pText)
 
         val pill = basePillRect()
-        drawCollapsedShape(canvas, pill)
-        // Dashed guide around the placed spot.
+        drawCollapsedShape(canvas, pill, 1f)
         pStroke.color = withAlpha(cream, 0.9f)
         pStroke.strokeWidth = dp(1.4f)
         pStroke.pathEffect = android.graphics.DashPathEffect(floatArrayOf(dp(5f), dp(4f)), 0f)
-        val guide = RectF(pill.left - dp(7f), (pill.top - dp(7f)).coerceAtLeast(dp(1f)), pill.right + dp(7f), pill.bottom + dp(7f))
-        canvas.drawRoundRect(guide, dp(19f), dp(19f), pStroke)
+        val guide = RectF(pill.left - dp(8f), (pill.top - dp(8f)).coerceAtLeast(dp(1f)), pill.right + dp(8f), pill.bottom + dp(8f))
+        val guideR = if (isAttachedToTop(pill)) dp(18f) else pill.height() / 2f + dp(8f)
+        canvas.drawRoundRect(guide, guideR, guideR, pStroke)
         pStroke.pathEffect = null
         pText.textSize = sp(9.5f)
         pText.color = Color.argb(210, 235, 231, 219)
@@ -2177,60 +2162,23 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         addHot(done) { finishPlacement() }
     }
 
-    /* ------------------------------------------------------------ footer */
-
-    private fun drawFooter(canvas: Canvas, info: PageInfo, alpha: Float, interactive: Boolean) {
-        val panel = info.panel
-        val cy = panel.bottom - dp(15f)
-        val dots = 3
-        val widths = FloatArray(dots) { if (it == page) dp(16f) else dp(5f) }
-        val gap = dp(6f)
-        val total = widths.sum() + gap * (dots - 1)
-        var x = panel.centerX() - total / 2f
-        val h = dp(5f)
-        for (i in 0 until dots) {
-            val r = RectF(x, cy - h / 2f, x + widths[i], cy + h / 2f)
-            pFill.color = withAlpha(if (i == page) cream else Color.argb(90, 255, 255, 255), alpha)
-            canvas.drawRoundRect(r, h / 2f, h / 2f, pFill)
-            if (interactive) {
-                val idx = i
-                addHot(RectF(x - dp(6f), cy - dp(12f), x + widths[i] + dp(6f), cy + dp(12f))) { goPage(idx) }
-            }
-            x += widths[i] + gap
-        }
-        val now = SystemClock.uptimeMillis()
-        if (now < noticeUntil && notice.isNotEmpty()) {
-            pMedium.textSize = sp(9.5f)
-            pMedium.color = withAlpha(cream, 0.95f * alpha)
-            canvas.drawText(ellipsize(notice, pMedium, panel.width() - dp(78f)), panel.left + dp(16f), baseline(cy, pMedium), pMedium)
-        } else if (page != PAGE_CUSTOMIZE) {
-            pText.textSize = sp(9f)
-            pText.color = withAlpha(Color.argb(125, 255, 255, 255), alpha)
-            val hint = when (page) {
-                PAGE_AI -> "Swipe up · tap outside to close"
-                PAGE_CLIP -> "Swipe up for widgets"
-                else -> "Swipe down"
-            }
-            canvas.drawText(ellipsize(hint, pText, panel.width() - dp(78f)), panel.left + dp(16f), baseline(cy, pText), pText)
-        }
-    }
-
-    /* ------------------------------------------------------- primitives */
+    /* --------------------------------------------------------- primitives */
 
     private fun drawCard(canvas: Canvas, r: RectF, alpha: Float, radius: Float) {
-        pFill.color = withAlpha(Color.WHITE, 0.055f * alpha)
+        pFill.color = withAlpha(Color.WHITE, 0.06f * alpha)
         canvas.drawRoundRect(r, radius, radius, pFill)
-        pStroke.color = withAlpha(Color.WHITE, 0.055f * alpha)
+        pStroke.color = withAlpha(Color.WHITE, 0.05f * alpha)
         pStroke.strokeWidth = dp(0.7f)
+        pStroke.pathEffect = null
         canvas.drawRoundRect(r, radius, radius, pStroke)
     }
 
     private fun drawPill(canvas: Canvas, rect: RectF, label: String, alpha: Float, primary: Boolean, textSize: Float) {
         if (primary) {
-            pFill.color = alphaColor(cream, alpha)
+            pFill.color = withAlpha(cream, alpha)
             canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, pFill)
             pMedium.textSize = sp(textSize)
-            pMedium.color = alphaColor(ink, alpha)
+            pMedium.color = withAlpha(ink, alpha)
         } else {
             pFill.color = withAlpha(Color.WHITE, 0.09f * alpha)
             canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, pFill)
@@ -2250,7 +2198,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         pFill.color = if (on) withAlpha(cream, alpha) else withAlpha(Color.WHITE, 0.18f * alpha)
         canvas.drawRoundRect(RectF(l, t, right, b), h / 2f, h / 2f, pFill)
         val cx = if (on) right - h / 2f else l + h / 2f
-        pFill.color = if (on) alphaColor(ink, alpha) else withAlpha(Color.WHITE, 0.9f * alpha)
+        pFill.color = if (on) withAlpha(ink, alpha) else withAlpha(Color.WHITE, 0.9f * alpha)
         canvas.drawCircle(cx, centerY, h / 2f - dp(2.5f), pFill)
     }
 
@@ -2260,7 +2208,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         val gap = barW * 0.85f
         pFill.color = color
         for (i in 0 until 4) {
-            val wave = abs(kotlin.math.sin(t * 6.2f + i * 0.9f))
+            val wave = abs(sin(t * 6.2f + i * 0.9f))
             val h = height * (0.28f + 0.72f * wave)
             val x = cx + (i - 1.5f) * (barW + gap)
             canvas.drawRoundRect(RectF(x - barW / 2f, cy - h / 2f, x + barW / 2f, cy + h / 2f), barW / 2f, barW / 2f, pFill)
@@ -2274,42 +2222,6 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         canvas.drawCircle(cx, cy, dp(2f) + dp(3.5f) * p, pFill)
         pFill.alpha = 255
         canvas.drawCircle(cx, cy, dp(2f), pFill)
-    }
-
-    private fun drawMusicContent(canvas: Canvas, r: RectF, alpha: Float, interactive: Boolean) {
-        val cy = r.centerY() - dp(1.5f)
-        val artRect = RectF(r.left, cy - dp(14f), r.left + dp(28f), cy + dp(14f))
-        val art = media.art
-        if (art != null) drawBitmapCover(canvas, art, artRect, dp(6f), alpha) else drawDefaultArt(canvas, artRect, dp(6f), alpha)
-        val textL = artRect.right + dp(9f)
-        val nextCx = r.right - dp(11f)
-        val playCx = nextCx - dp(28f)
-        val prevCx = playCx - dp(28f)
-        val textR = prevCx - dp(15f)
-        pMedium.textSize = sp(11.5f)
-        pMedium.color = withAlpha(Color.WHITE, 0.93f * alpha)
-        canvas.drawText(ellipsize(media.title.ifEmpty { "Music" }, pMedium, max(0f, textR - textL)), textL, cy - dp(1f), pMedium)
-        pText.textSize = sp(9.5f)
-        pText.color = withAlpha(Color.WHITE, 0.5f * alpha)
-        canvas.drawText(ellipsize(media.artist.ifEmpty { "Playing" }, pText, max(0f, textR - textL)), textL, cy + dp(11f), pText)
-        drawTransport(canvas, 0, prevCx, cy, dp(10f), withAlpha(Color.WHITE, 0.82f * alpha))
-        drawTransport(canvas, if (media.playing) 3 else 1, playCx, cy, dp(11f), withAlpha(Color.WHITE, 0.95f * alpha))
-        drawTransport(canvas, 2, nextCx, cy, dp(10f), withAlpha(Color.WHITE, 0.82f * alpha))
-        if (interactive) {
-            addHot(RectF(prevCx - dp(15f), cy - dp(17f), prevCx + dp(15f), cy + dp(15f))) { host?.onMediaPrev() }
-            addHot(RectF(playCx - dp(15f), cy - dp(17f), playCx + dp(15f), cy + dp(15f))) { host?.onMediaPlayPause() }
-            addHot(RectF(nextCx - dp(15f), cy - dp(17f), nextCx + dp(15f), cy + dp(15f))) { host?.onMediaNext() }
-        }
-        val dur = media.durationMs
-        if (dur > 0L) {
-            val pos = (media.positionMs + if (media.playing) (SystemClock.elapsedRealtime() - media.fetchedAt).coerceAtLeast(0L) else 0L).coerceIn(0L, dur)
-            val track = RectF(r.left, r.bottom - dp(3f), r.right, r.bottom - dp(1f))
-            pFill.color = withAlpha(Color.WHITE, 0.14f * alpha)
-            canvas.drawRoundRect(track, dp(1f), dp(1f), pFill)
-            val fill = RectF(track.left, track.top, track.left + track.width() * (pos.toFloat() / dur.toFloat()), track.bottom)
-            pFill.color = withAlpha(cream, 0.85f * alpha)
-            canvas.drawRoundRect(fill, dp(1f), dp(1f), pFill)
-        }
     }
 
     private fun drawDefaultArt(canvas: Canvas, rect: RectF, radius: Float, alpha: Float) {
@@ -2340,15 +2252,6 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
             pFill.alpha = 255
         }
         canvas.restoreToCount(save)
-    }
-
-    private fun drawLetterTile(canvas: Canvas, cx: Float, cy: Float, r: Float, label: String, alpha: Float) {
-        pFill.color = withAlpha(Color.argb(60, 255, 255, 255), alpha)
-        canvas.drawCircle(cx, cy, r, pFill)
-        pMedium.textSize = sp(10f)
-        pMedium.color = withAlpha(Color.WHITE, 0.9f * alpha)
-        val text = label.ifEmpty { "?" }
-        canvas.drawText(text, cx - pMedium.measureText(text) / 2f, baseline(cy, pMedium), pMedium)
     }
 
     private fun drawTransport(canvas: Canvas, kind: Int, cx: Float, cy: Float, size: Float, color: Int) {
@@ -2393,6 +2296,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
     private fun drawSendIcon(canvas: Canvas, cx: Float, cy: Float, size: Float, color: Int) {
         pStroke.color = color
         pStroke.strokeWidth = dp(1.8f)
+        pStroke.pathEffect = null
         canvas.drawLine(cx, cy + size * 0.85f, cx, cy - size * 0.85f, pStroke)
         val p = Path().apply {
             moveTo(cx - size * 0.62f, cy - size * 0.2f)
@@ -2410,6 +2314,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
     private fun drawTuneIcon(canvas: Canvas, cx: Float, cy: Float, size: Float, color: Int) {
         pStroke.color = color
         pStroke.strokeWidth = dp(1.4f)
+        pStroke.pathEffect = null
         val gap = size * 0.62f
         for (i in -1..1) {
             val y = cy + i * gap
@@ -2421,43 +2326,21 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         canvas.drawCircle(cx - size * 0.1f, cy + gap, dp(2f), pFill)
     }
 
-    private fun drawDropIcon(canvas: Canvas, cx: Float, cy: Float, size: Float, color: Int) {
-        pStroke.color = color
-        pStroke.strokeWidth = dp(1.5f)
-        canvas.drawLine(cx, cy - size, cx, cy + size * 0.35f, pStroke)
-        val p = Path().apply {
-            moveTo(cx - size * 0.45f, cy - size * 0.15f)
-            lineTo(cx, cy + size * 0.38f)
-            lineTo(cx + size * 0.45f, cy - size * 0.15f)
-        }
-        canvas.drawPath(p, pStroke)
-        canvas.drawLine(cx - size * 0.75f, cy + size * 0.85f, cx + size * 0.75f, cy + size * 0.85f, pStroke)
-    }
-
     private fun drawTimerGlyph(canvas: Canvas, cx: Float, cy: Float, size: Float, color: Int) {
         val r = size / 2f
         pStroke.color = color
         pStroke.strokeWidth = dp(1.5f)
+        pStroke.pathEffect = null
         canvas.drawCircle(cx, cy + dp(1f), r * 0.82f, pStroke)
         canvas.drawLine(cx - r * 0.32f, cy - r * 0.72f, cx + r * 0.32f, cy - r * 0.72f, pStroke)
         canvas.drawLine(cx, cy + dp(1f), cx, cy - r * 0.28f, pStroke)
         canvas.drawLine(cx, cy + dp(1f), cx + r * 0.34f, cy + dp(1f) + r * 0.18f, pStroke)
     }
 
-    private fun drawAlarmGlyph(canvas: Canvas, cx: Float, cy: Float, size: Float, color: Int) {
-        val r = size * 0.62f
-        pStroke.color = color
-        pStroke.strokeWidth = dp(1.3f)
-        canvas.drawCircle(cx, cy + dp(1f), r, pStroke)
-        canvas.drawLine(cx - r * 0.95f, cy - r * 0.85f, cx - r * 0.55f, cy - r * 1.2f, pStroke)
-        canvas.drawLine(cx + r * 0.95f, cy - r * 0.85f, cx + r * 0.55f, cy - r * 1.2f, pStroke)
-        canvas.drawLine(cx, cy + dp(1f), cx, cy - r * 0.35f, pStroke)
-        canvas.drawLine(cx, cy + dp(1f), cx + r * 0.4f, cy + dp(1f), pStroke)
-    }
-
     private fun drawImageGlyph(canvas: Canvas, cx: Float, cy: Float, size: Float, color: Int) {
         pStroke.color = color
         pStroke.strokeWidth = dp(1.4f)
+        pStroke.pathEffect = null
         val r = RectF(cx - size, cy - size * 0.8f, cx + size, cy + size * 0.8f)
         canvas.drawRoundRect(r, dp(3f), dp(3f), pStroke)
         pFill.color = color
@@ -2476,7 +2359,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         val ext = file.extension.lowercase()
         val pair = when (ext) {
             "pdf" -> "PDF" to Color.parseColor("#FF8A7A")
-            "jpg", "jpeg", "png", "webp", "gif", "bmp" -> "IMG" to Color.parseColor("#8AB4F8")
+            "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic" -> "IMG" to Color.parseColor("#8AB4F8")
             "mp4", "mkv", "mov", "webm" -> "VID" to Color.parseColor("#B9A2FF")
             "mp3", "wav", "m4a", "ogg", "flac" -> "AUD" to Color.parseColor("#7FD18B")
             "zip", "rar", "7z", "tar", "gz" -> "ZIP" to Color.parseColor("#F5C257")
@@ -2487,6 +2370,7 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         val tint = pair.second
         pStroke.color = withAlpha(tint, alpha * 0.9f)
         pStroke.strokeWidth = dp(1.2f)
+        pStroke.pathEffect = null
         val w = size * 0.82f
         val h = size
         val p = Path().apply {
@@ -2501,6 +2385,53 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
         pMedium.textSize = sp(7.5f)
         pMedium.color = withAlpha(tint, alpha)
         canvas.drawText(pair.first, cx - pMedium.measureText(pair.first) / 2f, cy + h * 0.32f, pMedium)
+    }
+
+    /* -------------------------------------------------------------- shelf thumb */
+
+    private fun isImageFile(f: File): Boolean {
+        return when (f.extension.lowercase()) {
+            "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic" -> true
+            else -> false
+        }
+    }
+
+    private fun thumbFor(item: NotchShelfItem): Bitmap? {
+        val file = File(item.path)
+        val key = item.id + ":" + item.path + ":" + item.size
+        if (thumbCache.containsKey(key)) return thumbCache[key]
+        if (thumbLoading.add(key)) {
+            Thread {
+                val bmp = decodeThumb(file)
+                handler.post {
+                    thumbCache[key] = bmp
+                    if (expanded && page == PAGE_SHELF) invalidate()
+                }
+            }.start()
+        }
+        return null
+    }
+
+    private fun decodeThumb(file: File): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            val longSide = max(bounds.outWidth, bounds.outHeight)
+            while (longSide / (sample * 2) >= 200) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+            val side = max(bmp.width, bmp.height)
+            if (side > 220) {
+                val ratio = 220f / side
+                Bitmap.createScaledBitmap(bmp, max(1, (bmp.width * ratio).toInt()), max(1, (bmp.height * ratio).toInt()), true)
+            } else {
+                bmp
+            }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     /* -------------------------------------------------------------- text */
@@ -2562,10 +2493,13 @@ class LantasNotchView(context: Context) : FrameLayout(context) {
     }
 
     companion object {
+        const val SHAPE_NOTCH = 0
+        const val SHAPE_CAPSULE = 1
+
         const val PAGE_AI = 0
-        const val PAGE_CLIP = 1
-        const val PAGE_WIDGETS = 2
-        const val PAGE_CUSTOMIZE = 3
-        const val PAGE_COUNT = 4
+        const val PAGE_SHELF = 1
+        const val PAGE_MUSIC = 2
+        const val PAGE_TIMER = 3
+        const val PAGE_CUSTOMIZE = 4
     }
 }

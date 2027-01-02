@@ -22,9 +22,9 @@ import org.json.JSONObject
  * The native side of Lantas for Android. It adds what Expo Go cannot:
  *  - Android's accessibility service (OpenPhoneUse style) to read the screen,
  *    tap, long-press, type, swipe, scroll, open apps/links and press keys;
- *  - the Lantas notch: a macOS-style notch at the camera with a one-line AI bar,
- *    Clipboard & Shelf, widgets and a customizer (music only while playing,
- *    timers mirrored from the phone's Clock app);
+ *  - the Lantas notch: a macOS-style notch at the camera (or a floating
+ *    capsule) with a one-line AI bar, Shelf & Clipboard, a music player page
+ *    and phone Clock timer controls, plus a customizer;
  *  - real media volume and media keys;
  *  - all-files access and battery exemption shortcuts;
  *  - opening any installed app by name.
@@ -557,14 +557,14 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
             "getconfig" -> return ok(LantasNotchService.loadConfig(ctx).toJson().toString())
             "configure" -> {
                 val patch = JSONObject()
-                for (key in listOf("style", "size", "hidden", "offX", "offY", "w_music", "w_notifications", "w_timer", "w_clock", "w_battery", "w_alarm")) {
+                for (key in listOf("style", "size", "shape", "hidden", "offX", "offY")) {
                     if (!args.hasKey(key) || args.isNull(key)) continue
                     when (key) {
-                        "style", "size" -> {
+                        "style", "size", "shape" -> {
                             val n = num(args, key)
                             if (!n.isNaN()) patch.put(key, n.toInt())
                         }
-                        "hidden", "w_music", "w_notifications", "w_timer", "w_clock", "w_battery", "w_alarm" -> patch.put(key, bool(args, key))
+                        "hidden" -> patch.put(key, bool(args, key))
                         else -> {
                             val n = num(args, key)
                             if (!n.isNaN()) patch.put(key, n)
@@ -573,6 +573,33 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
                 }
                 val next = LantasNotchService.configure(ctx, patch)
                 return ok(next.toJson().toString())
+            }
+            "getboard" -> {
+                val withData = args.hasKey("data") && bool(args, "data")
+                return ok(LantasBoardStore.exportForSync(ctx, withData).toString())
+            }
+            "applyboard" -> {
+                val raw = str(args, "board")
+                if (raw.isEmpty()) return fail("No board data.")
+                return try {
+                    LantasBoardStore.applyBoard(ctx, JSONObject(raw))
+                    LantasNotchService.instance?.onBoardChanged()
+                    ok("Board updated.")
+                } catch (e: Throwable) {
+                    fail("Could not apply the board: ${e.message}")
+                }
+            }
+            "deleteclip" -> {
+                LantasBoardStore.deleteClip(ctx, str(args, "id"))
+                return ok("Clipboard item deleted.")
+            }
+            "clearclips" -> {
+                LantasBoardStore.clearClips(ctx)
+                return ok("Clipboard history cleared.")
+            }
+            "deleteshelf" -> {
+                LantasBoardStore.deleteShelf(ctx, str(args, "id"))
+                return ok("Shelf item deleted.")
             }
             "customize" -> {
                 val svc = LantasNotchService.instance
@@ -708,6 +735,23 @@ class LantasDeviceModule(private val reactContext: ReactApplicationContext) :
             if (!active) return false
             return try {
                 ctx.emitDeviceEvent("LantasNotchStop", "stop")
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        /** Tells the JS side that the clipboard or Shelf changed on this phone. */
+        fun emitNotchBoard(): Boolean {
+            val ctx = contextRef ?: return false
+            val active = try {
+                ctx.hasActiveReactInstance()
+            } catch (_: Throwable) {
+                false
+            }
+            if (!active) return false
+            return try {
+                ctx.emitDeviceEvent("LantasNotchBoard", "board")
                 true
             } catch (_: Throwable) {
                 false

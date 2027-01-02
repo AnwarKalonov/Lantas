@@ -50,12 +50,12 @@ Files:
 ## Smart Island and Boring Notch (reference only)
 
 The Android notch (`LantasNotchService.kt`, `LantasNotchView.kt`,
-`LantasNotchData.kt`, `LantasNotchMascot.kt`, `LantasNotificationListener.kt`)
-and its Lantas AI bar, Clipboard & Shelf and Widgets pages, customizer and
-placement mode are an original Kotlin implementation written for Lantas. It
-uses Android's public APIs (accessibility overlay and overlay windows,
-`MediaSessionManager`, `NotificationListenerService`, `Clock` notifications,
-`AlarmManager`, `FileProvider` and drag-and-drop). The animated cloud mascot
+`LantasNotchData.kt`, `LantasNotchMascot.kt`, `LantasBoardStore.kt`,
+`LantasNotificationListener.kt`) and its Lantas AI bar, Shelf & Clipboard,
+music player, timer card, customizer and placement mode are an original Kotlin
+implementation written for Lantas. It uses Android's public APIs (accessibility
+overlay and overlay windows, `MediaSessionManager`, `NotificationListenerService`,
+Clock notification actions, `AlarmManager`, `FileProvider` and the share sheet). The animated cloud mascot
 uses the same silhouette and face grammar as the Lantas mascot in `mobile/src/lib/mascot.ts`.
 The desktop notch reference is Lantas's own `LantasLiveNotchView.swift`.
 [Smart Island](https://github.com/agupta07505/SmartIsland) (GPL-3.0), Boring

@@ -1,14 +1,17 @@
 package app.lantas.mobile
 import expo.modules.splashscreen.SplashScreenManager
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
+import app.lantas.mobile.device.LantasBoardStore
 import expo.modules.ReactActivityDelegateWrapper
 
 class MainActivity : ReactActivity() {
@@ -21,6 +24,44 @@ class MainActivity : ReactActivity() {
     SplashScreenManager.registerOnActivity(this)
     // @generated end expo-splashscreen
     super.onCreate(null)
+    handleShare(intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    handleShare(intent)
+  }
+
+  /**
+   * Files shared to Lantas from any app's share sheet (photos, PDFs, notes...)
+   * are saved into the Shelf, then the clipboard and Shelf sync to the paired
+   * computer through the phone server.
+   */
+  private fun handleShare(intent: Intent?) {
+    val action = intent?.action ?: return
+    if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
+    // Clear the action so a configuration change does not import the same share twice.
+    intent.action = Intent.ACTION_MAIN
+    Thread {
+      val saved = try {
+        LantasBoardStore.importShare(applicationContext, intent)
+      } catch (_: Throwable) {
+        0
+      }
+      if (saved > 0) {
+        runOnUiThread {
+          try {
+            Toast.makeText(
+              applicationContext,
+              if (saved == 1) "Saved to the Lantas Shelf" else "Saved $saved files to the Lantas Shelf",
+              Toast.LENGTH_SHORT,
+            ).show()
+          } catch (_: Throwable) {
+          }
+        }
+      }
+    }.start()
   }
 
   /**

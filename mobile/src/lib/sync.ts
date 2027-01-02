@@ -115,6 +115,39 @@ export async function discoverComputers(): Promise<Array<{ url: string; name: st
   return found;
 }
 
+export interface BoardClip {
+  id: string;
+  text: string;
+  at: number;
+  source: "phone" | "desktop";
+}
+
+export interface BoardShelfItem {
+  id: string;
+  name: string;
+  size?: number;
+  kind?: string;
+  added?: number;
+  source?: "phone" | "desktop";
+  mime?: string;
+  data?: string;
+}
+
+export interface BoardPayload {
+  clips: BoardClip[];
+  clipDeleted: Array<{ id: string; at: number }>;
+  clearedAt: number;
+  shelf: BoardShelfItem[];
+  shelfDeleted: Array<{ id: string; at: number }>;
+}
+
+export interface BoardAnswer {
+  clips: BoardClip[];
+  shelf: BoardShelfItem[];
+  shelfRemove: string[];
+  clipClearedAt: number;
+}
+
 export interface SyncResponse {
   ok: boolean;
   sessions: Session[];
@@ -125,6 +158,7 @@ export interface SyncResponse {
   projects?: unknown;
   skills?: unknown;
   mcpServers?: unknown;
+  board?: BoardAnswer;
 }
 
 export interface SyncPayload {
@@ -135,6 +169,7 @@ export interface SyncPayload {
   settingsUpdatedAt: number;
   deleted: DeletedItem[];
   projects: Project[];
+  board?: BoardPayload;
 }
 
 export async function syncWithComputer(cfg: SyncConfig, payload: SyncPayload): Promise<SyncResponse> {

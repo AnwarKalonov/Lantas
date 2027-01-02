@@ -138,13 +138,9 @@ const NOTCH_SIZES = [
   { id: 1, label: "Standard" },
   { id: 2, label: "Large" },
 ];
-const NOTCH_WIDGETS: { key: keyof NotchConfig["widgets"]; flat: string; label: string }[] = [
-  { key: "music", flat: "w_music", label: "Music" },
-  { key: "notifications", flat: "w_notifications", label: "Notifications" },
-  { key: "timer", flat: "w_timer", label: "Phone timer" },
-  { key: "clock", flat: "w_clock", label: "Clock" },
-  { key: "battery", flat: "w_battery", label: "Battery" },
-  { key: "alarm", flat: "w_alarm", label: "Next alarm" },
+const NOTCH_SHAPES = [
+  { id: 0, label: "Notch" },
+  { id: 1, label: "Capsule" },
 ];
 
 function NotchCard({ status, refresh }: { status: DeviceStatus; refresh: () => void }) {
@@ -195,7 +191,7 @@ function NotchCard({ status, refresh }: { status: DeviceStatus; refresh: () => v
       <Text style={[styles.blockTitle, { marginTop: 0 }]}>Notch</Text>
       <ToggleRow
         title="Lantas notch"
-        hint="A macOS-style black notch on the camera. Tap it for the one-line Lantas AI bar; swipe up for Clipboard & Shelf, then widgets. Music shows only while music plays, and the timer follows your phone's Clock app."
+        hint="A macOS-style notch on the camera, or a floating capsule. Tap it for the one-line Lantas AI bar; swipe for Shelf & Clipboard, and for the music player while music plays. A phone Clock timer and music show in the closed notch, and tapping them opens their controls."
         value={settings.notchOverlay}
         onChange={(value) => {
           updateSettings({ notchOverlay: value });
@@ -240,6 +236,12 @@ function NotchCard({ status, refresh }: { status: DeviceStatus; refresh: () => v
               <Pill key={item.id} label={item.label} active={cfg.size === item.id} onPress={() => apply({ size: item.id })} />
             ))}
           </View>
+          <Label>Shape</Label>
+          <View style={styles.pillRow}>
+            {NOTCH_SHAPES.map((item) => (
+              <Pill key={item.id} label={item.label} active={cfg.shape === item.id} onPress={() => apply({ shape: item.id })} />
+            ))}
+          </View>
           <ToggleRow
             title="Hidden until tapped"
             hint="Nothing shows at rest. Tap the camera itself (or where you moved the notch) to open the AI bar. Turn off to see the notch shape all the time."
@@ -262,25 +264,15 @@ function NotchCard({ status, refresh }: { status: DeviceStatus; refresh: () => v
           ) : (
             <Help>Turn the notch on to move it or open Customize on the notch.</Help>
           )}
-          <Label>Widgets</Label>
-          <View style={styles.pillRow}>
-            {NOTCH_WIDGETS.map((item) => (
-              <Pill
-                key={item.key}
-                label={item.label}
-                active={cfg.widgets[item.key]}
-                onPress={() => apply({ [item.flat]: !cfg.widgets[item.key] })}
-              />
-            ))}
-          </View>
         </>
       ) : null}
       <Help>
-        Tap the notch (or the camera when hidden) for the Lantas AI bar, like Lantas on the Mac. Swipe up for
-        Clipboard & Shelf: clipboard text fills the prompt, shelf files open with a tap, drag a file up to the notch to
-        save it, and drag a shelf file out to share it. Swipe up again for widgets. Long-press the closed notch, or tap
-        Customize in the widgets page, to change the look and placement right on the notch. Notifications, music and
-        the phone Clock timer need notification access; they update only while they are on your phone.
+        Tap the notch (or the camera when hidden) for the one-line Lantas AI bar. Swipe left or right between Lantas
+        AI, Shelf & Clipboard and the music player (music only while a player is active). Tap a timer or music in the
+        closed notch to open its controls: pause or stop the phone Clock timer, or pause and skip songs. To save a
+        file, share it to Lantas from any app and it lands in the Shelf. Clipboard history and the Shelf sync with
+        the computer: each item says Phone or Desktop, and you can delete items on either side. Long-press the closed
+        notch for Customize. Music and the phone Clock timer need notification access.
       </Help>
     </Card>
   );

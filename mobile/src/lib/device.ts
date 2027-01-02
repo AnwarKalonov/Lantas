@@ -25,25 +25,48 @@ export interface DeviceStatus {
   notch?: boolean;
 }
 
-/** Look, placement and widget switches of the native notch. */
+/** Look, shape and placement of the native notch. */
 export interface NotchConfig {
   /** 0 Black, 1 Graphite, 2 Frosted, 3 Outlined, 4 Lantas. */
   style: number;
   /** 0 Compact, 1 Standard, 2 Large. */
   size: number;
+  /** 0 Notch (hangs from the top / camera), 1 Capsule (floating pill). */
+  shape: number;
   /** True: nothing shows at rest; tap the camera to open. */
   hidden: boolean;
   /** Position offset from the camera cutout, in dp. */
   offX: number;
   offY: number;
-  widgets: {
-    music: boolean;
-    notifications: boolean;
-    timer: boolean;
-    clock: boolean;
-    battery: boolean;
-    alarm: boolean;
-  };
+}
+
+/** One clipboard history item, from this phone or from the paired computer. */
+export interface NotchClipItem {
+  id: string;
+  text: string;
+  at: number;
+  source: "phone" | "desktop";
+}
+
+/** One Shelf item: a file shared to Lantas, or a file synced from the computer. */
+export interface NotchShelfItem {
+  id: string;
+  name: string;
+  size: number;
+  kind: string;
+  added: number;
+  source: "phone" | "desktop";
+  mime?: string;
+  /** Base64 file bytes, present when the phone sends its shelf for sync. */
+  data?: string;
+}
+
+export interface NotchBoard {
+  clips: NotchClipItem[];
+  shelf: NotchShelfItem[];
+  clipDeleted: Array<{ id: string; at: number }>;
+  shelfDeleted: Array<{ id: string; at: number }>;
+  clearedAt: number;
 }
 
 export interface DeviceResult {
@@ -158,28 +181,53 @@ export async function takeNotchPrompt(): Promise<string> {
 function parseNotchConfig(raw: string): NotchConfig | null {
   try {
     const id = JSON.parse(raw) as Partial<NotchConfig>;
-    const w = (id.widgets ?? {}) as Partial<NotchConfig["widgets"]>;
     return {
       style: Number(id.style ?? 0),
       size: Number(id.size ?? 1),
+      shape: Number(id.shape ?? 0),
       hidden: id.hidden !== false,
       offX: Number(id.offX ?? 0),
       offY: Number(id.offY ?? 0),
-      widgets: {
-        music: w.music !== false,
-        notifications: w.notifications !== false,
-        timer: w.timer !== false,
-        clock: w.clock !== false,
-        battery: w.battery !== false,
-        alarm: w.alarm !== false,
-      },
     };
   } catch {
     return null;
   }
 }
 
-/** Reads the saved notch look and widgets (works even while the notch is off). */
+/**
+ * Reads this phone's clipboard history and Shelf for the computer sync.
+ * With data=true, files up to 3 MB travel as Base64 so they appear on the computer.
+ */
+export async function notchGetBoard(withData = false): Promise<NotchBoard | null> {
+  if (!hasNativeDevice()) return null;
+  try {
+    const out = await deviceRun("notch", { action: "getboard", data: withData });
+    if (!out.ok) return null;
+    const parsed = JSON.parse(out.text) as Partial<NotchBoard>;
+    return {
+      clips: Array.isArray(parsed.clips) ? parsed.clips : [],
+      shelf: Array.isArray(parsed.shelf) ? parsed.shelf : [],
+      clipDeleted: Array.isArray(parsed.clipDeleted) ? parsed.clipDeleted : [],
+      shelfDeleted: Array.isArray(parsed.shelfDeleted) ? parsed.shelfDeleted : [],
+      clearedAt: Number(parsed.clearedAt ?? 0),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Writes the merged clipboard and Shelf from the computer to this phone. */
+export async function notchApplyBoard(board: Record<string, unknown>): Promise<boolean> {
+  if (!hasNativeDevice()) return false;
+  try {
+    const out = await deviceRun("notch", { action: "applyboard", board: JSON.stringify(board) });
+    return out.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Reads the saved notch look, shape and placement (works even while the notch is off). */
 export async function notchSettings(): Promise<NotchConfig | null> {
   if (!hasNativeDevice()) return null;
   const out = await deviceRun("notch", { action: "getconfig" });

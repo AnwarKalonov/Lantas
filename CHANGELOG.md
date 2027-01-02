@@ -2,6 +2,28 @@
 
 Every public version of Lantas, and the changes a person using it will notice. New work is added under **next version (unreleased)** and moves under the version number when a release is cut. The long-form release notes live in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
+## Android 1.70.0 — 2 January 2027
+
+### Notch
+- **Widgets removed.** The Widgets page and all six widget switches are gone. The notch now opens on Lantas AI; swipe sideways for **Shelf & Clipboard**, and for the **Music player** only while music plays. The Customize page still opens on long-press or from the tune icon.
+- **Live in the closed notch.** A running phone Clock timer or stopwatch shows its countdown in the closed notch; while music plays the closed notch shows the album cover with moving bars. Tap the music part to open the Music page, tap the timer part to open its card with **Pause / Resume, +1 min, Stop and Open** (whatever actions the Clock notification offers), tap elsewhere for the AI bar, swipe sideways on the closed notch to skip a song, long-press to customize. Hidden-at-rest still shows timer and music while they run.
+- **Music player is its own page.** Not part of the AI chat: large album cover, song name, artist, wavy seek bar with elapsed and total time, previous, play/pause, next and animated equalizer bars. The page exists only while a media session is active; a paused song keeps its page while the notch is open.
+- **Timer card.** The closed timer expands into a compact card with a progress ring, remaining time, the timer title, the Clock action buttons, and a tap on the time opens Clock.
+- **Capsule shape.** Along with the notch on the camera, the notch can now be a floating capsule just under the status bar. The shape switch (Notch / Capsule) is in Customize and Settings → Mobile control → Notch. Both shapes open the same panel and keep the same placement in hidden mode.
+- **Smaller expanded panel and smoother motion.** The panel is capped at about 440 dp tall and fits all pages with less empty space. The notch eases open and closed, pages follow your finger while swiping and slide into place on release, and the music bars, seek wave and timer ring animate.
+- **Share-to-Lantas shelf.** Dragging files into the notch is gone; instead, share a photo or file to **Lantas** from any app's share sheet and it saves straight into `Download/Lantas Shelf` (app-storage fallback) and shows in the notch. Tap a shelf item to open it, × to delete it.
+- **Shelf & Clipboard page.** Clipboard history above (tap to copy and put in the prompt, × or Clear to delete), Shelf below (up to 8 files, tap to open, × to delete). Every item is marked **Phone** or **Desktop**.
+- **Phone / Desktop sync.** When paired with Lantas on the computer, clipboard history and the Shelf sync both ways: deletes carry across with tombstones, clips from the computer are labeled Desktop, and synced shelf files (up to 3 MB each) come down into the phone's Shelf. Shared desktop files live on the computer under the phone server's `phone-shelf` folder. The desktop phone server in `scripts/phone-server.mjs` merges the board on each sync, rewrites the desktop clipboard history and notch clipboard snapshot, and the desktop app's Shelf panel still needs a desktop update to list phone files.
+
+### Phone app
+- **Swipe right on home or chat** to open the left sidebar; swipe the sidebar left to close it. The sidebar slides in and fades its backdrop.
+- **Back button steps back** through the app: sidebar, Settings, Projects, Browser, then chat to home, and exits only from home.
+- **Smoother transitions.** Settings and Projects slide and fade in, home and chat fade into each other, and the top bar no longer jumps.
+
+### Download
+- **New APK.** lantas-download.vercel.app serves Lantas 1.70.0 for Android (arm64, debug-signed) and replaces 1.69.0.
+- **Not tested on a real phone here.** The APK builds with Gradle, TypeScript checks pass, and the phone-server board merge was run against a temporary server. The overlay on the camera, the capsule position, swipe transitions, Clock timer button actions, music controls, share sheet import, clipboard and Shelf sync with a real computer, keyboard input in the notch and the back button were not observed on a device.
+
 ## Android 1.69.0 — 2 January 2027
 
 ### Notch

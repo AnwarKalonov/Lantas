@@ -36,6 +36,7 @@ import { useStore } from "../lib/store";
 import type { Project } from "../lib/types";
 import { errorText } from "../lib/util";
 import { accentColor, colors, monoFont, radius } from "../theme";
+import { SlideScreen } from "./SlideScreen";
 
 /**
  * Projects on the phone: each project is a folder on this phone that the
@@ -202,6 +203,7 @@ export function ProjectsScreen() {
   };
 
   return (
+    <SlideScreen>
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
         {selected ? (
@@ -472,6 +474,7 @@ export function ProjectsScreen() {
         </View>
       </Modal>
     </View>
+    </SlideScreen>
   );
 }
 
